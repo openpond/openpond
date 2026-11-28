@@ -1834,7 +1834,7 @@ export function Composer({
                 saveComposerTaskDraft({
                   attachmentsCount: attachments.length,
                   hasSelectedInvocation: Boolean(selectedAction || selectedCommand),
-                  onSave: onSaveTaskDraft!,
+                  onSave: (value) => onSaveTaskDraft!(value, contextSelection.selection?.target),
                   onSaved: clearSelectedInvocation,
                   prompt,
                   saving: savingTaskDraft,

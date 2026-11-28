@@ -103,7 +103,7 @@ export type ComposerProps = {
   onOpenPondCommandAccessModeChange: (value: OpenPondCommandAccessMode) => void;
   onPromptChange: (value: string) => void;
   onMentionAppSelect?: (appId: string | null) => void;
-  onSaveTaskDraft?: (prompt: string) => Promise<boolean>;
+  onSaveTaskDraft?: (prompt: string, context?: import("@openpond/contracts").ChatContextTarget) => Promise<boolean>;
   showToast: ShowAppToast;
   onSubmit: (
     attachments?: ChatAttachment[],

@@ -2,6 +2,7 @@ import type {
   Approval,
   BootstrapPayload,
   ChatAttachment,
+  ChatContextTarget,
   ChatProvider,
   CloudProject,
   CodexPermissionMode,
@@ -236,7 +237,7 @@ export type MainPaneProps = {
   ) => Promise<void>;
   setMentionedAppId: (appId: string | null) => void;
   showToast: ShowAppToast;
-  onSaveTaskDraft: (prompt: string) => Promise<boolean>;
+  onSaveTaskDraft: (prompt: string, context?: ChatContextTarget) => Promise<boolean>;
   sendPrompt: (
     attachments?: ChatAttachment[],
     action?: SandboxActionCatalogEntry | null,
