@@ -2,7 +2,7 @@ import "./composer-resources.css";
 import { experimentOperationLabel } from "openpond-sdk/training";
 import type { useChatContextSelection } from "../../hooks/useChatContextSelection";
 import type { useChatResourceFocus } from "../../hooks/useChatResourceFocus";
-import { CHAT_CONTEXT_SELECTED } from "../../hooks/useChatContextSelection";
+import { requestChatContextReview } from "../../hooks/useChatContextSelection";
 
 /** One evidence/status strip; editing and run controls live in the sidebar. */
 export function ComposerResourceContext({ context, sessionId }: {
@@ -21,9 +21,7 @@ export function ComposerResourceContext({ context, sessionId }: {
       <span className="composer-resource-dataset-name" title={selected.label}>{selected.label}</span>
       <span className="composer-resource-summary-state">{context.selecting ? "Loading…" : state}</span>
       <button type="button" className="composer-resource-secondary" disabled={context.selecting}
-        onClick={() => window.dispatchEvent(new CustomEvent(CHAT_CONTEXT_SELECTED, {
-          detail: { sessionId, scope: context.scope, targetKey: JSON.stringify(selected.target) },
-        }))}>View</button>
+        onClick={() => requestChatContextReview(sessionId, context.scope)}>View</button>
     </div>
   </div>;
 }

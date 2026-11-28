@@ -1087,6 +1087,16 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
     view === "labs" ||
     (view === "scheduled" && scheduledDetailOpen) ||
     (view === "team" && Boolean(teamAiThreadId));
+  const toggleChatAwareSidebar = () => {
+    if (view === "chat" && !diffPanelOpen) {
+      if (ponderMode) return showRightPanelDiffTab("outputs", "agents");
+      const draft = SessionResourceDraftSchema.safeParse(selectedSession?.metadata?.resourceDraft).data;
+      if (draft?.kind === "model" || draft?.kind === "benchmark" || (!selectedSessionId && modelContextRequest)) {
+        return showRightPanelDiffTab("outputs", "experiments");
+      }
+    }
+    toggleRightSidebar();
+  };
   const appShellClassName = [
     "app-shell",
     isMac ? "platform-macos" : "",
@@ -1282,19 +1292,13 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
           terminalOpen,
           rightSidebarAvailable: rightSidebarAvailableForView,
           rightSidebarOpen: view === "labs" && workspaceSidebarActive ? evaluationSidebar?.open ?? false : view === "scheduled" ? scheduledDetailOpen : diffPanelOpen,
-          onToggleDiffPanel: () => {
-            if(view === "chat" && ponderMode && !diffPanelOpen) showRightPanelDiffTab("outputs", "agents");
-            else toggleRightSidebar();
-          },
+          onToggleDiffPanel: toggleChatAwareSidebar,
           onToggleRightSidebar:
             view === "labs" && workspaceSidebarActive ? evaluationSidebar?.toggle : view === "scheduled"
               ? () => setScheduledDetailOpen((open) => !open)
               : view === "team" && Boolean(teamAiThreadId)
               ? toggleTeamAiSidebar
-              : () => {
-                if(view === "chat" && ponderMode && !diffPanelOpen) showRightPanelDiffTab("outputs", "agents");
-                else toggleRightSidebar();
-              },
+              : toggleChatAwareSidebar,
           onOpenSearch: () => {
             setSectionMenuOpen(null);
             setSearchOpen(true);

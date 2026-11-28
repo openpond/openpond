@@ -7,7 +7,7 @@ import { useComposerResourceDrafts } from "./useComposerResourceDrafts";
 import { createComposerTaskSubmission } from "./composer-task-submission";
 import { useChatResourceFocus } from "../../hooks/useChatResourceFocus";
 import { ComposerResourceContext } from "./ComposerResourceContext";
-import { CHAT_CONTEXT_SELECTED, ChatContextAccountScope, useChatContextSelection } from "../../hooks/useChatContextSelection";
+import { ChatContextAccountScope, useChatContextSelection } from "../../hooks/useChatContextSelection";
 import { useComposerResourceRequests } from "./useComposerResourceRequests";
 import {
   lazy,
@@ -373,10 +373,11 @@ export function Composer({
     )}deg`,
     "--context-bar-fill": `${contextWindowStatus.percent ?? 0}%`,
   } as CSSProperties;
+  const hasResourceSetup = Boolean(resourceSetup);
   const selectedAction = useMemo(
     () =>
-      actionCatalog.find((action) => action.id === selectedActionId) ?? null,
-    [actionCatalog, selectedActionId]
+      hasResourceSetup ? null : actionCatalog.find((action) => action.id === selectedActionId) ?? null,
+    [actionCatalog, hasResourceSetup, selectedActionId]
   );
   const availableSlashCommands = useMemo(() => {
     return composerSlashCommandsForExperience(provider, experience);
@@ -392,10 +393,10 @@ export function Composer({
   );
   const selectedCommand = useMemo(
     () =>
-      availableSlashCommands.find(
+      hasResourceSetup ? null : availableSlashCommands.find(
         (command) => command.id === selectedCommandId
       ) ?? null,
-    [availableSlashCommands, selectedCommandId]
+    [availableSlashCommands, hasResourceSetup, selectedCommandId]
   );
   const selectedDisplayPrompt = selectedActionDisplayPrompt({
     action: selectedAction,
@@ -403,7 +404,8 @@ export function Composer({
     selectedActionMentionText,
     selectedInvocationPosition,
   });
-  const editingResourceSetup = !running && !selectedAction && !selectedCommand && resourceSetup && originDraftScopeKey && composerDraftStore;
+  const editingResourceSetup = !running && resourceSetup && originDraftScopeKey && composerDraftStore;
+  const showProjectContext = !editingResourceSetup || resourceSetup.kind !== "model";
   const hasSetupBody = resourceSetup && (!resourceSetup.promptBody || resourceSetup.promptBody.some(part =>
     typeof part !== "string" || part.trim()));
   const hasComposerInput = Boolean(editingResourceSetup && hasSetupBody) || hasComposerSubmittableInput({
@@ -1395,9 +1397,6 @@ export function Composer({
           ? selectedDisplayPrompt
           : undefined;
       const promptOverride = setup?.prompt ?? options.promptOverride ?? selectedActionPromptOverride;
-      if (contextSelection.selection) window.dispatchEvent(new CustomEvent(CHAT_CONTEXT_SELECTED, {
-        detail: { sessionId: taskSessionId ?? null, scope: contextSelection.scope, targetKey: JSON.stringify(contextSelection.selection.target) },
-      }));
       const sent = await onSubmit(
         payloads,
         selectedAction,
@@ -1648,7 +1647,7 @@ export function Composer({
       />
       {mode === "start" && (showProjectFooter || surface === "chat") && (
         <div className="composer-footer">
-          {showProjectFooter ? projectContext : null}
+          {showProjectFooter && showProjectContext ? projectContext : null}
           {profileTarget && onProfileTargetChange ? (
             <ComposerProfileTargetControl
               busy={busy}
@@ -1909,7 +1908,7 @@ export function Composer({
         </div>
         <ComposerPrimaryControls
           configureSlotRef={editingResourceSetup ? setConfigureSlot : undefined}
-          trainingControl={surface === "chat" && enableResourceContext && (mode !== "start" || !showProjectFooter) ? projectContext : null}
+          trainingControl={showProjectContext && surface === "chat" && enableResourceContext && (mode !== "start" || !showProjectFooter) ? projectContext : null}
           surface={surface}
           teamUseModel={teamUseModel}
           teamUseModelLocked={teamUseModelLocked}

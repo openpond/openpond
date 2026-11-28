@@ -58,7 +58,7 @@ const DraftComposerContent = memo(function DraftComposerContent({
   );
   return (
     <RenderCommitBoundary id="composer">
-      {isDecisionChatModel(props.provider, props.model) ? <Suspense fallback={<div className="composer" role="status">Loading Decision input…</div>}>
+      {!resourceSetup && isDecisionChatModel(props.provider, props.model) ? <Suspense fallback={<div className="composer" role="status">Loading Decision input…</div>}>
         <DecisionChatComposer key={`${draftScopeKey}:${props.model}`} {...props} prompt={prompt} draftStore={draftStore} />
       </Suspense> : <Composer {...props} prompt={prompt} onPromptChange={setScopedPrompt}
         composerDraftStore={draftStore} resourceSetup={resourceSetup} />}

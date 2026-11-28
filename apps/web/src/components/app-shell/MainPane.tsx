@@ -1183,10 +1183,10 @@ export function MainPane({
     if(id===seenWorkspaceRun.current.eventId)return;
     seenWorkspaceRun.current={sessionId:selectedSessionId,eventId:id};
     const data=event?.data as {chatResource?:{kind?:string;state?:string};chatResourcePresentation?:string}|undefined;
-    if(view==="chat"&&data?.chatResourcePresentation!=="context"&&data?.chatResource?.kind==="experiment"&&activeRun(data.chatResource.state??"")){
+    if(diffPanelOpen&&view==="chat"&&data?.chatResourcePresentation!=="context"&&data?.chatResource?.kind==="experiment"&&activeRun(data.chatResource.state??"")){
       onShowExperimentsPanel();
     }
-  },[runtimeEvents,selectedSessionId,view,onShowExperimentsPanel]);
+  },[runtimeEvents,selectedSessionId,view,diffPanelOpen,onShowExperimentsPanel]);
   const candidateSidebarId = labCandidateReview.selection
     ? `candidate:${labCandidateReview.selection.runId}:${labCandidateReview.selection.candidateId}`
     : null;

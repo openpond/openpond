@@ -11,7 +11,11 @@ import type { ManagedBenchmarkReview } from "@openpond/contracts/resource-setup"
 import type { ModelSetupScope } from "../lib/resource-setup-prompt";
 
 export const ChatContextAccountScope = createContext("default");
-export const CHAT_CONTEXT_SELECTED = "openpond-chat-context-selected";
+export const CHAT_CONTEXT_REVIEW_REQUESTED = "openpond-chat-context-review-requested";
+
+export function requestChatContextReview(sessionId: string | null, scope: string) {
+  window.dispatchEvent(new CustomEvent(CHAT_CONTEXT_REVIEW_REQUESTED, { detail: { sessionId, scope } }));
+}
 const selections = new Map<string, ChatContextSelection | null>();
 const pending = new Set<string>();
 const configureDrafts = new Map<string, string>();
@@ -163,7 +167,7 @@ export function useChatContextSelection(connection: ClientConnection | null, ses
         void queries.invalidateQueries({ queryKey: ["chat-context-catalog", "pages", scope, sessionId] });
       }
       if (sessionId) window.dispatchEvent(new CustomEvent("openpond-resource-focus-changed", { detail: { sessionId } }));
-      if (value) window.dispatchEvent(new CustomEvent(CHAT_CONTEXT_SELECTED, { detail: { sessionId, scope, targetKey: JSON.stringify(value.target) } }));
+      if (value?.draft && (options?.newExperiment || options?.configureDraft)) requestChatContextReview(sessionId, scope);
       return true;
     } finally { pending.delete(key); for (const listener of listeners) listener(); }
   }, [connection, key, queries, scope, sessionId]);
