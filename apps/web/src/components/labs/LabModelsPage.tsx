@@ -118,6 +118,7 @@ export function LabModelsPage({
   }, [hostedCatalog?.projects, items]);
   const filtered = useMemo(() => {
     const normalized = query.trim().toLowerCase();
+    const localProjects = new Map(state?.modelProjects.map(project => [project.id, project]));
     return rows
       .filter((row) => {
         if (
@@ -126,20 +127,27 @@ export function LabModelsPage({
         ) {
           return false;
         }
-        const project = row.hosted?.project;
+        const hostedProject = row.hosted?.project;
+        const localProject = row.local ? localProjects.get(row.local.id) : undefined;
         return (
           !normalized
           || [
-            row.local?.name ?? project?.name ?? "",
-            row.local?.description ?? project?.objective ?? "",
-            row.local?.id ?? project?.portableProjectId ?? "",
-            row.local?.ownerProfileId ?? "",
+            row.local?.name,
+            row.local?.description,
+            row.local?.id,
+            row.local?.ownerProfileId,
+            localProject?.trainingSetup?.baseModel?.modelId ?? localProject?.defaultBaseModel?.modelId,
+            hostedProject?.name,
+            hostedProject?.objective,
+            hostedProject?.id,
+            hostedProject?.portableProjectId,
+            hostedProject?.trainingSetup?.baseModel?.modelId ?? hostedProject?.defaultBaseModel?.modelId,
           ]
-            .some((value) => value.toLowerCase().includes(normalized))
+            .some((value) => value?.toLowerCase().includes(normalized))
         );
       })
       .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
-  }, [profileId, query, rows]);
+  }, [profileId, query, rows, state?.modelProjects]);
   const visiblePage = Math.min(page, Math.max(1, Math.ceil(filtered.length / PAGE_SIZE)));
   const visible = filtered.slice((visiblePage - 1) * PAGE_SIZE, visiblePage * PAGE_SIZE);
   const emptyMessage = rows.length
