@@ -2,10 +2,12 @@
  * assistant text belongs in this transcript. */
 export function BenchmarkCaseConversation({ messages }: { messages: readonly unknown[] }) {
   const dialogue = messages.flatMap((item, index) => {
-    if (!item || typeof item !== "object" || !("role" in item) || !("content" in item)) return [];
-    const { role, content } = item;
+    if (!item || typeof item !== "object" || !("role" in item)) return [];
+    const { role } = item;
     if (role !== "user" && role !== "assistant") return [];
-    const text = typeof content === "string" ? content : Array.isArray(content)
+    const content = "content" in item ? item.content : undefined;
+    const text = "text" in item && typeof item.text === "string" ? item.text
+      : typeof content === "string" ? content : Array.isArray(content)
       ? content.flatMap(part => part?.type === "text" && typeof part.text === "string" ? [part.text] : []).join("\n")
       : "";
     return text.trim() ? [{ index, role, text }] : [];
