@@ -26,17 +26,17 @@ export function WorkspaceCreditsControl({ connection, scope }: { connection: Cli
     refetchInterval: 60_000,
     retry: false,
   });
-  if (balance.data === null || balance.isError) return null;
+  if (balance.data == null || balance.isError) return null;
 
   const href = new URL("/billing", baseUrl);
   href.searchParams.set("workspace", teamId);
   href.searchParams.set("addCredits", "1");
-  const label = balance.data === undefined ? null : currency.format(Number(balance.data));
-  return <div className="workspace-credits-control" aria-busy={balance.isPending}>
-    <span className="workspace-credits-amount" aria-label={label ? `Workspace credit balance ${label}` : "Loading workspace credits"}>
-      {label ?? "…"}
+  const label = currency.format(Number(balance.data));
+  return <div className="workspace-credits-control">
+    <span className="workspace-credits-amount" aria-label={`Workspace credit balance ${label}`}>
+      {label}
     </span>
-    {label ? <a href={href.href} target="_blank" rel="noopener noreferrer" aria-label="Add credits" title="Add credits"
+    <a href={href.href} target="_blank" rel="noopener noreferrer" aria-label="Add credits" title="Add credits"
       onClick={(event) => {
         const browser = window.openpond?.browser;
         if (!browser?.openExternal) return;
@@ -44,6 +44,6 @@ export function WorkspaceCreditsControl({ connection, scope }: { connection: Cli
         void browser.openExternal({ conversationId: "workspace-credits", url: href.href })
           .then(result => { if (!result.ok) toast?.("Could not open Add credits.", "error"); })
           .catch(() => toast?.("Could not open Add credits.", "error"));
-      }}><Plus size={15} aria-hidden="true" /></a> : null}
+      }}><Plus size={15} aria-hidden="true" /></a>
   </div>;
 }
