@@ -5,6 +5,7 @@ import { ChatGraderRequestPanel } from "./ChatGraderRequestPanel";
 import type { DatasetResponse } from "../../api/chat-resource-api";
 import type { useChatResourceFocus } from "../../hooks/useChatResourceFocus";
 import { newResourceSetup, type ResourceSetupDraft } from "../../lib/resource-setup-prompt";
+import "./composer-resources.css";
 
 export type ResourcePanelKind = "experiment" | "action" | "dataset" | "grader" | "rows";
 type Resources = ReturnType<typeof useChatResourceFocus>;

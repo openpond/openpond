@@ -66,6 +66,8 @@ export type ComposerProps = {
   submissionScopeKey?: string;
   composerDraftStore?: ComposerDraftStore;
   resourceSetup?: ResourceSetupDraft | null;
+  draftResourceKind?: "model" | "benchmark";
+  draftResourceName?: string | null;
   getCurrentSubmissionScopeKey?: () => string;
   voiceInputChannelKey?: string;
   initialSteerDrafts?: ComposerSteerDraft[];

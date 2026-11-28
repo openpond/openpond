@@ -6,7 +6,6 @@ import { composerResourceMetadata, mergeComposerResourceContexts, composerSubmis
 import { useComposerResourceDrafts } from "./useComposerResourceDrafts";
 import { createComposerTaskSubmission } from "./composer-task-submission";
 import { useChatResourceFocus } from "../../hooks/useChatResourceFocus";
-import { ComposerResourceContext } from "./ComposerResourceContext";
 import { ChatContextAccountScope, useChatContextSelection } from "../../hooks/useChatContextSelection";
 import { useComposerResourceRequests } from "./useComposerResourceRequests";
 import {
@@ -190,6 +189,8 @@ export function Composer({
   taskEvents = EMPTY_TASK_EVENTS,
   submissionScopeKey = "default", composerDraftStore,
   resourceSetup = null,
+  draftResourceKind,
+  draftResourceName,
   getCurrentSubmissionScopeKey,
   voiceInputChannelKey = submissionScopeKey,
   initialSteerDrafts = EMPTY_STEER_DRAFTS,
@@ -405,7 +406,8 @@ export function Composer({
     selectedInvocationPosition,
   });
   const editingResourceSetup = !running && resourceSetup && originDraftScopeKey && composerDraftStore;
-  const showProjectContext = !editingResourceSetup || resourceSetup.kind !== "model";
+  const showResourceContext = surface === "chat" && enableResourceContext;
+  const contextInFooter = showProjectFooter && (mode === "start" || showResourceContext);
   const hasSetupBody = resourceSetup && (!resourceSetup.promptBody || resourceSetup.promptBody.some(part =>
     typeof part !== "string" || part.trim()));
   const hasComposerInput = Boolean(editingResourceSetup && hasSetupBody) || hasComposerSubmittableInput({
@@ -1574,9 +1576,17 @@ export function Composer({
     connection={connection} session={nativeAvailability.session} reason={nativeReadOnlyReason} onRechecked={nativeAvailability.acceptSession} onOpenParent={onOpenNativeParent}
   />;
 
+  const setupKind = resourceSetup?.kind;
+  const previewKind = contextSelection.selectionPending ? draftResourceKind
+    : !conversationId && !taskSessionId && (setupKind === "model" || setupKind === "benchmark") ? setupKind : undefined;
+  const contextPreview = previewKind ? {
+    type: previewKind === "model" ? "model" as const : "experiment" as const,
+    label: (setupKind === previewKind ? resourceSetup?.values.name?.trim() : null) || draftResourceName ||
+      (previewKind === "model" ? "New model" : "New benchmark"),
+  } : undefined;
   const projectContext = <ComposerProjectTargetControl busy={busy || projectTarget.busy} placement={dropdownPlacement}
     state={projectTarget} onChange={onProjectTargetChange} sessionId={taskSessionId}
-    resourceContext={surface === "chat" && enableResourceContext ? contextSelection : undefined} />;
+    resourceContext={showResourceContext ? contextSelection : undefined} preview={showResourceContext ? contextPreview : undefined} />;
 
   return (
     <form
@@ -1645,10 +1655,10 @@ export function Composer({
         onClose={closeSubmitIssueDialog}
         onSubmit={submitIssueForm}
       />
-      {mode === "start" && (showProjectFooter || surface === "chat") && (
+      {(contextInFooter || (mode === "start" && surface === "chat")) && (
         <div className="composer-footer">
-          {showProjectFooter && showProjectContext ? projectContext : null}
-          {profileTarget && onProfileTargetChange ? (
+          {contextInFooter ? projectContext : null}
+          {mode === "start" && profileTarget && onProfileTargetChange ? (
             <ComposerProfileTargetControl
               busy={busy}
               placement={dropdownPlacement}
@@ -1656,7 +1666,7 @@ export function Composer({
               onChange={onProfileTargetChange}
             />
           ) : null}
-          {showWorkspaceFooterControls ? (
+          {mode === "start" && showWorkspaceFooterControls ? (
             <WorkspaceActionControl
               busy={busy}
               placement={dropdownPlacement}
@@ -1696,7 +1706,6 @@ export function Composer({
       />}
       {composeNotice?.tone === "warning" ? <ErrorToast error={composeNotice.message} />
         : composeNotice ? <div className="composer-notice info" role="status">{composeNotice.message}</div> : null}
-      {surface === "chat" && enableResourceContext ? <ComposerResourceContext key={`${taskSessionId}:${JSON.stringify(contextSelection.selection?.target)}`} context={contextSelection} resources={chatResources} sessionId={taskSessionId ?? null} busy={busy} /> : null}
       {(showGoalRuntime || (mode !== "start" && provider === "codex" && goalSessionId)) && (
         <ComposerGoalStrip
           key={goalSessionId ?? submissionScopeKey}
@@ -1908,7 +1917,7 @@ export function Composer({
         </div>
         <ComposerPrimaryControls
           configureSlotRef={editingResourceSetup ? setConfigureSlot : undefined}
-          trainingControl={showProjectContext && surface === "chat" && enableResourceContext && (mode !== "start" || !showProjectFooter) ? projectContext : null}
+          trainingControl={showResourceContext && !contextInFooter ? projectContext : null}
           surface={surface}
           teamUseModel={teamUseModel}
           teamUseModelLocked={teamUseModelLocked}

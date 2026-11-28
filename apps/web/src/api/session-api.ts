@@ -30,6 +30,10 @@ export const sessionApi = {
       method: "POST",
       body: JSON.stringify(input),
     }),
+  renameModelResourceDraft: (connection: ClientConnection, sessionId: string, name: string) =>
+    apiFetch<Session>(connection, `/v1/sessions/${encodeURIComponent(sessionId)}/resource-draft`, {
+      method: "PATCH", body: JSON.stringify({ name }),
+    }),
   recoverCodex: async (connection: ClientConnection, sessionId: string, input: CodexRecoveryRequest) =>
     CodexRecoveryResponseSchema.parse(await apiFetch<unknown>(connection, `/v1/sessions/${encodeURIComponent(sessionId)}/codex-recovery`,
       { method: "POST", body: JSON.stringify(input) })),

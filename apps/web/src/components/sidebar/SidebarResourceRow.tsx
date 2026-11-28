@@ -1,53 +1,38 @@
-import { useState, type ReactNode } from "react";
-import { ChevronDown, ChevronRight } from "../icons";
-import { SidebarInteractiveRow } from "./SidebarRows";
-import "./sidebar-model-resource.css";
+import { Children, useState, type ReactNode } from "react";
+import { ChartColumnStacked, ChevronDown, ChevronRight } from "../icons";
+import { SidebarTaskProjectGroup } from "./SidebarTaskProjectGroup";
 
-export function SidebarResourceRow({ name, icon, onOpen, onActivate, onToggle, selected = false, leadingActions, actions, status, children }: {
+export function SidebarResourceRow({ groupKey, name, onOpen, selected = false, children }: {
+  groupKey: string;
   name: string;
-  icon?: ReactNode;
-  onOpen?(): void;
-  onActivate?(): void;
-  onToggle?(expanded: boolean): void;
+  onOpen(): void;
   selected?: boolean;
-  leadingActions?: ReactNode;
-  actions?: ReactNode;
-  status?: ReactNode;
   children?: ReactNode;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const toggle = () => { setExpanded(!expanded); onToggle?.(!expanded); };
+  const hasChats = Children.count(children) > 0;
+  const toggle = () => setExpanded(current => !current);
   const Chevron = expanded ? ChevronDown : ChevronRight;
-  if (!onOpen) return <div className="sidebar-model-resource">
-    <SidebarInteractiveRow className="sidebar-project-row sidebar-model-project-row"
-      selected={selected} ariaExpanded={expanded} onSelect={() => { toggle(); onActivate?.(); }}>
-      <span className="sidebar-model-icon" aria-hidden="true">{icon}</span>
-      <span className="sidebar-project-title-line">
-        <span className="row-label" title={name}>{name}</span>
-      </span>
-      <div className="row-meta"><div className="sidebar-row-actions sidebar-model-hover-actions"
-        onClick={event => event.stopPropagation()}>
-        {leadingActions}
-        <button type="button" className="sidebar-row-action" aria-label={`${expanded ? "Collapse" : "Expand"} ${name} chats`}
-          aria-expanded={expanded} onClick={toggle}><Chevron size={13} aria-hidden="true" /></button>
-        {actions}
-      </div></div>
-    </SidebarInteractiveRow>
-    {status}
-    {expanded ? <div className="sidebar-model-threads">{children ?? <span className="training-muted">No chats yet</span>}</div> : null}
-  </div>;
-  return <div className="sidebar-model-resource">
-    <div className="sidebar-model-row">
-      {children ? <button type="button" className="sidebar-icon" aria-label={`${expanded ? "Collapse" : "Expand"} ${name} chats`}
-        aria-expanded={expanded} onClick={toggle}>
-        <Chevron size={13} />
-      </button> : null}
-      <button type="button" className="sidebar-model-title" title={name} onClick={onOpen}>
-        {icon}<span>{name}</span>
-      </button>
-      {actions ? <div className="sidebar-model-actions">{actions}</div> : null}
-    </div>
-    {status}
-    {expanded ? <div className="sidebar-model-threads">{children || <span className="training-muted">No chats yet</span>}</div> : null}
-  </div>;
+  return (
+    <SidebarTaskProjectGroup
+      expanded={expanded}
+      groupKey={groupKey}
+      kind="project"
+      label={name}
+      icon={<ChartColumnStacked size={14} />}
+      onOpen={hasChats ? undefined : onOpen}
+      onToggle={hasChats ? toggle : undefined}
+      selected={selected}
+      showInlineCaret={false}
+      actions={hasChats ? (
+        <button type="button" className="sidebar-row-action"
+          aria-label={`${expanded ? "Collapse" : "Expand"} ${name} chats`}
+          aria-expanded={expanded} onClick={toggle}>
+          <Chevron size={13} aria-hidden="true" />
+        </button>
+      ) : null}
+    >
+      {children}
+    </SidebarTaskProjectGroup>
+  );
 }

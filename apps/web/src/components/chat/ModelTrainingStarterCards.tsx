@@ -3,7 +3,7 @@ import Network from "lucide-react/dist/esm/icons/network.js";
 import Route from "lucide-react/dist/esm/icons/route.js";
 import Braces from "lucide-react/dist/esm/icons/braces.js";
 import type { ComposerDraftStore } from "../../lib/composer-draft-store";
-import { newResourceSetup, selectModelSetupMethod } from "../../lib/resource-setup-prompt";
+import { newResourceSetup, selectModelSetupMethod, type ResourceSetupDraft, type ResourceSetupMethod } from "../../lib/resource-setup-prompt";
 import "./model-training-starter-cards.css";
 
 const starters = [
@@ -44,6 +44,8 @@ export function ModelTrainingStarterCards({
   submissionScopeKey,
   getCurrentSubmissionScopeKey,
   disabled,
+  resourceKind,
+  onOpenModel,
   onFocus,
 }: {
   draftStore: ComposerDraftStore;
@@ -51,6 +53,8 @@ export function ModelTrainingStarterCards({
   submissionScopeKey: string;
   getCurrentSubmissionScopeKey(): string;
   disabled?: boolean;
+  resourceKind?: ResourceSetupDraft["kind"];
+  onOpenModel(method: NonNullable<ResourceSetupMethod>): void;
   onFocus(): void;
 }) {
   return (
@@ -71,6 +75,11 @@ export function ModelTrainingStarterCards({
               getCurrentSubmissionScopeKey() !== submissionScopeKey
             )
               return;
+            const kind = resourceKind ?? draftStore.getResourceSetup(scopeKey)?.kind;
+            if (kind && kind !== "model" && kind !== "chat") {
+              onOpenModel(method);
+              return;
+            }
             draftStore.setResourceSetup(scopeKey, current =>
               selectModelSetupMethod(current?.kind === "model" ? current : newResourceSetup("model"), method));
             onFocus();

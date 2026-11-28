@@ -1,7 +1,6 @@
 import { useMemo, type ReactNode } from "react";
 import type { Session } from "@openpond/contracts";
-import { sidebarInboxEntryDateGroups } from "../../lib/sidebar-inbox";
-import type { SidebarInboxEntry, SidebarWorkflowRow } from "../../lib/sidebar-workflow-list";
+import { sidebarInboxDateGroups } from "../../lib/sidebar-inbox";
 import { SIDEBAR_TASK_INITIAL_LIMIT } from "../../lib/app-models";
 import {
   nextSidebarChatVisibleCount,
@@ -13,43 +12,40 @@ export function SidebarInbox({
   rows,
   count,
   setCount,
+  activityTimes,
+  runningSessionIds,
   selectedSessionId,
   emptyLabel,
   renderSession,
-  renderWorkflow,
 }: {
-  rows: SidebarInboxEntry[];
+  rows: Session[];
   count: number;
   setCount: (next: number) => void;
+  activityTimes: Readonly<Record<string, string>>;
+  runningSessionIds: ReadonlySet<string>;
   selectedSessionId: string | null;
   emptyLabel: string | null;
   renderSession: (session: Session) => ReactNode;
-  renderWorkflow: (workflow: SidebarWorkflowRow) => ReactNode;
 }) {
   // Keep a selected conversation reachable even when it is outside this page.
   const visible = useMemo(
     () =>
       rows.filter(
-        (entry, index) =>
+        (session, index) =>
           index < Math.max(SIDEBAR_TASK_INITIAL_LIMIT, count) ||
-          (entry.kind === "session"
-            ? entry.session.id === selectedSessionId
-            : entry.workflow.members.some((session) => session.id === selectedSessionId)),
+          session.id === selectedSessionId,
       ),
     [rows, count, selectedSessionId],
   );
-  const groups = useMemo(() => sidebarInboxEntryDateGroups(visible, (entry) => entry), [visible]);
+  const groups = useMemo(() => sidebarInboxDateGroups(visible, activityTimes, runningSessionIds),
+    [visible, activityTimes, runningSessionIds]);
   return (
     <section className="sidebar-thread-inbox" aria-label="Thread inbox">
       {groups.map((group) => (
         <div key={group.key}>
           {group.label ? <h3 className="sidebar-inbox-date">{group.label}</h3> : null}
-          {group.entries.map((entry) => (
-            <div key={entry.id}>
-              {entry.kind === "workflow"
-                ? renderWorkflow(entry.workflow)
-                : renderSession(entry.session)}
-            </div>
+          {group.sessions.map((session) => (
+            <div key={session.id}>{renderSession(session)}</div>
           ))}
         </div>
       ))}

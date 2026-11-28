@@ -1,9 +1,13 @@
 .sidebar-toolbar {
+  position: relative;
+  z-index: 2;
+  container: sidebar-toolbar / inline-size;
   display: flex;
+  flex: none;
   align-items: center;
   gap: 8px;
   height: 43px;
-  padding: 8px 14px 5px;
+  padding: 0 14px;
   -webkit-app-region: drag;
   app-region: drag;
 }
@@ -13,48 +17,34 @@
   app-region: no-drag;
 }
 
-.sidebar-wordmark {
-  display: block;
-  width: 108px;
-  height: 19px;
-  max-height: 19px;
-  object-fit: contain;
-  max-width: 100%;
+.sidebar-toolbar .sidebar-icon {
+  flex: 0 0 auto;
 }
 
 .sidebar-brand {
-  display: flex;
-  flex: 1 1 auto;
-  align-items: center;
   min-width: 0;
-  padding: 4px 6px;
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.platform-macos > .sidebar {
-  padding-top: 43px;
+.sidebar-toolbar-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
 }
 
-.platform-macos .sidebar-toolbar {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  padding: 0 14px 0 76px;
-}
+.sidebar-toolbar-actions .sidebar-icon.active { color: var(--text-primary); background: var(--state-selected); }
+.sidebar-toolbar-actions .section-menu { position: static; }
+.sidebar-toolbar-actions .section-menu-popover { top: 100%; right: 14px; min-width: min(174px, 100cqw); max-width: 100cqw; }
 
-/* Reserve the native titlebar row, independent of the navigation rail. */
-.platform-macos .sidebar-toolbar > .sidebar-icon {
-  position: absolute;
-  top: 7px;
-  left: 36px;
-  width: 28px;
-  height: 28px;
-  border-radius: 14px;
-}
-
-.platform-macos .sidebar-brand {
-  padding: 0;
-  justify-content: flex-start;
+@container sidebar-toolbar (max-width: 230px) {
+  .sidebar-toolbar-actions { gap: 2px; }
 }
 
 .sidebar-model-project-picker {
@@ -110,6 +100,8 @@
   margin-left: auto;
 }
 
+.sidebar-toolbar-actions + .sidebar-update-control { margin-left: 0; }
+
 .sidebar-update-pill {
   display: inline-flex;
   align-items: center;
@@ -137,6 +129,9 @@
 .sidebar-update-pill svg {
   flex: 0 0 auto;
 }
+
+.sidebar-toolbar .sidebar-update-pill { padding-inline: 6px; }
+.sidebar-toolbar .sidebar-update-pill > span:last-child { display: none; }
 
 .sidebar-update-pill:disabled {
   cursor: wait;

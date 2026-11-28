@@ -2,6 +2,7 @@ import type { Dispatch, DragEvent, PointerEvent, SetStateAction } from "react";
 import type {
   AccountState,
   BootstrapPayload,
+  ChatContextTarget,
   OpenPondApp,
   Session,
   SidebarFileBookmark,
@@ -43,6 +44,7 @@ export type SidebarProps = {
   modelProjects: TrainingNavigationResponse["projects"];
   resourceWorkspaceId: string | null;
   onSelectModelContext: (modelId: string) => void;
+  modelContextRequest?: { id: string; target: ChatContextTarget | null } | null;
   modelTrainingActivityByProjectId: TrainingNavigationResponse["activityByProjectId"];
   selectedAppId: string | null;
   selectedProjectId: string | null;

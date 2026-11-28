@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { z } from "zod";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { ChatContextTargetSchema } from "@openpond/contracts";
@@ -22,6 +23,20 @@ const titles = {
   dataset: "New dataset",
   grader: "New grader",
 } as const;
+
+export async function renameModelResourceDraft(store: SqliteStore, sessionId: string, raw: unknown) {
+  const { name } = z.object({ name: z.string().trim().min(1).max(191) }).strict().parse(raw);
+  const session = await store.getSession(sessionId);
+  const resource = SessionResourceDraftSchema.safeParse(session?.metadata?.resourceDraft).data;
+  if (!session || resource?.kind !== "model" || session.id !== `resource-draft-${resource.id}`)
+    throw new Error("Open the chat that created this Model before naming it.");
+  const previousName = await store.renameModelProject(resource.id, resource.profileId, name);
+  if (session.title === name) return session;
+  const updated = await store.updateSession(session.id, current => current.title === previousName || current.title === titles.model
+    ? { ...current, title: name } : current);
+  if (!updated) throw new Error("The Model was named, but its originating chat is unavailable.");
+  return updated;
+}
 
 export function createSessionResourceDraft(input: {
   storeDir: string;

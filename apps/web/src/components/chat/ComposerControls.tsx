@@ -20,7 +20,7 @@ import { modelDisplayLabel } from "../../lib/model-display";
 import { modelSelectionForGroup, type ComposerModelGroup } from "./composer-model-options";
 import { ChatContextPicker, selectedResourceContextType, type ResourceContextType } from "./ChatContextPicker";
 import type { useChatContextSelection } from "../../hooks/useChatContextSelection";
-import { DropdownSelect } from "../DropdownSelect";
+import { ErrorToast } from "../common/ErrorToast";
 import type {
   WorkspaceTargetOptionState,
   WorkspaceTargetState,
@@ -52,6 +52,12 @@ export type ComposerProfileTargetState = {
   label: string;
   options: Array<{ value: string; label: string; detail: string }>;
 };
+
+const contextTypes = [
+  { value: "projects", label: "Projects", singular: "Project" },
+  { value: "model", label: "Models", singular: "Model" },
+  { value: "experiment", label: "Benchmarks", singular: "Benchmark" },
+] as const;
 
 export function ComposerProfileTargetControl({
   busy,
@@ -159,6 +165,7 @@ export function ComposerProjectTargetControl({
   onChange,
   resourceContext,
   sessionId,
+  preview,
 }: {
   busy: boolean;
   placement: "bottom" | "top";
@@ -166,19 +173,25 @@ export function ComposerProjectTargetControl({
   onChange: (value: string) => void;
   resourceContext?: ReturnType<typeof useChatContextSelection>;
   sessionId?: string | null;
+  preview?: { type: ResourceContextType; label: string };
 }) {
   const [open, setOpen] = useState(false);
   const [newMenuOpen, setNewMenuOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const [selectionError, setSelectionError] = useState<string | null>(null);
   const [contextType, setContextType] = useState<"projects" | ResourceContextType>("projects");
   const menuRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const noProjectSelected = state.value === "none";
   const controlLabel = resourceContext ? "Context" : "Project";
-  const resource = resourceContext?.selection;
+  const selectedResource = resourceContext?.selection;
+  const selectedResourceType = selectedResourceContextType(selectedResource);
+  const selectedType = selectedResourceType ?? preview?.type ?? "projects";
+  const selectedTypeLabel = contextTypes.find(({ value }) => value === selectedType)?.singular;
+  const searchLabel = `Search ${contextTypes.find(({ value }) => value === contextType)?.label.toLowerCase() ?? "projects"}`;
   const workingFolder = sessionId && state.resourceFolder?.sessionId === sessionId ? state.resourceFolder.path : null;
-  const selectedContextType = selectedResourceContextType(resource);
-  const triggerLabel = resource?.label ?? (noProjectSelected ? controlLabel : state.label);
+  const currentLabel = selectedResourceType ? selectedResource?.label : preview?.label ?? (noProjectSelected ? null : state.label);
+  const triggerLabel = currentLabel ?? controlLabel;
   const selectedIconKind =
     state.options.find((option) => option.value === state.value)?.kind ?? "local";
   const visibleOptions = useMemo(() => {
@@ -199,6 +212,7 @@ export function ComposerProjectTargetControl({
   useEffect(() => {
     if (!open) {
       setQuery("");
+      setSelectionError(null);
       setNewMenuOpen(false);
       return;
     }
@@ -218,9 +232,30 @@ export function ComposerProjectTargetControl({
     };
   }, [newMenuOpen, open]);
 
+  function browse(value: typeof contextType) {
+    setContextType(value);
+    setQuery("");
+    setSelectionError(null);
+    setNewMenuOpen(false);
+    if (value !== "projects") void resourceContext?.refreshLocalCatalog().catch(() => undefined);
+  }
+
+  async function selectProject(option: ComposerProjectTargetOption) {
+    setSelectionError(null);
+    try {
+      if (option.kind !== "action" && resourceContext && (resourceContext.selection || (sessionId && preview)) &&
+        !await resourceContext.select(null)) return;
+      onChange(option.value);
+      setNewMenuOpen(false);
+      setOpen(false);
+    } catch (cause) {
+      setSelectionError(cause instanceof Error ? cause.message : "Could not select the Project.");
+    }
+  }
+
   function renderOption(option: ComposerProjectTargetOption) {
     const selected = option.value === state.value;
-    const disabled = busy || option.disabled;
+    const disabled = busy || resourceContext?.selecting || option.disabled;
     const action = option.kind === "action";
     return (
       <button
@@ -230,11 +265,7 @@ export function ComposerProjectTargetControl({
         aria-checked={action ? undefined : selected}
         className={`composer-project-option ${selected ? "selected" : ""} ${option.kind}`}
         disabled={disabled}
-        onClick={() => {
-          onChange(option.value);
-          setNewMenuOpen(false);
-          setOpen(false);
-        }}
+        onClick={() => void selectProject(option)}
       >
         <ProjectTargetIcon kind={option.kind} size={14} />
         <span>
@@ -254,51 +285,43 @@ export function ComposerProjectTargetControl({
       <button
         ref={triggerRef}
         type="button"
-        className={`composer-project-trigger ${open ? "active" : ""} ${selectedIconKind}`}
+        className={`composer-project-trigger ${open ? "active" : ""} ${selectedType === "projects" ? selectedIconKind : selectedType}`}
         disabled={busy}
-        aria-label={controlLabel}
+        aria-label={currentLabel ? `${resourceContext ? `Context, ${selectedTypeLabel}` : controlLabel} ${currentLabel}` : controlLabel}
         aria-haspopup="menu"
         aria-expanded={open}
+        title={currentLabel ?? undefined}
         onClick={() => {
-          if (!open && resourceContext) {
-            setContextType(selectedContextType ?? "projects");
-            void resourceContext.refreshLocalCatalog().catch(() => undefined);
-          }
+          if (!open) browse(selectedType);
           setOpen((current) => !current);
           setNewMenuOpen(false);
         }}
       >
-        {selectedContextType === "model" ? <Boxes size={14} /> : selectedContextType === "experiment" ? <Target size={14} />
+        {selectedType === "model" ? <Boxes size={14} /> : selectedType === "experiment" ? <Target size={14} />
           : <ProjectTargetIcon kind={selectedIconKind} size={14} />}
         <span>{triggerLabel}</span>
         <ChevronDown size={14} />
       </button>
       {open && (
         <div className="composer-project-menu" role="menu" aria-label={controlLabel}>
-          {resourceContext ? <div className="composer-menu-search composer-context-types">
-            <DropdownSelect compact floating label="Context type" value={contextType}
-              options={[
-                { value: "projects", label: "Projects" },
-                { value: "model", label: "Models" },
-                { value: "experiment", label: "Benchmarks" },
-              ]}
-              onChange={value => {
-                setNewMenuOpen(false);
-                setContextType(value as typeof contextType);
-              }} />
+          {resourceContext ? <div className="composer-context-types" role="group" aria-label="Context type">
+            {contextTypes.map(({ value, label }) => <button key={value} type="button" role="menuitemradio"
+              aria-checked={contextType === value} onClick={() => browse(value)}>{label}</button>)}
           </div> : null}
-          {resourceContext && contextType !== "projects" ? <ChatContextPicker context={resourceContext}
-            type={contextType} disabled={busy} onClose={() => { setOpen(false); triggerRef.current?.focus(); }} /> : <>
           <div className="composer-menu-search">
             <input
               autoFocus
+              aria-label={searchLabel}
               value={query}
-              placeholder="Search projects"
+              placeholder={searchLabel}
               onChange={(event) => setQuery(event.target.value)}
             />
           </div>
+          {resourceContext && contextType !== "projects" ? <ChatContextPicker context={resourceContext}
+            key={contextType} type={contextType} query={query} disabled={busy}
+            onClose={() => { setOpen(false); triggerRef.current?.focus(); }} /> : <>
           <div className="composer-menu-items">
-            {visibleOptions.length === 0 ? (
+            {visibleProjectOptions.length === 0 ? (
               <div className="composer-menu-empty">No projects found</div>
             ) : (
               visibleProjectOptions.map(renderOption)
@@ -333,6 +356,7 @@ export function ComposerProjectTargetControl({
             </div>
           ) : null}
           </>}
+          {selectionError ? <ErrorToast error={selectionError} /> : null}
         </div>
       )}
       {open && newMenuOpen ? (

@@ -1,16 +1,34 @@
-import { ChatContextTargetSchema, type Session, type TrainingNavigationResponse } from "@openpond/contracts";
-import { SessionResourceDraftSchema } from "@openpond/contracts/requests";
+import { ChatContextTargetSchema, type ChatContextTarget, type Session, type TrainingNavigationResponse } from "@openpond/contracts";
+import { SessionResourceDraftSchema, type SessionResourceDraft } from "@openpond/contracts/requests";
 import type { hostedModelScope } from "../../lib/hosted-model-scope";
 import { sessionBenchmarkDraft } from "../../lib/session-benchmark";
 
 export function sidebarResourceThreads(
   sessions: readonly Session[], visible: readonly Session[], models: TrainingNavigationResponse["projects"],
   workspace: ReturnType<typeof hostedModelScope>,
+  selection: { session?: Session; context?: ChatContextTarget | null; modelId?: string; modelLimit: number },
 ) {
   const modelIds = new Set(models.map(model => model.id));
   const hostedIds = new Map(models.filter(model => workspace && model.hostedProjectId &&
     model.apiOrigin === workspace.apiOrigin && model.teamId === workspace.teamId)
     .map(model => [model.hostedProjectId!, model.id]));
+  const draftFor = (session: Session) => SessionResourceDraftSchema.safeParse(session.metadata?.resourceDraft).data;
+  const contextFor = (session: Session) => ChatContextTargetSchema.safeParse(session.metadata?.chatContextSelection).data;
+  const draftModelId = (draft?: SessionResourceDraft) => draft?.kind === "model" && modelIds.has(draft.id) ? draft.id : undefined;
+  const contextModelId = (target?: ChatContextTarget | null) => {
+    if (target?.kind !== "model") return undefined;
+    if (target.location === "local") return modelIds.has(target.id) ? target.id : undefined;
+    if (workspace && target.teamId === workspace.teamId && target.apiOrigin === workspace.apiOrigin) return hostedIds.get(target.id);
+  };
+  const selectedModelId = selection.modelId && modelIds.has(selection.modelId) ? selection.modelId : selection.session
+    ? draftModelId(draftFor(selection.session)) ?? contextModelId(contextFor(selection.session))
+    : contextModelId(selection.context);
+  const sidebarModels = models.slice(0, selection.modelLimit);
+  if (selectedModelId && !sidebarModels.some(model => model.id === selectedModelId)) {
+    const selectedModel = models.find(model => model.id === selectedModelId);
+    if (selectedModel) sidebarModels.push(selectedModel);
+  }
+  const visibleModelIds = new Set(sidebarModels.map(model => model.id));
   const drafts = new Map(sessions.flatMap(owner => {
     const scope = sessionBenchmarkDraft(owner, workspace);
     return scope ? [[owner.id, { owner, scope }] as const] : [];
@@ -20,17 +38,12 @@ export function sidebarResourceThreads(
   const grouped = new Set<string>();
 
   for (const session of visible) {
-    const draft = session.metadata?.resourceDraft ? SessionResourceDraftSchema.safeParse(session.metadata.resourceDraft).data : undefined;
-    const target = session.metadata?.chatContextSelection ? ChatContextTargetSchema.safeParse(session.metadata.chatContextSelection).data : undefined;
-    let model: string | undefined;
-    if (target?.kind === "model") {
-      if (target.location === "local" && modelIds.has(target.id)) model = target.id;
-      if (target.location === "cloud" && workspace && target.teamId === workspace.teamId && target.apiOrigin === workspace.apiOrigin)
-        model = hostedIds.get(target.id);
-    }
-    const modelGroups = new Set([draft?.kind === "model" ? draft.id : null, model]);
+    const metadata = session.metadata;
+    const draft = metadata?.resourceDraft ? draftFor(session) : undefined;
+    const target = metadata?.chatContextSelection ? contextFor(session) : undefined;
+    const modelGroups = new Set([draftModelId(draft), contextModelId(target)]);
     for (const modelId of modelGroups) {
-      if (!modelId) continue;
+      if (!modelId || !visibleModelIds.has(modelId)) continue;
       const chats = modelsById.get(modelId) ?? [];
       chats.push(session);
       modelsById.set(modelId, chats);
@@ -50,5 +63,5 @@ export function sidebarResourceThreads(
       grouped.add(session.id);
     }
   }
-  return { modelsById, benchmarks, grouped };
+  return { modelsById, benchmarks, grouped, selectedModelId, sidebarModels };
 }

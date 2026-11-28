@@ -134,6 +134,7 @@ export function trainingStoreMethods(context: SqliteDomainContext, lifecycle: St
       "completeModelPackagePush",
       "rejectModelPackagePush",
       "findModelProjectConfigurationSave",
+      "renameModelProject",
       "saveModelProjectConfiguration",
       "previewModelProjectTasksetSave",
       "findModelStarterCreation",

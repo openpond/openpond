@@ -1,28 +1,29 @@
 import { useState } from "react";
-import { ChatContextTargetSchema, type ChatContextSelection } from "@openpond/contracts";
+import type { ChatContextSelection, ChatContextTarget } from "@openpond/contracts";
 import type { useChatContextSelection } from "../../hooks/useChatContextSelection";
 import { ErrorToast } from "../common/ErrorToast";
-import { DropdownSelect } from "../DropdownSelect";
-import { ChevronRight } from "../icons";
+import { Boxes, Check, Plus, Target, X } from "../icons";
 
 export type ResourceContextType = "model" | "experiment";
 const labels = { model: "Model", experiment: "Benchmark" } as const;
 
-export function selectedResourceContextType(selection: Pick<ChatContextSelection, "target"> | null | undefined): ResourceContextType | null {
-  if (!selection) return null;
-  return selection.target.kind === "model" || selection.target.kind === "training" ? "model" : "experiment";
+export function selectedResourceContextType(selection: Pick<ChatContextSelection, "target" | "draft"> | null | undefined): ResourceContextType | null {
+  if (!selection || selection.target.kind === "dataset") return null;
+  const operation = selection.draft?.operationType ?? selection.target.draft?.operationType;
+  return selection.target.kind === "experiment" && (!operation || operation === "evaluate") ? "experiment" : "model";
 }
 
-export function ChatContextPicker({ context, type, disabled, onClose }: {
+export function ChatContextPicker({ context, type, query, disabled, onClose }: {
   context: ReturnType<typeof useChatContextSelection>;
   type: ResourceContextType;
+  query: string;
   disabled: boolean;
   onClose(): void;
 }) {
   const [error, setError] = useState<string | null>(null);
   const selected = context.selection;
   const choices = (context.catalog.data?.options ?? []).filter(option =>
-    option.target.kind !== "dataset" && selectedResourceContextType(option) === type);
+    selectedResourceContextType(option) === type);
   const trainingModelId = selected?.training?.location === "cloud"
     ? selected.training.job.modelProjectId : selected?.training?.modelId;
   const current = selected?.training && type === "model"
@@ -30,40 +31,65 @@ export function ChatContextPicker({ context, type, disabled, onClose }: {
     : selectedResourceContextType(selected) === type ? selected : null;
   const value = current ? JSON.stringify(current.target) : "";
   if (current && !choices.some(choice => JSON.stringify(choice.target) === value)) choices.unshift(current);
+  const needle = query.trim().toLowerCase();
+  const visibleChoices = choices.filter(choice =>
+    `${choice.label} ${choice.detail} ${choice.target.location === "cloud" ? "OpenPond Managed" : "Local"}`.toLowerCase().includes(needle));
+  const labelCounts = new Map<string, number>();
+  for (const { label, target } of choices) {
+    const key = `${target.location}:${label}`;
+    labelCounts.set(key, (labelCounts.get(key) ?? 0) + 1);
+  }
+  const selecting = disabled || context.selecting;
+  const Icon = type === "model" ? Boxes : Target;
   const issue = error ?? context.selectionError?.message ?? context.catalog.error?.message ?? context.catalog.data?.warning;
 
-  async function select(raw: string) {
+  async function select(target: ChatContextTarget | null, newExperiment = false) {
     setError(null);
     try {
-      const fromModel = raw === "saved-model-benchmark";
-      const target = fromModel ? current?.target : raw ? ChatContextTargetSchema.parse(JSON.parse(raw)) : null;
-      if (fromModel && (target?.kind !== "model" || target.location !== "cloud"))
-        throw new Error("Select a hosted saved Model to prepare a Benchmark.");
-      if (await context.select(target ?? null, fromModel ? { newExperiment: true } : undefined)) onClose();
+      if (await context.select(target, newExperiment ? { newExperiment: true } : undefined)) onClose();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not select the resource context.");
     }
   }
 
-  return <div className="composer-context-resources">
-    <DropdownSelect searchable compact floating label={`${labels[type]} name`} value={value} floatingMenuWidth={340}
-      floatingMenuMaxHeight={360} disabled={disabled || context.selecting}
-      triggerContent={<><span>{labels[type]}</span><span className="chat-training-menu-value">
-        {current?.label ?? (context.catalog.isPending ? "Loading…" : "None selected")}
-      </span><ChevronRight size={14} /></>}
-      options={[
-        { value: "", label: "Clear resource" },
-        ...(type === "model" && current?.target.kind === "model" && current.target.location === "cloud"
-          ? [{ value: "saved-model-benchmark", label: "New benchmark from saved Model…", separatorBefore: true }] : []),
-        ...choices.map(choice => ({
-          value: JSON.stringify(choice.target), label: choice.label,
-          description: `${choice.target.location === "cloud" ? "OpenPond Managed" : "Local"}, ${choice.detail}${choices.filter(item => item.label === choice.label && item.target.location === choice.target.location).length > 1 ? `, ${choice.target.id.slice(-8)}` : ""}`,
-        })),
-      ]} onChange={raw => void select(raw)} />
-    {type === "experiment" && context.catalog.hasNextPage ? <button type="button" className="training-text-button"
-      disabled={context.catalog.isFetchingNextPage} onClick={() => void context.catalog.fetchNextPage()}>More Benchmarks</button> : null}
+  const hasMore = type === "experiment" && context.catalog.hasNextPage;
+  return <>
+    <div className="composer-menu-items">
+      {visibleChoices.map(choice => {
+        const key = JSON.stringify(choice.target);
+        const selected = key === value;
+        const location = choice.target.location === "cloud" ? "OpenPond Managed" : "Local";
+        const duplicate = (labelCounts.get(`${choice.target.location}:${choice.label}`) ?? 0) > 1;
+        const detail = [location, choice.detail, duplicate ? choice.target.id.slice(-8) : null].filter(Boolean).join(", ");
+        return <button key={key} type="button" role="menuitemradio" aria-checked={selected}
+          className={`composer-project-option ${selected ? "selected" : ""}`} disabled={selecting}
+          onClick={() => selected ? onClose() : void select(choice.target)}>
+          <Icon size={14} />
+          <span><strong>{choice.label}</strong><small>{detail}</small></span>
+          {selected ? <Check size={14} /> : null}
+        </button>;
+      })}
+      {!visibleChoices.length ? <div className="composer-menu-empty" role="status">
+        {context.catalog.isPending ? "Loading…" : `No ${labels[type].toLowerCase()}s found`}
+      </div> : null}
+    </div>
+    {current || hasMore ? <div className="composer-project-actions">
+      {type === "model" && current?.target.kind === "model" && current.target.location === "cloud"
+        ? <button type="button" role="menuitem" className="composer-project-option action" disabled={selecting}
+          onClick={() => void select(current.target, true)}>
+          <Plus size={14} /><span><strong>New benchmark from saved Model</strong></span>
+        </button> : null}
+      {current ? <button type="button" role="menuitem" className="composer-project-option action"
+        disabled={selecting} onClick={() => void select(null)}>
+        <X size={14} /><span><strong>Clear {labels[type].toLowerCase()} context</strong></span>
+      </button> : null}
+      {hasMore ? <button type="button" role="menuitem" className="composer-project-option action"
+        disabled={context.catalog.isFetchingNextPage} onClick={() => void context.catalog.fetchNextPage()}>
+        <Plus size={14} /><span><strong>More Benchmarks</strong></span>
+      </button> : null}
+    </div> : null}
     {issue ? <ErrorToast error={issue}>
       {context.catalog.error || context.catalog.data?.warning ? <button type="button" onClick={() => void context.catalog.refetch()}>Retry</button> : null}
     </ErrorToast> : null}
-  </div>;
+  </>;
 }

@@ -6,7 +6,7 @@ import { CHAT_CONTEXT_REVIEW_REQUESTED, useChatContextSelection } from "./useCha
 
 export function useTrainingSidebarContext({ connection, sessionId, accountScope, active, onOpen, selectionRequest, showToast }: {
   connection: ClientConnection | null; sessionId: string | null; accountScope: string; active: boolean; onOpen: () => void;
-  selectionRequest?: { id: string; target: ChatContextTarget } | null;
+  selectionRequest?: { id: string; target: ChatContextTarget | null } | null;
   showToast: ShowAppToast;
 }) {
   const context = useChatContextSelection(active ? connection : null, sessionId, accountScope);
@@ -14,9 +14,10 @@ export function useTrainingSidebarContext({ connection, sessionId, accountScope,
   useEffect(() => {
     if (!active || sessionId || !connection || !selectionRequest || context.selecting || handledRequest.current === selectionRequest.id) return;
     handledRequest.current = selectionRequest.id;
+    if (!selectionRequest.target && !context.selection) return;
     void context.select(selectionRequest.target).catch(error =>
       showToast(error instanceof Error ? error.message : String(error), "error"));
-  }, [active, sessionId, connection, selectionRequest, context.selecting, context.select, showToast]);
+  }, [active, sessionId, connection, selectionRequest, context.selecting, context.select, context.selection, showToast]);
   useEffect(() => {
     const reviewRequested = (event: Event) => {
       const detail = (event as CustomEvent<{ sessionId: string | null; scope: string }>).detail;

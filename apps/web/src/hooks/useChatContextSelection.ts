@@ -40,6 +40,7 @@ type ContextSelectionOptions = { newExperiment?: boolean; configureDraft?: boole
 type ChatContextSelectionState = {
   associateTraining: (jobId: string, apiOrigin: string, draftId: string) => Promise<void>;
   selection: ChatContextSelection | null;
+  selectionPending: boolean;
   selecting: boolean;
   configureDraftId: string | null;
   closeDraftEditor: () => void;
@@ -247,6 +248,10 @@ export function useChatContextSelection(connection: ClientConnection | null, ses
     } finally { pending.delete(key); for (const listener of listeners) listener(); }
   }, [connection, selection, workspace?.teamId, key, queries, scope, sessionId]);
   const closeDraftEditor = useCallback(() => { configureDrafts.delete(key); for (const listener of listeners) listener(); }, [key]);
-  const refreshLocalCatalog = () => connection ? Promise.all([queries.fetchQuery(sourceQuery("local")), queries.fetchQuery(sourceQuery("models"))]) : Promise.resolve();
-  return { associateTraining, selection, selecting, configureDraftId, closeDraftEditor, catalog, refreshLocalCatalog, runs, select, saveDraft, selectionError: retained.error, moveToSession, scope, workspace };
+  const refreshLocalCatalog = () => connection ? Promise.all([
+    queries.fetchQuery(sourceQuery("local")),
+    ...(hostedAvailable ? [queries.fetchQuery(sourceQuery("models"))] : []),
+  ]) : Promise.resolve();
+  const selectionPending = Boolean(connection && sessionId && retained.isPending);
+  return { associateTraining, selection, selectionPending, selecting, configureDraftId, closeDraftEditor, catalog, refreshLocalCatalog, runs, select, saveDraft, selectionError: retained.error, moveToSession, scope, workspace };
 }

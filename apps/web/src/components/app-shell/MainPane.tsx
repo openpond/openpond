@@ -12,6 +12,7 @@ import { sessionApi } from "../../api/session-api";
 import type { ChatResourceFocus } from "../../hooks/useChatResourceFocus";
 import type { HtmlVisualResourceSelection } from "@openpond/contracts/html-visuals";
 import { SendTurnRequestSchema, SessionResourceDraftSchema } from "@openpond/contracts/requests";
+import { ownsHostedBenchmarkVersion } from "@openpond/contracts/resource-setup";
 import { useHtmlVisualTabs } from "../../hooks/useHtmlVisualTabs";
 import { htmlContentPreviewUrl, isHtmlFilePath } from "../../lib/html-preview";
 import {
@@ -174,6 +175,7 @@ export function MainPane({
   labCloseDetailRequestId,
   labCloseDetailKind,
   onOpenChatTrainingSetup,
+  onOpenModelStarter,
   mentionApps,
   connectedAppMentions,
   profileSkills,
@@ -368,7 +370,8 @@ export function MainPane({
     [bootstrap?.sessions, selectedSessionId]
   );
   const selectedNativeSession = trainingSessions.find(session => session.id === selectedSessionId) ?? selectedProfileSession;
-  const modelSourceChatId = SessionResourceDraftSchema.safeParse(selectedNativeSession?.metadata?.resourceDraft).data?.sourceSessionId;
+  const selectedResourceDraft = SessionResourceDraftSchema.safeParse(selectedNativeSession?.metadata?.resourceDraft).data;
+  const modelSourceChatId = selectedResourceDraft?.sourceSessionId;
   const selectedProfileRef =
     selectedProfileSession?.currentProfile ??
     bootstrap?.profileLibrary?.lastUsed ??
@@ -383,6 +386,11 @@ export function MainPane({
   const experimentWorkspaceScope = useMemo(() => ({ accountKey: accountTeamScopeKey, teamId: experimentTeamId,
     actorId: experimentActorId, apiOrigin: experimentApiOrigin, webBaseUrl: experimentWebBaseUrl }),
   [accountTeamScopeKey, experimentTeamId, experimentActorId, experimentApiOrigin, experimentWebBaseUrl]);
+  const draftKind = selectedResourceDraft?.kind;
+  const draftBenchmarkVersion = selectedResourceDraft?.benchmarkVersion;
+  const draftResourceKind = (draftKind === "model" || draftKind === "benchmark") &&
+    (draftBenchmarkVersion?.location !== "cloud" || ownsHostedBenchmarkVersion(draftBenchmarkVersion, experimentWorkspaceScope))
+    ? draftKind : undefined;
   const trainingLabel = useTrainingSidebarContext({ connection, sessionId: selectedSessionId, accountScope: accountTeamScopeKey,
     active: view === "chat", onOpen: onShowExperimentsPanel, selectionRequest: modelContextRequest, showToast });
   const selectedProfileState =
@@ -855,8 +863,8 @@ export function MainPane({
     turnRunning &&
     !pendingApproval &&
     shouldShowThinkingIndicator(chatMessages);
-  const showChatThread =
-    forceChatThread || chatMessages.length > 0 || showThinkingIndicator;
+  const showChatThread = Boolean((forceChatThread && !selectedResourceDraft) ||
+    chatMessages.length || pendingUserMessage || showThinkingIndicator);
   const composerSubmissionScopeKey =
     selectedSessionId ??
     `draft:${view}:${activeWorkspaceKind ?? "none"}:${
@@ -1793,6 +1801,8 @@ export function MainPane({
                 running={turnRunning}
                 taskSessionId={liveSessionId}
                 conversationId={selectedSessionId}
+                draftResourceKind={draftResourceKind}
+                draftResourceName={selectedNativeSession?.title}
                 goalSessionId={selectedSessionId}
                 taskEvents={runtimeEvents}
                 submissionScopeKey={composerSubmissionScopeKey}
@@ -1857,6 +1867,8 @@ export function MainPane({
               submissionScopeKey={composerSubmissionScopeKey}
               getCurrentSubmissionScopeKey={getCurrentComposerSubmissionScopeKey}
               disabled={turnRunning}
+              resourceKind={selectedResourceDraft?.kind}
+              onOpenModel={onOpenModelStarter}
               onFocus={() => setStarterFocusVersion(current => current + 1)}
             />
             <div className="composer-stack start">
@@ -1892,6 +1904,8 @@ export function MainPane({
                 running={turnRunning}
                 taskSessionId={liveSessionId}
                 conversationId={selectedSessionId}
+                draftResourceKind={draftResourceKind}
+                draftResourceName={selectedNativeSession?.title}
                 goalSessionId={selectedSessionId}
                 taskEvents={runtimeEvents}
                 submissionScopeKey={composerSubmissionScopeKey}

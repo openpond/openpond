@@ -46,8 +46,8 @@
   pointer-events: auto;
 }
 
-.sidebar-task-project-group-header:hover,
-.sidebar-task-project-group-header:focus-visible {
+.sidebar-task-project-group-header-shell:is(:hover, :focus-within, :has(:popover-open)) > .sidebar-task-project-group-header,
+.sidebar-task-project-group-header.is-selected {
   background: var(--state-hover);
   color: var(--text-secondary);
   outline: 0;
@@ -68,7 +68,8 @@
 
 .sidebar-task-project-group-header-shell:hover .sidebar-task-project-group-actions,
 .sidebar-task-project-group-header-shell:focus-within .sidebar-task-project-group-actions,
-.sidebar-task-project-group-header-shell.menu-open .sidebar-task-project-group-actions {
+.sidebar-task-project-group-header-shell.menu-open .sidebar-task-project-group-actions,
+.sidebar-task-project-group-header-shell:has(:popover-open) .sidebar-task-project-group-actions {
   opacity: 1;
   pointer-events: auto;
 }
@@ -100,7 +101,19 @@
 }
 
 .sidebar-task-project-group-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
   color: var(--text-muted);
+}
+
+.sidebar-task-project-group-icon > img,
+.sidebar-task-project-group-icon > svg {
+  width: 14px;
+  height: 14px;
+  object-fit: contain;
 }
 
 .sidebar-task-project-group-name {

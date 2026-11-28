@@ -75,7 +75,7 @@ export type MainPaneProps = {
   view: AppView;
   resourceWorkspaceId: string | null;
   resourceDraftPreviewStatus: "saving" | "failed" | null;
-  modelContextRequest: { id: string; target: import("@openpond/contracts").ChatContextTarget } | null;
+  modelContextRequest: { id: string; target: import("@openpond/contracts").ChatContextTarget | null } | null;
   teamChat: TeamChatViewProps;
   community: CommunityViewProps;
   bootstrap: BootstrapPayload | null;
@@ -91,6 +91,7 @@ export type MainPaneProps = {
   labCloseDetailRequestId: number;
   labCloseDetailKind: LabDetailLocation["kind"] | null;
   onOpenChatTrainingSetup: (objective: string | null, sourceSessionId: string | null) => Promise<boolean>;
+  onOpenModelStarter: (method: NonNullable<import("../../lib/resource-setup-prompt").ResourceSetupMethod>) => void;
   mentionApps: OpenPondApp[];
   connectedAppMentions: ConnectedAppMentionOption[];
   profileSkills: OpenPondProfileSkill[];

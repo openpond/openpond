@@ -20,6 +20,11 @@ export async function handleSessionRoutes({ deps, request, requestUrl, response 
     sendJson(response, 201, await deps.createSessionResourceDraft(await readJson(request)));
     return true;
   }
+  const resourceDraftMatch = /^\/v1\/sessions\/([^/]+)\/resource-draft$/.exec(requestUrl.pathname);
+  if (request.method === "PATCH" && resourceDraftMatch && deps.renameModelResourceDraft) {
+    sendJson(response, 200, await deps.renameModelResourceDraft(decodeURIComponent(resourceDraftMatch[1]!), await readJson(request)));
+    return true;
+  }
   if (request.method === "POST" && requestUrl.pathname === "/v1/sessions") {
     markTransitionalAgentAdapter();
     const result = await agentRuntime.threadStart({ session: await readJson(request) }) as { thread: unknown };

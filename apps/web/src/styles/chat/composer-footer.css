@@ -10,28 +10,9 @@
   border-radius: 0;
   background: transparent;
   padding: 0 10px;
-  opacity: 0.56;
-  transform: translateY(-2px);
-  transition:
-    opacity 150ms ease,
-    transform 150ms ease;
-}
-
-.composer:hover .composer-footer,
-.composer:focus-within .composer-footer {
-  opacity: 1;
-  transform: translateY(0);
-}
-
-@media (hover: none) {
-  .composer-footer {
-    opacity: 1;
-    transform: none;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .composer-footer,
   .composer-project-trigger,
   .workspace-action-trigger,
   .workspace-upload-trigger {
@@ -543,18 +524,28 @@
 }
 
 .composer-context-types {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+  padding: 2px;
   border-bottom: 1px solid var(--border-subtle);
 }
 
-.composer-context-resources {
-  display: grid;
-  gap: 8px;
-  padding: 8px;
+.composer-context-types button {
+  min-height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  padding: 0 6px;
+  font-size: 12px;
+  white-space: nowrap;
 }
 
-.composer-context-types .dropdown-select,
-.composer-context-resources .dropdown-select {
-  width: 100%;
+.composer-context-types button:hover,
+.composer-context-types button[aria-checked="true"] {
+  background: var(--state-hover);
+  color: var(--text-primary);
 }
 
 .composer-menu-search input {

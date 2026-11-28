@@ -114,6 +114,9 @@ export function ResourceSetupEditor({ draft, configureTarget, editorRef, instruc
   onChange(current: ResourceSetupDraft, next: ResourceSetupDraft): void;
 }) {
   const desktopNew = useContext(DesktopNewContext);
+  const saveName = (field: ResourceSetupField, value: string) => {
+    if (field === "name" && draft.kind === "model" && sessionId) desktopNew?.renameModelDraft?.(sessionId, value);
+  };
   const managedAvailable = desktopNew?.managedAvailable ?? false;
   const workspace = useContext(ChatExperimentWorkspaceContext);
   const visibleDraft = scopeManagedSetup(draft, workspace, context.selection, sessionId);
@@ -330,6 +333,7 @@ export function ResourceSetupEditor({ draft, configureTarget, editorRef, instruc
       aria-label={labels[key]} placeholder={part.placeholder} disabled={busy} value={draft.values[key] ?? ""}
       maxLength={key === "name" && (draft.kind === "benchmark" || draft.kind === "model") ? 191 : 2000}
       onChange={event => change(key, event.target.value)}
+      onBlur={event => saveName(key, event.currentTarget.value)}
       onKeyDown={event => {
         if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
         event.preventDefault();
@@ -541,6 +545,7 @@ export function ResourceSetupEditor({ draft, configureTarget, editorRef, instruc
               disabled={busy}
               value={visibleDraft.values[key] ?? ""}
               onChange={event => change(key, event.target.value)}
+              onBlur={event => saveName(key, event.currentTarget.value)}
               onKeyDown={event => { if (event.key === "Enter") event.preventDefault(); }}
             />
           </label>;
@@ -610,7 +615,6 @@ export function ResourceSetupEditor({ draft, configureTarget, editorRef, instruc
   </div> : null;
   const title = `Configure ${draft.kind[0]!.toUpperCase()}${draft.kind.slice(1)}`;
   return <div className="resource-setup-editor">
-    {benchmarkPresets}
     {benchmarkUnavailable ? <p>{benchmarkAccountMessage}</p> : <ResourcePromptInput
       editorRef={editorRef} parts={editableResourceParts(visibleDraft, instructions)} template={parts}
       disabled={busy} renderField={inlineField} fieldLabel={part => resourceSetupLabel(part, visibleDraft)} onEdit={onEditBody} onSubmit={onSubmit} onPasteFiles={onPasteFiles} />}

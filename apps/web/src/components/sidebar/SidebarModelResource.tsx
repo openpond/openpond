@@ -3,14 +3,15 @@ import { useQuery } from "@tanstack/react-query";
 import type { TrainingNavigationResponse } from "@openpond/contracts";
 import type { ClientConnection } from "../../api";
 import { createHostedModelLearningApi } from "../../api/model-learning-api";
-import { Boxes, MoreHorizontal, RadioTower, RefreshCw } from "../icons";
+import { Boxes, ChevronDown, ChevronRight, MoreHorizontal, RadioTower, RefreshCw } from "../icons";
 import { BaseModelIcon } from "../labs/BaseModelIcon";
 import { HostedModelServingSetup } from "../labs/HostedModelServingSetup";
 import { ModelServingDialog } from "../labs/ModelServingDialog";
 import { useHostedModelManaging } from "../labs/HostedModelServingStatus";
 import { LabStatusBadge } from "../labs/LabStatusBadge";
 import { createWorkspaceApi } from "../labs/workspace/workspace-api";
-import { SidebarResourceRow } from "./SidebarResourceRow";
+import { SidebarTaskProjectGroup } from "./SidebarTaskProjectGroup";
+import "./sidebar-model-resource.css";
 
 type SidebarModelControlsProps = {
   model: TrainingNavigationResponse["projects"][number];
@@ -32,14 +33,21 @@ export function SidebarModelResource({ model, activity, onOpen, onOpenRuns, onAc
   children: ReactNode;
 }) {
   const { name, baseModelId } = model;
+  const [expanded, setExpanded] = useState(false);
+  const toggle = () => { setExpanded(!expanded); onToggle(!expanded); };
+  const Chevron = expanded ? ChevronDown : ChevronRight;
   const menuId = useId();
   const menu = useRef<HTMLDivElement>(null);
   const { workspace, serveLabel, openServe, dialog } = useSidebarModelServing({ model, ...controls });
   const gpu = activity?.activeRuns === 1 && activity.gpuType && activity.gpuCount
     ? `${activity.gpuCount} × ${activity.gpuType.replaceAll("_", " ")}` : null;
-  return <><SidebarResourceRow name={name} selected={selected} onActivate={onActivate} onToggle={onToggle}
+  return <><SidebarTaskProjectGroup label={name} groupKey={`model-${model.id}`} kind="project" selected={selected} showInlineCaret={false}
+    expanded={expanded} onToggle={children ? toggle : undefined} onOpen={children ? undefined : onActivate}
     icon={<BaseModelIcon modelId={baseModelId} fallback={<Boxes size={15} />} />}
-    leadingActions={<SidebarModelLearning model={model} workspace={workspace} onOpenLearning={controls.onOpenLearning} />} actions={<>
+    actions={<>
+      <SidebarModelLearning model={model} workspace={workspace} onOpenLearning={controls.onOpenLearning} />
+      {children ? <button type="button" className="sidebar-row-action" aria-label={`${expanded ? "Collapse" : "Expand"} ${name} chats`}
+        aria-expanded={expanded} onClick={toggle}><Chevron size={13} aria-hidden="true" /></button> : null}
       <SidebarModelServeButton label={serveLabel} name={name} onClick={openServe} />
       <button type="button" className="sidebar-row-action" aria-label={`Actions for ${name}`} title="More actions" popoverTarget={menuId}>
         <MoreHorizontal size={15} aria-hidden="true" />
@@ -55,7 +63,7 @@ export function SidebarModelResource({ model, activity, onOpen, onOpenRuns, onAc
       onClick={() => onOpenRuns(activity.activeRuns === 1 ? activity.runKey : null)}>
       <LabStatusBadge label={activity.activeRuns > 1 ? `${activity.activeRuns} active runs` : activity.label} value={activity.status} />
       {gpu ? <span>{gpu}</span> : null}
-    </button> : null}>{children}</SidebarResourceRow>{dialog}</>;
+    </button> : null}>{children}</SidebarTaskProjectGroup>{dialog}</>;
 }
 
 function useSidebarModelServing({ model, connection, actorId, apiBaseUrl, activeTeamId, onOpenVersions }: SidebarModelControlsProps) {

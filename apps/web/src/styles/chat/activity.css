@@ -777,6 +777,13 @@ button.activity-artifact-name:focus-visible {
   padding-block: 80px;
 }
 
+@media (max-height: 720px) {
+  .start-panel {
+    gap: 16px;
+    padding-block: 24px;
+  }
+}
+
 .start-welcome {
   display: grid;
   justify-items: center;
