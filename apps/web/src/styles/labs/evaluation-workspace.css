@@ -147,6 +147,9 @@
 .evaluation-case-conversation{margin-block:12px}
 .evaluation-case-conversation li+li{margin-top:12px}
 .evaluation-case-conversation pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.evaluation-task-table th,.evaluation-task-table .evaluation-model-badge{white-space:normal}
+.evaluation-task-name,.evaluation-task-output{display:block;max-width:clamp(6rem,14vw,12rem);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.evaluation-task-grade-coverage{display:block;margin-top:4px;color:var(--text-secondary);font-weight:400}
 
 .evaluation-identity{display:flex;align-items:flex-start;gap:10px;min-width:0}
 .evaluation-identity-text{display:grid;gap:3px;min-width:0;flex:1}

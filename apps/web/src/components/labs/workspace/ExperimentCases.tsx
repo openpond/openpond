@@ -5,9 +5,10 @@ import {HumanResultControls} from "../../human-review/HumanResultControls";
 import {HumanReviewInspector} from "../../human-review/HumanReviewInspector";
 import {humanApi,type HumanInboxContext} from "../../human-review/api";
 import type {HumanReviewView} from "@openpond/evals/human-review";
-import { EvaluationTableState } from "./EvaluationTableState";
+import { experimentCaseKey } from "@openpond/evals/experiments";
 import { BenchmarkCaseConversation } from "./BenchmarkCaseConversation";
-import { ExperimentGraderLabel, experimentGraderName } from "./ExperimentGraderLabel";
+import { BenchmarkTaskTable } from "./BenchmarkTaskTable";
+import { experimentGraderName } from "./ExperimentGraderLabel";
 import type { ExperimentGraderPin } from "openpond-sdk/experiments";
 import { useDraftNavigation } from "../useDraftNavigation";
 import { CaseUsage } from "./CaseUsage";
@@ -80,7 +81,7 @@ export function ExperimentCases({
   }
   const cases = evidence.result.cases;
   const [eventCursor, setEventCursor] = useState<string | undefined>();
-  const item = cases.find((row) => JSON.stringify(row.identity) === selected);
+  const item = selected === null ? undefined : cases.find((row) => experimentCaseKey(row.identity) === selected);
   const population = execution?.request.population.find(
     (member) =>
       member.taskId === item?.identity.caseId &&
@@ -217,74 +218,8 @@ export function ExperimentCases({
             onClick={() => score(false)}>Reapply original graders</button>
         </WorkspacePanel>
       ) : null}
-      <table className="training-data-table evaluation-workspace-table">
-        <thead>
-          <tr>
-            <th>Task</th>
-            <th>Status</th>
-            {evidence.manifest.evaluators.map((grader) => (
-              <th key={grader.feedbackKey}>
-                {graders.find((pin) => pin.feedbackKey === grader.feedbackKey) ? (
-                  <ExperimentGraderLabel
-                    grader={graders.find((pin) => pin.feedbackKey === grader.feedbackKey)!}
-                    onOpen={onOpenGrader}
-                  />
-                ) : (
-                  "Grader name unavailable"
-                )}
-              </th>
-            ))}
-            <th>Tokens</th>
-            <th>Spend</th>
-          </tr>
-        </thead>
-        <tbody>
-          {cases.map((row) => {
-            const key = JSON.stringify(row.identity);
-            return (
-              <tr
-                key={key}
-                tabIndex={0}
-                onClick={() => inspectCase(key)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") inspectCase(key);
-                }}
-              >
-                <td>
-                  {row.identity.caseId}, Seed {row.identity.seed}
-                </td>
-                <td>
-                  <EvaluationStatus status={row.status} />
-                </td>
-                {evidence.manifest.evaluators.map((grader) => {
-                  const feedback = row.feedback.find(
-                    (value) => value.feedbackKey === grader.feedbackKey,
-                  );
-                  return (
-                    <td key={grader.feedbackKey}>
-                      {feedback?.status === "scored"
-                        ? String(feedback.value)
-                        : (feedback?.status ?? "Not scored")}
-                    </td>
-                  );
-                })}
-                <td>{row.usage.totalTokens ?? "Unknown"}</td>
-                <td>
-                  {row.usage.costUsd === null
-                    ? "Unknown"
-                    : `$${Number(row.usage.costUsd).toFixed(6)}`}
-                </td>
-              </tr>
-            );
-          })}
-          <EvaluationTableState
-            columns={4 + evidence.manifest.evaluators.length}
-            empty={!cases.length}
-          >
-            Open a completed Experiment to inspect its retained cases.
-          </EvaluationTableState>
-        </tbody>
-      </table>
+      <BenchmarkTaskTable key={evidence.manifest.id} evidence={evidence} graders={graders}
+        onOpenGrader={onOpenGrader} onInspect={inspectCase} />
       <div className="evaluation-workspace-scope">
         <span>{cases.length} retained tasks{totalTokens === null ? "" : `, ${totalTokens.toLocaleString()} tokens`}{cost === null ? "" : `, $${cost.toFixed(6)} recorded spend`}</span>
         <button type="button" className="training-button secondary" disabled={busy || !execution}
