@@ -370,7 +370,7 @@ export function ResourceSetupEditor({ draft, configureTarget, editorRef, instruc
       const defaultModel = resourceSetupLabel(part, { ...visibleDraft, localTrainingBase: undefined,
         managedTrainingInputs: undefined, values: { ...visibleDraft.values, baseModel: undefined } });
       const retained = visibleDraft.managedTrainingInputs;
-      const selected = draft.values.destination === "OpenPond Managed" && retained?.base
+      const selected = draft.values.destination === "OpenPond Managed" && retained?.base && !resourceSetupSavedTrainingStart(visibleDraft)
         ? managedBases.find(candidate => canonicalJson(candidate.preference) === canonicalJson(retained.base?.preference))
         : undefined;
       value = localBase?.preference.modelAssetId ?? (selected ? `managed:${selected.id}` : managedBases.length && label === defaultModel ? "" : label);
