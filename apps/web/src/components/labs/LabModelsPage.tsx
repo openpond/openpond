@@ -148,6 +148,8 @@ export function LabModelsPage({
   const loadingHosted =
     training.busyAction === "list-hosted-model-projects";
   const [hostedErrorScope, setHostedErrorScope] = useState<string | null>(null);
+  const waitingForHosted = hostedScope !== null && !hostedCatalog &&
+    (loadingHosted || hostedErrorScope !== hostedScope);
 
   useEffect(() => {
     if (!hostedScope) return;
@@ -266,7 +268,7 @@ export function LabModelsPage({
         busyAction={training.busyAction}
         emptyMessage={emptyMessage}
         rows={visible}
-        loading={loading || (loadingHosted && !hostedCatalog && !items.length)}
+        loading={loading || waitingForHosted}
         runs={runs}
         state={state}
         servingApi={servingApi}

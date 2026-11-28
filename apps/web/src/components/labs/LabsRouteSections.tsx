@@ -272,8 +272,10 @@ export function ModelsTable({
         </thead>
         <tbody>
           {!rows.length ? <tr>
-            <td colSpan={8} className="labs-table-empty">
-              {loading ? <span role="status">Loading Models…</span> : emptyMessage}
+            <td colSpan={8}>
+              <div className="labs-table-empty">
+                {loading ? <span role="status">Loading Models…</span> : emptyMessage}
+              </div>
             </td>
           </tr> : null}
           {rows.map((row) => {
