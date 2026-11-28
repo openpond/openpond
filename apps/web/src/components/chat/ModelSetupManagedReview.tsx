@@ -29,7 +29,7 @@ type ManagedInputs = NonNullable<ResourceSetupDraft["managedTrainingInputs"]>;
 type ReviewContext = Pick<ReturnType<typeof useChatContextSelection>, "select" | "selection">;
 type Candidate = TrainingExperimentInputsPage["models"][number];
 
-function exactManagedBase(candidate: Candidate) {
+export function exactManagedBase(candidate: Candidate) {
   const { source, revision, tokenizerRevision, chatTemplateHash } = candidate.preference;
   return (
     candidate.available &&

@@ -254,6 +254,8 @@ export function resourceSetupLabel({ field, placeholder }: Exclude<ResourceSetup
     if (savedStart) return savedStart.label;
     if (resourceSetupManagedTrainingMethod(draft) === "decision_model" && draft.values.destination === "OpenPond Managed")
       return decisionSourcePreference().modelId;
+    if (draft.values.destination === "OpenPond Managed" && draft.managedTrainingInputs?.base)
+      return draft.managedTrainingInputs.base.label;
   }
   const localBase = localTrainingBase(draft);
   if (field === "baseModel" && localBase) return localBase.label;

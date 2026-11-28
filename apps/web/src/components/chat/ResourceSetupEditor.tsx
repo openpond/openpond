@@ -1,6 +1,7 @@
 import { lazy, Suspense, useContext, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
+import { canonicalJson } from "openpond-sdk/training";
 import type { useChatContextSelection } from "../../hooks/useChatContextSelection";
 import type { ChatResourceSummary } from "@openpond/contracts";
 import { LocalTrainingModelBaseSchema, LocalTrainingComputeSchema, ownsHostedBenchmarkVersion, type LocalTrainingCompute } from "@openpond/contracts/resource-setup";
@@ -39,12 +40,13 @@ import { ResourcePromptInput } from "./ResourcePromptInput";
 import { DatasetSetupReview } from "./DatasetSetupReview";
 import { GraderSetupReview } from "./GraderSetupReview";
 import { ModelSetupTrainingFields } from "./ModelSetupTrainingFields";
-import { ModelSetupManagedReview } from "./ModelSetupManagedReview";
+import { exactManagedBase, ModelSetupManagedReview } from "./ModelSetupManagedReview";
 import { ModelSetupLocalBase } from "./ModelSetupLocalBase";
 import { ModelSetupLocalSftReview } from "./ModelSetupLocalSftReview";
 import { SavedTrainingVersionPicker, type BenchmarkVersionChoiceValue } from "../labs/workspace/BenchmarkVersionChoice";
 import { LocalLearningCatalogSchema } from "../labs/workspace/local-learning-catalog";
 import { createWorkspaceApi } from "../labs/workspace/workspace-api";
+import { useTrainingExperimentInputPages } from "../labs/workspace/useTrainingExperimentInputs";
 import { ManagedBenchmarkProtocolFields } from "./ManagedBenchmarkProtocolFields";
 import { ManagedBenchmarkDatasetFields } from "./ManagedBenchmarkDatasetFields";
 import { LocalAdapterBenchmarkReview } from "./LocalAdapterBenchmarkReview";
@@ -202,6 +204,13 @@ export function ResourceSetupEditor({ draft, configureTarget, editorRef, instruc
   });
   const localCheckpointMenu = draft.kind === "model" && (!draft.values.method || draft.values.method === "SFT") &&
     draft.values.destination !== "OpenPond Managed";
+  const managedBaseWorkspace = managedAvailable && draft.kind === "model" && !isWeightSpaceSetup(draft) &&
+    draft.values.destination !== "This device" && resourceSetupManagedTrainingMethod(draft) !== "decision_model" &&
+    connection && workspace?.actorId && workspace.teamId && workspace.apiOrigin
+    ? createWorkspaceApi(connection, { ...workspace, teamId: workspace.teamId, actorId: workspace.actorId, projectId: null }) : null;
+  const managedBaseCatalog = useTrainingExperimentInputPages(managedBaseWorkspace, picking("baseModel"));
+  const managedBases = managedBaseCatalog.data?.pages[0]?.models.filter(exactManagedBase) ?? [];
+  useErrorToast(managedBaseWorkspace && picking("baseModel") ? managedBaseCatalog.error : null);
   const localCheckpoints = useQuery({
     queryKey: ["local-training-models", connectionQueryScope(connection)],
     enabled: Boolean(connection && localCheckpointMenu && picking("baseModel")),
@@ -228,6 +237,7 @@ export function ResourceSetupEditor({ draft, configureTarget, editorRef, instruc
       return;
     }
     const leavingLocal = key === "destination" && draft.values.destination === "This device" && raw !== "This device";
+    const choosingLocalModel = key === "destination" && draft.kind === "model" && raw === "This device";
     const invalidatesLocalTraining = draft.kind === "model" && draft.values.destination === "This device" &&
       (key === "adapter" && raw !== "LoRA" ||
         key === "learning" && raw === "Configure continual learning");
@@ -257,6 +267,7 @@ export function ResourceSetupEditor({ draft, configureTarget, editorRef, instruc
           dataset: undefined, datasetRevision: undefined, split: undefined, grader: undefined,
         } : {}),
         ...(sourceChanged ? { dataset: undefined, datasetRevision: undefined, fields: undefined } : {}),
+        ...(choosingLocalModel && draft.managedTrainingInputs?.base ? { baseModel: undefined } : {}),
         ...(invalidatesLocalTraining ? { destination: undefined } : {}),
         [key]: raw === "" ? undefined : decimalFields.has(key) || integerFields.has(key) ? Number(raw) : raw,
       },
@@ -354,20 +365,42 @@ export function ResourceSetupEditor({ draft, configureTarget, editorRef, instruc
     const configure = "action:configure";
     const create = "action:new";
     if (key === "baseModel") {
+      if (isWeightSpaceSetup(draft) || resourceSetupManagedTrainingMethod(draft) === "decision_model") return fieldButton(part);
       const assets = localCheckpointMenu ? localCheckpoints.data ?? [] : [];
       const defaultModel = resourceSetupLabel(part, { ...visibleDraft, localTrainingBase: undefined,
         managedTrainingInputs: undefined, values: { ...visibleDraft.values, baseModel: undefined } });
-      value = localBase?.preference.modelAssetId ?? label;
+      const retained = visibleDraft.managedTrainingInputs;
+      const selected = draft.values.destination === "OpenPond Managed" && retained?.base
+        ? managedBases.find(candidate => canonicalJson(candidate.preference) === canonicalJson(retained.base?.preference))
+        : undefined;
+      value = localBase?.preference.modelAssetId ?? (selected ? `managed:${selected.id}` : managedBases.length && label === defaultModel ? "" : label);
       options = [
-        { value: defaultModel, label: defaultModel, disabled: !localCheckpointMenu && label !== defaultModel },
+        ...(!managedBases.length ? [{ value: defaultModel, label: defaultModel, disabled: !localCheckpointMenu && label !== defaultModel }] : []),
+        ...managedBases.map(candidate => ({ value: `managed:${candidate.id}`, label: candidate.name, description: "OpenPond Managed" })),
+        ...(managedBaseWorkspace && managedBaseCatalog.isPending && picking(key)
+          ? [{ value: "state:catalog", label: "Loading managed models…", disabled: true }] : []),
         ...assets.map(asset => ({ value: asset.preference.modelAssetId, label: asset.label, description: asset.preference.revision })),
         ...(!inForm ? [{ value: configure, label: "Configure model…", separatorBefore: true }] : []),
       ];
-      if (!options.some(option => option.value === value)) options.unshift({ value, label });
+      if (value && !options.some(option => option.value === value)) options.unshift({ value, label });
       select = async raw => {
         if (raw === value) return;
         if (raw === configure) { showField(key); return; }
         if (raw === defaultModel) { change("baseModel", raw); return; }
+        const managed = managedBases.find(candidate => `managed:${candidate.id}` === raw);
+        if (managed && managedBaseWorkspace?.actorId && workspace?.apiOrigin) {
+          onChange(draft, {
+            ...draft, revision: draft.revision + 1, localTrainingBase: undefined, localSftApproval: undefined,
+            managedTrainingInputs: {
+              ...retained, accountKey: managedBaseWorkspace.accountKey, teamId: managedBaseWorkspace.teamId,
+              actorId: managedBaseWorkspace.actorId, apiOrigin: workspace.apiOrigin,
+              savedStarts: { ...retained?.savedStarts, grpo: undefined },
+              base: { label: managed.name, preference: managed.preference },
+            },
+            values: { ...draft.values, baseModel: managed.name, destination: "OpenPond Managed" },
+          });
+          return;
+        }
         if (!connection) return;
         setAuthoringBusy(true);
         try {
