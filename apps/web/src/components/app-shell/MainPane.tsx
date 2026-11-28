@@ -376,7 +376,7 @@ export function MainPane({
     selectedProfileSession?.currentProfile ??
     bootstrap?.profileLibrary?.lastUsed ??
     null;
-  const accountTeamScopeKey = mainPaneAccountScopeKey(bootstrap);
+  const accountTeamScopeKey = mainPaneAccountScopeKey(bootstrap, resourceWorkspaceId);
   const experimentTeamId = resourceWorkspaceId;
   const experimentAccount = bootstrap?.account;
   const experimentActorId = experimentAccount?.state === "signed_in" ? experimentAccount.profile?.id ?? null : null;

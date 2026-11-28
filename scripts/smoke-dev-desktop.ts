@@ -176,6 +176,8 @@ async function main(): Promise<void> {
     renderEvidence.phase = "navigation";
     const navigation = await verifyDesktopNavigation(cdp);
     const renderCommits = await runComposerCommitProof(cdp, renderEvidence);
+    renderEvidence.phase = "resource drafts";
+    const resourceDrafts = await verifyResourceDrafts(cdp, connection);
 
     const chat = options.skipChat
       ? null
@@ -249,6 +251,7 @@ async function main(): Promise<void> {
       chat,
       navigation,
       renderCommits,
+      resourceDrafts,
       renderEvidence,
       timings: {
         totalSmokeMs: Date.now() - startedAt,
@@ -332,6 +335,54 @@ async function verifyDesktopNavigation(cdp: CdpClient): Promise<{
 
 const desktopNav = 'nav[aria-label="Desktop destinations"]';
 const desktopMore = `${desktopNav} [aria-label="More destinations"]`;
+
+async function verifyResourceDrafts(cdp: CdpClient, connection: { serverUrl: string; token: string }) {
+  const drafts: Array<{ kind: string; sessionId: string }> = [];
+  for (const [kind, label] of [["model", "Model"], ["benchmark", "Benchmark"]]) {
+    await pressDesktopDestination(cdp, ".sidebar-desktop-new .desktop-new-trigger");
+    await waitFor(
+      () => evaluateValue<boolean>(cdp, `(() => {
+        const option = [...document.querySelectorAll('.desktop-new-popover:popover-open button')]
+          .find(button => button.textContent?.trim() === ${JSON.stringify(label)});
+        if (!option) return false;
+        option.click();
+        return true;
+      })()`),
+      5_000,
+      `New did not expose ${label}.`
+    );
+    const previous = drafts.at(-1)?.sessionId ?? null;
+    const sessionId = await waitFor(
+      () => evaluateValue<string | null>(cdp, `(() => {
+        const pane = document.querySelector('main[data-thread-session]');
+        const id = pane?.getAttribute('data-thread-session');
+        return id?.startsWith('resource-draft-') && id !== ${JSON.stringify(previous)} &&
+          location.pathname === '/chat/' + id && pane.querySelector('[aria-label="Resource prompt"]')
+          ? id : null;
+      })()`),
+      DEFAULT_TIMEOUT_MS,
+      `New ${label} did not open an editable prompt in its own chat.`
+    );
+    drafts.push({ kind, sessionId });
+  }
+
+  const snapshot = await fetchJsonAuth<{ sessions: Array<{
+    id: string; cwd: string | null; metadata?: { resourceDraft?: { kind?: string } };
+  }> }>(`${connection.serverUrl}/v1/bootstrap?ensureProfile=0`, connection.token);
+  const folders = new Set<string>();
+  for (const { kind, sessionId } of drafts) {
+    const session = snapshot.sessions.find(({ id }) => id === sessionId);
+    if (session?.metadata?.resourceDraft?.kind !== kind || !session.cwd || folders.has(session.cwd))
+      throw new Error(`New ${kind} did not persist its own typed draft and working folder.`);
+    folders.add(session.cwd);
+    const url = new URL("/v1/events/page", connection.serverUrl);
+    url.searchParams.set("sessionId", sessionId);
+    const history = await fetchJsonAuth<{ events: Array<{ event?: { name: string }; name?: string }> }>(url.href, connection.token);
+    if (history.events.some((entry) => (entry.event ?? entry).name === "turn.started"))
+      throw new Error(`New ${kind} started a turn before Send.`);
+  }
+  return { model: true, benchmark: true, separateFolders: true, turnsStarted: 0 };
+}
 
 async function selectDesktopDestination(cdp: CdpClient, label: string, { inMore = false } = {}): Promise<void> {
   if (inMore) {
