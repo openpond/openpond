@@ -183,7 +183,7 @@ export function TrainedVersionExperimentControl({
       clearTimeout(timer);
     };
   }, [client, teamId, scope, value?.id, value?.state]);
-  async function perform(action: "prepare" | "run" | "cancel", another = false) {
+  async function perform(action: "save" | "prepare" | "run" | "cancel", another = false) {
     if (busy || !actorId || recoveryPending || recovery.isError && !value || another && (!finished || pending.current)) return;
     const callScope = scope;
     const fence = () => {
@@ -195,8 +195,7 @@ export function TrainedVersionExperimentControl({
     setBusy(true);
     setError(null);
     try {
-      let current = another ? null : value;
-      if (!current) {
+      if (action === "save") {
         const target =
           catalog?.scope === scope ? catalog.items.find((c) => c.artifact.id === selected) : null;
         if (!target || !configuration)
@@ -221,21 +220,23 @@ export function TrainedVersionExperimentControl({
           artifact: target.artifact,
           configuration,
         };
-        current = await client.save(request);
+        const current = await client.save(request);
         fence();
         if (current.ownerUserId !== actorId || canonicalJson(current.request) !== canonicalJson(request) ||
           version && current.trainingJobId !== version.jobId)
           throw new Error("The retained evaluation differs from the reviewed candidate or workspace.");
-        setRetained({ scope, value: current });
         if (benchmarkRevision) retainedRevision.current = { scope, revision: benchmarkRevision };
         await bind(current);
         fence();
         await operation.acknowledge();
         fence();
-      } else {
-        await bind(current);
-        fence();
+        setRetained({ scope, value: current });
+        return;
       }
+      const current = value;
+      if (!current) throw new Error("Save the evaluation before choosing a runtime action.");
+      await bind(current);
+      fence();
       let command = pending.current?.scope === scope ? pending.current : null;
       if (command && command.action !== action)
         throw new Error("Resolve the retained uncertain action before choosing another action.");
@@ -340,18 +341,26 @@ export function TrainedVersionExperimentControl({
             Retry retained {pending.current.action} action
           </button>
         ) : null}
-        {!value || ["configured", "preparing"].includes(value.state) ? (
+        {!value ? (
           <button
             type="button"
-            disabled={busy || recoveryPending || !value && (recovery.isError || !configuration || !selected) || Boolean(version && !benchmarkRevision)}
-            onClick={() => void perform("prepare")}
+            disabled={busy || recoveryPending || recovery.isError || !configuration || !selected || Boolean(version && !benchmarkRevision)}
+            onClick={() => void perform("save")}
           >
-            Prepare exact version for evaluation
+            Save evaluation setup
           </button>
         ) : null}
+        {value && ["configured", "preparing"].includes(value.state) && !pending.current ? (
+          <>
+            <p>Preparing the runtime can allocate GPU capacity and incur workspace charges.</p>
+            <button type="button" disabled={busy} onClick={() => void perform("prepare")}>
+              Prepare evaluation runtime
+            </button>
+          </>
+        ) : null}
         {version && finished && configuration && !pending.current && (
-          <button type="button" disabled={busy || !selected || !benchmarkRevision} onClick={() => void perform("prepare", true)}>
-            Prepare another run
+          <button type="button" disabled={busy || !selected || !benchmarkRevision} onClick={() => void perform("save", true)}>
+            Save setup for another run
           </button>
         )}
         {value && ["ready", "dispatching"].includes(value.state) ? (
