@@ -7,7 +7,6 @@ import { AdvancedRefinerEvaluationControl } from "./AdvancedRefinerEvaluationCon
 import { ReviewedExperimentScheduleControl } from "./ReviewedExperimentScheduleControl";
 import { ExperimentOverview } from "./ExperimentOverview";
 import { RecordedExperimentDetail } from "./RecordedExperimentDetail";
-import { RecordedExperimentCollection } from "./RecordedExperimentCollection";
 import { ExperimentTrainingPanel } from "./ExperimentTrainingPanel";
 import { EvaluationModel, EvaluationStatus, EvaluationTime } from "./EvaluationPresentation";
 import { ExperimentCompare } from "./ExperimentCompare";
@@ -167,7 +166,6 @@ export function HostedExperimentsPage({
               More Experiments
             </button>
           ) : null}
-          <RecordedExperimentCollection api={api} route={route} navigate={navigate}/>
         </>
       ) : detail.recorded.data ? (
         <RecordedExperimentDetail api={api} inventory={inventory} route={route} navigate={navigate}
@@ -177,17 +175,6 @@ export function HostedExperimentsPage({
           })} />
       ) : run ? (
         <>
-          <nav className="evaluation-workspace-tabs" aria-label="Benchmark tabs">
-            {["tasks", "graders", "versions", "diagnostics", "configuration", "compare"].map((value) => (
-              <button
-                key={value}
-                aria-selected={tab === value}
-                onClick={() => navigate({ ...route, detailTab: value })}
-              >
-                {value[0]!.toUpperCase() + value.slice(1)}
-              </button>
-            ))}
-          </nav>
           <div className="evaluation-run-summary">
             <EvaluationModel
               name={
@@ -216,8 +203,8 @@ export function HostedExperimentsPage({
               </button>
             ) : null}
           </div>
-          {detail.evidence.data ? <ExperimentTrainingPanel api={api} executionId={run.summary.id} passId={route.passId} navigate={navigate}/> : null}
-          {detail.passItems.length ? (
+          {tab === "configuration" && detail.evidence.data?.result.status === "completed" ? <ExperimentTrainingPanel api={api} executionId={run.summary.id} passId={route.passId} navigate={navigate}/> : null}
+          {tab === "graders" && detail.passItems.length ? (
             <div className="evaluation-pass-select">
               <span>Grading</span>
               <DropdownSelect
@@ -235,7 +222,7 @@ export function HostedExperimentsPage({
               />
             </div>
           ) : null}
-          {detail.selectedPass.data ? (
+          {tab === "graders" && detail.selectedPass.data ? (
             <ScoringPassStatus
               pass={detail.selectedPass.data}
               busy={busy}
@@ -246,7 +233,7 @@ export function HostedExperimentsPage({
               }
             />
           ) : null}
-          {detail.passes.hasNextPage ? (
+          {tab === "graders" && detail.passes.hasNextPage ? (
             <button
               className="training-button secondary evaluation-more"
               disabled={detail.passes.isFetchingNextPage}
@@ -313,8 +300,7 @@ export function HostedExperimentsPage({
               onOpenGrader={openGrader}
             />
           ) : null}
-          {detail.evidence.data ? (
-            <div hidden={tab !== "tasks"}>
+          {detail.evidence.data && tab === "tasks" ? (
               <ExperimentCases
                 key={`${run.summary.id}:${route.passId ?? "original"}`}
                 evidence={detail.evidence.data}
@@ -330,7 +316,6 @@ export function HostedExperimentsPage({
                 onScore={(action) => void mutate(action)}
                 onSelectPass={(passId) => navigate({ ...route, passId, detailTab: "cases" })}
               />
-            </div>
           ) : tab === "tasks" ? (
             <AdmittedExperimentTasks api={api} run={run}/>
           ) : null}
@@ -342,8 +327,10 @@ export function HostedExperimentsPage({
             : "This Experiment is unavailable in the selected workspace."}
         </p>
       )}
-      <AdvancedRefinerEvaluationControl api={api} evidence={detail.evidence.data?.result.status==="completed"?{id:detail.evidence.data.manifest.id,contentHash:detail.evidence.data.result.contentHash}:null}/>
-      <ReviewedExperimentScheduleControl api={api} configuration={run?RunExperimentSchema.parse({request:run.request,maximumCostUsd:run.configuration.maximumCostUsd,operationId:run.request.operationId,graders:run.configuration.graders.map(({id,version,contentHash,mappings})=>({id,version,contentHash,mappings:mappings??[]}))}):null} onOpenExperiment={id=>navigate({...route,page:"experiments",resourceId:id,passId:null,detailTab:"overview"})}/>
+      {tab === "configuration" && run ? <>
+        <AdvancedRefinerEvaluationControl api={api} evidence={detail.evidence.data?.result.status==="completed"?{id:detail.evidence.data.manifest.id,contentHash:detail.evidence.data.result.contentHash}:null}/>
+        <ReviewedExperimentScheduleControl api={api} configuration={RunExperimentSchema.parse({request:run.request,maximumCostUsd:run.configuration.maximumCostUsd,operationId:run.request.operationId,graders:run.configuration.graders.map(({id,version,contentHash,mappings})=>({id,version,contentHash,mappings:mappings??[]}))})} onOpenExperiment={id=>navigate({...route,page:"experiments",resourceId:id,passId:null,detailTab:"overview"})}/>
+      </> : null}
       <ExperimentImproveSidebar api={api} evidence={detail.evidence.data??null} onOpenWork={onOpenWork}/>
     </>
   );

@@ -1,4 +1,5 @@
 import { ErrorToast } from "../../common/ErrorToast";
+import { BenchmarkCaseConversation } from "./BenchmarkCaseConversation";
 import {LocalPublishedHumanResults} from "../../human-review/LocalPublishedHumanResults";
 import {z} from "zod";
 import {ClaudeProcessControls} from "../../human-review/ClaudeProcessControls";
@@ -114,6 +115,7 @@ export function LocalExperimentCases({
             <h2>{member.taskId}</h2>
           {humanContext && projectId?<HumanReviewLaunch context={humanContext} projectId={projectId} selections={[{executionId:result.execution.id,receiptId:member.receiptId}]} graders={humanGraders} onOpenReview={setHumanReview}/>:null}
           </header>
+          <BenchmarkCaseConversation messages={member.messages} />
           {processSession?<ClaudeProcessControls key={`${api.key}:${result.execution.id}:${member.receiptId}:${processSession}`} api={api} executionId={result.execution.id} receiptId={member.receiptId} sessionId={processSession} active={member.status==="running"&&Boolean(session?.success&&session.data.holdOpen)} onChanged={()=>{void inspection.refetch();void initialTrace.refetch();}}/>:null}
           {member.externalProcess?<EvaluationCard title="Sealed process receipt"><dl><dt>Session</dt><dd>{member.externalProcess.sessionId}</dd><dt>Interface</dt><dd>{member.externalProcess.runtime.version}</dd><dt>Retained events</dt><dd>{member.externalProcess.eventCount}</dd><dt>Trace hash</dt><dd>{member.externalProcess.traceHash}</dd><dt>Cleanup</dt><dd>Confirmed by the process owner</dd></dl></EvaluationCard>:null}
           <EvaluationCard title="Retained input">

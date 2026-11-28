@@ -122,17 +122,6 @@ export function LocalExperimentsPage({
         <LocalExperimentCollection key={api.key} api={api} route={route} navigate={navigate} />
       ) : execution ? (
         <>
-          <nav className="evaluation-workspace-tabs" aria-label="Benchmark tabs">
-            {["tasks", "graders", "versions", "diagnostics", "configuration", "compare"].map((value) => (
-              <button
-                key={value}
-                aria-selected={tab === value}
-                onClick={() => navigate({ ...route, detailTab: value })}
-              >
-                {value[0]!.toUpperCase() + value.slice(1)}
-              </button>
-            ))}
-          </nav>
           <div className="evaluation-run-summary">
             <EvaluationModel
               name={execution.model.modelId}
@@ -284,8 +273,8 @@ export function LocalExperimentsPage({
               ) : null}
             </>
           ) : null}
-          {tab !== "configuration" ? <LocalExperimentUsage execution={pass ?? execution} evidence={detail.evidence.data?.result.cases} /> : null}
-          {!installationRead ? <LocalExperimentGrading
+          {tab === "configuration" ? <LocalExperimentUsage execution={pass ?? execution} evidence={detail.evidence.data?.result.cases} /> : null}
+          {!installationRead && tab === "graders" ? <LocalExperimentGrading
             key={execution.id}
             api={api}
             definition={execution}
@@ -307,8 +296,7 @@ export function LocalExperimentsPage({
               onOpenGrader={openGrader}
             />
           ) : null}
-          {detail.result.data ? (
-            <div hidden={tab !== "tasks"}>
+          {detail.result.data && tab === "tasks" ? (
               <LocalExperimentCases
                 key={detail.resultId}
                 api={api}
@@ -320,7 +308,6 @@ export function LocalExperimentsPage({
                 graders={graders}
                 onOpenGrader={openGrader}
               />
-            </div>
           ) : tab === "tasks" ? (
             <CaseTableState
               headers={["Task", "Seed", "Status", "Overall score"]}
@@ -336,8 +323,10 @@ export function LocalExperimentsPage({
         </p>
       )}
       {!installationRead ? <>
-        <AdvancedRefinerEvaluationControl api={api} evidence={detail.evidence.data?.result.status==="completed"?{id:detail.evidence.data.manifest.id,contentHash:detail.evidence.data.result.contentHash}:null}/>
-        <ReviewedExperimentScheduleControl api={api} configuration={execution?.configuration??null} onOpenExperiment={id=>navigate({...route,page:"experiments",resourceId:id,passId:null,detailTab:"overview"})}/>
+        {tab === "configuration" ? <>
+          <AdvancedRefinerEvaluationControl api={api} evidence={detail.evidence.data?.result.status==="completed"?{id:detail.evidence.data.manifest.id,contentHash:detail.evidence.data.result.contentHash}:null}/>
+          <ReviewedExperimentScheduleControl api={api} configuration={execution?.configuration??null} onOpenExperiment={id=>navigate({...route,page:"experiments",resourceId:id,passId:null,detailTab:"overview"})}/>
+        </> : null}
         <ExperimentImproveSidebar api={api} evidence={detail.evidence.data??null} onOpenWork={onOpenWork}/>
       </> : null}
     </>

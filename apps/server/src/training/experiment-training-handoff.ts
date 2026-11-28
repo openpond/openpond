@@ -1,5 +1,5 @@
 import { TrainingHandoffContextSchema } from "openpond-sdk/post-training";
-import { canonicalSha256 } from "openpond-sdk/training";
+import { contentHash as hashArtifact } from "@openpond/harness/common";
 import { hostedApiAuthHeaders } from "../openpond/hosted-api-access.js";
 export function createHostedExperimentTrainingHandoff(input: {
   teamId: string;
@@ -48,12 +48,12 @@ export function createHostedExperimentTrainingHandoff(input: {
       if (value.origin) {
         const { contentHash, ...content } = value.origin;
         if (
-          contentHash !== (await canonicalSha256(content)) ||
+          contentHash !== hashArtifact(content) ||
           content.teamId !== input.teamId ||
           content.source.executionId !== executionId ||
           content.source.passId !== passId
         )
-          throw new Error("The handoff does not match the exact selected result.");
+          throw new Error("Training setup could not verify this Benchmark result. Reopen the run and try again.");
       }
       return value;
     },

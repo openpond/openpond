@@ -41,6 +41,7 @@ export function UnifiedExperimentCollection({
   datasetHash,
   datasetId,
   previewLimit,
+  showRunEvidence,
 }: {
   api: WorkspaceApi;
   route: ModelsRoute;
@@ -48,6 +49,7 @@ export function UnifiedExperimentCollection({
   datasetHash?: string;
   datasetId?: string;
   previewLimit?: number;
+  showRunEvidence?: boolean;
 }) {
   const benchmarksOnly = route.page === "experiments";
   const showManagedTraining = !benchmarksOnly && !datasetHash && !datasetId;
@@ -577,6 +579,7 @@ export function UnifiedExperimentCollection({
       </ErrorToast>
       <ExperimentCollectionTable
         rows={visible}
+        showRunEvidence={showRunEvidence}
         loading={
           !visible.length &&
           (local.isPending ||

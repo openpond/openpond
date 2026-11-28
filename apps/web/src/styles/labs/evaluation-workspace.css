@@ -143,6 +143,10 @@
 .evaluation-history-table small{display:block;margin-top:2px;color:var(--text-muted);font-size:11px;line-height:16px}
 .evaluation-history-table .evaluation-model{display:inline-block;max-width:100%;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;vertical-align:middle}
 .evaluation-history-table .evaluation-score-skeleton{margin-left:auto}
+.evaluation-inline-panel{max-width:960px;margin-inline:auto}
+.evaluation-case-conversation{margin-block:12px}
+.evaluation-case-conversation li+li{margin-top:12px}
+.evaluation-case-conversation pre{white-space:pre-wrap;overflow-wrap:anywhere}
 
 .evaluation-identity{display:flex;align-items:flex-start;gap:10px;min-width:0}
 .evaluation-identity-text{display:grid;gap:3px;min-width:0;flex:1}

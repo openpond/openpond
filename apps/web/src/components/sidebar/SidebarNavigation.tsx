@@ -13,7 +13,7 @@ import {
 
 type Destination = { label: string; target: ModelsRoute; active: boolean };
 const benchmarkViews = [
-  ["tasks", "Cases"], ["graders", "Graders"], ["versions", "Versions"],
+  ["tasks", "Tasks"], ["graders", "Graders"], ["versions", "Versions"],
   ["compare", "Compare"], ["configuration", "Configuration"], ["diagnostics", "Diagnostics"],
 ] as const;
 const recordedBenchmarkViews = [
@@ -32,8 +32,8 @@ function resourceDestinations(route: ModelsRoute) {
     const kind = { experiments: "Benchmarks", datasets: "Datasets", graders: "Graders" }[route.page];
     const destinations: Destination[] = [{
       label: `All ${kind.toLowerCase()}`,
-      target: modelsLocation(route.page, null, { area: route.area, projectId: route.projectId }),
-      active: !route.resourceId && !route.reviewSource,
+      target: modelsLocation(route.page, null, { area: route.area }),
+      active: !route.resourceId && !route.reviewSource && route.collection === "default",
     }];
     if (route.page === "datasets") {
       destinations.push({ label: "Local datasets", target: modelsLocation("tasksets"), active: false });

@@ -1,7 +1,7 @@
 import type { ConnectedRecordedExecution } from "openpond-sdk/connected-evidence";
 import { useState } from "react";
 import type { ExperimentGraderPin } from "openpond-sdk/experiments";
-import type { ModelsRoute } from "../models-route";
+import { modelsLocation, type ModelsRoute } from "../models-route";
 import type { Inventory, WorkspaceApi } from "./workspace-api";
 import type { useHostedExperimentDetail } from "./useHostedExperimentDetail";
 import { ExperimentCompare } from "./ExperimentCompare";
@@ -10,7 +10,6 @@ import { EvaluationTime } from "./EvaluationPresentation";
 import { RecordedCases } from "./connected-evidence/RecordedCases";
 import { RecordedGrading } from "./connected-evidence/ConnectedRecordedSetup";
 import { WorkspacePanel } from "./WorkspacePanel";
-import { ExperimentTrainingPanel } from "./ExperimentTrainingPanel";
 
 export function RecordedExperimentDetail({ api, inventory, route, navigate, execution, detail, busy, onCancel }: {
   api: WorkspaceApi; inventory: Inventory | null; route: ModelsRoute;
@@ -19,17 +18,11 @@ export function RecordedExperimentDetail({ api, inventory, route, navigate, exec
 }) {
   const tab = route.detailTab ?? "overview", pass = detail.selectedPass.data;
   const [grading, setGrading] = useState(false);
-  const openGrader = (release: NonNullable<ExperimentGraderPin["release"]>) => navigate({
-    ...route, page: "graders", resourceId: release.id, revision: release.revision,
-    contentHash: release.contentHash, datasetKind: undefined, detailTab: "overview", passId: null, after: null,
-  });
+  const openGrader = (release: NonNullable<ExperimentGraderPin["release"]>) => navigate(modelsLocation("graders", null, {
+    area: route.area, projectId: route.projectId, resourceId: release.id, revision: release.revision,
+    contentHash: release.contentHash, detailTab: "overview",
+  }));
   return <>
-    <nav className="evaluation-workspace-tabs" aria-label="Recorded Experiment tabs">
-      {["overview", "cases", "compare", "configuration"].map(value => <button key={value}
-        aria-selected={tab === value} onClick={() => navigate({ ...route, detailTab: value })}>
-        {value[0]!.toUpperCase() + value.slice(1)}
-      </button>)}
-    </nav>
     <div className="evaluation-workspace-scope"><strong>{execution.request.name}</strong>
       <span>{execution.manifest.population.length} frozen recorded cases</span>
       <EvaluationTime value={execution.manifest.createdAt} />
@@ -42,7 +35,6 @@ export function RecordedExperimentDetail({ api, inventory, route, navigate, exec
     {grading ? <WorkspacePanel action="recorded-grader" label="Apply grader" onRequestClose={() => setGrading(false)}><RecordedGrading api={api} execution={execution} onStarted={next => {setGrading(false);navigate({...route,executionKind:"recorded_evidence",passId:next.id,detailTab:"cases"});}}/></WorkspacePanel> : null}
     {detail.passes.hasNextPage ? <button disabled={detail.passes.isFetchingNextPage} onClick={() => void detail.passes.fetchNextPage()}>More scoring passes</button> : null}
     {pass ? <ScoringPassStatus pass={pass} busy={busy} onCancel={onCancel} /> : null}
-    {detail.evidence.data && pass ? <ExperimentTrainingPanel api={api} executionId={execution.id} passId={pass.id} navigate={navigate}/> : null}
     {tab === "overview" ? <section>
       <p>This Experiment grades retained input, output and trace at the frozen source boundaries.</p>
       <dl><dt>Dataset</dt><dd>{execution.manifest.dataset.id} / revision {execution.request.dataset.revision}</dd>

@@ -6,6 +6,7 @@ import {HumanReviewInspector} from "../../human-review/HumanReviewInspector";
 import {humanApi,type HumanInboxContext} from "../../human-review/api";
 import type {HumanReviewView} from "@openpond/evals/human-review";
 import { EvaluationTableState } from "./EvaluationTableState";
+import { BenchmarkCaseConversation } from "./BenchmarkCaseConversation";
 import { ExperimentGraderLabel, experimentGraderName } from "./ExperimentGraderLabel";
 import type { ExperimentGraderPin } from "openpond-sdk/experiments";
 import { useDraftNavigation } from "../useDraftNavigation";
@@ -96,8 +97,8 @@ export function ExperimentCases({
       eventCursor,
     ],
     enabled: Boolean(execution && population),
-    queryFn: ({ signal }) =>
-      api.request<ExperimentCaseInspection>(
+    queryFn: async ({ signal }) => {
+      const data = await api.request<ExperimentCaseInspection>(
         "case",
         {
           id: execution!.summary.id,
@@ -105,7 +106,12 @@ export function ExperimentCases({
           ...(eventCursor ? { afterId: eventCursor } : {}),
         },
         signal,
-      ),
+      );
+      if (data.teamId !== api.teamId || data.executionId !== execution!.summary.id ||
+          data.receiptId !== population!.receiptId || data.manifestHash !== execution!.summary.manifestHash)
+        throw new Error("Could not verify the retained Benchmark task.");
+      return data;
+    },
   });
   const totalTokens = cases.every((row) => row.usage.totalTokens !== null)
     ? cases.reduce((total, row) => total + row.usage.totalTokens!, 0)
@@ -160,44 +166,6 @@ export function ExperimentCases({
   return (
     <>
       {gradingGuard.dialog}
-      <p>
-        {cases.length} retained cases,{" "}
-        {totalTokens === null
-          ? "Tokens unknown"
-          : `${totalTokens.toLocaleString()} recorded tokens`}{" "}
-       , {cost === null ? "Spend unknown" : `$${cost.toFixed(6)} recorded spend`}
-      </p>
-      <button
-        className="training-button secondary"
-        disabled={busy || !execution}
-        onClick={() => selectSidebarAction("grader")}
-      >
-        Apply a different grader
-      </button>
-      <EvaluationCard title="Retained grading">
-        <div className="evaluation-workspace-scope">
-          <label>
-            Grading budget ($){" "}
-            <input
-              type="number"
-              min="0.000001"
-              step="0.000001"
-              value={scoreBudget}
-              onChange={(event) => setScoreBudget(Number(event.target.value))}
-            />
-          </label>
-          <button
-            className="training-button secondary"
-            disabled={busy || !execution || !saved.graders.some((grader) => grader.release)}
-            onClick={() => {
-              setSelectingGrader(false);
-              score(false);
-            }}
-          >
-            Reapply original graders
-          </button>
-        </div>
-      </EvaluationCard>
       {selectingGrader ? (
         <WorkspacePanel
           action="grader"
@@ -244,6 +212,9 @@ export function ExperimentCases({
           >
             Grade retained output
           </button>
+          <button type="button" className="training-button secondary"
+            disabled={busy || !execution || !saved.graders.some(grader => grader.release)}
+            onClick={() => score(false)}>Reapply original graders</button>
         </WorkspacePanel>
       ) : null}
       <table className="training-data-table evaluation-workspace-table">
@@ -314,6 +285,11 @@ export function ExperimentCases({
           </EvaluationTableState>
         </tbody>
       </table>
+      <div className="evaluation-workspace-scope">
+        <span>{cases.length} retained tasks{totalTokens === null ? "" : `, ${totalTokens.toLocaleString()} tokens`}{cost === null ? "" : `, $${cost.toFixed(6)} recorded spend`}</span>
+        <button type="button" className="training-button secondary" disabled={busy || !execution}
+          onClick={() => selectSidebarAction("grader")}>Rescore</button>
+      </div>
       {item ? (
         <WorkspacePanel
           action="case"
@@ -328,6 +304,7 @@ export function ExperimentCases({
             <EvaluationStatus status={item.status} />
           </p>
           {inspection.error ? <ErrorToast error={inspection.error} /> : null}
+          <BenchmarkCaseConversation messages={inspection.data?.events.filter(event => event.kind === "model_message") ?? []} />
           <EvaluationCard title="Retained input">
             {inspection.data?.input ? (
               <pre>{JSON.stringify(inspection.data.input, null, 2)}</pre>

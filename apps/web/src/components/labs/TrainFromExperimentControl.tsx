@@ -1,10 +1,12 @@
-import { useEffect, useState } from "react";
+import { useRef } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   TrainingHandoffContextSchema,
-  type TrainingHandoffContext,
   type TrainingHandoffOrigin,
 } from "openpond-sdk/post-training";
 import { apiFetch, type ClientConnection } from "../../api/api-client";
+import { useAppToast } from "../../app/AppToastContext";
+import { connectionQueryScope } from "../../lib/query-scope";
 export function TrainFromExperimentControl({
   connection,
   teamId,
@@ -20,57 +22,29 @@ export function TrainFromExperimentControl({
   passId?: string | null;
   onOpen: (origin: TrainingHandoffOrigin) => void;
 }) {
-  const scope = JSON.stringify([
-    connection.serverUrl,
-    connection.token,
-    teamId,
-    actorId,
-    executionId,
-    passId,
-  ]);
-  const [retained, setRetained] = useState<{ scope: string; value: TrainingHandoffContext } | null>(
-      null,
-    ),
-    [error, setError] = useState<string | null>(null);
-  const value = retained?.scope === scope ? retained.value : null;
-  useEffect(() => {
-    let stopped = false;
-    setError(null);
-    const params = new URLSearchParams({ teamId, executionId });
-    if (passId) params.set("passId", passId);
-    void apiFetch(connection, `/v1/training/experiment-handoff?${params}`)
-      .then((raw) => {
-        const next = TrainingHandoffContextSchema.parse(raw);
-        if (
-          next.origin &&
-          (next.origin.teamId !== teamId ||
-            next.origin.source.executionId !== executionId ||
-            next.origin.source.passId !== passId)
-        )
-          throw new Error("The retained handoff belongs to another result.");
-        if (!stopped) setRetained({ scope, value: next });
-      })
-      .catch((reason) => {
-        if (!stopped)
-          setError(reason instanceof Error ? reason.message : "Training context is unavailable.");
-      });
-    return () => {
-      stopped = true;
-    };
-  }, [connection, teamId, actorId, executionId, passId, scope]);
-  return (
-    <div>
-      <button
-        disabled={!value?.available || !value.origin}
-        onClick={() => {
-          if (value?.origin) onOpen(value.origin);
-        }}
-      >
-        Train from result
-      </button>
-      {error || value?.reason ? (
-        <p role={error ? "alert" : undefined}>{error ?? value?.reason}</p>
-      ) : null}
-    </div>
-  );
+  const toast = useAppToast();
+  const scope = JSON.stringify([connectionQueryScope(connection), teamId, actorId, executionId, passId]);
+  const currentScope = useRef(scope);
+  currentScope.current = scope;
+  const handoff = useQuery({
+    queryKey: ["benchmark-training-handoff", scope], enabled: false, retry: false,
+    queryFn: async ({ signal }) => {
+      const params = new URLSearchParams({ teamId, executionId });
+      if (passId) params.set("passId", passId);
+      const value = TrainingHandoffContextSchema.parse(await apiFetch(connection, `/v1/training/experiment-handoff?${params}`, { signal }));
+      if (value.origin && (value.origin.teamId !== teamId || value.origin.source.executionId !== executionId || value.origin.source.passId !== passId))
+        throw new Error("Training setup could not verify this Benchmark result. Reopen the run and try again.");
+      return value;
+    },
+  });
+  async function openTraining() {
+    const result = await handoff.refetch({ cancelRefetch: false });
+    if (currentScope.current !== scope) return;
+    if (result.error) toast?.(result.error.message, "error");
+    else if (result.data?.available && result.data.origin) onOpen(result.data.origin);
+    else toast?.(result.data?.reason ?? "Training setup is unavailable for this Benchmark.", "info");
+  }
+  return <button type="button" className="training-button secondary" disabled={handoff.isFetching} onClick={() => void openTraining()}>
+    {handoff.isFetching ? "Checking training setup…" : "Train from result"}
+  </button>;
 }

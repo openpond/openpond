@@ -40,7 +40,8 @@ export function useHostedExperimentDetail(api: WorkspaceApi, route: ModelsRoute)
     },
   });
   const passes = useInfiniteQuery({
-    queryKey: ["evaluation-workspace", api.key, "scoringPassPages", executionId, recordedKind], enabled: Boolean(recordedKind ? recorded.data : execution.data),
+    queryKey: ["evaluation-workspace", api.key, "scoringPassPages", executionId, recordedKind],
+    enabled: Boolean(recordedKind ? recorded.data : route.detailTab === "graders" && execution.data),
     initialPageParam: undefined as string | undefined, getNextPageParam: (page: Passes) => page.nextCursor ?? undefined,
     queryFn: ({ signal, pageParam }) => api.request<Passes>("passes", { id: executionId, ...(recordedKind ? {executionKind:"recorded_evidence"} : {}), ...(pageParam ? { afterId: pageParam } : {}) }, signal),
     refetchInterval: query => query.state.data?.pages.some(page => page.items.some(pass => active(pass.status))) ? 2_000 : false,
@@ -54,7 +55,7 @@ export function useHostedExperimentDetail(api: WorkspaceApi, route: ModelsRoute)
   async function refresh() {
     if(route.passId)await selectedPass.refetch();
     if(recordedKind)await recorded.refetch();else if(!route.passId||selectedPass.isSuccess)await execution.refetch();
-    if(recordedKind?recorded.data:execution.data)await passes.refetch();
+    if(recordedKind?recorded.data:route.detailTab === "graders" && execution.data)await passes.refetch();
     if(route.passId?selectedPass.data?.resultAvailable:execution.data?.summary.resultAvailable)await evidence.refetch();
   }
   return { execution, recorded, executionId, passes, passItems, selectedPass, evidence, refresh };

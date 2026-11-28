@@ -9,7 +9,6 @@ import type { ExperimentRunDetails } from "openpond-sdk/experiments";
 import type { Inventory, WorkspaceApi } from "./workspace-api";
 type Comparison = Awaited<ReturnType<OpenPondExperimentsClient["compare"]>>;
 import { ExperimentComparisonTables } from "./ExperimentComparisonTables";
-import { useRecordedExperimentHistory } from "./RecordedExperimentCollection";
 import type { ExperimentGraderPin } from "openpond-sdk/experiments";
 import { chatResourceRequest } from "../../../api/chat-resource-api";
 import { DropdownSelect } from "../../DropdownSelect";
@@ -32,9 +31,6 @@ export function ExperimentCompare({
 }) {
   const [candidateExecution, setCandidateExecution] = useState("");
   const [candidatePass, setCandidatePass] = useState("");
-  const [candidateKind,setCandidateKind]=useState<"model"|"recorded_evidence">("model");
-  const recordedHistory=useRecordedExperimentHistory(api,!exactBenchmark);
-  const recordedItems=[...new Map((recordedHistory.data?.pages.flatMap(page=>page.items)??[]).map(item=>[item.id,item])).values()];
   const history = useInfiniteQuery({
     queryKey: ["evaluation-workspace", api.key, "compareCandidates"],
     initialPageParam: undefined as string | undefined,
@@ -49,7 +45,7 @@ export function ExperimentCompare({
       ),
   });
   const passes = useInfiniteQuery({
-    queryKey: ["evaluation-workspace", api.key, "comparePasses", candidateExecution,candidateKind],
+    queryKey: ["evaluation-workspace", api.key, "comparePasses", candidateExecution],
     enabled: !exactBenchmark && Boolean(candidateExecution),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page: { items: ExperimentScoringPass[]; nextCursor: string | null }) =>
@@ -57,7 +53,7 @@ export function ExperimentCompare({
     queryFn: ({ signal, pageParam }) =>
       api.request<{ items: ExperimentScoringPass[]; nextCursor: string | null }>(
         "passes",
-        { id: candidateExecution, ...(candidateKind==="recorded_evidence"?{executionKind:candidateKind}:{}), ...(pageParam ? { afterId: pageParam } : {}) },
+        { id: candidateExecution, ...(pageParam ? { afterId: pageParam } : {}) },
         signal,
       ),
   });
@@ -85,7 +81,7 @@ export function ExperimentCompare({
     refetchInterval: query => ["queued", "running", "cancelling"].includes(query.state.data?.summary.status ?? "") ? 3000 : false,
   });
   const selectedCandidate = exactBenchmark ? peer.data : executionItems.find((run) => run.summary.id === candidateExecution);
-  const candidateId = candidatePass || (candidateKind==="model"?candidateExecution:"");
+  const candidateId = candidatePass || candidateExecution;
   const comparison = useQuery({
     queryKey: ["evaluation-workspace", api.key, "comparison", baselineId, candidateId, exactBenchmark],
     enabled: false,
@@ -124,7 +120,6 @@ export function ExperimentCompare({
           value={candidateExecution} onChange={setCandidateExecution}
           options={[{value:"",label:"Choose a run"},...(peers.data?.peers??[]).map(run=>({value:run.id,
             label:`Version ${run.versionHash.slice(0, 12)}`,description:`Run ${run.id}`}))]} /> : <>
-        <label>Candidate source<select value={candidateKind} onChange={event=>{setCandidateKind(event.target.value as typeof candidateKind);setCandidateExecution("");setCandidatePass("");}}><option value="model">Target execution</option><option value="recorded_evidence">Recorded evidence</option></select></label>
         <label>
           Candidate Experiment
           <select
@@ -135,7 +130,7 @@ export function ExperimentCompare({
             }}
           >
             <option value="">Choose retained Experiment</option>
-            {candidateKind==="recorded_evidence"?recordedItems.map(item=><option key={item.id} value={item.id}>{item.name} / {item.caseCount} frozen cases</option>):executionItems.map((run) => (
+            {executionItems.map((run) => (
               <option
                 key={run.summary.id}
                 value={run.summary.id}
@@ -165,7 +160,7 @@ export function ExperimentCompare({
               value={candidatePass}
               onChange={(event) => setCandidatePass(event.target.value)}
             >
-              <option value="">{candidateKind==="recorded_evidence"?"Choose a completed scoring pass":"Original grading"}</option>
+              <option value="">Original grading</option>
               {passItems.map((pass) => (
                 <option value={pass.id} key={pass.id} disabled={!pass.resultAvailable}>
                   {pass.id} / {pass.status}
@@ -190,8 +185,6 @@ export function ExperimentCompare({
           More experiments
         </button>
       ) : null}
-      {candidateKind==="recorded_evidence"&&recordedHistory.hasNextPage?<button disabled={recordedHistory.isFetchingNextPage} onClick={()=>void recordedHistory.fetchNextPage()}>More recorded Experiments</button>:null}
-      {recordedHistory.error&&candidateKind==="recorded_evidence"?<ErrorToast error={recordedHistory.error.message} />:null}
       {passes.hasNextPage ? (
         <button disabled={passes.isFetchingNextPage} onClick={() => void passes.fetchNextPage()}>
           Older scoring passes

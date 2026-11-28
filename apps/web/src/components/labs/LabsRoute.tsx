@@ -292,7 +292,7 @@ export function LabsRoute(props: LabsRouteProps) {
       {localDrafts}
     </main> : <>
       <HostedEvaluationWorkspace key={workspaceKey} connection={profileView.connection} teamId={workspace ?? null} actorId={actorId}
-        accountKey={`${props.account?.apiBaseUrl ?? ""}:${props.account?.activeProfile?.handle ?? ""}`} apiBaseUrl={props.account?.apiBaseUrl} route={route} onNavigate={open}
+        accountKey={`${props.account?.apiBaseUrl ?? ""}:${props.account?.activeProfile?.handle ?? ""}`} apiBaseUrl={props.account?.apiBaseUrl} webBaseUrl={props.account?.baseUrl} route={route} onNavigate={open}
         onResourceName={reportHostedResourceName} onSidebarControl={props.onEvaluationSidebarControl}
         onLocalDatasets={() => open(modelsLocation("tasksets"))} onOpenWork={props.onOpenRunConversation} />
       {localDrafts}
