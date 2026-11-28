@@ -134,6 +134,7 @@ import { runOpenPondDirectCommand } from "./openpond/direct-command.js";
 import {
   isCodexHistorySessionId,
   readCodexHistoryThreadPayload,
+  readCodexHistoryThreadRevision,
 } from "./codex-history.js";
 import { createCodexStatusService } from "./codex-status-service.js";
 import { createSessionFileIndex } from "./workspace/session-file-index.js";
@@ -1711,6 +1712,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
       refreshCodexStatus,
       bootstrapPayload,
       createSessionResourceDraft: createSessionResourceDraft({ storeDir, store, createReservedSession, access: reviewIdentity.access,
+        readHistorySourceSession: async (id) => isCodexHistorySessionId(id) ? (await readCodexHistoryThreadRevision(id)).thread.session : null,
         readHostedVersion: ({ teamId, modelProjectId, versionHash }) =>
           trainingPayload("hosted_training_saved_version", { teamId, modelProjectId, versionHash }) }),
       localProjectActionCatalogPayload,

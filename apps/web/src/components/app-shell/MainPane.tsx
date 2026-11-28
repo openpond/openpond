@@ -11,7 +11,7 @@ import { chatResourceRequest } from "../../api/chat-resource-api";
 import { sessionApi } from "../../api/session-api";
 import type { ChatResourceFocus } from "../../hooks/useChatResourceFocus";
 import type { HtmlVisualResourceSelection } from "@openpond/contracts/html-visuals";
-import { SendTurnRequestSchema } from "@openpond/contracts/requests";
+import { SendTurnRequestSchema, SessionResourceDraftSchema } from "@openpond/contracts/requests";
 import { useHtmlVisualTabs } from "../../hooks/useHtmlVisualTabs";
 import { htmlContentPreviewUrl, isHtmlFilePath } from "../../lib/html-preview";
 import {
@@ -173,8 +173,7 @@ export function MainPane({
   mainComposerFocusRequestId,
   labCloseDetailRequestId,
   labCloseDetailKind,
-  sideChatTrainingLaunchRequest,
-  onSideChatTrainingLaunchHandled,
+  onOpenChatTrainingSetup,
   mentionApps,
   connectedAppMentions,
   profileSkills,
@@ -369,6 +368,7 @@ export function MainPane({
     [bootstrap?.sessions, selectedSessionId]
   );
   const selectedNativeSession = trainingSessions.find(session => session.id === selectedSessionId) ?? selectedProfileSession;
+  const modelSourceChatId = SessionResourceDraftSchema.safeParse(selectedNativeSession?.metadata?.resourceDraft).data?.sourceSessionId;
   const selectedProfileRef =
     selectedProfileSession?.currentProfile ??
     bootstrap?.profileLibrary?.lastUsed ??
@@ -948,29 +948,14 @@ export function MainPane({
           if (command.command === "train") {
             if (attachments.length > 0) {
               showToast(
-                "/train uses the selected chat; add other chats from Models.",
+                "/train uses the selected chat without attachments.",
                 "error"
               );
               return false;
             }
-            if (!selectedSessionId) {
-              clearMainPrompt();
-              setTrainingLaunchRequest({
-                id: Date.now(),
-                objective: command.args.trim() || null,
-                initialSessionIds: [],
-              });
-              setView("labs");
-              return true;
-            }
-            clearMainPrompt();
-            setTrainingLaunchRequest({
-              id: Date.now(),
-              objective: command.args.trim() || null,
-              initialSessionIds: [selectedSessionId],
-            });
-            setView("labs");
-            return true;
+            const opened = await onOpenChatTrainingSetup(command.args.trim() || null, selectedSessionId);
+            if (opened) clearMainPrompt();
+            return opened;
           }
           if (
             !command.args &&
@@ -1054,6 +1039,7 @@ export function MainPane({
       connectedAppMentions,
       composerDraftStore,
       experience,
+      onOpenChatTrainingSetup,
       resourceDraftPreviewStatus,
       sendPrompt,
       selectedSessionId,
@@ -1206,8 +1192,9 @@ export function MainPane({
     : null;
   const workPanel = view === "chat" ? (openFile: () => void, tabId: number) => {
     if (tabId === AGENTS_OVERVIEW_TAB_ID && connection) return <PonderAgentsView selectionRequest={ponderMode ? agentSelectionRequest : undefined} connection={connection} accountScopeKey={accountTeamScopeKey} ponder={Boolean(ponderMode)} parentSessionId={selectedSessionId} sessions={trainingSessions} onOpenChat={onOpenSession}/>;
-    const Overview = tabId === -1 ? ChatDatasetSidebar : RightSidebarOverview;
-    return <Overview conversationId={browserConversationId} onOpenBrowser={onShowBrowserPanel} sessionId={selectedSessionId} connection={connection} workspaceId={activeWorkspaceAppId} sandboxId={rightSidebarUsesSandbox ? rightSidebarSandboxId : null} messages={chatMessages} events={runtimeEvents} onOpenFile={handleOpenFileInSidebar}
+    if (tabId === -1) return <ChatDatasetSidebar connection={connection} sessionId={selectedSessionId} events={runtimeEvents}
+      sourceChatId={modelSourceChatId} onOpenChat={onOpenSession} />;
+    return <RightSidebarOverview conversationId={browserConversationId} onOpenBrowser={onShowBrowserPanel} sessionId={selectedSessionId} connection={connection} workspaceId={activeWorkspaceAppId} sandboxId={rightSidebarUsesSandbox ? rightSidebarSandboxId : null} messages={chatMessages} events={runtimeEvents} onOpenFile={handleOpenFileInSidebar}
       actions={<RightSidebarHomeActions terminalOpen={terminalOpen} sideChatAvailable
         onOpenFile={openFile} onOpenFiles={onShowFilesPanel} onOpenAgents={onShowAgentsPanel} onOpenExperiments={onShowExperimentsPanel}
         onOpenReview={onShowDiffPanel} onOpenSideChat={onAddRightChat}
@@ -1638,7 +1625,6 @@ export function MainPane({
                   setTrainingLaunchRequest({
                     id: Date.now(),
                     objective: null,
-                    initialSessionIds: [],
                     initialTasksetId,
                     learnedPreferenceReward,
                     initialModelId,
@@ -1700,13 +1686,8 @@ export function MainPane({
                   onOpenChat: onOpenSession,
                   onChatWithModel: onBeginNewChatWithModel,
                   onOpenTasksetFiles: onShowFilesPanel,
-                  launchRequest:
-                    sideChatTrainingLaunchRequest ?? trainingLaunchRequest,
+                  launchRequest: trainingLaunchRequest,
                   onLaunchHandled: (id) => {
-                    if (sideChatTrainingLaunchRequest?.id === id) {
-                      onSideChatTrainingLaunchHandled(id);
-                      return;
-                    }
                     setTrainingLaunchRequest((current) =>
                       current?.id === id ? null : current
                     );

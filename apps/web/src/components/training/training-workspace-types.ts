@@ -18,7 +18,6 @@ export type TrainingController = ReturnType<typeof useTraining>;
 export type TrainingLaunchRequest = {
   id: number;
   objective: string | null;
-  initialSessionIds?: string[];
   initialTasksetId?: string;
   initialModelId?: string;
   learnedPreferenceReward?: LearnedPreferenceRewardBinding | null;

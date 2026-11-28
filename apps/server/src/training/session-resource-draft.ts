@@ -27,6 +27,7 @@ export function createSessionResourceDraft(input: {
   storeDir: string;
   store: SqliteStore;
   createReservedSession: (payload: unknown, reservation: ReservedSessionCreation) => Promise<Session>;
+  readHistorySourceSession?: (id: string) => Promise<Session | null>;
   access?: HostedBenchmarkAccess;
   readHostedVersion?: (source: Extract<BenchmarkModelVersion, { location: "cloud" }>) => Promise<unknown>;
 }) {
@@ -37,11 +38,18 @@ export function createSessionResourceDraft(input: {
     const payloadHash = createHash("sha256").update(JSON.stringify(request)).digest("hex");
     const sessionId = operation;
     const reservation = { sessionId, operationId: operation, payloadHash };
+    const sourceSessionId = request.modelSetup?.sourceSessionId;
+    if (sourceSessionId) {
+      const source = await input.store.getSession(sourceSessionId) ?? await input.readHistorySourceSession?.(sourceSessionId);
+      if (!source || source.id === sessionId || source.systemKind || source.subagentRunId)
+        throw new Error("The source chat is unavailable for Model setup.");
+    }
     const resource = SessionResourceDraftSchema.parse({
       kind: request.kind,
       id: request.operationId,
       profileId: request.profileId,
       benchmarkVersion: request.benchmarkVersion,
+      sourceSessionId,
     });
     const current = resource.kind === "benchmark" ? await input.store.getSession(sessionId) : null;
     const initialized = current && chatExperimentContext(current.metadata).scopes.some(scope => scope.draft?.id === resource.id);
@@ -108,7 +116,7 @@ export function createSessionResourceDraft(input: {
           id: resource.id,
           profileId: resource.profileId,
           name: title,
-          objective: null,
+          objective: request.modelSetup?.objective ?? null,
           defaultBaseModel: null,
           defaultDestinationId: null,
           trainingSetup: ModelProjectTrainingSetupSchema.parse({}),

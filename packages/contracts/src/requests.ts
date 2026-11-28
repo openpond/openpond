@@ -182,8 +182,13 @@ export const CreateSessionResourceDraftRequestSchema = z.object({
   modelRef: ChatModelRefSchema.nullable(),
   profileId: z.string().trim().min(1).max(200),
   benchmarkVersion: BenchmarkModelVersionSchema.optional(),
+  modelSetup: z.object({
+    objective: z.string().trim().min(1).max(2_000).optional(),
+    sourceSessionId: z.string().trim().min(1).max(200).optional(),
+  }).strict().optional(),
 }).strict().refine(value => !value.modelRef || value.modelRef.providerId === value.provider, "The chat model must belong to the selected provider.")
-  .refine(value => !value.benchmarkVersion || value.kind === "benchmark", "A Model version belongs to a Benchmark draft.");
+  .refine(value => !value.benchmarkVersion || value.kind === "benchmark", "A Model version belongs to a Benchmark draft.")
+  .refine(value => !value.modelSetup || value.kind === "model", "A training source or objective belongs to a Model draft.");
 export type CreateSessionResourceDraftRequest = z.infer<typeof CreateSessionResourceDraftRequestSchema>;
 
 export const SessionResourceDraftSchema = z.object({
@@ -191,6 +196,7 @@ export const SessionResourceDraftSchema = z.object({
   id: z.string().uuid(),
   profileId: z.string().min(1).max(200),
   benchmarkVersion: BenchmarkModelVersionSchema.optional(),
+  sourceSessionId: z.string().min(1).max(200).optional(),
 }).strict();
 export type SessionResourceDraft = z.infer<typeof SessionResourceDraftSchema>;
 

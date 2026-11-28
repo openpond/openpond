@@ -64,8 +64,8 @@ export const COMPOSER_SLASH_COMMANDS: ComposerSlashCommand[] = [
   {
     id: "train",
     command: "/train",
-    label: "Create training task",
-    description: "Create a training plan from this chat or select chats in Training.",
+    label: "Set up a model",
+    description: "Open Model setup with this chat as the source.",
   },
   {
     id: "sync-cloud",
@@ -88,7 +88,7 @@ export function composerSlashCommandAllowedInExperience(
   experience: Experience,
 ): boolean {
   if (experience === "work")
-    return command.id === "submit-issue" || command.id === "workflow";
+    return command.id === "submit-issue" || command.id === "workflow" || command.id === "train";
   if (experience === "development") return command.id !== "workflow";
   if (experience === "chat") return command.id !== "sync-cloud";
   return true;

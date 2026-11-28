@@ -4,7 +4,7 @@ OpenPond treats conversations as evidence, not automatically as training data. T
 
 ## Start With Evidence
 
-Use `Add to training` from a chat, run `/train` in the composer, or start a **New model** flow from the Training page. The selected chats become source references for one bounded capability; unrelated history is not silently added.
+Run `/train` from a chat to create a separate Model setup with a link back to the source conversation. Add an optional objective after `/train` to fill that field in the setup. The Model's right sidebar lets you reopen the source chat for review. To start without a source chat, use **New → Model** in the desktop sidebar.
 
 OpenPond first diagnoses whether the behavior belongs in model weights. Stable, repeated behavior with evidence and a verifiable success signal may be training-eligible. Changing knowledge, missing runtime context, a deterministic lookup, or a task better solved by prompting or retrieval should produce a no-training recommendation instead of a forced dataset.
 

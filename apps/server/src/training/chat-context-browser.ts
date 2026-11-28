@@ -251,7 +251,8 @@ export function createChatContextBrowser(deps: {
   async function runs(raw: unknown, cursor?: string) {
     const selected = await resolve(raw);
     if (!selected.model) throw new Error("Select a model to browse training runs.");
-    const access = await deps.access();
+    const access = selected.target.location === "cloud" ? await deps.access() : await deps.access().catch(() => null);
+    if (!access) return { nextCursor: null, runs: [] };
     const localModel = selected.target.location === "local" ? await deps.store.getModelProject(selected.target.id) : null;
     const link = localModel?.hosted;
     const hostedId = selected.target.location === "cloud" ? selected.target.id

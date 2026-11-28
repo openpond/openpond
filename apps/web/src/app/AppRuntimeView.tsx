@@ -77,6 +77,7 @@ interface AppRuntimeViewProps {
 }
 
 const EMPTY_CLOUD_PROJECTS: CloudProject[] = [];
+const RESOURCE_DRAFT_PREVIEW_KEY = "openpond.resource-draft-preview.v1";
 
 export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
   const [ponderMode, setPonderMode] = useState<"clean" | "activity" | null>(null);
@@ -335,8 +336,6 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
     openUrlInBrowserPanel,
     showBrowserPanel,
     showGoalSidebarTab,
-    rightChatTrainingLaunchRequest,
-    setRightChatTrainingLaunchRequest,
     closeRightChatPanel,
     openRightChatPanel,
     rightChatPanelViews,
@@ -416,7 +415,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
     ],
   );
   const [resourceDraftPreviewStatus, setResourceDraftPreviewStatus] = useState<"saving" | "failed" | null>(() => {
-    try { return window.localStorage.getItem("openpond.resource-draft-preview.v1") ? "failed" : null; }
+    try { return window.localStorage.getItem(RESOURCE_DRAFT_PREVIEW_KEY) ? "failed" : null; }
     catch { return null; }
   });
   const newResourceSequence = useRef(0);
@@ -429,7 +428,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
     newResourceSequence.current++;
     setModelContextRequest(null);
     setResourceDraftPreviewStatus(null);
-    try { window.localStorage.removeItem("openpond.resource-draft-preview.v1"); } catch { /* The renderer also retains preview state. */ }
+    try { window.localStorage.removeItem(RESOURCE_DRAFT_PREVIEW_KEY); } catch { /* The renderer also retains preview state. */ }
     setPonderMode(null);
     composerDraftStore.setResourceSetup("new-chat", () => null);
     beginNewChat(null);
@@ -443,19 +442,28 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
     }
     setModelContextRequest({ id: crypto.randomUUID(), target: { kind: "model", id: modelId, location: "local" } });
   }, [beginNewChat, openHomeChat, resourceDraftPreviewStatus, selectedSessionId, setPonderMode]);
-  const createDesktopResource = useCallback(async (kind: DesktopNewKind, candidate?: ResourceSetupCandidate) => {
+  const createDesktopResource = useCallback(async (kind: DesktopNewKind, candidate?: ResourceSetupCandidate,
+    requestedModelSetup?: CreateSessionResourceDraftRequest["modelSetup"]): Promise<boolean> => {
     if (kind === "chat") {
-      if (!await navigateDesktopRoute({ kind: "chat", sessionId: null })) return;
+      if (!await navigateDesktopRoute({ kind: "chat", sessionId: null })) return false;
       openHomeChat();
       composerDraftStore.setForScope("new-chat", () => "");
-      return;
+      return true;
     }
     if (!connection || !bootstrap) {
       showToast("Wait for OpenPond to connect before creating a draft.", "info");
-      return;
+      return false;
     }
     const routePath = () => window.location.pathname + window.location.search;
     const profileId = bootstrap.profile.activeProfile ?? "default";
+    let modelSetup = requestedModelSetup;
+    if (!modelSetup && kind === "model" && resourceDraftPreviewStatus === "failed" && routePath() === "/chat/new") {
+      try {
+        const key = window.localStorage.getItem(RESOURCE_DRAFT_PREVIEW_KEY);
+        const pending = key ? CreateSessionResourceDraftRequestSchema.safeParse(JSON.parse(window.localStorage.getItem(key) ?? "null")).data : undefined;
+        if (pending?.kind === "model" && pending.profileId === profileId) modelSetup = pending.modelSetup;
+      } catch { /* A new operation can still be started from the sidebar. */ }
+    }
     let source: CreateSessionResourceDraftRequest["benchmarkVersion"];
     if (candidate) {
       const { label: _label, ...version } = candidate;
@@ -463,14 +471,14 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
         const workspace = hostedModelScope(bootstrap.account, resourceWorkspaceId);
         if (!workspace?.actorId || workspace.teamId !== version.teamId) {
           showToast("Choose the OpenPond account and workspace that owns this saved Model.", "info");
-          return;
+          return false;
         }
         source = { ...version, owner: { actorId: workspace.actorId, apiOrigin: workspace.apiOrigin } };
       } else {
         source = version;
       }
     }
-    const operationKey = JSON.stringify(source ? [profileId, kind, source] : [profileId, kind, null, null]);
+    const operationKey = JSON.stringify(source ? [profileId, kind, source] : [profileId, kind, null, modelSetup ?? null]);
     const storageKey = `openpond.resource-draft-creation.v1:${operationKey}`;
     const sequence = ++newResourceSequence.current;
     const isCurrent = () => newResourceSequence.current === sequence;
@@ -481,24 +489,27 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
       try {
         const saved = CreateSessionResourceDraftRequestSchema.safeParse(JSON.parse(window.localStorage.getItem(storageKey) ?? "null"));
         if (saved.success && saved.data.kind === kind && saved.data.profileId === profileId &&
-          JSON.stringify(saved.data.benchmarkVersion ?? null) === JSON.stringify(source ?? null)) storedRequest = saved.data;
+          JSON.stringify(saved.data.benchmarkVersion ?? null) === JSON.stringify(source ?? null) &&
+          JSON.stringify(saved.data.modelSetup ?? null) === JSON.stringify(modelSetup ?? null)) storedRequest = saved.data;
       } catch { /* In-flight requests are also retained in this renderer. */ }
       const retainedRequest = newResourceRequests.current.get(operationKey) ?? storedRequest;
-      const request = retainedRequest ?? {
+      const request = retainedRequest ?? CreateSessionResourceDraftRequestSchema.parse({
         kind,
         operationId: crypto.randomUUID(),
         provider: activeProvider,
         modelRef: modelId ? { providerId: activeProvider, modelId } : null,
         profileId,
         ...(source ? { benchmarkVersion: source } : {}),
-      };
-      if (!await navigateDesktopRoute({ kind: "chat", sessionId: null }, "push", isCurrent)) return;
+        ...(modelSetup ? { modelSetup } : {}),
+      });
+      if (!await navigateDesktopRoute({ kind: "chat", sessionId: null }, "push", isCurrent)) return false;
       setPonderMode(null);
       setModelContextRequest(null);
       beginNewChat(null);
       setResourceDraftPreviewStatus("saving");
-      try { window.localStorage.setItem("openpond.resource-draft-preview.v1", kind); } catch { /* The renderer also retains preview state. */ }
+      try { window.localStorage.setItem(RESOURCE_DRAFT_PREVIEW_KEY, storageKey); } catch { /* The renderer also retains preview state. */ }
       const seed = newResourceSetup(kind);
+      if (modelSetup?.objective) seed.values.objective = modelSetup.objective;
       composerDraftStore.setResourceSetup("new-chat", current => {
         if (retainedRequest && current?.kind === kind && JSON.stringify(current.benchmarkModelVersion ?? null) === JSON.stringify(source ?? null)) return current;
         return kind === "benchmark" && source
@@ -512,7 +523,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
       try { window.localStorage.setItem(storageKey, JSON.stringify(request)); } catch { /* In-flight requests remain available in this renderer. */ }
       const session = await api.createSessionResourceDraft(connection, request);
       if (kind === "model") void refreshTrainingNavigation();
-      if (!isPreviewCurrent()) return;
+      if (!isPreviewCurrent()) return false;
       const retainedSource = SessionResourceDraftSchema.safeParse(session.metadata?.resourceDraft).data?.benchmarkVersion;
       const edited = composerDraftStore.getResourceSetup("new-chat") ?? seed;
       const previewText = composerDraftStore.getDrafts()["new-chat"];
@@ -524,23 +535,28 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
         (routePath() === "/chat/new" || window.location.pathname === `/chat/${session.id}`), session)) {
         newResourceRequests.current.delete(operationKey);
         try { window.localStorage.removeItem(storageKey); } catch { /* The retained operation remains idempotent. */ }
-        try { window.localStorage.removeItem("openpond.resource-draft-preview.v1"); } catch { /* The renderer also retains preview state. */ }
+        try { window.localStorage.removeItem(RESOURCE_DRAFT_PREVIEW_KEY); } catch { /* The renderer also retains preview state. */ }
         setResourceDraftPreviewStatus(null);
         composerDraftStore.setResourceSetup("new-chat", () => null);
         composerDraftStore.setForScope("new-chat", () => "");
         requestMainComposerFocus();
+        return true;
       } else if (isPreviewCurrent()) {
         setResourceDraftPreviewStatus("failed");
         showToast("Draft saved. Choose New again to reopen it.", "info");
       }
     } catch (error) {
-      if (!isPreviewCurrent()) return;
-      setResourceDraftPreviewStatus("failed");
+      if (!isCurrent()) return false;
+      if (isPreviewCurrent()) setResourceDraftPreviewStatus("failed");
       showToast(error instanceof ApiRequestError && error.status === 404
         ? "This local server is older than the app. Restart pnpm dev, then choose New again to save the draft."
         : error instanceof Error ? error.message : String(error), "error");
     }
-  }, [activeModel, activeProvider, beginNewChat, bootstrap, composerDraftStore, connection, openHomeChat, openSessionInChat, refreshTrainingNavigation, requestMainComposerFocus, resourceWorkspaceId, setPonderMode, showToast]);
+    return false;
+  }, [activeModel, activeProvider, beginNewChat, bootstrap, composerDraftStore, connection, openHomeChat, openSessionInChat, refreshTrainingNavigation, requestMainComposerFocus, resourceDraftPreviewStatus, resourceWorkspaceId, setPonderMode, showToast]);
+  const openChatTrainingSetup = useCallback((objective: string | null, sourceSessionId: string | null) =>
+    createDesktopResource("model", undefined, objective || sourceSessionId
+      ? { objective: objective ?? undefined, sourceSessionId: sourceSessionId ?? undefined } : undefined), [createDesktopResource]);
   const managedResourcesAvailable = bootstrap?.account.state === "signed_in";
   const desktopNewAction = useMemo(() => ({
     create: createDesktopResource, managedAvailable: managedResourcesAvailable,
@@ -1405,11 +1421,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
           mainComposerFocusRequestId,
           labCloseDetailRequestId: labDetailNavigation.closeDetailRequestId,
           labCloseDetailKind: labDetailNavigation.closeDetailKind,
-          sideChatTrainingLaunchRequest: rightChatTrainingLaunchRequest,
-          onSideChatTrainingLaunchHandled: (id) =>
-            setRightChatTrainingLaunchRequest((current) =>
-              current?.id === id ? null : current
-            ),
+          onOpenChatTrainingSetup: openChatTrainingSetup,
           mentionApps: chatMentionApps,
           connectedAppMentions,
           profileSkills: harnessSkills,
@@ -1515,7 +1527,8 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
           onRightChatPromptChange: updateRightChatPrompt,
           onRightChatScrollStateChange: updateRightChatScrollState,
           onRightChatProviderChange: updateRightChatProvider,
-          onSubmitRightChat: submitRightChatPrompt,
+          onSubmitRightChat: (panelId, attachments, action, command, options) =>
+            submitRightChatPrompt(panelId, attachments, action, command, options, openChatTrainingSetup),
           onStopRightChat: (sessionId) => stopTurn(sessionId),
           onCloseTerminal: () => setTerminalOpen(false),
           onLoadMoreChatHistory: loadMoreSelectedChatHistory,

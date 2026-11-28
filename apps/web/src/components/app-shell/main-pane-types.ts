@@ -56,7 +56,6 @@ import type {
   TerminalQueuedCommand,
   TerminalTab,
 } from "../terminal/terminal-overlay-types";
-import type { TrainingLaunchRequest } from "../training/training-workspace-types";
 import type {
   WorkspaceDiffPanelViewState,
   WorkspaceDiffTabRequest,
@@ -91,8 +90,7 @@ export type MainPaneProps = {
   mainComposerFocusRequestId: number;
   labCloseDetailRequestId: number;
   labCloseDetailKind: LabDetailLocation["kind"] | null;
-  sideChatTrainingLaunchRequest: TrainingLaunchRequest | null;
-  onSideChatTrainingLaunchHandled: (id: number) => void;
+  onOpenChatTrainingSetup: (objective: string | null, sourceSessionId: string | null) => Promise<boolean>;
   mentionApps: OpenPondApp[];
   connectedAppMentions: ConnectedAppMentionOption[];
   profileSkills: OpenPondProfileSkill[];
