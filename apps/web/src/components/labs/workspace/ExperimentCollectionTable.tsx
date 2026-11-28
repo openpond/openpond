@@ -111,13 +111,13 @@ export function ExperimentCollectionTable({
           <thead>
             <tr>
               <th>
-                <span className="sr-only">Select Experiment</span>
+                <span className="sr-only">Select row</span>
               </th>
               <th>
                 <span className="sr-only">Status</span>
               </th>
               <th className="evaluation-numeric">Cost / usage</th>
-              <th>Experiment</th>
+              <th>Name</th>
               <th>Type</th>
               <th>Profile</th>
               <th>Workflow</th>

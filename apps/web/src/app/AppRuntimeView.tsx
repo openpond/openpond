@@ -1301,7 +1301,10 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
           sidebarAvailable,
           title: view === "chat" && ponderMode ? "Pal" : title,
           backAction: labDetailNavigation.backAction,
-          breadcrumbs: labDetailNavigation.breadcrumbs,
+          breadcrumbs: view === "labs" && desktopRoute?.kind === "models" && desktopRoute.route.page === "experiments" &&
+            (!desktopRoute.route.resourceId || labDetailNavigation.breadcrumbs?.length === 1)
+            ? [{ label: "Benchmarks" }]
+            : labDetailNavigation.breadcrumbs,
           workspaceName: viewWorkspaceName,
           workspaceId: viewWorkspaceId,
           busy,

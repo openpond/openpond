@@ -18,10 +18,10 @@ export function RecordedExperimentCollection({api,route,navigate}:{api:Workspace
   const query=useRecordedExperimentHistory(api);
   const items=[...new Map((query.data?.pages.flatMap(page=>page.items)??[]).map(item=>[item.id,item])).values()];
   const visible=items.filter(item=>!route.query||item.name.toLocaleLowerCase().includes(route.query.toLocaleLowerCase()));
-  return <section><h2>Recorded evidence</h2><table className="training-data-table"><thead><tr><th>Experiment</th><th>Dataset</th><th>Frozen cases</th><th>Created</th></tr></thead>
+  return <section><h2>Recorded evidence</h2><table className="training-data-table"><thead><tr><th>Name</th><th>Dataset</th><th>Frozen cases</th><th>Created</th></tr></thead>
     <tbody>{visible.map(item=><tr key={item.id}><td><button className="training-text-button" onClick={()=>navigate({...route,resourceId:item.id,executionLocation:"hosted",executionKind:"recorded_evidence",passId:null,projectId:item.projectId,detailTab:"overview",after:null})}>{item.name}</button></td><td>{item.dataset.id} / revision {item.dataset.revision}</td><td>{item.caseCount}</td><td><EvaluationTime value={item.createdAt}/></td></tr>)}</tbody></table>
     {query.error?<ErrorToast error={query.error}><button onClick={()=>void query.refetch()}>Retry</button></ErrorToast>:null}
-    {!items.length?<p role="status">{query.isPending?"Reading frozen recorded Experiments…":"No frozen recorded Experiments in this workspace."}</p>:null}
-    {query.hasNextPage?<button disabled={query.isFetchingNextPage} onClick={()=>void query.fetchNextPage()}>More recorded Experiments</button>:null}
+    {!items.length?<p role="status">{query.isPending?"Loading recorded evidence…":"No recorded evidence in this workspace."}</p>:null}
+    {query.hasNextPage?<button disabled={query.isFetchingNextPage} onClick={()=>void query.fetchNextPage()}>More recorded evidence</button>:null}
   </section>;
 }
