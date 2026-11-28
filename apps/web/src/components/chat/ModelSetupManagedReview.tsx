@@ -12,6 +12,7 @@ import {
 import type { ClientConnection } from "../../api/api-client";
 import { useErrorToast } from "../../app/AppToastContext";
 import type { useChatContextSelection } from "../../hooks/useChatContextSelection";
+import { useManagedStartingModels } from "../../hooks/useManagedStartingModels";
 import {
   modelSetupTrainingRecipe,
   resourceSetupManagedTrainingMethod,
@@ -110,9 +111,10 @@ function ManagedFields({
   const batch = matchingScope && retained.batch?.method === method ? retained.batch : undefined;
   const validation = matchingScope ? retained.validation : undefined;
   const validationSplit = matchingScope ? (retained.validationSplit ?? "validation") : "validation";
-  const picking = !decision && field === "baseModel" || field === "dataset";
-  const catalog = useTrainingExperimentInputs(api, picking, batch?.reference);
-  const selected = catalog.models.find(
+  const catalog = useTrainingExperimentInputs(api, field === "dataset", batch?.reference);
+  const modelCatalog = useManagedStartingModels(api.connection, decision ? null : { teamId: api.teamId, actorId: api.actorId, apiOrigin });
+  const models = modelCatalog.data?.filter(exactManagedBase) ?? [];
+  const selected = models.find(
     (candidate) => base && canonicalJson(candidate.preference) === canonicalJson(base.preference),
   );
   const batches = catalog.batches.filter(
@@ -120,7 +122,7 @@ function ManagedFields({
       candidate.purpose === (method === "grpo" ? "reward_training" : "supervised_training") &&
       (!decision || Boolean(candidate.sealedAt && candidate.exampleCount)),
   );
-  useErrorToast(error ?? (picking ? catalog.error : null));
+  useErrorToast(error ?? (field === "baseModel" ? modelCatalog.error : field === "dataset" ? catalog.error : null));
 
   function saveInputs(
     update: Pick<ManagedInputs, "base" | "batch" | "validation" | "validationSplit" | "savedStarts">,
@@ -230,19 +232,16 @@ function ManagedFields({
               ...(base && !savedStart && !selected
                 ? [{ value: "retained", label: base.label, disabled: true }]
                 : []),
-              ...catalog.models.map((candidate) => ({
+              ...models.map((candidate) => ({
                 value: candidate.id,
                 label: candidate.name,
                 description: candidate.preference.revision
                   ? `Revision ${candidate.preference.revision.slice(0, 12)}`
                   : "Exact revision unavailable",
-                disabled: !exactManagedBase(candidate),
               })),
             ]}
             onChange={(id) => {
-              const candidate = catalog.models.find(
-                (item) => item.id === id && exactManagedBase(item),
-              );
+              const candidate = models.find(item => item.id === id);
               saveInputs(
                 { base: candidate && { label: candidate.name, preference: candidate.preference },
                   ...(method === "grpo" ? { savedStarts: { ...savedStarts, grpo: undefined } } : {}) },
@@ -250,7 +249,6 @@ function ManagedFields({
               );
             }}
           />
-          {catalog.isPending && <p role="status">Reading managed starting models…</p>}
           {method === "grpo" && owner && <ModelSetupGrpoParent key={canonicalJson(owner)} api={api} value={savedStarts?.grpo}
             disabled={busy} onChange={grpo => saveInputs({ savedStarts: { ...savedStarts, grpo } })} />}
         </>

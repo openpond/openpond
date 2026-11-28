@@ -9,6 +9,7 @@ import { apiFetch, type ClientConnection } from "../../api/api-client";
 import { chatResourceRequest } from "../../api/chat-resource-api";
 import { connectionQueryScope } from "../../lib/query-scope";
 import type { EvaluationModel } from "../../hooks/useChatResourceFocus";
+import { useManagedStartingModels } from "../../hooks/useManagedStartingModels";
 import { useErrorToast } from "../../app/AppToastContext";
 import {
   localSftReviewRequest,
@@ -46,7 +47,6 @@ import { ModelSetupLocalSftReview } from "./ModelSetupLocalSftReview";
 import { SavedTrainingVersionPicker, type BenchmarkVersionChoiceValue } from "../labs/workspace/BenchmarkVersionChoice";
 import { LocalLearningCatalogSchema } from "../labs/workspace/local-learning-catalog";
 import { createWorkspaceApi } from "../labs/workspace/workspace-api";
-import { useTrainingExperimentInputPages } from "../labs/workspace/useTrainingExperimentInputs";
 import { ManagedBenchmarkProtocolFields } from "./ManagedBenchmarkProtocolFields";
 import { ManagedBenchmarkDatasetFields } from "./ManagedBenchmarkDatasetFields";
 import { LocalAdapterBenchmarkReview } from "./LocalAdapterBenchmarkReview";
@@ -204,13 +204,11 @@ export function ResourceSetupEditor({ draft, configureTarget, editorRef, instruc
   });
   const localCheckpointMenu = draft.kind === "model" && (!draft.values.method || draft.values.method === "SFT") &&
     draft.values.destination !== "OpenPond Managed";
-  const managedBaseWorkspace = managedAvailable && draft.kind === "model" && !isWeightSpaceSetup(draft) &&
-    draft.values.destination !== "This device" && resourceSetupManagedTrainingMethod(draft) !== "decision_model" &&
-    connection && workspace?.actorId && workspace.teamId && workspace.apiOrigin
-    ? createWorkspaceApi(connection, { ...workspace, teamId: workspace.teamId, actorId: workspace.actorId, projectId: null }) : null;
-  const managedBaseCatalog = useTrainingExperimentInputPages(managedBaseWorkspace, picking("baseModel"));
-  const managedBases = managedBaseCatalog.data?.pages[0]?.models.filter(exactManagedBase) ?? [];
-  useErrorToast(managedBaseWorkspace && picking("baseModel") ? managedBaseCatalog.error : null);
+  const managedBaseScope = draft.kind === "model" && !isWeightSpaceSetup(draft) &&
+    draft.values.destination !== "This device" && resourceSetupManagedTrainingMethod(draft) !== "decision_model" ? workspace : null;
+  const managedBaseCatalog = useManagedStartingModels(connection, managedBaseScope);
+  const managedBases = managedBaseCatalog.data?.filter(exactManagedBase) ?? [];
+  useErrorToast(picking("baseModel") ? managedBaseCatalog.error : null);
   const localCheckpoints = useQuery({
     queryKey: ["local-training-models", connectionQueryScope(connection)],
     enabled: Boolean(connection && localCheckpointMenu && picking("baseModel")),
@@ -377,8 +375,6 @@ export function ResourceSetupEditor({ draft, configureTarget, editorRef, instruc
       options = [
         ...(!managedBases.length ? [{ value: defaultModel, label: defaultModel, disabled: !localCheckpointMenu && label !== defaultModel }] : []),
         ...managedBases.map(candidate => ({ value: `managed:${candidate.id}`, label: candidate.name, description: "OpenPond Managed" })),
-        ...(managedBaseWorkspace && managedBaseCatalog.isPending && picking(key)
-          ? [{ value: "state:catalog", label: "Loading managed models…", disabled: true }] : []),
         ...assets.map(asset => ({ value: asset.preference.modelAssetId, label: asset.label, description: asset.preference.revision })),
         ...(!inForm ? [{ value: configure, label: "Configure model…", separatorBefore: true }] : []),
       ];
@@ -388,12 +384,12 @@ export function ResourceSetupEditor({ draft, configureTarget, editorRef, instruc
         if (raw === configure) { showField(key); return; }
         if (raw === defaultModel) { change("baseModel", raw); return; }
         const managed = managedBases.find(candidate => `managed:${candidate.id}` === raw);
-        if (managed && managedBaseWorkspace?.actorId && workspace?.apiOrigin) {
+        if (managed && managedBaseScope?.actorId && managedBaseScope.teamId && managedBaseScope.apiOrigin) {
           onChange(draft, {
             ...draft, revision: draft.revision + 1, localTrainingBase: undefined, localSftApproval: undefined,
             managedTrainingInputs: {
-              ...retained, accountKey: managedBaseWorkspace.accountKey, teamId: managedBaseWorkspace.teamId,
-              actorId: managedBaseWorkspace.actorId, apiOrigin: workspace.apiOrigin,
+              ...retained, accountKey: managedBaseScope.accountKey, teamId: managedBaseScope.teamId,
+              actorId: managedBaseScope.actorId, apiOrigin: managedBaseScope.apiOrigin,
               savedStarts: { ...retained?.savedStarts, grpo: undefined },
               base: { label: managed.name, preference: managed.preference },
             },

@@ -152,6 +152,12 @@ export function createHostedTrainingSetup(input: {
     return selected;
   }
   return {
+    async startingModels() {
+      await fence();
+      const models = await config.configurationCandidates();
+      await fence();
+      return { teamId: input.teamId, actorId: input.actorId, models };
+    },
     async draftInputs(raw: { projectId: string | null; cursor?: string }) {
       await fence();
       if (raw.projectId) {

@@ -6,25 +6,30 @@ import {
 } from "openpond-sdk/training";
 import { assertLearningContentHash, learningRef, sameLearningRef } from "openpond-sdk/learning";
 import { apiFetch } from "../../../api/api-client";
-import { connectionQueryScope, learningQueryScope } from "../../../lib/query-scope";
+import { learningQueryScope } from "../../../lib/query-scope";
 import { useWorkspaceLearningClient } from "./useWorkspaceLearningClient";
 import type { WorkspaceApi } from "./workspace-api";
 
-export function useTrainingExperimentInputPages(api: WorkspaceApi | null, enabled: boolean) {
-  return useInfiniteQuery({
+export function useTrainingExperimentInputs(
+  api: WorkspaceApi,
+  enabled: boolean,
+  selected?: TrainingExperimentSetupRequest["batch"] | null,
+  additionalSelected: readonly (TrainingExperimentSetupRequest["batch"] | null)[] = [],
+) {
+  const learning = useWorkspaceLearningClient(api);
+  const query = useInfiniteQuery({
     queryKey: [
       "training-experiment-inputs",
-      api?.accountKey,
-      api?.actorId,
-      connectionQueryScope(api?.connection ?? null),
-      api?.teamId,
-      api?.projectId,
+      api.accountKey,
+      api.actorId,
+      api.connection.serverUrl,
+      api.teamId,
+      api.projectId,
     ],
-    enabled: enabled && Boolean(api),
+    enabled,
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page: TrainingExperimentInputsPage) => page.nextCursor ?? undefined,
     queryFn: async ({ signal, pageParam }) => {
-      if (!api) throw new Error("Select an OpenPond workspace to read training inputs.");
       const params = new URLSearchParams({ teamId: api.teamId });
       if (api.projectId) params.set("projectId", api.projectId);
       if (pageParam) params.set("cursor", pageParam);
@@ -41,16 +46,6 @@ export function useTrainingExperimentInputPages(api: WorkspaceApi | null, enable
       return page;
     },
   });
-}
-
-export function useTrainingExperimentInputs(
-  api: WorkspaceApi,
-  enabled: boolean,
-  selected?: TrainingExperimentSetupRequest["batch"] | null,
-  additionalSelected: readonly (TrainingExperimentSetupRequest["batch"] | null)[] = [],
-) {
-  const learning = useWorkspaceLearningClient(api);
-  const query = useTrainingExperimentInputPages(api, enabled);
   const page = query.data?.pages[0];
   const listed = query.data?.pages.flatMap((page) => page.batches) ?? [];
   const missing = [

@@ -2,6 +2,7 @@ import { rememberChatSelection } from "../lib/chat-selection-preference";
 import { useToastPresentation } from "../hooks/useToastPresentation";
 import { useThreadNotifications } from "../hooks/useThreadNotifications";
 import { useThreadNotificationReveal } from "../hooks/useThreadNotificationReveal";
+import { useManagedStartingModels } from "../hooks/useManagedStartingModels";
 import { connectionQueryScope } from "../lib/query-scope";
 import { hostedModelScope, personalModelWorkspaceId } from "../lib/hosted-model-scope";
 import { sidebarActivityTimes, sidebarEventsBySession } from "../lib/sidebar-inbox";
@@ -427,6 +428,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
   const refreshTrainingNavigation = trainingNavigation.refetch;
   const resourceWorkspaceId = appDefaults.defaultTeamId ?? personalModelWorkspaceId(organizations);
   const hostedModels = hostedModelScope(bootstrap?.account, resourceWorkspaceId);
+  useManagedStartingModels(connection, hostedModels);
   const accountWebBase = bootstrap?.account.baseUrl;
   const accountWebUrl = accountWebBase && URL.canParse(accountWebBase) ? new URL(accountWebBase) : null;
   const creditsScope = hostedModels?.actorId && accountWebUrl && !accountWebUrl.username && !accountWebUrl.password &&

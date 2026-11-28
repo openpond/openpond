@@ -184,6 +184,14 @@ export async function handleTrainingRoutes({
     );
     return true;
   }
+  if (requestUrl.pathname === "/v1/training/setup/starting-models" && request.method === "GET") {
+    response.setHeader("Cache-Control", "no-store");
+    sendJson(response, 200, await deps.trainingPayload("hosted_training_setup", {
+      teamId: requestUrl.searchParams.get("teamId"),
+      startingModels: true,
+    }, requestUrl));
+    return true;
+  }
   const draftSetup = /^\/v1\/training\/setup\/drafts(?:\/([^/]+)(\/archive)?)?$/.exec(
     requestUrl.pathname,
   );

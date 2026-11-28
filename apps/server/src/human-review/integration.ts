@@ -796,6 +796,7 @@ export function createReviewAndActivityTransport(deps: {
         .object({
           teamId: z.string().min(1),
           draftInputs: z.boolean().optional(),
+          startingModels: z.boolean().optional(),
           cursor: z.string().min(1).max(500).nullable().optional(),
           configurationId: z.string().min(1).max(200).nullable().optional(),
           projectId: z.string().min(1).max(200).nullable().optional(),
@@ -822,6 +823,7 @@ export function createReviewAndActivityTransport(deps: {
         }),
       });
       if (body.action) return setup.perform(body.action, body.command);
+      if (body.startingModels) return setup.startingModels();
       if (body.draftInputs)
         return setup.draftInputs({
           projectId: body.projectId ?? null,
