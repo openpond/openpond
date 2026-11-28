@@ -5,11 +5,13 @@ export function createHostedExperimentTrainingHandoff(input: {
   teamId: string;
   actorId: string;
   access: { apiBaseUrl: string; token: string };
-  currentIdentity: () => Promise<{ teamId: string; actorId: string } | null>;
+  currentIdentity: () => Promise<{ teamId: string; actorId: string; apiOrigin: string } | null>;
 }) {
+  const apiOrigin = new URL(input.access.apiBaseUrl).origin;
   async function fence() {
     const current = await input.currentIdentity();
-    if (current?.teamId !== input.teamId || current.actorId !== input.actorId)
+    if (current?.teamId !== input.teamId || current.actorId !== input.actorId ||
+      new URL(current.apiOrigin).origin !== apiOrigin)
       throw new Error("The active account changed. Reopen the Experiment result.");
   }
   return {
