@@ -26,12 +26,16 @@ import type { WorkspaceApi } from "./workspace-api";
 export function LocalExperimentCases({
   api,
   result,
+  selectedCaseKey,
+  onSelectCase,
   graders = [],
   onOpenGrader, humanContext:contextInput, projectId:projectInput, humanDataset,
 }: {
   humanContext?:HumanInboxContext; projectId?:string; humanGraders?:{id:string;name:string}[]; humanDataset?:{id:string;revision:number;contentHash:string};
   api: WorkspaceApi;
   result: LocalExperimentResult;
+  selectedCaseKey?: string | null;
+  onSelectCase: (caseKey: string | null) => void;
   graders?: ExperimentGraderPin[];
   onOpenGrader?: (release: NonNullable<ExperimentGraderPin["release"]>) => void;
 }) {
@@ -39,13 +43,13 @@ export function LocalExperimentCases({
   const humanChoices=useHumanGraderChoices(humanContext,projectId,humanDataset),humanGraders=humanChoices.choices;
   const [humanReview,setHumanReview]=useState<HumanReviewView|null>(null),[humanError,setHumanError]=useState<string|null>(null);
   async function openHuman(id:string){if(!humanContext)return;try{setHumanReview(await humanApi.get(humanContext,id));}catch(e){setHumanError(e instanceof Error?e.message:"Review unavailable.");}}
-  const [selected, setSelected] = useState<string | null>(null),
-    [after, setAfter] = useState<number>();
+  const [tracePage, setTracePage] = useState<{ caseKey: string; cursor: number }>();
+  const after = tracePage?.caseKey === selectedCaseKey ? tracePage?.cursor : undefined;
   const controls = useWorkspacePanelControls(),
-    member = result.cases.find((row) => row.receiptId === selected);
+    member = result.cases.find((row) => row.receiptId === selectedCaseKey);
   useWorkspaceActions(member ? [{ id: "case", label: "Case", onSelect: () => {} }] : []);
   const inspection = useQuery({
-    queryKey: ["local-experiments", api.key, "case", result.execution.id, selected, after],
+    queryKey: ["local-experiments", api.key, "case", result.execution.id, member?.receiptId, after],
     enabled: Boolean(member),
     refetchInterval:member?.status==="running"?2000:false,
     queryFn: ({ signal }) =>
@@ -55,20 +59,21 @@ export function LocalExperimentCases({
         "case",
         {
           id: result.execution.id,
-          receiptId: selected,
+          receiptId: member!.receiptId,
           ...(after ? { afterSequence: after } : {}),
         },
         signal,
       ),
   });
-  const initialTrace=useQuery({queryKey:["local-experiments",api.key,"process-session",result.execution.id,selected],enabled:Boolean(member&&member.status==="running"),refetchInterval:member?.status==="running"?2000:false,queryFn:({signal})=>localRequest(api,LocalExperimentCaseInspectionSchema,"case",{id:result.execution.id,receiptId:selected,limit:100},signal)});
+  const nextSequence = inspection.data?.trace.nextCursor;
+  const initialTrace=useQuery({queryKey:["local-experiments",api.key,"process-session",result.execution.id,member?.receiptId],enabled:member?.status==="running",refetchInterval:member?.status==="running"?2000:false,queryFn:({signal})=>localRequest(api,LocalExperimentCaseInspectionSchema,"case",{id:result.execution.id,receiptId:member!.receiptId,limit:100},signal)});
   const started=initialTrace.data?.trace.items.find(event=>event.type==="external.start"),session=started?z.object({provider:z.literal("claude-code"),sessionId:z.uuid(),holdOpen:z.boolean()}).safeParse(started.payload):null;
   const processSession=member?.externalProcess?.sessionId??(session?.success?session.data.sessionId:undefined);
-  useEffect(()=>{setSelected(null);setAfter(undefined);setHumanReview(null);setHumanError(null);},[api.key,result.execution.id]);
+  useEffect(()=>{setTracePage(undefined);setHumanReview(null);setHumanError(null);},[api.key,result.execution.id]);
   function inspect(id: string) {
-    setSelected(id);
-    setAfter(undefined);
-    controls?.select({ id: "case", label: "Case", onSelect: () => {} });
+    setTracePage(undefined);
+    if (id === selectedCaseKey) controls?.select({ id: "case", label: "Case", onSelect: () => {} });
+    else onSelectCase(id);
   }
   return (
     <>
@@ -89,7 +94,9 @@ export function LocalExperimentCases({
               tabIndex={0}
               onClick={() => inspect(row.receiptId)}
               onKeyDown={(event) => {
-                if (event.key === "Enter") inspect(row.receiptId);
+                if (event.key !== "Enter" && event.key !== " ") return;
+                event.preventDefault();
+                inspect(row.receiptId);
               }}
             >
               <td>{row.taskId}</td>
@@ -109,7 +116,7 @@ export function LocalExperimentCases({
         <WorkspacePanel
           action="case"
           label="Local case inspector"
-          onRequestClose={() => setSelected(null)}
+          onRequestClose={() => onSelectCase(null)}
         >
           <header>
             <h2>{member.taskId}</h2>
@@ -156,12 +163,15 @@ export function LocalExperimentCases({
               <p>No model trace events retained.</p>
             )}
             {after ? (
-              <button type="button" onClick={() => setAfter(undefined)}>
+              <button type="button" onClick={() => setTracePage(undefined)}>
                 First trace page
               </button>
             ) : null}
-            {inspection.data?.trace.nextCursor ? (
-              <button type="button" onClick={() => setAfter(inspection.data!.trace.nextCursor!)}>
+            {nextSequence ? (
+              <button type="button" onClick={() => setTracePage({
+                caseKey: member.receiptId,
+                cursor: nextSequence,
+              })}>
                 Next trace page
               </button>
             ) : null}

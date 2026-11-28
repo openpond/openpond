@@ -127,6 +127,9 @@ export function HostedExperimentsPage({
     });
   const selectedGraders =
     detail.selectedPass.data?.graders ?? (route.passId ? [] : (run?.configuration.graders ?? []));
+  const hasRetainedResults = route.passId
+    ? detail.selectedPass.data?.resultAvailable
+    : run?.summary.resultAvailable;
   return (
     <>
       <header className="evaluation-workspace-header">
@@ -314,10 +317,15 @@ export function HostedExperimentsPage({
                 onOpenGrader={openGrader}
                 busy={busy}
                 onScore={(action) => void mutate(action)}
-                onSelectPass={(passId) => navigate({ ...route, passId, detailTab: "cases" })}
+                onSelectPass={(passId) => navigate({ ...route, passId, detailTab: "tasks", caseKey: null })}
+                selectedCaseKey={route.caseKey}
+                onSelectCase={(caseKey) => navigate({ ...route, detailTab: "tasks", caseKey })}
               />
           ) : tab === "tasks" ? (
-            <AdmittedExperimentTasks api={api} run={run}/>
+            <AdmittedExperimentTasks api={api} run={run}
+              loadingResults={Boolean(hasRetainedResults && detail.evidence.isPending)}
+              retryResults={detail.evidence.error ? () => void detail.evidence.refetch() : undefined}
+            />
           ) : null}
         </>
       ) : (

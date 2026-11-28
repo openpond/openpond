@@ -40,6 +40,7 @@ export function experimentRecordRoute(
     contentHash: undefined,
     executionId: null,
     passId: null,
+    caseKey: null,
     after: null,
   };
 }

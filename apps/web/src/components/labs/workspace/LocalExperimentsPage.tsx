@@ -283,7 +283,7 @@ export function LocalExperimentsPage({
             onApply={(action) =>
               void mutate(async () => {
                 const next = await action();
-                navigate({ ...route, passId: next.id, detailTab: "cases" });
+                navigate({ ...route, passId: next.id, detailTab: "tasks", caseKey: null });
               })
             }
           /> : null}
@@ -301,6 +301,8 @@ export function LocalExperimentsPage({
                 key={detail.resultId}
                 api={api}
                 result={detail.result.data}
+                selectedCaseKey={route.caseKey}
+                onSelectCase={(caseKey) => navigate({ ...route, detailTab: "tasks", caseKey })}
                 humanDataset={execution.configuration.request.taskset}
                 humanContext={api.humanContext ?? undefined}
                 projectId={execution.configuration.request.project?.id}

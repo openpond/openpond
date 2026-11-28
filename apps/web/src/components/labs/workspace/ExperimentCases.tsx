@@ -35,6 +35,8 @@ export function ExperimentCases({
   busy,
   onScore,
   onSelectPass,
+  selectedCaseKey,
+  onSelectCase,
   graders = saved.graders,
   onOpenGrader, humanContext:contextInput, projectId:projectInput,
 }: {
@@ -52,13 +54,14 @@ export function ExperimentCases({
   busy: boolean;
   onScore: (action: () => Promise<void>) => void;
   onSelectPass: (id: string) => void;
+  selectedCaseKey?: string | null;
+  onSelectCase: (caseKey: string | null) => void;
 }) {
   const humanContext=contextInput??api.humanContext??undefined,projectId=projectInput??api.projectId??undefined;
   const humanChoices=useHumanGraderChoices(humanContext,projectId,saved.request.taskset),humanGraders=humanChoices.choices;
   const [humanReview,setHumanReview]=useState<HumanReviewView|null>(null),[humanError,setHumanError]=useState<string|null>(null);
   async function openHuman(id:string){if(!humanContext)return;try{setHumanReview(await humanApi.get(humanContext,id));}catch(e){setHumanError(e instanceof Error?e.message:"Review unavailable.");}}
   const controls = useWorkspacePanelControls();
-  const [selected, setSelected] = useState<string | null>(null);
   const [selectingGrader, setSelectingGrader] = useState(false);
   const [newGrader, setNewGrader] = useState<RewardRelease | null>(null);
   const [newMappings, setNewMappings] = useState<ExperimentFieldMapping[]>([]);
@@ -80,8 +83,9 @@ export function ExperimentCases({
     setSelectingGrader(true);
   }
   const cases = evidence.result.cases;
-  const [eventCursor, setEventCursor] = useState<string | undefined>();
-  const item = selected === null ? undefined : cases.find((row) => experimentCaseKey(row.identity) === selected);
+  const [tracePage, setTracePage] = useState<{ caseKey: string; cursor: string }>();
+  const eventCursor = tracePage?.caseKey === selectedCaseKey ? tracePage?.cursor : undefined;
+  const item = selectedCaseKey ? cases.find((row) => experimentCaseKey(row.identity) === selectedCaseKey) : undefined;
   const population = execution?.request.population.find(
     (member) =>
       member.taskId === item?.identity.caseId &&
@@ -114,6 +118,7 @@ export function ExperimentCases({
       return data;
     },
   });
+  const nextEventCursor = inspection.data?.nextEventCursor;
   const totalTokens = cases.every((row) => row.usage.totalTokens !== null)
     ? cases.reduce((total, row) => total + row.usage.totalTokens!, 0)
     : null;
@@ -156,9 +161,9 @@ export function ExperimentCases({
     });
   }
   function inspectCase(key: string) {
-    setSelected(key);
-    setEventCursor(undefined);
-    controls?.select({ id: "case", label: "Case", onSelect: () => {} });
+    setTracePage(undefined);
+    if (key === selectedCaseKey) controls?.select({ id: "case", label: "Case", onSelect: () => {} });
+    else onSelectCase(key);
   }
   const selectSidebarAction = useWorkspaceActions([
     ...(execution ? [{ id: "grader", label: "Grader", onSelect: openGrading }] : []),
@@ -229,7 +234,7 @@ export function ExperimentCases({
         <WorkspacePanel
           action="case"
           label="Case inspector"
-          onRequestClose={() => setSelected(null)}
+          onRequestClose={() => onSelectCase(null)}
         >
           <header>
             <h2>{item.identity.caseId}</h2>
@@ -305,10 +310,13 @@ export function ExperimentCases({
               <p>No trace events retained for this case.</p>
             )}
             {eventCursor ? (
-              <button onClick={() => setEventCursor(undefined)}>First trace page</button>
+              <button onClick={() => setTracePage(undefined)}>First trace page</button>
             ) : null}
-            {inspection.data?.nextEventCursor ? (
-              <button onClick={() => setEventCursor(inspection.data!.nextEventCursor!)}>
+            {selectedCaseKey && nextEventCursor ? (
+              <button onClick={() => setTracePage({
+                caseKey: selectedCaseKey,
+                cursor: nextEventCursor,
+              })}>
                 Next trace page
               </button>
             ) : null}
