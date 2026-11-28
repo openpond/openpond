@@ -23,12 +23,13 @@ export const DesktopCorrectionsContext = createContext<CorrectionsContext | null
 export const useDesktopCorrections = () => useContext(DesktopCorrectionsContext);
 
 /** Mounted in the desktop shell only; the shared web renderer makes no requests. */
-export function DesktopCorrectionsProvider({ connection, payload, children }: { connection: ClientConnection | null; payload: BootstrapPayload | null; children: ReactNode }) {
-  const teamId = payload?.preferences.defaultTeamId;
+export function DesktopCorrectionsProvider({ connection, payload, teamId, children }: {
+  connection: ClientConnection | null; payload: BootstrapPayload | null; teamId: string | null; children: ReactNode;
+}) {
   const actorId = payload?.account.profile?.id;
   const desktop = isDesktopShell();
   const enabled = Boolean(desktop && connection && teamId && actorId && payload?.account.state === "signed_in");
-  const state = useQuery({ queryKey: ["desktop-corrections", connectionQueryScope(connection), mainPaneAccountScopeKey(payload)],
+  const state = useQuery({ queryKey: ["desktop-corrections", connectionQueryScope(connection), mainPaneAccountScopeKey(payload, teamId)],
     enabled, staleTime: 30_000, refetchOnWindowFocus: true,
     queryFn: async ({ signal }) => DesktopCorrectionsStateSchema.parse(await desktopCorrectionsRequest(connection!, teamId!, { actorId: actorId!, action: "read" }, signal)),
   });

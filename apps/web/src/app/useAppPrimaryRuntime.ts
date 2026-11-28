@@ -14,6 +14,7 @@ import {
   projectSelectionKey,
 } from "../lib/app-models";
 import { openPondOrganizationCacheKey } from "../lib/openpond-organization-memory";
+import { personalModelWorkspaceId } from "../lib/hosted-model-scope";
 import { desktopExperience } from "../lib/experience-options";
 import {
   migrateDraftTerminalTabs,
@@ -446,6 +447,7 @@ export function useAppPrimaryRuntime() {
     [bootstrap?.account]
   );
   const organizations = useOpenPondOrganizations(organizationCacheKey);
+  const resourceWorkspaceId = appDefaults.defaultTeamId ?? personalModelWorkspaceId(organizations);
   const teamChatOrganization = useMemo(
     () =>
       resolveTeamChatOpenPondOrganization(
@@ -1099,6 +1101,7 @@ export function useAppPrimaryRuntime() {
     workspaceName,
     accountScopeKey,
     organizations,
+    resourceWorkspaceId,
     teamChatOrganization,
     teamChatTeamId,
     teamChat,

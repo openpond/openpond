@@ -4,7 +4,7 @@ import { useThreadNotifications } from "../hooks/useThreadNotifications";
 import { useThreadNotificationReveal } from "../hooks/useThreadNotificationReveal";
 import { useManagedStartingModels } from "../hooks/useManagedStartingModels";
 import { connectionQueryScope } from "../lib/query-scope";
-import { hostedModelScope, personalModelWorkspaceId } from "../lib/hosted-model-scope";
+import { hostedModelScope } from "../lib/hosted-model-scope";
 import { sidebarActivityTimes, sidebarEventsBySession } from "../lib/sidebar-inbox";
 import { usePonderActivity } from "../components/ponder/usePonderActivity";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
@@ -213,6 +213,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
     appDefaults,
     startMessage,
     organizations,
+    resourceWorkspaceId,
     teamChatOrganization,
     teamChatTeamId,
     teamChat,
@@ -426,7 +427,6 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
   const newResourceRequests = useRef(new Map<string, CreateSessionResourceDraftRequest>());
   const pendingResourceNames = useRef(new Map<string, Promise<void>>());
   const refreshTrainingNavigation = trainingNavigation.refetch;
-  const resourceWorkspaceId = appDefaults.defaultTeamId ?? personalModelWorkspaceId(organizations);
   const hostedModels = hostedModelScope(bootstrap?.account, resourceWorkspaceId);
   useManagedStartingModels(connection, hostedModels);
   const accountWebBase = bootstrap?.account.baseUrl;
