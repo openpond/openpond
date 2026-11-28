@@ -21,8 +21,8 @@ export async function handleSessionRoutes({ deps, request, requestUrl, response 
     return true;
   }
   const resourceDraftMatch = /^\/v1\/sessions\/([^/]+)\/resource-draft$/.exec(requestUrl.pathname);
-  if (request.method === "PATCH" && resourceDraftMatch && deps.renameModelResourceDraft) {
-    sendJson(response, 200, await deps.renameModelResourceDraft(decodeURIComponent(resourceDraftMatch[1]!), await readJson(request)));
+  if (request.method === "PATCH" && resourceDraftMatch && deps.renameResourceDraft) {
+    sendJson(response, 200, await deps.renameResourceDraft(decodeURIComponent(resourceDraftMatch[1]!), await readJson(request)));
     return true;
   }
   if (request.method === "POST" && requestUrl.pathname === "/v1/sessions") {

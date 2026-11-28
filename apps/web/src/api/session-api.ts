@@ -30,7 +30,7 @@ export const sessionApi = {
       method: "POST",
       body: JSON.stringify(input),
     }),
-  renameModelResourceDraft: (connection: ClientConnection, sessionId: string, name: string) =>
+  renameResourceDraft: (connection: ClientConnection, sessionId: string, name: string) =>
     apiFetch<Session>(connection, `/v1/sessions/${encodeURIComponent(sessionId)}/resource-draft`, {
       method: "PATCH", body: JSON.stringify({ name }),
     }),

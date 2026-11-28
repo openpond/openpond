@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Inbox } from "lucide-react";
 import { humanApi, type HumanInboxContext } from "./api";
-export function InboxControl({ context, onOpen }: {context:HumanInboxContext;onOpen:()=>void}) {
+export function InboxControl({ context, current, onOpen }: {context:HumanInboxContext;current:boolean;onOpen:()=>void}) {
   const [count,setCount]=useState<number|null>(null);
   useEffect(()=>{
     const controller=new AbortController();let serial=0;
@@ -10,5 +10,9 @@ export function InboxControl({ context, onOpen }: {context:HumanInboxContext;onO
     window.addEventListener("human-review-changed",refresh);
     return()=>{controller.abort();window.clearInterval(timer);window.removeEventListener("human-review-changed",refresh);};
   },[context.scope,context.actorId,context.location,context.connection]);
-  return <button type="button" className="titlebar-icon human-review-inbox-control" title={count ? `Inbox, ${count} actions` : "Inbox"} aria-label={count?`Inbox, ${count} actions`:"Inbox"} onClick={onOpen}><Inbox size={17} aria-hidden="true"/>{count ? <span className="human-review-inbox-count" aria-hidden="true">{count > 99 ? "99+" : count}</span> : null}</button>;
+  return <button type="button" aria-current={current ? "page" : undefined}
+    aria-label={count ? `Inbox, ${count} actions` : "Inbox"} onClick={onOpen}>
+    <Inbox size={16} aria-hidden="true" /><span>Inbox</span>
+    {count ? <span className="human-review-inbox-count" aria-hidden="true">{count > 99 ? "99+" : count}</span> : null}
+  </button>;
 }

@@ -60,6 +60,7 @@ export function SidebarTaskProjectGroup({
         <button
           type="button"
           className={`sidebar-task-project-group-header${selected ? " is-selected" : ""}`}
+          title={label}
           aria-controls={togglesGroup ? contentId : undefined}
           aria-expanded={togglesGroup ? expanded : undefined}
           aria-current={selected ? "true" : undefined}

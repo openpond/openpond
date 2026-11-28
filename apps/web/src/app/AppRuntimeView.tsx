@@ -423,24 +423,31 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
   const newResourceSequence = useRef(0);
   const [modelContextRequest, setModelContextRequest] = useState<MainPaneProps["modelContextRequest"]>(null);
   const newResourceRequests = useRef(new Map<string, CreateSessionResourceDraftRequest>());
-  const pendingModelNames = useRef(new Map<string, Promise<void>>());
+  const pendingResourceNames = useRef(new Map<string, Promise<void>>());
   const refreshTrainingNavigation = trainingNavigation.refetch;
   const resourceWorkspaceId = appDefaults.defaultTeamId ?? personalModelWorkspaceId(organizations);
   const hostedModels = hostedModelScope(bootstrap?.account, resourceWorkspaceId);
-  const renameModelDraft = useCallback((sessionId: string, value: string) => {
+  const accountWebBase = bootstrap?.account.baseUrl;
+  const accountWebUrl = accountWebBase && URL.canParse(accountWebBase) ? new URL(accountWebBase) : null;
+  const creditsScope = hostedModels?.actorId && accountWebUrl && !accountWebUrl.username && !accountWebUrl.password &&
+    (accountWebUrl.protocol === "https:" || accountWebUrl.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(accountWebUrl.hostname))
+    ? { ...hostedModels, actorId: hostedModels.actorId, baseUrl: accountWebUrl.origin } : null;
+  const renameResourceDraft = useCallback((sessionId: string, value: string) => {
     const name = value.trim();
     if (!connection || !name) return;
-    const previous = pendingModelNames.current.get(sessionId) ?? Promise.resolve();
+    const previous = pendingResourceNames.current.get(sessionId) ?? Promise.resolve();
     const save = previous.then(async () => {
-      const updated = await api.renameModelResourceDraft(connection, sessionId, name);
-      setSessions(sessions => sessions.map(session => session.id === updated.id ? { ...session, title: updated.title } : session));
+      const updated = await api.renameResourceDraft(connection, sessionId, name);
+      setSessions(sessions => sessions.map(session => session.id === updated.id ? { ...session, title: updated.title, metadata: updated.metadata, updatedAt: updated.updatedAt } : session));
       window.dispatchEvent(new CustomEvent("openpond-resource-focus-changed", { detail: { sessionId } }));
       const draft = SessionResourceDraftSchema.safeParse(updated.metadata?.resourceDraft).data;
-      if (draft?.profileId) void queryClient.invalidateQueries({ queryKey: ["training", connectionQueryScope(connection), draft.profileId] });
-      void refreshTrainingNavigation();
+      if (draft?.kind === "model") {
+        void queryClient.invalidateQueries({ queryKey: ["training", connectionQueryScope(connection), draft.profileId] });
+        void refreshTrainingNavigation();
+      }
     }).catch(error => { showToast(error instanceof Error ? error.message : String(error), "error"); });
-    pendingModelNames.current.set(sessionId, save);
-    void save.then(() => { if (pendingModelNames.current.get(sessionId) === save) pendingModelNames.current.delete(sessionId); });
+    pendingResourceNames.current.set(sessionId, save);
+    void save.then(() => { if (pendingResourceNames.current.get(sessionId) === save) pendingResourceNames.current.delete(sessionId); });
   }, [connection, queryClient, refreshTrainingNavigation, setSessions, showToast]);
   const openHomeChat = useCallback(() => {
     newResourceSequence.current++;
@@ -557,7 +564,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
         setResourceDraftPreviewStatus(null);
         composerDraftStore.setResourceSetup("new-chat", () => null);
         composerDraftStore.setForScope("new-chat", () => "");
-        if (kind === "model" && edited.values.name) renameModelDraft(session.id, edited.values.name);
+        if ((kind === "model" || kind === "benchmark") && edited.values.name) renameResourceDraft(session.id, edited.values.name);
         requestMainComposerFocus();
         return true;
       } else if (isPreviewCurrent()) {
@@ -572,14 +579,14 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
         : error instanceof Error ? error.message : String(error), "error");
     }
     return false;
-  }, [activeModel, activeProvider, beginNewChat, bootstrap, composerDraftStore, connection, openHomeChat, openSessionInChat, refreshTrainingNavigation, renameModelDraft, requestMainComposerFocus, resourceDraftPreviewStatus, resourceWorkspaceId, setPonderMode, showToast]);
+  }, [activeModel, activeProvider, beginNewChat, bootstrap, composerDraftStore, connection, openHomeChat, openSessionInChat, refreshTrainingNavigation, renameResourceDraft, requestMainComposerFocus, resourceDraftPreviewStatus, resourceWorkspaceId, setPonderMode, showToast]);
   const openChatTrainingSetup = useCallback((objective: string | null, sourceSessionId: string | null) =>
     createDesktopResource("model", undefined, objective || sourceSessionId
       ? { objective: objective ?? undefined, sourceSessionId: sourceSessionId ?? undefined } : undefined), [createDesktopResource]);
   const managedResourcesAvailable = bootstrap?.account.state === "signed_in";
   const desktopNewAction = useMemo(() => ({
-    create: createDesktopResource, managedAvailable: managedResourcesAvailable, renameModelDraft,
-  }), [createDesktopResource, managedResourcesAvailable, renameModelDraft]);
+    create: createDesktopResource, managedAvailable: managedResourcesAvailable, renameResourceDraft,
+  }), [createDesktopResource, managedResourcesAvailable, renameResourceDraft]);
   const selectSidebarTeam = useCallback(
     async (teamId: string | null) => {
       if (!connection || !bootstrap) return;
@@ -1304,8 +1311,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
           managedWorkspace,
           workspaceBusy,
           defaultTeamId: appDefaults.defaultTeamId,
-          activityActorId: bootstrap?.account.profile?.id ?? null,
-          activityProjectId: desktopRoute?.kind === "models" ? desktopRoute.route.projectId ?? null : null,
+          creditsScope,
           showDiffControls:
             view === "chat" && activeExperience === "development",
           diffPanelOpen,

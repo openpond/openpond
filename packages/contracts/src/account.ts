@@ -90,6 +90,14 @@ export const AccountStateSchema = z.object({
 
 export type AccountState = z.infer<typeof AccountStateSchema>;
 
+export const WorkspaceCreditsSchema = z.object({
+  teamId: z.string().min(1),
+  actorId: z.string().min(1),
+  balanceUsd: z.string().regex(/^-?\d+(?:\.\d+)?$/).nullable(),
+});
+
+export type WorkspaceCredits = z.infer<typeof WorkspaceCreditsSchema>;
+
 export const CacheMetadataSchema = z.object({
   asOf: z.string().nullable(),
   refreshing: z.boolean(),

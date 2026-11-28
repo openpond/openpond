@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from "react";
-import { CircleAlert, Home, LayoutDashboard, MessageCircle, type LucideIcon } from "lucide-react";
+import { CircleAlert, Home, Inbox, LayoutDashboard, MessageCircle, type LucideIcon } from "lucide-react";
 import { useConnectionStatus } from "../../hooks/useConnectionStatus";
 import { CalendarClock, FileOutput, FolderGit2, Globe2, MessageSquare, MoreHorizontal, Shapes } from "../icons";
 import type { SidebarProps } from "./Sidebar.types";
@@ -7,6 +7,7 @@ import { UserAuthFooter } from "./UserAuthFooter";
 import { modelsLocation, navigateDesktopRoute, navigateModelsRoute, useModelsRoute } from "../labs/lab-primary-tab-state";
 import type { ChatProvider } from "@openpond/contracts";
 import { PlanUsageControl } from "./PlanUsageControl";
+import { InboxControl } from "../human-review/InboxControl";
 import "../../styles/sidebar/desktop-navigation.css";
 
 const resourceDestinations = [
@@ -37,6 +38,9 @@ export function DesktopNavigationRail({ sidebar, open, provider }: { sidebar: Si
   const morePopover = useRef<HTMLDivElement>(null);
   const destinations = sidebar.teamChatEnabled ? [...moreDestinations, teamDestination] : moreDestinations;
   const activeView = sidebar.productArea === "chat" ? sidebar.view : null;
+  const inboxTeamId = sidebar.resourceWorkspaceId;
+  const actorId = sidebar.account?.profile?.id;
+  const inboxActive = sidebar.view === "labs" && modelsRoute?.page === "inbox";
 
   async function selectResource(page: ResourcePage) {
     setAccountOpen(false);
@@ -63,6 +67,15 @@ export function DesktopNavigationRail({ sidebar, open, provider }: { sidebar: Si
     sidebar.setSectionMenuOpen(null);
     sidebar.setView(view);
     if (view === "chat") sidebar.setSidebarOpen(true);
+  }
+
+  async function openInbox() {
+    setAccountOpen(false);
+    morePopover.current?.hidePopover();
+    const projectId = modelsRoute?.projectId ?? null;
+    if (!await navigateModelsRoute(modelsLocation("inbox", null, { area: "console", projectId }))) return;
+    sidebar.setSectionMenuOpen(null);
+    sidebar.setView("labs");
   }
 
   async function selectWalkthroughs() {
@@ -102,13 +115,19 @@ export function DesktopNavigationRail({ sidebar, open, provider }: { sidebar: Si
         </button>;
       })}
       <button type="button" className="desktop-rail-destination desktop-rail-more-trigger" aria-label="More"
-        data-active={destinations.some(({ view }) => view === activeView) || undefined}
+        data-active={inboxActive || destinations.some(({ view }) => view === activeView) || undefined}
         popoverTarget={moreId} onClick={() => setAccountOpen(false)}>
         <span className="desktop-rail-destination-icon"><MoreHorizontal size={21} aria-hidden /></span>
         <span>More</span>
       </button>
     </div>
     <div id={moreId} ref={morePopover} className="desktop-rail-more" popover="auto" role="group" aria-label="More destinations">
+      {sidebar.connection && inboxTeamId && actorId ? <InboxControl
+        context={{ connection: sidebar.connection, scope: inboxTeamId, actorId, location: "hosted" }}
+        current={inboxActive} onOpen={() => void openInbox()} /> :
+        <button type="button" aria-current={inboxActive ? "page" : undefined} onClick={() => void openInbox()}>
+          <Inbox size={16} aria-hidden="true" /><span>Inbox</span>
+        </button>}
       {destinations.map(({ view, label, Icon }) => <button type="button" key={view} aria-label={label}
         aria-current={activeView === view ? "page" : undefined} onClick={() => void selectMore(view)}>
         <Icon size={16} aria-hidden /><span>{label}</span>

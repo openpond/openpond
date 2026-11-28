@@ -24,12 +24,38 @@ const titles = {
   grader: "New grader",
 } as const;
 
-export async function renameModelResourceDraft(store: SqliteStore, sessionId: string, raw: unknown) {
+export async function renameResourceDraft(store: SqliteStore, sessionId: string, raw: unknown, access?: HostedBenchmarkAccess) {
   const { name } = z.object({ name: z.string().trim().min(1).max(191) }).strict().parse(raw);
   const session = await store.getSession(sessionId);
   const resource = SessionResourceDraftSchema.safeParse(session?.metadata?.resourceDraft).data;
-  if (!session || resource?.kind !== "model" || session.id !== `resource-draft-${resource.id}`)
-    throw new Error("Open the chat that created this Model before naming it.");
+  if (!session || (resource?.kind !== "model" && resource?.kind !== "benchmark") || session.id !== `resource-draft-${resource.id}`)
+    throw new Error("Open the chat that created this Model or Benchmark before naming it.");
+  if (resource.kind === "benchmark") {
+    const initialScope = chatExperimentContext(session.metadata).scopes.find(item => item.draft?.id === resource.id);
+    const managedVersion = initialScope?.managedBenchmarkVersions?.candidate ?? resource.benchmarkVersion;
+    if (managedVersion?.location === "cloud") {
+      if (!access) throw new Error("Open this Benchmark in its original workspace.");
+      await requireHostedBenchmarkAccess(managedVersion, access);
+    }
+    const updated = await store.updateSession(session.id, current => {
+      const state = chatExperimentContext(current.metadata);
+      const scope = state.scopes.find(item => item.draft?.id === resource.id);
+      if (!scope?.draft || scope.draft.operationType !== "evaluate" || scope.storedDraft)
+        throw new Error("Open the original local Benchmark before naming it.");
+      if (scope.id !== initialScope?.id || initialScope.managedBenchmarkVersions?.candidate?.versionHash !== scope.managedBenchmarkVersions?.candidate?.versionHash)
+        throw new Error("The Benchmark changed. Reopen it before naming it.");
+      if (scope.name === name) return current;
+      const title = current.title === scope.name || current.title === titles.benchmark ? name : current.title;
+      scope.name = name;
+      scope.draft = { ...scope.draft, name };
+      scope.draftRevision = (scope.draftRevision ?? 1) + 1;
+      scope.updatedAt = new Date().toISOString();
+      delete scope.draftSave;
+      return { ...current, title, metadata: { ...current.metadata, chatExperimentContext: state } };
+    });
+    if (!updated) throw new Error("The original Benchmark chat is unavailable.");
+    return updated;
+  }
   const previousName = await store.renameModelProject(resource.id, resource.profileId, name);
   if (session.title === name) return session;
   const updated = await store.updateSession(session.id, current => current.title === previousName || current.title === titles.model

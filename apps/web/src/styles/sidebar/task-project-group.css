@@ -9,10 +9,10 @@
 .sidebar-task-project-group-header {
   display: flex;
   align-items: center;
-  width: calc(100% - 8px);
+  width: 100%;
+  min-width: 0;
   min-height: 27px;
   gap: 5px;
-  margin: 0 4px;
   padding: 3px 7px;
   border: 0;
   border-radius: 7px;
@@ -27,10 +27,11 @@
 
 .sidebar-task-project-group-header-shell {
   position: relative;
-}
-
-.sidebar-workflow-group .sidebar-task-project-group-header {
-  padding-right: 72px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  margin-inline: 4px;
+  border-radius: 7px;
 }
 
 .sidebar-workflow-group .sidebar-workflow-pin {
@@ -46,24 +47,17 @@
   pointer-events: auto;
 }
 
-.sidebar-task-project-group-header-shell:is(:hover, :focus-within, :has(:popover-open)) > .sidebar-task-project-group-header,
-.sidebar-task-project-group-header.is-selected {
+.sidebar-task-project-group-header-shell:is(:hover, :focus-within, :has(:popover-open), :has(> .is-selected)) {
   background: var(--state-hover);
-  color: var(--text-secondary);
-  outline: 0;
 }
 
 .sidebar-task-project-group-actions {
-  position: absolute;
-  top: 50%;
-  right: 7px;
   display: inline-flex;
   align-items: center;
   gap: 2px;
+  padding-inline-end: 3px;
   opacity: 0;
   pointer-events: none;
-  transform: translateY(-50%);
-  transition: opacity 120ms ease;
 }
 
 .sidebar-task-project-group-header-shell:hover .sidebar-task-project-group-actions,

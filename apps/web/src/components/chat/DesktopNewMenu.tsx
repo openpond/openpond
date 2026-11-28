@@ -9,7 +9,7 @@ export type DesktopNewKind = "chat" | SessionResourceDraftKind;
 export const DesktopNewContext = createContext<{
   managedAvailable: boolean;
   create(kind: DesktopNewKind, candidate?: ResourceSetupCandidate): void;
-  renameModelDraft?(sessionId: string, name: string): void;
+  renameResourceDraft?(sessionId: string, name: string): void;
 } | null>(null);
 
 const entries = [

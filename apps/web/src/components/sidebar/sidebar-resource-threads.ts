@@ -6,7 +6,7 @@ import { sessionBenchmarkDraft } from "../../lib/session-benchmark";
 export function sidebarResourceThreads(
   sessions: readonly Session[], visible: readonly Session[], models: TrainingNavigationResponse["projects"],
   workspace: ReturnType<typeof hostedModelScope>,
-  selection: { session?: Session; context?: ChatContextTarget | null; modelId?: string; modelLimit: number },
+  selection: { session?: Session; context?: ChatContextTarget | null; modelId?: string },
 ) {
   const modelIds = new Set(models.map(model => model.id));
   const hostedIds = new Map(models.filter(model => workspace && model.hostedProjectId &&
@@ -23,11 +23,7 @@ export function sidebarResourceThreads(
   const selectedModelId = selection.modelId && modelIds.has(selection.modelId) ? selection.modelId : selection.session
     ? draftModelId(draftFor(selection.session)) ?? contextModelId(contextFor(selection.session))
     : contextModelId(selection.context);
-  const sidebarModels = models.slice(0, selection.modelLimit);
-  if (selectedModelId && !sidebarModels.some(model => model.id === selectedModelId)) {
-    const selectedModel = models.find(model => model.id === selectedModelId);
-    if (selectedModel) sidebarModels.push(selectedModel);
-  }
+  const sidebarModels = models.slice(0, 5);
   const visibleModelIds = new Set(sidebarModels.map(model => model.id));
   const drafts = new Map(sessions.flatMap(owner => {
     const scope = sessionBenchmarkDraft(owner, workspace);

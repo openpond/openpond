@@ -1,4 +1,4 @@
-import { WorkspaceHeaderControls } from "./WorkspaceHeaderControls";
+import { WorkspaceCreditsControl, type WorkspaceCreditsScope } from "./WorkspaceCreditsControl";
 import type {
   BootstrapPayload,
   LocalProject,
@@ -47,8 +47,7 @@ export function AppTopBar({
   managedWorkspace,
   workspaceBusy,
   defaultTeamId,
-  activityActorId,
-  activityProjectId,
+  creditsScope,
   showDiffControls,
   diffPanelOpen,
   terminalOpen,
@@ -86,8 +85,7 @@ export function AppTopBar({
   managedWorkspace: boolean;
   workspaceBusy: boolean;
   defaultTeamId?: string | null;
-  activityActorId?: string | null;
-  activityProjectId?: string | null;
+  creditsScope?: WorkspaceCreditsScope | null;
   showDiffControls: boolean;
   diffPanelOpen: boolean;
   terminalOpen: boolean;
@@ -167,7 +165,7 @@ export function AppTopBar({
       </div>
       <div className="titlebar-right">
           <PageChromeActionsTarget className="page-chrome-actions" />
-          <WorkspaceHeaderControls connection={connection} teamId={defaultTeamId ?? null} actorId={activityActorId ?? null} projectId={activityProjectId ?? null}/>
+          {connection && creditsScope ? <WorkspaceCreditsControl connection={connection} scope={creditsScope} /> : null}
           {showWorkspaceControls && (
             <div className="titlebar-actions">
               <Suspense fallback={null}>

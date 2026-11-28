@@ -91,9 +91,7 @@
   .app-shell > .sidebar { position: absolute; grid-column: 1 / -1; left: var(--desktop-rail-width); top: 0; bottom: 0; max-width: calc(100vw - var(--desktop-rail-width)); }
   .app-shell:has(> .desktop-navigation-rail) > .sidebar-resize-handle { grid-column: 1 / -1; left: calc(var(--desktop-rail-width) + min(var(--sidebar-width), 86vw, calc(100vw - var(--desktop-rail-width)))); }
 }
-.human-review-inbox-control { position: relative; display: inline-grid; place-items: center; flex: 0 0 32px; min-width: 32px; overflow: visible; }
-.human-review-inbox-control svg { flex-shrink: 0; }
-.human-review-inbox-count { position: absolute; top: -3px; right: -6px; min-width: 15px; padding: 1px 3px; border-radius: 8px; background: var(--text-primary); color: var(--surface-page); font-size: 9px; line-height: 12px; text-align: center; }
+.human-review-inbox-count { margin-left: auto; min-width: 15px; padding: 1px 4px; border-radius: 8px; background: var(--text-primary); color: var(--surface-page); font-size: 10px; line-height: 14px; text-align: center; }
 
 /* Keep the conversation beside the sidebar at compact desktop widths. */
 @media (min-width: 700px) and (max-width: 980px) {

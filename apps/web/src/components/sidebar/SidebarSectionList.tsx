@@ -364,8 +364,7 @@ export function SidebarSectionList({
       session: selectedLibrarySession,
       context: blankChatContext,
       modelId: requestedModelId,
-      modelLimit: Math.max(SIDEBAR_TASK_INITIAL_LIMIT, chatRowsVisibleCount),
-    }), [account, activeSessions, blankChatContext, chatRowsVisibleCount, modelProjects, ordinaryFilteredTaskRows,
+    }), [account, activeSessions, blankChatContext, modelProjects, ordinaryFilteredTaskRows,
     requestedModelId, resourceWorkspaceId, selectedLibrarySession]);
   function openResourcePage(route: ModelsRoute) {
     void navigateModelsRoute(route).then(opened => { if (opened) setView("labs"); });

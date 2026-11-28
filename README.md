@@ -23,7 +23,7 @@ or use the CLI to inspect and reproduce the workflow.
 4. **Evaluate the saved version.** Re-run the held-out Benchmark and compare the
    evidence before selecting a version to use or serve.
 
-![OpenPond Desktop showing three saved local models and an inline supervised fine-tuning setup](docs/public/assets/openpond-desktop.png)
+![OpenPond Desktop showing five saved local models, five benchmarks, and an inline benchmark setup](docs/public/assets/openpond-desktop.png)
 
 In Desktop, use **+ New** to start a Model, Benchmark, Dataset, or Grader
 draft. Edit its prompt in the welcome composer and open **Configure** for the full setup form.

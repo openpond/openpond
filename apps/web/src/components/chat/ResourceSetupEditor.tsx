@@ -115,7 +115,7 @@ export function ResourceSetupEditor({ draft, configureTarget, editorRef, instruc
 }) {
   const desktopNew = useContext(DesktopNewContext);
   const saveName = (field: ResourceSetupField, value: string) => {
-    if (field === "name" && draft.kind === "model" && sessionId) desktopNew?.renameModelDraft?.(sessionId, value);
+    if (field === "name" && (draft.kind === "model" || draft.kind === "benchmark") && sessionId) desktopNew?.renameResourceDraft?.(sessionId, value);
   };
   const managedAvailable = desktopNew?.managedAvailable ?? false;
   const workspace = useContext(ChatExperimentWorkspaceContext);
