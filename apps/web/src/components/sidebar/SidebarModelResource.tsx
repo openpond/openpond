@@ -1,15 +1,16 @@
-import { useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { TrainingNavigationResponse } from "@openpond/contracts";
 import type { ClientConnection } from "../../api";
 import { createHostedModelLearningApi } from "../../api/model-learning-api";
-import { Boxes, ChevronDown, ChevronRight, MoreHorizontal, RadioTower, RefreshCw } from "../icons";
+import { Boxes, ChevronDown, ChevronRight, RadioTower, RefreshCw } from "../icons";
 import { BaseModelIcon } from "../labs/BaseModelIcon";
 import { HostedModelServingSetup } from "../labs/HostedModelServingSetup";
 import { ModelServingDialog } from "../labs/ModelServingDialog";
 import { useHostedModelManaging } from "../labs/HostedModelServingStatus";
 import { LabStatusBadge } from "../labs/LabStatusBadge";
 import { createWorkspaceApi } from "../labs/workspace/workspace-api";
+import { WorkspaceActionMenu } from "../labs/workspace/WorkspaceActionMenu";
 import { SidebarTaskProjectGroup } from "./SidebarTaskProjectGroup";
 import "./sidebar-model-resource.css";
 
@@ -36,8 +37,6 @@ export function SidebarModelResource({ model, activity, onOpen, onOpenRuns, onAc
   const [expanded, setExpanded] = useState(false);
   const toggle = () => { setExpanded(!expanded); onToggle(!expanded); };
   const Chevron = expanded ? ChevronDown : ChevronRight;
-  const menuId = useId();
-  const menu = useRef<HTMLDivElement>(null);
   const { workspace, serveLabel, openServe, dialog } = useSidebarModelServing({ model, ...controls });
   const gpu = activity?.activeRuns === 1 && activity.gpuType && activity.gpuCount
     ? `${activity.gpuCount} × ${activity.gpuType.replaceAll("_", " ")}` : null;
@@ -49,16 +48,12 @@ export function SidebarModelResource({ model, activity, onOpen, onOpenRuns, onAc
       {children ? <button type="button" className="sidebar-row-action" aria-label={`${expanded ? "Collapse" : "Expand"} ${name} chats`}
         aria-expanded={expanded} onClick={toggle}><Chevron size={13} aria-hidden="true" /></button> : null}
       <SidebarModelServeButton label={serveLabel} name={name} onClick={openServe} />
-      <button type="button" className="sidebar-row-action" aria-label={`Actions for ${name}`} title="More actions" popoverTarget={menuId}>
-        <MoreHorizontal size={15} aria-hidden="true" />
-      </button>
-      <div id={menuId} ref={menu} popover="auto" className="sidebar-model-menu" role="group" aria-label={`${name} actions`}>
-        <button type="button" onMouseDown={event => event.preventDefault()} onClick={() => { menu.current?.hidePopover(); openServe(); }}>{serveLabel}</button>
-        <button type="button" onClick={() => { menu.current?.hidePopover(); onOpen(); }}>Open model details</button>
-        <button type="button" onClick={() => { menu.current?.hidePopover(); onOpenRuns(activity?.activeRuns === 1 ? activity.runKey : null); }}>
-          {activity ? "Manage training run" : "View training runs"}
-        </button>
-      </div>
+      <WorkspaceActionMenu floating triggerClassName="sidebar-row-action" label={`Actions for ${name}`} actions={[
+        { id: "serve", label: serveLabel, onSelect: openServe },
+        { id: "details", label: "Open model details", onSelect: onOpen },
+        { id: "runs", label: activity ? "Manage training run" : "View training runs",
+          onSelect: () => onOpenRuns(activity?.activeRuns === 1 ? activity.runKey : null) },
+      ]} />
     </>} status={activity ? <button type="button" className="sidebar-model-activity training-text-button"
       onClick={() => onOpenRuns(activity.activeRuns === 1 ? activity.runKey : null)}>
       <LabStatusBadge label={activity.activeRuns > 1 ? `${activity.activeRuns} active runs` : activity.label} value={activity.status} />

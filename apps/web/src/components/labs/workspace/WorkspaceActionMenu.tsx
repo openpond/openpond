@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { MoreHorizontal } from "lucide-react";
 
 export type WorkspaceMenuAction = {
@@ -13,14 +13,20 @@ export type WorkspaceMenuAction = {
 export function WorkspaceActionMenu({
   label,
   actions,
+  floating = false,
+  triggerClassName = "training-icon-button",
 }: {
   label: string;
   actions: WorkspaceMenuAction[];
+  floating?: boolean;
+  triggerClassName?: string;
 }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const id = useId();
   useEffect(() => {
-    if (!open) return;
+    if (!open || floating) return;
     const close = (event: PointerEvent) => {
       if (!root.current?.contains(event.target as Node)) setOpen(false);
     };
@@ -33,23 +39,26 @@ export function WorkspaceActionMenu({
       document.removeEventListener("pointerdown", close);
       document.removeEventListener("keydown", escape);
     };
-  }, [open]);
+  }, [open, floating]);
   if (!actions.length) return null;
   return (
     <div className="dropdown-select evaluation-action-menu" ref={root}>
       <button
         type="button"
-        className="training-icon-button"
+        className={triggerClassName}
         aria-label={label}
         title={label}
         aria-haspopup="menu"
         aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
+        popoverTarget={floating ? id : undefined}
+        onClick={floating ? undefined : () => setOpen((value) => !value)}
       >
         <MoreHorizontal size={16} />
       </button>
-      {open ? (
-        <div className="dropdown-menu" role="menu">
+      {open || floating ? (
+        <div id={id} ref={menu} className="dropdown-menu" role="menu" aria-label={label}
+          popover={floating ? "auto" : undefined}
+          onToggle={floating ? event => setOpen(event.newState === "open") : undefined}>
           {actions.map((action) => (
             <button
               key={action.id}
@@ -57,7 +66,8 @@ export function WorkspaceActionMenu({
               role="menuitem"
               disabled={action.disabled}
               onClick={() => {
-                setOpen(false);
+                if (floating) menu.current?.hidePopover();
+                else setOpen(false);
                 action.onSelect();
               }}
             >

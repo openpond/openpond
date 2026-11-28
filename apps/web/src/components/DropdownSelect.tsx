@@ -210,7 +210,7 @@ export function DropdownSelect({
               className={[
                 option.value === value ? "selected" : "",
                 option.separatorBefore ? "separator-before" : "",
-                option.icon ? "with-icon" : "",
+                option.icon || option.leadingIcon ? "with-icon" : "",
               ].filter(Boolean).join(" ")}
               onClick={() => {
                 if (option.disabled) return;
@@ -222,7 +222,9 @@ export function DropdownSelect({
             >
               <span>
                 {option.icon === "plus" ? <Plus size={13} /> : null}
+                {option.leadingIcon ? <span className="dropdown-option-icon">{option.leadingIcon}</span> : null}
                 <span>{option.label}</span>
+                {option.trailingIcon ? <span className="dropdown-option-end">{option.trailingIcon}</span> : null}
               </span>
               {option.description && <small>{option.description}</small>}
             </button>

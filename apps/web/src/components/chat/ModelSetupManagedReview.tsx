@@ -19,6 +19,8 @@ import {
   type ResourceSetupDraft,
 } from "../../lib/resource-setup-prompt";
 import { DropdownSelect } from "../DropdownSelect";
+import { Boxes } from "../icons";
+import { BaseModelIcon } from "../labs/BaseModelIcon";
 import { useTrainingExperimentInputs } from "../labs/workspace/useTrainingExperimentInputs";
 import { ReleasedDatasetPicker } from "../labs/workspace/ReleasedDatasetPicker";
 import { createWorkspaceApi, type WorkspaceApi } from "../labs/workspace/workspace-api";
@@ -225,7 +227,6 @@ function ManagedFields({
           <DropdownSelect
             label="Managed starting model"
             value={savedStart ? "" : selected?.id ?? (base ? "retained" : "")}
-            searchable
             disabled={busy}
             options={[
               { value: "", label: "Choose an exact starting model" },
@@ -235,6 +236,7 @@ function ManagedFields({
               ...models.map((candidate) => ({
                 value: candidate.id,
                 label: candidate.name,
+                leadingIcon: <BaseModelIcon modelId={candidate.preference.modelId} fallback={<Boxes size={15} />} />,
                 description: candidate.preference.revision
                   ? `Revision ${candidate.preference.revision.slice(0, 12)}`
                   : "Exact revision unavailable",

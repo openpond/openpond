@@ -1,7 +1,7 @@
 import type { ActivityItem } from "./chat-activity-types";
 export type { ActivityItem } from "./chat-activity-types";
 import type { HtmlVisualReference } from "@openpond/contracts/html-visuals";
-import type { DragEvent } from "react";
+import type { DragEvent, ReactNode } from "react";
 import { modelDisplayLabel } from "./model-display";
 import type {
   AppPreferences,
@@ -218,6 +218,8 @@ export type DropdownOption = {
   shortLabel?: string;
   description?: string;
   icon?: "plus";
+  leadingIcon?: ReactNode;
+  trailingIcon?: ReactNode;
   separatorBefore?: boolean;
   disabled?: boolean;
 };

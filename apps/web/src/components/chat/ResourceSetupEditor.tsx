@@ -34,7 +34,8 @@ import {
 import type { DropdownOption } from "../../lib/app-models";
 import { DropdownSelect } from "../DropdownSelect";
 import { AppDialog } from "../dialogs/AppDialog";
-import { ChevronDown, SlidersHorizontal, X } from "../icons";
+import { Boxes, ChevronDown, HardDrive, SlidersHorizontal, X } from "../icons";
+import { BaseModelIcon } from "../labs/BaseModelIcon";
 import { DesktopNewContext } from "./DesktopNewMenu";
 import { resourceFormSections, ResourceSetupForm, SetupChoiceCards } from "./ResourceSetupForm";
 import { ResourcePromptInput } from "./ResourcePromptInput";
@@ -373,9 +374,13 @@ export function ResourceSetupEditor({ draft, configureTarget, editorRef, instruc
         : undefined;
       value = localBase?.preference.modelAssetId ?? (selected ? `managed:${selected.id}` : managedBases.length && label === defaultModel ? "" : label);
       options = [
-        ...(!managedBases.length ? [{ value: defaultModel, label: defaultModel, disabled: !localCheckpointMenu && label !== defaultModel }] : []),
-        ...managedBases.map(candidate => ({ value: `managed:${candidate.id}`, label: candidate.name, description: "OpenPond Managed" })),
-        ...assets.map(asset => ({ value: asset.preference.modelAssetId, label: asset.label, description: asset.preference.revision })),
+        ...(!managedBases.length ? [{ value: defaultModel, label: defaultModel, disabled: !localCheckpointMenu && label !== defaultModel,
+          leadingIcon: <BaseModelIcon modelId={defaultModel} fallback={<Boxes size={15} />} /> }] : []),
+        ...managedBases.map(candidate => ({ value: `managed:${candidate.id}`, label: candidate.name,
+          leadingIcon: <BaseModelIcon modelId={candidate.preference.modelId} fallback={<Boxes size={15} />} /> })),
+        ...assets.map(asset => ({ value: asset.preference.modelAssetId, label: asset.label,
+          leadingIcon: <BaseModelIcon modelId={asset.preference.modelId} fallback={<Boxes size={15} />} />,
+          trailingIcon: <HardDrive size={14} role="img" aria-label="Local checkpoint" /> })),
         ...(!inForm ? [{ value: configure, label: "Configure model…", separatorBefore: true }] : []),
       ];
       if (value && !options.some(option => option.value === value)) options.unshift({ value, label });
@@ -446,7 +451,7 @@ export function ResourceSetupEditor({ draft, configureTarget, editorRef, instruc
     if (!options) return fieldButton(part);
     return <span onFocusCapture={() => setOpenedInlineField(key)} onPointerDownCapture={() => setOpenedInlineField(key)}>
       <DropdownSelect className={inForm ? undefined : "resource-setup-inline-select"} floating floatingMenuWidth={260}
-      searchable={options.length > 7} label={key in labels ? labels[key as ResourceSetupField] : part.placeholder}
+      searchable={key !== "baseModel" && options.length > 7} label={key in labels ? labels[key as ResourceSetupField] : part.placeholder}
       value={value} options={options} disabled={busy}
       triggerContent={<><span>{label}</span><ChevronDown aria-hidden="true" size={12} /></>}
       onChange={select} /></span>;

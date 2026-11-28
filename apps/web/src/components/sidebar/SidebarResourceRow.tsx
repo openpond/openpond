@@ -1,11 +1,13 @@
 import { Children, useState, type ReactNode } from "react";
 import { ChartColumnStacked, ChevronDown, ChevronRight } from "../icons";
 import { SidebarTaskProjectGroup } from "./SidebarTaskProjectGroup";
+import { WorkspaceActionMenu } from "../labs/workspace/WorkspaceActionMenu";
 
-export function SidebarResourceRow({ groupKey, name, onOpen, selected = false, children }: {
+export function SidebarResourceRow({ groupKey, name, onOpen, onBrowse, selected = false, children }: {
   groupKey: string;
   name: string;
   onOpen(): void;
+  onBrowse(): void;
   selected?: boolean;
   children?: ReactNode;
 }) {
@@ -24,13 +26,17 @@ export function SidebarResourceRow({ groupKey, name, onOpen, selected = false, c
       onToggle={hasChats ? toggle : undefined}
       selected={selected}
       showInlineCaret={false}
-      actions={hasChats ? (
-        <button type="button" className="sidebar-row-action"
+      actions={<>
+        {hasChats ? <button type="button" className="sidebar-row-action"
           aria-label={`${expanded ? "Collapse" : "Expand"} ${name} chats`}
           aria-expanded={expanded} onClick={toggle}>
           <Chevron size={13} aria-hidden="true" />
-        </button>
-      ) : null}
+        </button> : null}
+        <WorkspaceActionMenu floating triggerClassName="sidebar-row-action" label={`Actions for ${name}`} actions={[
+          { id: "setup", label: "Open benchmark setup", onSelect: onOpen },
+          { id: "benchmarks", label: "View benchmarks", onSelect: onBrowse },
+        ]} />
+      </>}
     >
       {children}
     </SidebarTaskProjectGroup>

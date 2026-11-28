@@ -5,6 +5,8 @@ import { apiFetch, type ClientConnection } from "../../api/api-client";
 import { useErrorToast } from "../../app/AppToastContext";
 import { connectionQueryScope } from "../../lib/query-scope";
 import { DropdownSelect } from "../DropdownSelect";
+import { Boxes, HardDrive } from "../icons";
+import { BaseModelIcon } from "../labs/BaseModelIcon";
 
 const route = "/v1/training/local-models";
 
@@ -56,14 +58,15 @@ export function ModelSetupLocalBase({ connection, selected, busy, onSelect, onBu
   return <>
     <div className="resource-setup-input">
       <span>Local checkpoint</span>
-      <DropdownSelect label="Local checkpoint" searchable disabled={busy || Boolean(pending)}
+      <DropdownSelect label="Local checkpoint" disabled={busy || Boolean(pending)}
         value={selected?.preference.modelAssetId ?? ""}
         options={[
           { value: "", label: "Choose a saved checkpoint" },
           ...retained.map(base => ({
             value: base.preference.modelAssetId,
             label: base.label,
-            description: `Revision ${base.preference.revision.slice(0, 12)}`,
+            leadingIcon: <BaseModelIcon modelId={base.preference.modelId} fallback={<Boxes size={15} />} />,
+            trailingIcon: <HardDrive size={14} role="img" aria-label="Local checkpoint" />,
           })),
         ]}
         onChange={id => { if (id) void choose(id); else onSelect(undefined); }} />
