@@ -78,40 +78,48 @@ export function LocalExperimentCases({
   return (
     <>
       <p>{result.cases.length} retained local cases</p>
-      <table className="training-data-table evaluation-workspace-table">
-        <thead>
-          <tr>
-            <th>Task</th>
-            <th>Seed</th>
-            <th>Status</th>
-            <th>Overall score</th>
-          </tr>
-        </thead>
-        <tbody>
-          {result.cases.map((row) => (
-            <tr
-              key={row.receiptId}
-              tabIndex={0}
-              onClick={() => inspect(row.receiptId)}
-              onKeyDown={(event) => {
-                if (event.key !== "Enter" && event.key !== " ") return;
-                event.preventDefault();
-                inspect(row.receiptId);
-              }}
-            >
-              <td>{row.taskId}</td>
-              <td>{row.seed}</td>
-              <td>
-                <EvaluationStatus status={row.status} />
-              </td>
-              <td>{row.grade?.score ?? "Unavailable"}</td>
+      <div className="training-table-wrap" role="region" aria-label="Local Benchmark results" tabIndex={0}>
+        <table className="training-data-table evaluation-workspace-table benchmark-task-table">
+          <colgroup>
+            <col className="benchmark-task-column" />
+            <col className="benchmark-count-column" />
+            <col className="benchmark-status-column" />
+            <col className="benchmark-grader-column" />
+          </colgroup>
+          <thead>
+            <tr>
+              <th>Task</th>
+              <th>Seed</th>
+              <th>Status</th>
+              <th>Overall score</th>
             </tr>
-          ))}
-          <EvaluationTableState columns={4} empty={!result.cases.length}>
-            Run an Experiment to retain case results here.
-          </EvaluationTableState>
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {result.cases.map((row) => (
+              <tr
+                key={row.receiptId}
+                tabIndex={0}
+                onClick={() => inspect(row.receiptId)}
+                onKeyDown={(event) => {
+                  if (event.key !== "Enter" && event.key !== " ") return;
+                  event.preventDefault();
+                  inspect(row.receiptId);
+                }}
+              >
+                <td><span className="evaluation-task-name" title={row.taskId}>{row.taskId}</span></td>
+                <td>{row.seed}</td>
+                <td>
+                  <EvaluationStatus status={row.status} />
+                </td>
+                <td>{row.grade?.score ?? "Unavailable"}</td>
+              </tr>
+            ))}
+            <EvaluationTableState columns={4} empty={!result.cases.length}>
+              Run an Experiment to retain case results here.
+            </EvaluationTableState>
+          </tbody>
+        </table>
+      </div>
       {member ? (
         <WorkspacePanel
           action="case"

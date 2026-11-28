@@ -148,6 +148,14 @@
 .evaluation-case-conversation li+li{margin-top:12px}
 .evaluation-case-conversation pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .evaluation-task-table th,.evaluation-task-table .evaluation-model-badge{white-space:normal}
+.benchmark-task-table{table-layout:fixed}
+.benchmark-task-table .benchmark-task-column{width:9rem}
+.benchmark-task-table .benchmark-output-column{width:7.625rem}
+.benchmark-task-table .benchmark-status-column{width:6.125rem}
+.benchmark-task-table .benchmark-grader-column{width:6.25rem}
+.benchmark-task-table .benchmark-count-column{width:4.75rem}
+.benchmark-task-table .benchmark-spend-column{width:6.375rem}
+.benchmark-task-table th,.benchmark-task-table .evaluation-model-badge{white-space:normal;overflow-wrap:anywhere}
 .evaluation-task-name,.evaluation-task-output{display:block;max-width:clamp(6rem,14vw,12rem);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .evaluation-task-grade-coverage{display:block;margin-top:4px;color:var(--text-secondary);font-weight:400}
 

@@ -68,58 +68,68 @@ export function BenchmarkTaskTable({ evidence, graders, onOpenGrader, onInspect 
       <DropdownSelect label="Filter tasks" compact floating value={filter} options={taskFilters} onChange={setFilter} />
       <span role="status">{visible.length} of {totalTasks} tasks</span>
     </div>
-    <table className="training-data-table evaluation-workspace-table evaluation-task-table">
-      <thead>
-        <tr>
-          <th scope="col">Task</th>
-          <th scope="col">Output</th>
-          <th scope="col">Status</th>
-          {evaluators.map(({ feedbackKey }) => {
-            const pin = graderPins.get(feedbackKey);
-            const aggregate = coverage.get(feedbackKey)!;
-            return <th key={feedbackKey} scope="col">
-              {pin ? <ExperimentGraderLabel grader={pin} onOpen={onOpenGrader} /> : "Grader name unavailable"}
-              <small className="evaluation-task-grade-coverage">
-                {aggregate.numeric > 0 ? `Mean ${(aggregate.sum / aggregate.numeric).toFixed(3)}, ` : ""}
-                {aggregate.scored} of {totalTasks} scored
-              </small>
-            </th>;
-          })}
-          <th scope="col">Tokens</th>
-          <th scope="col">Spend</th>
-        </tr>
-      </thead>
-      <tbody>
-        {visible.map(({ row, feedback }) => {
-          const key = experimentCaseKey(row.identity);
-          return <tr key={key} tabIndex={0} onClick={() => onInspect(key)} onKeyDown={event => {
-            if (event.key !== "Enter" && event.key !== " ") return;
-            event.preventDefault();
-            onInspect(key);
-          }}>
-            <td>
-              <span className="evaluation-task-name" title={row.identity.caseId}>{row.identity.caseId}</span>
-              <small className="evaluation-task-grade-coverage">Seed {row.identity.seed}</small>
-            </td>
-            <td><span className="evaluation-task-output">{outputPreview(row.output)}</span></td>
-            <td><EvaluationStatus status={row.status} /></td>
+    <div className="training-table-wrap" role="region" aria-label="Benchmark results" tabIndex={0}>
+      <table className="training-data-table evaluation-workspace-table benchmark-task-table">
+        <colgroup>
+          <col className="benchmark-task-column" />
+          <col className="benchmark-output-column" />
+          <col className="benchmark-status-column" />
+          {evaluators.length ? <col className="benchmark-grader-column" span={evaluators.length} /> : null}
+          <col className="benchmark-count-column" />
+          <col className="benchmark-spend-column" />
+        </colgroup>
+        <thead>
+          <tr>
+            <th scope="col">Task</th>
+            <th scope="col">Output</th>
+            <th scope="col">Status</th>
             {evaluators.map(({ feedbackKey }) => {
-              const value = feedback.get(feedbackKey);
-              return <td key={feedbackKey}>
-                {value?.status === "scored" ? <>
-                  {String(value.value)}
-                  {value.passed === false ? <small className="evaluation-task-grade-coverage">Failed check</small> : null}
-                </> : value?.status === "failed" ? "Grader error" : "Unscored"}
-              </td>;
+              const pin = graderPins.get(feedbackKey);
+              const aggregate = coverage.get(feedbackKey)!;
+              return <th key={feedbackKey} scope="col">
+                {pin ? <ExperimentGraderLabel grader={pin} onOpen={onOpenGrader} /> : "Grader name unavailable"}
+                <small className="evaluation-task-grade-coverage">
+                  {aggregate.numeric > 0 ? `Mean ${(aggregate.sum / aggregate.numeric).toFixed(3)}, ` : ""}
+                  {aggregate.scored} of {totalTasks} scored
+                </small>
+              </th>;
             })}
-            <td>{row.usage.totalTokens ?? "Unknown"}</td>
-            <td>{row.usage.costUsd === null ? "Unknown" : `$${Number(row.usage.costUsd).toFixed(6)}`}</td>
-          </tr>;
-        })}
-        <EvaluationTableState columns={5 + evaluators.length} empty={!visible.length}>
-          {filter === "all" ? "No retained tasks." : "No tasks match this filter."}
-        </EvaluationTableState>
-      </tbody>
-    </table>
+            <th scope="col">Tokens</th>
+            <th scope="col">Spend</th>
+          </tr>
+        </thead>
+        <tbody>
+          {visible.map(({ row, feedback }) => {
+            const key = experimentCaseKey(row.identity);
+            return <tr key={key} tabIndex={0} onClick={() => onInspect(key)} onKeyDown={event => {
+              if (event.key !== "Enter" && event.key !== " ") return;
+              event.preventDefault();
+              onInspect(key);
+            }}>
+              <td>
+                <span className="evaluation-task-name" title={row.identity.caseId}>{row.identity.caseId}</span>
+                <small className="evaluation-task-grade-coverage">Seed {row.identity.seed}</small>
+              </td>
+              <td><span className="evaluation-task-output">{outputPreview(row.output)}</span></td>
+              <td><EvaluationStatus status={row.status} /></td>
+              {evaluators.map(({ feedbackKey }) => {
+                const value = feedback.get(feedbackKey);
+                return <td key={feedbackKey}>
+                  {value?.status === "scored" ? <>
+                    {String(value.value)}
+                    {value.passed === false ? <small className="evaluation-task-grade-coverage">Failed check</small> : null}
+                  </> : value?.status === "failed" ? "Grader error" : "Unscored"}
+                </td>;
+              })}
+              <td>{row.usage.totalTokens ?? "Unknown"}</td>
+              <td>{row.usage.costUsd === null ? "Unknown" : `$${Number(row.usage.costUsd).toFixed(6)}`}</td>
+            </tr>;
+          })}
+          <EvaluationTableState columns={5 + evaluators.length} empty={!visible.length}>
+            {filter === "all" ? "No retained tasks." : "No tasks match this filter."}
+          </EvaluationTableState>
+        </tbody>
+      </table>
+    </div>
   </>;
 }
