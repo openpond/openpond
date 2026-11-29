@@ -339,8 +339,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
 
   logger.info("server starting", { host, port, storeDir, serverId });
 
-  const refreshCodexStatus = (force = false) =>
-    codexStatusService.refresh(force);
+  const refreshCodexStatus = (force = false) => codexStatusService.refresh(force);
 
   void refreshCodexStatus();
 
@@ -370,6 +369,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
     updateAppPreferencesPayload,
     enclavePayload,
     providerSettingsPayload,
+    desktopProviderSnapshotPayload,
     providerPlanUsagePayload,
     acpRegistryPayload,
     antigravityPayload,
@@ -1787,6 +1787,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
       updateAppPreferencesPayload,
       enclavePayload,
       providerSettingsPayload,
+      desktopProviderSnapshotPayload,
       providerPlanUsagePayload,
       acpRegistryPayload,
       antigravityPayload,

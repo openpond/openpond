@@ -61,6 +61,7 @@ export type HttpRouteDeps = {
     forceOpenPond?: boolean;
     refreshCloudProjects?: boolean;
     ensureProfile?: boolean;
+    deferProviderDiscovery?: boolean;
   }) => Promise<BootstrapPayload>;
   skillSourceFilePayload: (
     scope: "codex" | "profile" | "extension" | "builtin",
@@ -197,6 +198,7 @@ export type HttpRouteDeps = {
   profileRunPayload: (payload: unknown) => Promise<unknown>;
   updateAppPreferencesPayload: (payload: unknown) => Promise<unknown>;
   providerSettingsPayload: () => Promise<unknown>;
+  desktopProviderSnapshotPayload?: () => Promise<unknown>;
   providerPlanUsagePayload?: (provider: string) => Promise<unknown>;
   updateProviderSettingsPayload: (payload: unknown) => Promise<unknown>;
   listProviderModelsPayload: (
