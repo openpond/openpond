@@ -10,7 +10,6 @@ import { useRef, useState } from "react";
 import { canonicalJson, ExperimentDraftSchema } from "openpond-sdk/training";
 import { ExperimentTypeControl } from "./ExperimentTypeControl";
 import { ChatContextSelectionSchema, LocalExperimentRecordSchema, LocalExperimentRunFromReleaseSchema } from "@openpond/contracts";
-import { managedBenchmarkVersionsFromDraft } from "@openpond/contracts/resource-setup";
 import { useQuery } from "@tanstack/react-query";
 import { contentHash } from "@openpond/harness";
 import { RunExperimentSchema, groupDatasetGraders, canonicalDatasetGraderSelection, type ExperimentRunDetails, type RunExperiment, type PreparedHarnessExperimentSchema } from "openpond-sdk/experiments";
@@ -57,11 +56,8 @@ export function OrdinaryExperimentSetupPanel({
   const runTarget = originalVersion ? selectedVersion ?? originalVersion : null;
   const trainedVersion = runTarget?.version;
   const benchmarkBaseline = setup.initialExperiment?.benchmarkBaseline;
-  const savedComparison = Boolean(benchmarkBaseline && !bindBenchmark);
-  const comparisonVersions = retainedBenchmark?.versions ?? savedBenchmarkVersions ??
-    (savedComparison && setup.initialExperiment && inventory?.teamId === api.teamId && api.actorId &&
-      setup.storedRecord?.ownerUserId === api.actorId && setup.storedRecord.teamId === api.teamId
-      ? managedBenchmarkVersionsFromDraft(setup.initialExperiment, { actorId: api.actorId, apiOrigin: inventory.apiOrigin }) : undefined);
+  const hostedVersionDraft = Boolean(originalVersion && setup.storedRecord && !bindBenchmark);
+  const comparisonVersions = retainedBenchmark?.versions ?? savedBenchmarkVersions;
   const modelId = trainedVersion?.request.baseModel.modelId ?? draft.modelId;
   const budget = draft.budget ?? Number.NaN,
     outputTokens = draft.outputTokens ?? Number.NaN;
@@ -408,6 +404,11 @@ export function OrdinaryExperimentSetupPanel({
   }
   async function review() {
     if (active.current || reviewing) return;
+    if (hostedVersionDraft) {
+      setError(null);
+      setReviewed(reviewKey);
+      return;
+    }
     setReviewing(true);
     try {
       const key = reviewKey,
@@ -478,6 +479,7 @@ export function OrdinaryExperimentSetupPanel({
     // The canonical selection below already covers the active Dataset's graders.
     draft: { ...draft, graderChoices: undefined },
     versionHash: trainedVersion?.contentHash ?? null,
+    baselineVersionHash: benchmarkBaseline?.versionHash ?? null,
     graders: canonicalGraders,
     project: api.projectId,
     location: api.location,
@@ -491,7 +493,8 @@ export function OrdinaryExperimentSetupPanel({
       throw new Error("Choose an exact Dataset version and wait for its complete task population.");
     if (!sourceReady || sourceUnavailable)
       throw new Error(sourceUnavailable ?? "Wait for the authorized source choices.");
-    if (trainedVersion && (!bindBenchmark || !onSaveDraft || api.location !== "hosted" || trainedVersion.teamId !== api.teamId || draft.mode !== "model"))
+    if (trainedVersion && ((!hostedVersionDraft && (!bindBenchmark || !onSaveDraft)) ||
+      api.location !== "hosted" || trainedVersion.teamId !== api.teamId || draft.mode !== "model"))
       throw new Error("Open the saved version's workspace and choose managed model evaluation.");
     if (needsFrozenSelection)
       throw new Error(frozenTasks.length
@@ -615,7 +618,6 @@ export function OrdinaryExperimentSetupPanel({
         noValidate
         onSubmit={(event) => {
           event.preventDefault();
-          if (savedComparison) return;
           if (reviewIssue) {
             setError(reviewIssue);
             return;
@@ -625,7 +627,14 @@ export function OrdinaryExperimentSetupPanel({
         }}
       >
         <EvaluationCard title="Model and budget">
-          {runTarget && originalVersion ? savedComparison && !comparisonVersions ? <span>{originalVersion.label}</span>
+          {runTarget && originalVersion ? hostedVersionDraft ? <dl className="training-context-facts">
+            <dt>{benchmarkBaseline ? "Candidate version" : "Saved version"}</dt>
+            <dd>{originalVersion.label}<br /><code className="saved-model-version-reference">{originalVersion.version.contentHash}</code></dd>
+            {benchmarkBaseline ? <>
+              <dt>Baseline version</dt>
+              <dd><code className="saved-model-version-reference">{benchmarkBaseline.versionHash}</code></dd>
+            </> : null}
+          </dl>
             : <BenchmarkVersionChoice api={api} original={originalVersion} selected={runTarget}
             disabled={busy} onSelect={setSelectedVersion} versions={comparisonVersions} /> : <label>
             Model
@@ -939,8 +948,8 @@ export function OrdinaryExperimentSetupPanel({
             reviewConfiguration?.key === reviewKey ? reviewConfiguration.configuration : null
           }
         />}
-        {savedComparison && <p>Open the local Benchmark to prepare runs for these versions.</p>}
-        {trainedVersion && api.actorId && !dispatch && !savedComparison && (
+        {hostedVersionDraft && <p>Open the local Benchmark setup to prepare runs.</p>}
+        {trainedVersion && api.actorId && !dispatch && !hostedVersionDraft && (
           <TrainedVersionExperimentControl
             connection={api.connection} teamId={api.teamId} actorId={api.actorId} projectId={api.projectId}
             configuration={reviewConfiguration?.key === reviewKey ? reviewConfiguration.configuration : null}
@@ -962,7 +971,7 @@ export function OrdinaryExperimentSetupPanel({
             {savingDraft ? "Saving draft…" : "Save draft"}
           </button>
         ) : null}
-        {!savedComparison && <button className="training-button" type="submit" disabled={busy || Boolean(trainedVersion && reviewed === reviewKey)}>
+        <button className="training-button" type="submit" disabled={busy || Boolean(trainedVersion && reviewed === reviewKey)}>
           {trainedVersion
             ? reviewing ? "Reviewing Benchmark…" : reviewed === reviewKey ? "Review complete" : "Review Benchmark"
             : busy && !savingDraft
@@ -972,7 +981,7 @@ export function OrdinaryExperimentSetupPanel({
             : reviewed === reviewKey
               ? "Start experiment"
               : "Review experiment"}
-        </button>}
+        </button>
       </form>
       {guard.dialog}
     </WorkspacePanel>
