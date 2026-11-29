@@ -92,6 +92,7 @@ function EditorBody({ api, context, localTrainingDraft, onClose }: { api: Worksp
       onSaveDraft={async draft => {
         const saved = await context.saveDraft(draft, base.current);
         if (saved.storedDraft) { base.current = saved.storedDraft; setup.acceptSaved(saved.storedDraft); }
+        else if (saved.localDraft && saved.draft) setup.acceptSaved(saved.draft);
         return saved;
       }}
       onSaved={({ id }) => navigate(modelsLocation("experiments", null, { resourceId: id, projectId: api.projectId,

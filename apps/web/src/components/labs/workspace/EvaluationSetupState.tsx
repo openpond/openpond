@@ -118,7 +118,7 @@ type SetupState = {
   storedRecord: ExperimentDraftRecord | null;
   openDraft: (draft: ExperimentDraft, route: ModelsRoute) => Promise<void>;
   openStored: (record: ExperimentDraftRecord, route: ModelsRoute) => void;
-  acceptSaved: (record: ExperimentDraftRecord) => void;
+  acceptSaved: (saved: ExperimentDraftRecord | ExperimentDraft) => void;
   evaluationDirty: boolean;
   initialExperiment: ExperimentDraft | null;
   allowedOperationTypes: readonly ExperimentOperationType[];
@@ -458,14 +458,15 @@ export function EvaluationSetupProvider({
     else apply();
     await opening;
   }
-  function acceptSaved(record: ExperimentDraftRecord) {
-    if (authoring?.id !== record.id) return;
-    setStoredRecord(record);
-    if (record.draft.evaluationForm)
+  function acceptSaved(result: ExperimentDraftRecord | ExperimentDraft) {
+    const saved = "draft" in result ? result.draft : result;
+    if (authoring?.id !== saved.id) return;
+    if ("draft" in result) setStoredRecord(result);
+    if (saved.evaluationForm)
       setBaseline(
         canonicalJson({
-          draft: record.draft.evaluationForm.form,
-          selection: record.draft.evaluationForm.selection,
+          draft: definedEvaluationForm(saved.evaluationForm.form),
+          selection: saved.evaluationForm.selection,
         }),
       );
   }

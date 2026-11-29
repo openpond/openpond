@@ -412,14 +412,17 @@ export function OrdinaryExperimentSetupPanel({
       if (trainedVersion && onSaveDraft) {
         const release = configuration.request.taskset;
         const taskIds = [...new Set(configuration.request.population.map(member => member.taskId))];
-        const draft = snapshotDraft(canonicalGraders, { release, mode: "subset", ids: taskIds });
-        if (retainedBenchmark && canonicalJson(retainedBenchmark.draft) === canonicalJson(draft)) {
+        const snapshot = snapshotDraft(canonicalGraders, { release, mode: "subset", ids: taskIds });
+        if (retainedBenchmark && canonicalJson(retainedBenchmark.draft) === canonicalJson(snapshot)) {
           benchmarkRevision = retainedBenchmark.revision;
+          setup.acceptSaved(retainedBenchmark.draft);
         } else {
-          const saved = ChatContextSelectionSchema.parse(await onSaveDraft(draft));
+          const saved = ChatContextSelectionSchema.parse(await onSaveDraft(snapshot));
           if (!saved.localDraft || !saved.draftRevision) throw new Error("Save the exact local Benchmark revision before review.");
           benchmarkRevision = saved.draftRevision;
         }
+        setup.setDraft(previous => previous === draft ? snapshot.evaluationForm!.form : previous);
+        setup.selectSubset(release, taskIds);
       }
       setReviewConfiguration({ key, configuration, benchmarkRevision });
       setReviewed(key);
@@ -468,7 +471,8 @@ export function OrdinaryExperimentSetupPanel({
     }
   }
   const reviewKey = JSON.stringify({
-    draft,
+    // The canonical selection below already covers the active Dataset's graders.
+    draft: { ...draft, graderChoices: undefined },
     versionHash: trainedVersion?.contentHash ?? null,
     graders: canonicalGraders,
     project: api.projectId,
