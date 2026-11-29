@@ -16,6 +16,7 @@ import { once } from "node:events";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { expect,test,vi } from "vitest";
 import { contentHash,sha256 } from "@openpond/harness";
 import { createEnvironmentRelease,createVerifierSetRelease,bindTasksetExecutionReleases } from "@openpond/evals";
@@ -171,6 +172,15 @@ test("flat local HTTP/SQLite/CLI admission recovers one run and keeps duplicate 
     await service.close();await store.close();store=new SqliteStore(home);service=createLocalExperimentService({store,actorId:async()=>actorId,catalog,stream,ownerId:"owner-two",teamId:async()=>"owned-workspace"});await service.recover();const reads=packageReads;expect((await service.runFromRelease(release)).id).toBe(first.id);expect(packageReads).toBe(reads);expect(dispatches).toBe(2);expect(await service.result({teamId:"owned-workspace",id:first.id})).toEqual(original);
     await expect(service.runFromRelease({...release,configuration:{...release.configuration,request:{...release.configuration.request,name:"Substituted same operation"}}})).rejects.toMatchObject({code:"local_operation_conflict"});
     block=true;const cancellable=await service.run(changed(input,"cancel-active-target"));await entered;expect((await service.list({teamId:"owned-workspace",status:"running",limit:1})).items.map(item=>item.id)).toEqual([cancellable.id]);await service.cancel({teamId:"owned-workspace",id:cancellable.id});await service.wait(cancellable.id);expect(await service.status({teamId:"owned-workspace",id:cancellable.id})).toMatchObject({status:"cancelled",cleanupComplete:true,counts:{pending:0,running:0,cancelled:1},usage:{costUsd:null,uncertainRequests:1}});expect(dispatches).toBe(3);
+    const database = new DatabaseSync(path.join(home, "state", "state.sqlite"));
+    try {
+      database.prepare("UPDATE local_experiment_configurations SET package_payload=? WHERE team_id=? AND execution_id=?")
+        .run(JSON.stringify(unsupported), "owned-workspace", first.id);
+    } finally { database.close(); }
+    const listed = await command("list", { search: "Local durable evaluation", status: "completed" });
+    expect(listed).toMatchObject({ items: [{ id: first.id, configurationHash: first.configurationHash }] });
+    await expect(service.result({ teamId: "owned-workspace", id: first.id }))
+      .rejects.toMatchObject({ code: "local_package_pin_conflict" });
   } finally {await new Promise<void>(resolve=>server.close(()=>resolve()));await service.close();await store.close();await rm(home,{recursive:true,force:true});}
 });
 

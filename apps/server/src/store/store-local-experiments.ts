@@ -9,7 +9,7 @@ import { LOCAL_EXPERIMENT_SCHEMA_SQL } from "./store-local-experiment-schema.js"
 import { EVALUATION_OPERATION_SCHEMA_SQL,prepareEvaluationOperation,acknowledgeEvaluationOperation,retainEvaluationOperation,pendingEvaluationOperations,readPendingEvaluationOperation } from "./store-evaluation-operation-intents.js";
 import { claimLocalExperimentOwner,requireLocalRuntimeOwner,renewLocalExperimentOwner } from "./local-experiment-owner.js";
 import { localCases, localDefinition, localExecution, localOperation, refreshLocalExecution, writeLocalDefinition } from "./local-experiment-records.js";
-import {localFlatRecord,localFlatSnapshot,writeLocalFlatSnapshot} from "./local-experiment-flat-records.js";
+import {localFlatRecord,localFlatSnapshot,localListedRecord,writeLocalFlatSnapshot} from "./local-experiment-flat-records.js";
 import {LocalExperimentConfigurationSnapshotSchema,type LocalExperimentConfigurationSnapshot} from "@openpond/contracts";
 import { LocalExperimentError, LocalExperimentDefinitionSchema, type LocalExperimentDefinition,
   LocalExperimentExecutionSchema, type LocalExperimentExecution, type LocalExperimentAdmission, type LocalCaseStatus } from "../evaluations/local-experiment-contract.js";
@@ -148,7 +148,7 @@ export class SqliteLocalExperimentStore extends SqliteStoreDomain {
         ${input.search?"AND instr(lower(COALESCE(json_extract(c.payload,'$.configuration.request.name'),json_extract(d.payload,'$.configuration.request.name'))),lower(?))>0":""}
         ${input.afterId?"AND e.id>?":""} ORDER BY e.id LIMIT ?`,[input.teamId,input.ownerActorId,
         ...(input.projectId?[input.projectId]:[]),...(input.status?[input.status]:[]),...(input.datasetHash?[input.datasetHash]:[]),...(input.search?[input.search]:[]),...(input.afterId?[input.afterId]:[]),input.limit+1]);
-      const items=rows.slice(0,input.limit).map(row=>localFlatRecord(db,input.teamId,row.id));
+      const items=rows.slice(0,input.limit).map(row=>localListedRecord(db,input.teamId,row.id));
       return {items,nextCursor:rows.length>input.limit?items.at(-1)!.id:null};
     });
   }
