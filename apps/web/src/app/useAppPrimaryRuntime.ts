@@ -326,7 +326,11 @@ export function useAppPrimaryRuntime() {
     },
     [connection, setError, sidebarFileBookmarks]
   );
-  const connectedAppRows = useConnectedAppStatusRows(connection);
+  const accountScopeKey = useMemo(
+    () => openPondAccountScopeKey(bootstrap?.account ?? null),
+    [bootstrap?.account]
+  );
+  const connectedAppRows = useConnectedAppStatusRows(connection, accountScopeKey);
   const trainingProfileId = bootstrap?.profile?.activeProfile ?? "default";
   const trainingNavigation = useTrainingNavigation(bootstrap ? connection : null, trainingProfileId);
   const modelsRoute = useModelsRoute();
@@ -439,10 +443,6 @@ export function useAppPrimaryRuntime() {
     selectedSessionId,
     selectedSessionLinkedProject,
   });
-  const accountScopeKey = useMemo(
-    () => openPondAccountScopeKey(bootstrap?.account ?? null),
-    [bootstrap?.account]
-  );
   const organizationCacheKey = useMemo(
     () => openPondOrganizationCacheKey(bootstrap?.account ?? null),
     [bootstrap?.account]
