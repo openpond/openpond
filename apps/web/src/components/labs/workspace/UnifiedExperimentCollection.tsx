@@ -55,6 +55,7 @@ export function UnifiedExperimentCollection({
   const showManagedTraining = !benchmarksOnly && !datasetHash && !datasetId;
   const localApi = useMemo(() => workspaceApiForLocation(api, "local"), [api]);
   const hostedApi = useMemo(() => workspaceApiForLocation(api, "hosted"), [api]);
+  const showObservations = showManagedTraining && Boolean(localApi.actorId);
   const local = useInfiniteQuery({
     queryKey: ["unified-experiments", localApi.key, datasetHash, route.query],
     initialPageParam: undefined as string | undefined,
@@ -150,7 +151,7 @@ export function UnifiedExperimentCollection({
       "modification-recordings",
       route.query,
     ],
-    enabled: !datasetHash && !datasetId && Boolean(localApi.actorId),
+    enabled: showObservations,
     retry: false,
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (
@@ -395,7 +396,7 @@ export function UnifiedExperimentCollection({
         ...(drafts.data?.pages.flatMap((page) => page.items) ?? []).map((item) =>
           draftExperimentRecord(hostedApi, item),
         ),
-        ...(!datasetHash && !datasetId
+        ...(showObservations
           ? (observations.data?.pages.flatMap((page) => page.items) ?? [])
           : []
         ).map((item) => modificationExperimentRecord(localApi, item)),
@@ -412,7 +413,7 @@ export function UnifiedExperimentCollection({
     ).values(),
   ].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.key.localeCompare(b.key));
   const collection = benchmarksOnly
-    ? rows.filter(row => row.kind === "evaluation" || row.kind === "modification" ||
+    ? rows.filter(row => row.kind === "evaluation" ||
         (row.kind === "draft" && row.record.draft.operationType === "evaluate"))
     : rows;
   const matching = datasetHash
@@ -457,7 +458,7 @@ export function UnifiedExperimentCollection({
     training.isFetchNextPageError,
   ]);
   if (previewLimit) {
-    const sources = [local, hosted, drafts, observations];
+    const sources = showObservations ? [local, hosted, drafts, observations] : [local, hosted, drafts];
     const error = sources.find(source => source.error)?.error;
     return <>
       <ErrorToast error={error} />
@@ -572,11 +573,11 @@ export function UnifiedExperimentCollection({
         </button>
       </ErrorToast>
       </> : null}
-      <ErrorToast error={observations.error} prefix="Local observations">
+      {showObservations ? <ErrorToast error={observations.error} prefix="Local observations">
         <button className="training-text-button" onClick={() => void observations.refetch()}>
           Retry observations
         </button>
-      </ErrorToast>
+      </ErrorToast> : null}
       <ExperimentCollectionTable
         rows={visible}
         showRunEvidence={showRunEvidence}
@@ -586,7 +587,7 @@ export function UnifiedExperimentCollection({
             hosted.isPending ||
             (!benchmarksOnly && training.isPending) ||
             drafts.isPending ||
-            observations.isLoading ||
+            (showObservations && observations.isLoading) ||
             modifications.isLoading ||
             alphaEdits.isLoading ||
             neuronTrainings.isLoading || weightSpaces.isLoading ||
@@ -657,7 +658,7 @@ export function UnifiedExperimentCollection({
           More hosted activation experiments
         </button>
       ) : null}
-      {!datasetHash && !datasetId && observations.hasNextPage ? (
+      {showObservations && observations.hasNextPage ? (
         <button
           className="training-button secondary evaluation-more"
           disabled={observations.isFetchingNextPage}
