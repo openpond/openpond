@@ -9,9 +9,9 @@ import type { ManagedBenchmarkReview } from "@openpond/contracts/resource-setup"
 import { contentHash } from "@openpond/harness";
 import { canonicalSha256, ExperimentDraftSchema } from "openpond-sdk/training";
 import { expect, test } from "vitest";
-import { SqliteStore } from "../apps/server/src/store/store.js";
-import { createChatExperimentScopes } from "../apps/server/src/training/chat-experiment-scope.js";
-import { createChatResourceRuntime } from "../apps/server/src/training/chat-resource-runtime.js";
+import { SqliteStore } from "../store/store.js";
+import { createChatExperimentScopes } from "./chat-experiment-scope.js";
+import { createChatResourceRuntime } from "./chat-resource-runtime.js";
 
 test("opening managed Benchmark review preserves saved cases and applies only deliberate Dataset edits", async () => {
   const at = "2026-10-01T00:00:00.000Z", teamId = "team", actorId = "actor", sessionId = "chat";
