@@ -11,7 +11,7 @@ export function useStoredExperimentDraft(api: WorkspaceApi) {
   const current = useRef<ExperimentDraftRecord | null>(setup.storedRecord);
   const pending = useRef<ExperimentDraftSave | null>(null);
   const writing = useRef(false);
-  const scope = canonicalJson([api.connection.serverUrl, api.accountKey, api.actorId, api.teamId, api.projectId, setup.initialExperiment?.id]);
+  const scope = canonicalJson([api.connection.serverUrl, api.accountKey, api.actorId, api.teamId, api.projectId, setup.initialExperiment?.id ?? null]);
   const active = useRef(scope);
   useEffect(() => { active.current = scope; return () => { active.current = "unmounted"; }; }, [scope]);
   return async (draft: ExperimentDraft) => {
