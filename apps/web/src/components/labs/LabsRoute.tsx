@@ -1,16 +1,13 @@
 import { ErrorToast } from "../common/ErrorToast";
 import { ModelProjectPageHeader } from "./ModelProjectPageHeader";
 import { HostedEvaluationWorkspace } from "./workspace/HostedEvaluationWorkspace";
-import { LocalBenchmarkDrafts } from "./workspace/LocalBenchmarkDrafts";
 import { LabComparisonSeriesCreateDialog } from "./LabComparisonSeriesCreateDialog";
 import { lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import type { LearnedPreferenceRewardBinding, TasksetDraft } from "@openpond/contracts";
 import { appendTaskIntake, taskIntakeSourceFiles } from "openpond-sdk/taskset-drafts";
 import { learningRef, type TaskBatch } from "openpond-sdk/learning";
 import { api } from "../../api";
 import { apiFetch } from "../../api/api-client";
-import { chatResourceRequest } from "../../api/chat-resource-api";
 import { parseModelNativeRunPage } from "openpond-sdk/model-projects";
 import { useCreateImproveRuns } from "../../hooks/useCreateImproveRuns";
 import { useErrorToast } from "../../app/AppToastContext";
@@ -32,6 +29,7 @@ import { LabModelsPage } from "./LabModelsPage";
 import { useHostedModelRefresh } from "./use-hosted-model-refresh";
 import { LabServingPage } from "./LabServingPage";
 import { LabsView } from "./LabsView";
+import { WorkspaceInventoryRoute } from "./WorkspaceInventoryRoute";
 import { ModelsAggregatePage } from "./ModelsAggregatePage";
 import { ModelTrainingWorkspace } from "./ModelTrainingWorkspace";
 import { isEvaluationInventoryPage, isNativeTrainingResource } from "./models-route";
@@ -92,7 +90,6 @@ const ModelsResourceDetail = lazy(() =>
 );
 
 export function LabsRoute(props: LabsRouteProps) {
-  const queries = useQueryClient();
   const { profileView, training } = props;
   const [comparisonCreateOpen, setComparisonCreateOpen] = useState(false);
   const profile = profileView.payload?.profile ?? null;
@@ -304,33 +301,19 @@ export function LabsRoute(props: LabsRouteProps) {
   }
   else if (route.page === "inbox") page = <InboxRoute connection={profileView.connection} teamId={training.workspaceTeamId ?? null} actorId={props.account?.profile?.id ?? null} route={route} onNavigate={open} onSidebarControl={props.onEvaluationSidebarControl} />;
   else if (["datasets", "graders", "experiments"].includes(route.page)) {
-    const showLocalDrafts = route.page === "experiments" && !route.resourceId && !route.projectId && route.collection === "default";
-    const workspace = training.workspaceTeamId;
-    const actorId = props.account?.profile?.id ?? null;
-    const syncConnection = props.account?.state === "signed_in" ? profileView.connection : null;
-    const localDrafts = showLocalDrafts ? <LocalBenchmarkDrafts sessions={props.resourceSessions}
-      search={route.query} workspace={hostedModelScope(props.account, workspace)} onOpen={props.onOpenResourceChat}
-      onOpenHosted={id => open(modelsLocation("experiments", null, { area: route.area, collection: "drafts",
-        resourceId: id, executionLocation: "hosted", projectId: null }))}
-      onSync={syncConnection ? async (sessionId, scopeId, revision) => {
-        try {
-          await chatResourceRequest(syncConnection, "dataset", { action: "context_sync_draft",
-            payload: { sessionId, scopeId, expectedRevision: revision } });
-          void queries.invalidateQueries({ predicate: query => query.queryKey[0] === "unified-experiments" && query.queryKey[2] === "drafts" });
-          profileView.onPayload(await api.bootstrap(syncConnection));
-          toast("Benchmark synced as a private workspace draft.", "success");
-        } catch (error) { toast(error instanceof Error ? error.message : String(error), "error"); }
-      } : undefined} /> : null;
-    page = showLocalDrafts && (!workspace || !actorId) ? <main className="evaluation-workspace">
-      <ModelProjectPageHeader title="Benchmarks" />
-      {localDrafts}
-    </main> : <>
-      <HostedEvaluationWorkspace key={workspaceKey} connection={profileView.connection} teamId={workspace ?? null} actorId={actorId}
-        accountKey={`${props.account?.apiBaseUrl ?? ""}:${props.account?.activeProfile?.handle ?? ""}`} apiBaseUrl={props.account?.apiBaseUrl} webBaseUrl={props.account?.baseUrl} route={route} onNavigate={open}
-        onResourceName={reportHostedResourceName} onSidebarControl={props.onEvaluationSidebarControl}
-        onLocalDatasets={() => open(modelsLocation("tasksets"))} onOpenWork={props.onOpenRunConversation} />
-      {localDrafts}
-    </>;
+    page = <WorkspaceInventoryRoute
+      account={props.account}
+      resourceSessions={props.resourceSessions}
+      onOpenResourceChat={props.onOpenResourceChat}
+      onOpenRunConversation={props.onOpenRunConversation}
+      onEvaluationSidebarControl={props.onEvaluationSidebarControl}
+      profileView={profileView}
+      workspaceId={training.workspaceTeamId ?? null}
+      workspaceKey={workspaceKey}
+      route={route}
+      navigate={open}
+      onResourceName={reportHostedResourceName}
+    />;
   }
   else if (route.page === "runs" && isNativeTrainingResource(route.resourceId)) page = <HostedEvaluationWorkspace key={`${workspaceKey}:${route.modelId}`} connection={profileView.connection} teamId={training.workspaceTeamId ?? null} actorId={props.account?.profile?.id ?? null} accountKey={`${props.account?.apiBaseUrl ?? ""}:${props.account?.activeProfile?.handle ?? ""}`}
     apiBaseUrl={props.account?.apiBaseUrl}

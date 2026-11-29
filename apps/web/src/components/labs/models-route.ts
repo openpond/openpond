@@ -31,6 +31,15 @@ export function isEvaluationInventoryPage(route: Pick<ModelsRoute, "page"> | nul
   return route?.page === "datasets" || route?.page === "graders" || route?.page === "experiments";
 }
 
+export function isBenchmarkCollectionRoute(route: ModelsRoute | null): route is ModelsRoute & {
+  page: "experiments";
+  collection: "default";
+  resourceId: null;
+} {
+  return route?.page === "experiments" && route.collection === "default" &&
+    !route.resourceId && !route.projectId;
+}
+
 export function isNativeTrainingResource(id: string | null | undefined): boolean {
   return Boolean(id && ["managed-modification:", "managed-engram:", "managed-decision:", "managed-alphaedit:", "managed-neuron-training:", "managed-weight-space:"].some(prefix => id.startsWith(prefix)));
 }

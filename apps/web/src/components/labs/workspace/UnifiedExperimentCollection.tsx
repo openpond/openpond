@@ -10,12 +10,9 @@ import {
   type ManagedModificationExecutionPage,
 } from "openpond-sdk/training";
 import { ErrorToast } from "../../common/ErrorToast";
-import type { z } from "zod";
 import { useEffect, useMemo } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { LocalExperimentRecordPageSchema } from "@openpond/contracts";
-import type { OpenPondExperimentsClient } from "openpond-sdk/experiments";
-import { localRequest } from "./local-workspace-api";
+import { hostedExperimentCatalogQuery, localExperimentCatalogQuery } from "./experiment-catalog-queries";
 import { workspaceApiForLocation, type WorkspaceApi } from "./workspace-api";
 import { experimentDraftApi } from "./experiment-draft-api";
 import { modificationRecordingApi } from "./modification-recording-api";
@@ -32,8 +29,6 @@ import {
 } from "./experiment-collection-record";
 import type { ModelsRoute } from "../models-route";
 
-type HostedPage = Awaited<ReturnType<OpenPondExperimentsClient["list"]>>;
-type LocalExperimentRecordPage = z.infer<typeof LocalExperimentRecordPageSchema>;
 export function UnifiedExperimentCollection({
   api,
   route,
@@ -56,55 +51,8 @@ export function UnifiedExperimentCollection({
   const localApi = useMemo(() => workspaceApiForLocation(api, "local"), [api]);
   const hostedApi = useMemo(() => workspaceApiForLocation(api, "hosted"), [api]);
   const showObservations = showManagedTraining && Boolean(localApi.actorId);
-  const local = useInfiniteQuery({
-    queryKey: ["unified-experiments", localApi.key, datasetHash, route.query],
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (page: LocalExperimentRecordPage) => page.nextCursor ?? undefined,
-    refetchInterval: (query) =>
-      query.state.data?.pages.some((page) =>
-        page.items.some((item) => ["queued", "running", "cancelling"].includes(item.status)),
-      )
-        ? 2000
-        : false,
-    queryFn: ({ signal, pageParam }) =>
-      localRequest(
-        localApi,
-        LocalExperimentRecordPageSchema,
-        "list",
-        {
-          limit: 30,
-          ...(api.projectId ? { projectId: api.projectId } : {}),
-          ...(datasetHash ? { datasetHash } : {}),
-          ...(route.query ? { search: route.query } : {}),
-          ...(pageParam ? { afterId: pageParam } : {}),
-        },
-        signal,
-      ),
-  });
-  const hosted = useInfiniteQuery({
-    queryKey: ["unified-experiments", hostedApi.key, datasetHash, route.query],
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (page: HostedPage) => page.nextCursor ?? undefined,
-    refetchInterval: (query) =>
-      query.state.data?.pages.some((page) =>
-        page.items.some((item) =>
-          ["queued", "running", "cancelling"].includes(item.summary.status),
-        ),
-      )
-        ? 2000
-        : false,
-    queryFn: ({ signal, pageParam }) =>
-      hostedApi.request<HostedPage>(
-        "experiments",
-        {
-          limit: 30,
-          ...(datasetHash ? { datasetHash } : {}),
-          ...(route.query ? { search: route.query } : {}),
-          ...(pageParam ? { afterId: pageParam } : {}),
-        },
-        signal,
-      ),
-  });
+  const local = useInfiniteQuery(localExperimentCatalogQuery(localApi, route.query, datasetHash));
+  const hosted = useInfiniteQuery(hostedExperimentCatalogQuery(hostedApi, route.query, datasetHash));
   const training = useInfiniteQuery({
     queryKey: ["unified-experiments", hostedApi.key, "training", datasetHash, route.query],
     enabled: !benchmarksOnly,

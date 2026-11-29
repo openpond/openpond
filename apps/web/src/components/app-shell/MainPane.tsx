@@ -154,6 +154,7 @@ const TrainingCreationPanel = lazy(() =>
   }))
 );
 export function MainPane({
+  hideForBenchmarkCollection = false,
   ponderNavigationVersion = 0,
   ponderMode = null,
   onPonderModeChange,
@@ -310,7 +311,7 @@ export function MainPane({
   onStopRightChat,
   onCloseTerminal,
   onLoadMoreChatHistory,
-}: MainPaneProps) {
+}: MainPaneProps & { hideForBenchmarkCollection?: boolean }) {
   const sidebarBrowser = useBrowserSidebar(browserConversationId);
   const [agentSelectionRequest, setAgentSelectionRequest] = useState<{sessionId:string; version:number} | undefined>();
   const [chatProjector] = useState(() => new IncrementalChatProjector());
@@ -1537,6 +1538,8 @@ export function MainPane({
       />
     </Suspense>
   );
+  if (hideForBenchmarkCollection) return null;
+
   return (
     <ChatContextAccountScope.Provider value={accountTeamScopeKey}><ChatExperimentWorkspaceContext.Provider value={experimentWorkspaceScope}><OpenHtmlVisualContext.Provider value={openHtmlVisual}><SelectHtmlResourceContext.Provider value={selectHtmlResource}>
     <main tabIndex={-1} data-thread-session={view === "chat" && !ponderMode ? selectedSessionId ?? undefined : undefined}

@@ -1,7 +1,7 @@
 import {EvaluationOperationRecoverySchema,EvaluationOperationRecoveryPageSchema,RecoverableEvaluationActionSchema,type EvaluationOperationRecovery} from "@openpond/contracts";
 import type { HumanInboxContext } from "../../human-review/api";
 import { apiFetch, type ClientConnection } from "../../../api/api-client";
-import { contentHash } from "@openpond/harness";
+import { contentHash } from "@openpond/harness/common";
 import type { OpenPondExperimentsClient } from "openpond-sdk/experiments";
 import type { TasksetCatalogPage } from "openpond-sdk/taskset-catalog";
 import type { TrainingProject } from "openpond-sdk/training-projects";

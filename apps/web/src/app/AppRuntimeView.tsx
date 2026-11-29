@@ -69,6 +69,7 @@ import {
 import { useTaskDraftActions } from "../hooks/useTaskDraftActions";
 import {
   hasResourceSidebar,
+  isBenchmarkCollectionRoute,
   navigateDesktopRoute,
   settingsReturnRoute,
   navigateModelsRoute,
@@ -1189,6 +1190,8 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
       <AppShellController
         className={appShellClassName}
         style={appShellStyle}
+        benchmarkCollection={view === "labs" && desktopRoute?.kind === "models" &&
+          isBenchmarkCollectionRoute(desktopRoute.route) ? desktopRoute.route : null}
         sidebar={{
           activityTimes: sidebarActivity,
           onOpenBenchmarkSetup: openBenchmarkSetup,
