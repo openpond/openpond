@@ -75,6 +75,7 @@ export function ExperimentSetupPanel(props: ExperimentSetupPanelProps) {
         onOpenRun={props.onAdvancedRun}
       />
     );
+  if (!setup.draft) return null;
   if (props.bindBenchmark)
     return <OrdinaryExperimentSetupPanel {...props} onSaveDraft={onSaveDraft} />;
   return (
