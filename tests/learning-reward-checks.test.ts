@@ -1,8 +1,10 @@
 import { expect, test } from "vitest";
 import {
   AuthoringDraftSchema, RewardCheckRunSchema, createLearningService, createRewardCheckWorker,
-  compileRewardAuthoring, learningRef, rewardAuthoringFields, type RewardFixtureAuthoringFields,
+  compileRewardAuthoring, createIsolatedRewardFixtureExecutor, learningRef, rewardAuthoringFields,
+  type RewardFixtureAuthoringFields, type RewardFixtureProcessHost,
 } from "@openpond/evals/learning";
+import { executeRewardBinding } from "@openpond/evals/rewards";
 import { SqliteStore } from "../apps/server/src/store/store";
 import { createLocalRewardCheckExecutor } from "../apps/server/src/training/learning-reward-check-executor";
 import { withTempDirectory } from "./helpers/temp-directory";
@@ -123,6 +125,84 @@ test("Reward check cancellation terminates isolated work and malformed fixture d
       expect(cancelled.matchesExpectations).toBeNull();
       expect(settled).toBe(true);
       expect(await worker.run(learningContext.scope, queued.id)).toEqual(cancelled);
+    } finally { await store.close(); }
+  });
+});
+
+// A host can lose its allocation response or return a valid composition for a
+// different task. Neither situation qualifies the checked draft for release.
+test("Process fixture checks retain cleanup across owners and verify the returned composition", async () => {
+  await withTempDirectory("openpond-reward-process-check-", async home => {
+    let store = new SqliteStore(home);
+    let clock = Date.parse("2026-11-01T00:00:00.000Z");
+    const now = () => new Date(clock).toISOString();
+    const service = () => createLearningService(store.learningRepository(), { now });
+    const command = (value: Record<string, unknown>) => service().command(learningContext, value);
+    let outcome: "uncertain" | "substitute" | "scored" = "uncertain";
+    let liveAllocation = false;
+    let calls = 0;
+    const processHost: RewardFixtureProcessHost = {
+      async execute({ scope, run, fixture, request, timeoutMs }) {
+        calls++;
+        expect(scope).toBe(learningContext.scope);
+        expect(run.requestedBy).toBe(learningContext.actor.id);
+        expect(run.maximumSpendUsd).toBe(0.1);
+        expect(timeoutMs).toBeLessThanOrEqual(run.timeoutMs);
+        expect(request.task.id).toBe(fixture.id);
+        expect(request.assets[0]?.asset.visibility).toBe("verifier");
+        if (outcome === "uncertain") {
+          liveAllocation = true;
+          throw new Error("Fixture execution acknowledgement unavailable.");
+        }
+        return executeRewardBinding({ ...request,
+          task: outcome === "substitute" ? { ...request.task, input: { different: true } } : request.task,
+          customVerifier: async () => ({ score: 1, passed: true, rewardEligible: false,
+            failureClass: null, feedback: ["Checked."], visibleEvidenceRefs: [], privilegedEvidenceRefs: [] }),
+        });
+      },
+      async cancel() { return !liveAllocation; },
+    };
+    const executor = createIsolatedRewardFixtureExecutor({ processHost,
+      runtime: { id: "fixture-process-host", packageVersion: "test", engine: "Node" },
+      async executeJavaScript() { throw new Error("The process fixture used the JavaScript worker."); },
+    });
+    const worker = (workerId: string) => createRewardCheckWorker(store.learningRepository(), executor, { workerId, now });
+    try {
+      const fields = { ...rewardAuthoringFields(null, null), name: "Process check", kind: "custom_verifier" as const,
+        verifierRuntime: "sandbox_process" as const, fixtures: [fixture("case", '{"answer":"yes"}', "1")],
+      };
+      const draft = AuthoringDraftSchema.parse((await command({ action: "save_draft", operationId: "save", expectedRevision: 0,
+        draft: { id: "draft", targetId: "process-reward", targetKind: "reward", baseRelease: null, editorVersion: "openpond.modelsEditor.v1", fields },
+      })).resources[0]);
+      async function queue(operationId: string) {
+        return RewardCheckRunSchema.parse((await command({ action: "queue_reward_check", operationId,
+          draft: learningRef(draft), timeoutMs: 10_000, maximumSpendUsd: 0.1,
+        })).resources[0]);
+      }
+      const admitted = await queue("run-uncertain");
+      const pending = await worker("first").run(learningContext.scope, admitted.id);
+      expect(pending).toMatchObject({ status: "cancelling", results: [], matchesExpectations: null });
+      await store.close();
+      store = new SqliteStore(home);
+      clock += 6_000;
+      const restarted = worker("second");
+      expect((await restarted.run(learningContext.scope, admitted.id)).status).toBe("cancelling");
+      expect(calls).toBe(1);
+      liveAllocation = false;
+      clock += 6_000;
+      expect(await restarted.run(learningContext.scope, admitted.id)).toMatchObject({
+        status: "failed", failure: "Fixture execution acknowledgement unavailable.", results: [],
+      });
+      outcome = "substitute";
+      const substituted = await queue("run-substituted");
+      expect(await restarted.run(learningContext.scope, substituted.id)).toMatchObject({
+        status: "failed", failure: "reward_check_process_result_identity_mismatch", results: [],
+      });
+      outcome = "scored";
+      const valid = await queue("run-valid");
+      expect(await restarted.run(learningContext.scope, valid.id)).toMatchObject({
+        status: "completed", matchesExpectations: true, results: [{ fixture: { id: "case" }, result: { rawScore: 1 } }],
+      });
     } finally { await store.close(); }
   });
 });

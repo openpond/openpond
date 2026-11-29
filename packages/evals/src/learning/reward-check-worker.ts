@@ -12,6 +12,13 @@ export interface RewardFixtureExecutor {
   cancel(input: { scope: string; run: RewardCheckRun }): Promise<boolean>;
 }
 
+export class RewardFixtureCleanupPendingError extends Error {
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? cause.message : "Reward fixture execution failed.", { cause });
+    this.name = "RewardFixtureCleanupPendingError";
+  }
+}
+
 export function createRewardCheckWorker(repository: LearningRepository, executor: RewardFixtureExecutor, options: { workerId: string; now?: () => string }) {
   const runtime = RewardCheckRuntimeSchema.parse(executor.runtime);
   const now = options.now ?? (() => new Date().toISOString());
@@ -26,15 +33,18 @@ export function createRewardCheckWorker(repository: LearningRepository, executor
       const claimed = RewardCheckRunSchema.parse({ ...current, revision: current.revision + 1,
         status: current.status === "cancelling" ? "cancelling" : "running", runtime: current.status === "cancelling" ? current.runtime : runtime,
         leaseOwner: options.workerId, leaseExpiresAt: new Date(Date.parse(now()) + current.timeoutMs + 30_000).toISOString(),
-        attemptCount: current.attemptCount + 1, results: current.results, matchesExpectations: null, failure: null, updatedAt: now(),
+        attemptCount: current.attemptCount + 1, results: current.results, matchesExpectations: null,
+        failure: current.status === "cancelling" ? current.failure : null, updatedAt: now(),
       });
       await tx.put("reward_check", claimed, current.revision, { parentId: claimed.reward.id, status: claimed.status });
       return { acquired: true as const, run: claimed };
     });
     if (!claim.acquired) return claim.run;
     if (claim.run.status === "cancelling") {
-      const cleaned = await executor.cancel({ scope, run: claim.run });
-      return finish(scope, claim.run, cleaned ? "cancelled" : "cancelling", null);
+      const cleaned = await confirmCleanup(scope, claim.run);
+      const failure = claim.run.failure === "Execution cleanup is awaiting owner confirmation." ? null : claim.run.failure;
+      if (!cleaned) return finish(scope, claim.run, "cancelling", failure);
+      return finish(scope, claim.run, failure !== null ? "failed" : "cancelled", failure);
     }
     const controller = new AbortController();
     active.set(key(scope, checkId), controller);
@@ -73,23 +83,29 @@ export function createRewardCheckWorker(repository: LearningRepository, executor
       controller.signal.throwIfAborted();
       return await finish(scope, claim.run, "completed", null);
     } catch (error) {
+      const failure = (error instanceof Error ? error.message : "Reward checks failed.").slice(0, 20_000);
+      const cancelled = controller.signal.reason instanceof Error && controller.signal.reason.message === "reward_check_cancel_requested";
+      if (error instanceof RewardFixtureCleanupPendingError)
+        return finish(scope, claim.run, "cancelling", cancelled ? null : failure);
       if (controller.signal.aborted) {
-        const cleaned = await executor.cancel({ scope, run: claim.run });
-        if (!cleaned) return finish(scope, claim.run, "cancelling", "Execution cleanup is awaiting owner confirmation.");
-        if (controller.signal.reason instanceof Error && controller.signal.reason.message === "reward_check_cancel_requested") return finish(scope, claim.run, "cancelled", null);
+        if (!await confirmCleanup(scope, claim.run)) return finish(scope, claim.run, "cancelling", cancelled ? null : failure);
+        if (cancelled) return finish(scope, claim.run, "cancelled", null);
       }
-      return await finish(scope, claim.run, "failed", error instanceof Error ? error.message : "Reward checks failed.");
+      return await finish(scope, claim.run, "failed", failure);
     } finally {
       clearTimeout(timer);
-      active.delete(key(scope, checkId));
+      if (active.get(key(scope, checkId)) === controller) active.delete(key(scope, checkId));
     }
   }
+  const confirmCleanup = (scope: string, run: RewardCheckRun) => executor.cancel({ scope, run }).catch(() => false);
   function owns(current: RewardCheckRun, claim: RewardCheckRun): boolean { return current.leaseOwner === options.workerId && current.attemptCount === claim.attemptCount; }
   async function finish(scope: string, claim: RewardCheckRun, status: RewardCheckRun["status"], failure: string | null): Promise<RewardCheckRun> {
     return repository.transaction(scope, async tx => {
       const current = await requireLearningResource(tx, "reward_check", claim.id);
       if (!owns(current, claim) || terminal(current)) return current;
       if (status === "completed" && current.results.length !== current.fixtureRefs.length) throw new Error("reward_check_results_incomplete");
+      // A user cancellation may be retained while the host confirms cleanup.
+      if (status === "cancelling" && current.status === "cancelling" && claim.status !== "cancelling") failure = null;
       const updated = RewardCheckRunSchema.parse({ ...current, revision: current.revision + 1, status, failure,
         matchesExpectations: status === "completed" ? current.results.every(result => result.matchesExpectation) : null,
         leaseOwner: null, leaseExpiresAt: status === "cancelling" ? new Date(Date.parse(now()) + 5_000).toISOString() : null, updatedAt: now(),
