@@ -9,6 +9,7 @@ import { ChatExperimentWorkspaceContext } from "../components/chat/ChatExperimen
 import { requestDesktopViewChange } from "../components/labs/lab-primary-tab-state";
 import type { ManagedBenchmarkReview } from "@openpond/contracts/resource-setup";
 import type { ModelSetupScope } from "../lib/resource-setup-prompt";
+import { matchesRetainedBenchmarkReview } from "../lib/retained-benchmark-review";
 
 export const ChatContextAccountScope = createContext("default");
 export const CHAT_CONTEXT_REVIEW_REQUESTED = "openpond-chat-context-review-requested";
@@ -154,9 +155,10 @@ export function useChatContextSelection(connection: ClientConnection | null, ses
     if (!approved || activeKey.current !== key) return false;
     if (pending.has(key)) throw new Error("Wait for the current context selection to finish.");
     const saved = queries.getQueryData<ChatContextSelection | null>(["chat-context-selection", key]);
-    if (sessionId && options?.configureDraft && !options.benchmark && !options.newExperiment && !options.modelTrainingReview &&
+    if (sessionId && options?.configureDraft && !options.newExperiment && !options.modelTrainingReview &&
       saved?.localDraft && saved.draft?.operationType === "evaluate" && saved.target.sessionId === sessionId &&
-      target?.kind === "experiment" && target.scopeId && canonicalJson(saved.target) === canonicalJson(target)) {
+      target?.kind === "experiment" && target.scopeId && canonicalJson(saved.target) === canonicalJson(target) &&
+      (!options.benchmark || matchesRetainedBenchmarkReview(saved, options.benchmark, workspace))) {
       configureDrafts.set(key, saved.draft.id);
       for (const listener of listeners) listener();
       requestChatContextReview(sessionId, scope);
@@ -188,7 +190,7 @@ export function useChatContextSelection(connection: ClientConnection | null, ses
       if (value?.draft && (options?.newExperiment || options?.configureDraft)) requestChatContextReview(sessionId, scope);
       return true;
     } finally { pending.delete(key); for (const listener of listeners) listener(); }
-  }, [connection, key, queries, scope, sessionId]);
+  }, [connection, key, queries, scope, sessionId, workspace]);
   const associateTraining = useCallback(async (jobId: string, apiOrigin: string, draftId: string) => {
     if (!connection || !workspace?.teamId) throw new Error("The originating account is unavailable.");
     await queries.cancelQueries({ queryKey: ["chat-context-selection", key] });
