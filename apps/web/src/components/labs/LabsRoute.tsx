@@ -1,8 +1,5 @@
 import { ErrorToast } from "../common/ErrorToast";
-import { ConnectedOverview } from "./workspace/ConnectedOverview";
 import { ModelProjectPageHeader } from "./ModelProjectPageHeader";
-import { HostedTrainingRunRoute } from "./HostedTrainingRunRoute";
-import { InboxRoute } from "../human-review/InboxRoute";
 import { HostedEvaluationWorkspace } from "./workspace/HostedEvaluationWorkspace";
 import { LocalBenchmarkDrafts } from "./workspace/LocalBenchmarkDrafts";
 import { LabComparisonSeriesCreateDialog } from "./LabComparisonSeriesCreateDialog";
@@ -19,24 +16,20 @@ import { useCreateImproveRuns } from "../../hooks/useCreateImproveRuns";
 import { useErrorToast } from "../../app/AppToastContext";
 import { hostedModelScope } from "../../lib/hosted-model-scope";
 import { buildHostedTrainingModelChatHandoff, buildTrainingModelChatHandoff } from "../../lib/training-model-chat-handoff";
-import { HostedTrainingPolicyRoute } from "./HostedTrainingPolicyRoute";
 import { AppDialog } from "../dialogs/AppDialog";
 import { DropdownSelect } from "../DropdownSelect";
 import { DatasetSourcePickerDialog, type DatasetCreateSource } from "../datasets/DatasetSourcePickerDialog";
 import { HuggingFaceDatasetImportDialog } from "../datasets/HuggingFaceDatasetImportDialog";
-import { TasksetDraftEditor } from "../datasets/TasksetDraftEditor";
 import { TaskIntakeForm } from "./learning/TaskIntakeForm";
-import { LabDatasetsPage, type TasksetDetailTab } from "./LabDatasetsPage";
+import type { TasksetDetailTab } from "./LabDatasetsPage";
 import { LabTasksPage } from "./LabTasksPage";
-import { LabEvaluationsPage, type EvaluationDetailTab } from "./LabEvaluationsPage";
-import { LabHumanReviewsPage } from "./LabHumanReviewsPage";
+import type { EvaluationDetailTab } from "./LabEvaluationsPage";
 import { LabScoringPage } from "./LabScoringPage";
 import type { LabScorerCreateInput } from "./LabScorerCreateDialog";
 import { LabModelCreateDialog, type LabModelCreateInput } from "./LabModelCreateDialog";
 import { ModelStarterCatalog } from "./ModelStarterCatalog";
 import { LabModelsPage } from "./LabModelsPage";
 import { useHostedModelRefresh } from "./use-hosted-model-refresh";
-import { LabModelComparisonsPage } from "./LabModelComparisonsPage";
 import { LabServingPage } from "./LabServingPage";
 import { LabsView } from "./LabsView";
 import { ModelsAggregatePage } from "./ModelsAggregatePage";
@@ -44,8 +37,6 @@ import { ModelTrainingWorkspace } from "./ModelTrainingWorkspace";
 import { isEvaluationInventoryPage, isNativeTrainingResource } from "./models-route";
 import { LearningRewardsPage } from "./learning/LearningRewardsPage";
 import { LearningCombinedRewardsPage } from "./learning/LearningCombinedRewardsPage";
-import { LearningTaskFormatsPage } from "./learning/LearningTaskFormatsPage";
-import { LearningReviewPage } from "./learning/LearningReviewPage";
 import { LearningBatchesPage } from "./learning/LearningBatchesPage";
 import { useLearningClient } from "./learning/useLearningResources";
 import { modelResourceOwner, modelScopedResources } from "./models-resource-scope";
@@ -57,6 +48,41 @@ import { modelsLocation, modelsPath, modelsResourceLocation, MODELS_PAGE_LABELS,
 import type { LabsRouteProps } from "./labs-route-types";
 import type { ModelStarterPreview } from "../../hooks/useTraining";
 export type { LabsRouteProps } from "./labs-route-types";
+
+// The collection route should not wait for the Inbox, training runs or editors to load.
+const ConnectedOverview = lazy(() =>
+  import("./workspace/ConnectedOverview").then((module) => ({ default: module.ConnectedOverview }))
+);
+const HostedTrainingRunRoute = lazy(() =>
+  import("./HostedTrainingRunRoute").then((module) => ({ default: module.HostedTrainingRunRoute }))
+);
+const InboxRoute = lazy(() =>
+  import("../human-review/InboxRoute").then((module) => ({ default: module.InboxRoute }))
+);
+const HostedTrainingPolicyRoute = lazy(() =>
+  import("./HostedTrainingPolicyRoute").then((module) => ({ default: module.HostedTrainingPolicyRoute }))
+);
+const TasksetDraftEditor = lazy(() =>
+  import("../datasets/TasksetDraftEditor").then((module) => ({ default: module.TasksetDraftEditor }))
+);
+const LabDatasetsPage = lazy(() =>
+  import("./LabDatasetsPage").then((module) => ({ default: module.LabDatasetsPage }))
+);
+const LabEvaluationsPage = lazy(() =>
+  import("./LabEvaluationsPage").then((module) => ({ default: module.LabEvaluationsPage }))
+);
+const LabHumanReviewsPage = lazy(() =>
+  import("./LabHumanReviewsPage").then((module) => ({ default: module.LabHumanReviewsPage }))
+);
+const LabModelComparisonsPage = lazy(() =>
+  import("./LabModelComparisonsPage").then((module) => ({ default: module.LabModelComparisonsPage }))
+);
+const LearningTaskFormatsPage = lazy(() =>
+  import("./learning/LearningTaskFormatsPage").then((module) => ({ default: module.LearningTaskFormatsPage }))
+);
+const LearningReviewPage = lazy(() =>
+  import("./learning/LearningReviewPage").then((module) => ({ default: module.LearningReviewPage }))
+);
 
 const ModelRunEditorPage = lazy(() =>
   import("./ModelRunEditorPage").then((module) => ({ default: module.ModelRunEditorPage }))

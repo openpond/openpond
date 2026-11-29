@@ -1,12 +1,5 @@
-import { WeightSpaceDetail } from "./WeightSpaceDetail";
-import { ManagedAlphaEditDetail } from "./ManagedAlphaEditDetail";
-import { ManagedNeuronTrainingDetail } from "./ManagedNeuronTrainingDetail";
-import { ManagedDecisionDetail } from "./ManagedDecisionDetail";
-import { ManagedEngramDetail } from "./ManagedEngramDetail";
 import { ErrorToast } from "../../common/ErrorToast";
 import { UnifiedExperimentsPage } from "./UnifiedExperimentsPage";
-import { LocalGraderPage } from "./LocalGraderPage";
-import { LocalSavedDatasetPage } from "./LocalSavedDatasetPage";
 import {
   WorkspaceResourceName,
   WorkspacePanelControls,
@@ -21,12 +14,41 @@ import { apiFetch, type ClientConnection } from "../../../api/api-client";
 import { connectionQueryScope } from "../../../lib/query-scope";
 import { modelsLocation, type ModelsRoute } from "../models-route";
 import { createWorkspaceApi, workspaceApiForLocation, type Inventory } from "./workspace-api";
-import { ManagedModificationDetail } from "./ManagedModificationDetail";
-import { ModificationRecordingDetail } from "./ModificationRecordingDetail";
-import { LocalProfileDatasetPage } from "./LocalProfileDatasetPage";
 import { ExperimentWorkspaceFrame } from "./ExperimentWorkspaceFrame";
 import { EvaluationSetupProvider, useEvaluationSetup } from "./EvaluationSetupState";
 import "../../../styles/labs/evaluation-workspace.css";
+
+// Load detail views only when a collection route selects their record.
+const WeightSpaceDetail = lazy(() =>
+  import("./WeightSpaceDetail").then((module) => ({ default: module.WeightSpaceDetail }))
+);
+const ManagedAlphaEditDetail = lazy(() =>
+  import("./ManagedAlphaEditDetail").then((module) => ({ default: module.ManagedAlphaEditDetail }))
+);
+const ManagedNeuronTrainingDetail = lazy(() =>
+  import("./ManagedNeuronTrainingDetail").then((module) => ({ default: module.ManagedNeuronTrainingDetail }))
+);
+const ManagedDecisionDetail = lazy(() =>
+  import("./ManagedDecisionDetail").then((module) => ({ default: module.ManagedDecisionDetail }))
+);
+const ManagedEngramDetail = lazy(() =>
+  import("./ManagedEngramDetail").then((module) => ({ default: module.ManagedEngramDetail }))
+);
+const LocalGraderPage = lazy(() =>
+  import("./LocalGraderPage").then((module) => ({ default: module.LocalGraderPage }))
+);
+const LocalSavedDatasetPage = lazy(() =>
+  import("./LocalSavedDatasetPage").then((module) => ({ default: module.LocalSavedDatasetPage }))
+);
+const ManagedModificationDetail = lazy(() =>
+  import("./ManagedModificationDetail").then((module) => ({ default: module.ManagedModificationDetail }))
+);
+const ModificationRecordingDetail = lazy(() =>
+  import("./ModificationRecordingDetail").then((module) => ({ default: module.ModificationRecordingDetail }))
+);
+const LocalProfileDatasetPage = lazy(() =>
+  import("./LocalProfileDatasetPage").then((module) => ({ default: module.LocalProfileDatasetPage }))
+);
 
 const HostedDatasetsPage = lazy(() =>
   import("./HostedDatasetsPage").then((module) => ({ default: module.HostedDatasetsPage }))
