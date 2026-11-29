@@ -27,6 +27,7 @@ type Access = { apiBaseUrl: string; token: string; teamId: string; actorId: stri
 type ModelSetupOwner = NonNullable<ChatExperimentScope["modelSetupOwner"]>;
 type CatalogResource = Pick<ChatResourceSummary,
   "kind" | "id" | "revision" | "location" | "name" | "state" | "datasetRevision" | "model">;
+type CatalogSource = "all" | "local" | "device" | "models" | "drafts";
 
 export function hasModelSetupAccess(owner: Omit<ModelSetupOwner, "modelId">, access: Access | null) {
   return Boolean(access && owner.teamId === access.teamId && owner.actorId === access.actorId &&
@@ -56,7 +57,7 @@ export function createChatContextBrowser(deps: {
     } });
     return (await reader.savedVersion(modelId, versionHash)).version;
   }
-  async function catalog(refresh = true, sessionId?: string, draftCursor?: string, source: "all" | "local" | "models" | "drafts" = "all") {
+  async function catalog(refresh = true, sessionId?: string, draftCursor?: string, source: CatalogSource = "all") {
     const session = sessionId ? await deps.store.getSession(sessionId) : null;
     if (sessionId && (!session || session.systemKind)) throw new Error("Chat is unavailable.");
     const scopes = session ? chatExperimentContext(session.metadata).scopes : [];
@@ -71,13 +72,13 @@ export function createChatContextBrowser(deps: {
       const stored = await drafts.list(draftCursor);
       return { options: storedOptions(stored.options), warning: null, nextDraftCursor: stored.page.nextCursor };
     }
-    const local = source === "all" || source === "local";
-    const hostedDrafts = source === "all" || source === "drafts";
+    const local = source === "all" || source === "local" || source === "device";
+    const includeManagedLocal = source === "all" || source === "local" || source === "drafts";
     const [localResources, hostedResults, models, draftSessions] = await Promise.all([
       local ? deps.resources() : [],
-      hostedDrafts ? deps.hostedResults?.() ?? [] : [],
+      includeManagedLocal ? deps.hostedResults?.() ?? [] : [],
       local ? deps.store.listModelProjects() : [],
-      local || hostedDrafts ? deps.store.sessionShells() : [],
+      local || includeManagedLocal ? deps.store.sessionShells() : [],
     ]);
     const resources = [...localResources, ...hostedResults];
     const options: ChatContextOption[] = resources.filter(item => item.kind !== "grader").map(item => ({
@@ -90,12 +91,12 @@ export function createChatContextBrowser(deps: {
       target: { kind: "model", id: model.id, location: "local" }, label: model.name,
       detail: `Model, ${model.defaultBaseModel?.modelId ?? "Local"}`,
     });
-    const cloudDraftScope = hostedDrafts && (scopes.some(scope => scope.weightSpace) || draftSessions.some(owner =>
+    const cloudDraftScope = includeManagedLocal && (scopes.some(scope => scope.weightSpace) || draftSessions.some(owner =>
       SessionResourceDraftSchema.safeParse(owner.metadata?.resourceDraft).data?.benchmarkVersion?.location === "cloud" ||
       chatExperimentContext(owner.metadata).scopes.some(item => item.managedBenchmarkVersions)))
       ? await deps.access().then(access => ({ ...access, apiOrigin: new URL(access.apiBaseUrl).origin })).catch(() => null)
       : null;
-    if (sessionId && (local || hostedDrafts)) {
+    if (sessionId && (local || includeManagedLocal)) {
       const resource = SessionResourceDraftSchema.safeParse(session?.metadata?.resourceDraft).data;
       for (const scope of scopes.filter(scope => !scope.model && !scope.modelSetupOwner && !scope.storedDraft &&
         (scope.dataset || scope.draft) && (!scope.selectedRunId || resource?.kind === "benchmark" && resource.id === scope.draft?.id))) {
@@ -107,7 +108,7 @@ export function createChatContextBrowser(deps: {
         });
       }
     }
-    if (local || hostedDrafts) {
+    if (local || includeManagedLocal) {
       for (const owner of draftSessions) {
         if (owner.id === sessionId || owner.archived || owner.systemKind) continue;
         const resource = SessionResourceDraftSchema.safeParse(owner.metadata?.resourceDraft);

@@ -85,7 +85,7 @@ export function useChatContextSelection(connection: ClientConnection | null, ses
     return { queryKey: ["chat-context-catalog", source, scope, source === "local" ? sessionId : null], enabled: Boolean(connection && (source === "local" ? catalogSource : browseHostedModels)), staleTime: 30_000,
       queryFn: async ({ signal }: { signal: AbortSignal }) => {
         const result = await chatResourceRequest<ChatContextCatalogPage>(connection!, "dataset", {
-          action: "context_catalog", payload: { source, ...(sessionId ? { sessionId } : {}) },
+          action: "context_catalog", payload: { source: source === "local" ? "device" : source, ...(sessionId ? { sessionId } : {}) },
         }, signal);
         return { ...result, options: ChatContextOptionSchema.array().parse(result.options) };
       } };

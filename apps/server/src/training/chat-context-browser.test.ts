@@ -349,7 +349,7 @@ test("local picker discovery remains available without hosted account access", a
     access, hostedResults, resources: async () => [dataset], resource: async () => dataset,
     selectResource: async () => {}, createExperiment: async () => {},
   });
-  expect(await browser.catalog(true, undefined, undefined, "local")).toMatchObject({
+  expect(await browser.catalog(true, undefined, undefined, "device")).toMatchObject({
     options: [{ target: { kind: "dataset", id: dataset.id, revision: 3 } }], warning: null,
   });
   expect(access).not.toHaveBeenCalled();

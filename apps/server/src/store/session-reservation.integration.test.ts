@@ -132,10 +132,13 @@ it("recovers the same local Model, folder, and chat if creating the draft is ret
       selectResource: async () => { throw new Error("Unexpected selection"); },
       createExperiment: async () => { throw new Error("Unexpected experiment"); },
     });
-    const catalogIncludes = async (sessionId: string) =>
-      (await browser.catalog(true, undefined, undefined, "local")).options.some(option => option.target.sessionId === sessionId);
+    const catalogIncludes = async (sessionId: string, source: "local" | "device" | "drafts" = "local") =>
+      (await browser.catalog(true, undefined, undefined, source)).options.some(option => option.target.sessionId === sessionId);
     const title = (await browser.current(exact.id))?.label;
     expect(await catalogIncludes(exact.id)).toBe(true);
+    expect(await catalogIncludes(exact.id, "drafts")).toBe(true);
+    expect(await catalogIncludes(exact.id, "device")).toBe(false);
+    expect(await catalogIncludes(benchmark.id, "device")).toBe(true);
     for (const switched of [
       { actorId: "other-user" },
       { apiBaseUrl: "https://other-fixture.invalid" },
@@ -146,6 +149,7 @@ it("recovers the same local Model, folder, and chat if creating the draft is ret
       await expect(browser.current(exact.id)).rejects.toThrow("owns this Benchmark");
       await expect(createDraft()(exactRequest)).rejects.toThrow("owns this Benchmark");
       expect(await catalogIncludes(exact.id)).toBe(false);
+      expect(await catalogIncludes(exact.id, "drafts")).toBe(false);
       expect(await catalogIncludes(benchmark.id)).toBe(true);
     }
     access = { ...originalAccess };
