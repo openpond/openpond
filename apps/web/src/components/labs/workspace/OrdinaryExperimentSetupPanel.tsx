@@ -177,7 +177,11 @@ export function OrdinaryExperimentSetupPanel({
     name: "Experiment setup",
     dirty: setup.evaluationDirty || setup.operationDraftDirty,
     busy,
-    onLeave: setup.close,
+    onLeave: () => {
+      setup.close();
+      // The chat sidebar can keep its editor mounted after the form is closed.
+      if (retainedBenchmark) onClose?.();
+    },
     retainForDestination(destination) {
       const next = modelsRouteFromLocation(new URL(destination, window.location.origin));
       return Boolean(

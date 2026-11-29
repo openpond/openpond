@@ -229,6 +229,8 @@ export function MainPane({
   onTrainingChatTaskSelect,
   onTrainingChatHandoffDismiss,
   onOpenSession,
+  onOpenBenchmarkSetup,
+  benchmarkReviewRequest,
   cloudProjects,
   projects,
   projectsAccountBaseUrl,
@@ -392,7 +394,7 @@ export function MainPane({
     (draftBenchmarkVersion?.location !== "cloud" || ownsHostedBenchmarkVersion(draftBenchmarkVersion, experimentWorkspaceScope))
     ? draftKind : undefined;
   const trainingLabel = useTrainingSidebarContext({ connection, sessionId: selectedSessionId, accountScope: accountTeamScopeKey,
-    active: view === "chat", onOpen: onShowExperimentsPanel, selectionRequest: modelContextRequest, showToast });
+    active: view === "chat", onOpen: onShowExperimentsPanel, selectionRequest: modelContextRequest, benchmarkReviewRequest, showToast });
   const selectedProfileState =
     profileStateForRef(
       bootstrap?.profileLibrary ?? { lastUsed: null, profiles: [] },
@@ -1634,7 +1636,7 @@ export function MainPane({
             <Suspense fallback={null}>
               <LabsRoute
                 resourceSessions={trainingSessions}
-                onOpenResourceChat={sessionId => { void onOpenSession(sessionId); }}
+                onOpenResourceChat={onOpenBenchmarkSetup}
                 account={bootstrap?.account ?? null}
                 closeDetailRequestId={labCloseDetailRequestId}
                 closeDetailKind={labCloseDetailKind}

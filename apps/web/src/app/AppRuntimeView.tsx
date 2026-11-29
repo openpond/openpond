@@ -5,6 +5,9 @@ import { useThreadNotificationReveal } from "../hooks/useThreadNotificationRevea
 import { useManagedStartingModels } from "../hooks/useManagedStartingModels";
 import { connectionQueryScope } from "../lib/query-scope";
 import { hostedModelScope } from "../lib/hosted-model-scope";
+import { sessionBenchmarkDraft } from "../lib/session-benchmark";
+import { mainPaneAccountScopeKey } from "../components/app-shell/main-pane-account-scope";
+import type { BenchmarkReviewRequest } from "../hooks/useTrainingSidebarContext";
 import { sidebarActivityTimes, sidebarEventsBySession } from "../lib/sidebar-inbox";
 import { usePonderActivity } from "../components/ponder/usePonderActivity";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
@@ -585,6 +588,22 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
   const openChatTrainingSetup = useCallback((objective: string | null, sourceSessionId: string | null) =>
     createDesktopResource("model", undefined, objective || sourceSessionId
       ? { objective: objective ?? undefined, sourceSessionId: sourceSessionId ?? undefined } : undefined), [createDesktopResource]);
+  const [benchmarkReviewRequest, setBenchmarkReviewRequest] = useState<BenchmarkReviewRequest | null>(null);
+  const benchmarkReviewSequence = useRef(0);
+  const benchmarkReviewScope = mainPaneAccountScopeKey(bootstrap, hostedModelScope(account, resourceWorkspaceId)?.teamId ?? null);
+  const openBenchmarkSetup = useCallback((sessionId: string) => {
+    const id = ++benchmarkReviewSequence.current;
+    const isCurrent = () => benchmarkReviewSequence.current === id;
+    const session = sidebarSessions.find(item => item.id === sessionId);
+    const scope = session && sessionBenchmarkDraft(session, hostedModelScope(account, resourceWorkspaceId));
+    if (!scope) { showToast("The saved Benchmark is unavailable in this workspace.", "error"); return; }
+    void openSessionInChat(sessionId, undefined, isCurrent).then(opened => {
+      if (opened && isCurrent()) setBenchmarkReviewRequest({
+        id, sessionId, scopeId: scope.id, accountScope: benchmarkReviewScope,
+        consume: () => setBenchmarkReviewRequest(current => current?.id === id ? null : current),
+      });
+    }).catch(error => { if (isCurrent()) showToast(error instanceof Error ? error.message : String(error), "error"); });
+  }, [account, benchmarkReviewScope, openSessionInChat, resourceWorkspaceId, showToast, sidebarSessions]);
   const managedResourcesAvailable = bootstrap?.account.state === "signed_in";
   const desktopNewAction = useMemo(() => ({
     create: createDesktopResource, managedAvailable: managedResourcesAvailable, renameResourceDraft,
@@ -1172,6 +1191,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
         style={appShellStyle}
         sidebar={{
           activityTimes: sidebarActivity,
+          onOpenBenchmarkSetup: openBenchmarkSetup,
           onOpenPonder: () => {
             setPonderNavigationVersion(version => version + 1);
             navigateDesktopRoute({ kind: "chat", sessionId: null });
@@ -1513,6 +1533,8 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
           onTrainingChatTaskSelect: selectTrainingChatTaskForComposer,
           onTrainingChatHandoffDismiss: dismissTrainingChatHandoff,
           onOpenSession: openSessionInChat,
+          onOpenBenchmarkSetup: openBenchmarkSetup,
+          benchmarkReviewRequest,
           onExperienceHandoff: handoffExperience,
           cloudProjects: bootstrap?.cloudProjects ?? [],
           projects: projectsForActiveTeam,

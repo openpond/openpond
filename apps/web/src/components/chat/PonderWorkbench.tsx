@@ -64,6 +64,13 @@ function PonderInputs({ context, connection, sessionId, resources, tab }: {
     ? { kind: "model", id: selected.training.job.modelProjectId, location: "cloud", teamId: selected.training.owner.teamId, apiOrigin: selected.training.apiOrigin }
     : { kind: "model", id: selected.training.modelId, location: "local" }
     : selected?.model ? selected.target : null;
+  const { setCatalogSource } = context;
+  const browseDatasets = !modelTarget;
+  useEffect(() => {
+    if (!browseDatasets) return;
+    setCatalogSource("dataset");
+    return () => setCatalogSource(null);
+  }, [browseDatasets, setCatalogSource]);
   const modelInputs = useQuery({ queryKey: ["ponder-model-inputs", context.scope, modelTarget], enabled: Boolean(modelTarget), staleTime: 30_000,
     queryFn: ({ signal }) => chatResourceRequest<{ sources: Input[] }>(connection, "dataset", { action: "context_inputs", payload: { target: modelTarget } }, signal) });
   const input = modelInputs.data?.sources.find(item => item.role === role) ?? modelInputs.data?.sources[0];

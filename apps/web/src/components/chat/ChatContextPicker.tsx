@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { ChatContextSelection, ChatContextTarget } from "@openpond/contracts";
 import type { useChatContextSelection } from "../../hooks/useChatContextSelection";
 import { ErrorToast } from "../common/ErrorToast";
@@ -21,6 +21,11 @@ export function ChatContextPicker({ context, type, query, disabled, onClose }: {
   onClose(): void;
 }) {
   const [error, setError] = useState<string | null>(null);
+  const { setCatalogSource } = context;
+  useEffect(() => {
+    setCatalogSource(type);
+    return () => setCatalogSource(null);
+  }, [setCatalogSource, type]);
   const selected = context.selection;
   const choices = (context.catalog.data?.options ?? []).filter(option =>
     selectedResourceContextType(option) === type);

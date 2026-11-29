@@ -115,6 +115,7 @@ export function SidebarSectionList({
   trainingSessionIds = EMPTY_TRAINING_SESSION_IDS,
   activityTimes = {},
   onSelectSession,
+  onOpenBenchmarkSetup,
   archiveSession,
   archivedSessions,
   chatRowsVisibleCount,
@@ -909,7 +910,8 @@ export function SidebarSectionList({
             })}
           </> : [...benchmarks.values()].slice(0, chatRowsVisibleCount).map(({ owner, name, chats }) => <SidebarResourceRow key={owner.id} name={name}
             groupKey={`benchmark-${owner.id}`} selected={selectedSessionId === owner.id || chats.some(session => session.id === selectedSessionId)}
-            onOpen={() => selectSession(owner)} onBrowse={() => openResourcePage(page)}>{chats.slice(0, chatRowsVisibleCount).map(session => renderTaskSession(session))}</SidebarResourceRow>)}
+            onOpen={() => selectSession(owner)} onOpenSetup={() => onOpenBenchmarkSetup(owner.id)}
+            onBrowse={() => openResourcePage(page)}>{chats.slice(0, chatRowsVisibleCount).map(session => renderTaskSession(session))}</SidebarResourceRow>)}
         </SidebarSection>;
       })}
       {!inboxView && <>

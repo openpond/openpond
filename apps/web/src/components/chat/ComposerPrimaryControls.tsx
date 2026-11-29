@@ -67,6 +67,7 @@ export function ComposerPrimaryControls({
   hideModelControls = false,
   trainingControl,
   configureSlotRef,
+  configureSavedBenchmark,
   executionControl,
   allowedModelRefs,
   modelSelectionDisabled = false,
@@ -121,6 +122,7 @@ export function ComposerPrimaryControls({
   hideModelControls?: boolean;
   trainingControl?: ReactNode;
   configureSlotRef?: RefCallback<HTMLSpanElement>;
+  configureSavedBenchmark?: ReactNode;
   executionControl?: ReactNode;
   allowedModelRefs?: readonly {providerId: ChatProvider; modelId: string}[];
   modelSelectionDisabled?: boolean;
@@ -416,7 +418,7 @@ export function ComposerPrimaryControls({
         />
       ) : null}
       <div className="composer-spacer" />
-      {configureSlotRef ? <span className="composer-configure-slot" ref={configureSlotRef} /> : null}
+      {configureSlotRef ? <span className="composer-configure-slot" ref={configureSlotRef} /> : configureSavedBenchmark}
       {!hideModelControls && (
         <span
           className={`context-status-shell ${contextWindowStatus.tone}`}

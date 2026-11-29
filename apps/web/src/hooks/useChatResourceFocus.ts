@@ -5,10 +5,10 @@ import { chatResourceRequest, type DatasetResponse } from "../api/chat-resource-
 
 export type ChatResourceFocus = { dataset: ChatResourceSummary | null; experiment: ChatResourceSummary | null; scopeContext?: ChatExperimentContext };
 export type EvaluationModel = {id:string;providerId:string;name?:string;configurationHash?:string};
-type ContextResponse = { focus: ChatResourceFocus; datasets: ChatResourceSummary[]; experiments: ChatResourceSummary[]; graders: ChatResourceSummary[] };
+type ContextResponse = { focus: ChatResourceFocus; datasets?: ChatResourceSummary[]; experiments?: ChatResourceSummary[]; graders: ChatResourceSummary[] };
 const emptyFocus = (): ChatResourceFocus => ({ dataset: null, experiment: null });
 
-export function useChatResourceFocus(connection: ClientConnection | null, sessionId: string | null, includeModelChoices = false) {
+export function useChatResourceFocus(connection: ClientConnection | null, sessionId: string | null, includeModelChoices = false, includeResourceChoices = false) {
   const [focus, setFocus] = useState<ChatResourceFocus>(emptyFocus);
   const [datasets, setDatasets] = useState<ChatResourceSummary[]>([]);
   const [experiments, setExperiments] = useState<ChatResourceSummary[]>([]);
@@ -35,9 +35,11 @@ export function useChatResourceFocus(connection: ClientConnection | null, sessio
       loading = true; clearTimeout(timer);
       const admitted = generation.current;
       try {
-        const response = await chatResourceRequest<ContextResponse>(connection, "dataset", { action: "context", payload: { sessionId } }, abort.signal);
+        const response = await chatResourceRequest<ContextResponse>(connection, "dataset", {
+          action: "context", payload: { sessionId, focusOnly: !includeResourceChoices },
+        }, abort.signal);
         if (!abort.signal.aborted && admitted === generation.current) {
-          setFocus(response.focus); setDatasets(response.datasets); setExperiments(response.experiments); setGraders(response.graders); setError(null);
+          setFocus(response.focus); setDatasets(response.datasets ?? []); setExperiments(response.experiments ?? []); setGraders(response.graders); setError(null);
         }
       } catch (cause) { if (!abort.signal.aborted && admitted === generation.current) setError(cause instanceof Error ? cause.message : "Resource context unavailable."); }
       loading = false;
@@ -51,7 +53,7 @@ export function useChatResourceFocus(connection: ClientConnection | null, sessio
     window.addEventListener("openpond-resource-focus-changed",changed);
     void load();
     return () => { window.removeEventListener("openpond-resource-focus-changed",changed); reload.current = null; generation.current++; selection.current?.abort(); abort.abort(); clearTimeout(timer); };
-  }, [connection, sessionId]);
+  }, [connection, sessionId, includeResourceChoices]);
 
   useEffect(() => {
     setModels([]); setModelsError(null);

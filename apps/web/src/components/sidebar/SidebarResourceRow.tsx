@@ -3,10 +3,11 @@ import { ChartColumnStacked, ChevronDown, ChevronRight } from "../icons";
 import { SidebarTaskProjectGroup } from "./SidebarTaskProjectGroup";
 import { WorkspaceActionMenu } from "../labs/workspace/WorkspaceActionMenu";
 
-export function SidebarResourceRow({ groupKey, name, onOpen, onBrowse, selected = false, children }: {
+export function SidebarResourceRow({ groupKey, name, onOpen, onOpenSetup, onBrowse, selected = false, children }: {
   groupKey: string;
   name: string;
   onOpen(): void;
+  onOpenSetup(): void;
   onBrowse(): void;
   selected?: boolean;
   children?: ReactNode;
@@ -33,7 +34,7 @@ export function SidebarResourceRow({ groupKey, name, onOpen, onBrowse, selected 
           <Chevron size={13} aria-hidden="true" />
         </button> : null}
         <WorkspaceActionMenu floating triggerClassName="sidebar-row-action" label={`Actions for ${name}`} actions={[
-          { id: "setup", label: "Open benchmark setup", onSelect: onOpen },
+          { id: "setup", label: "Open benchmark setup", onSelect: onOpenSetup },
           { id: "benchmarks", label: "View benchmarks", onSelect: onBrowse },
         ]} />
       </>}

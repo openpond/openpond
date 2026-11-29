@@ -43,7 +43,7 @@ import { ModelRunEditorPage } from "./ModelRunEditorPage";
 import { ModelsResourceDetail } from "./ModelsResourceDetail";
 import { ModelsAggregatePage } from "./ModelsAggregatePage";
 import { ModelTrainingWorkspace } from "./ModelTrainingWorkspace";
-import { isNativeTrainingResource } from "./models-route";
+import { isEvaluationInventoryPage, isNativeTrainingResource } from "./models-route";
 import { LearningRewardsPage } from "./learning/LearningRewardsPage";
 import { LearningCombinedRewardsPage } from "./learning/LearningCombinedRewardsPage";
 import { LearningTaskFormatsPage } from "./learning/LearningTaskFormatsPage";
@@ -66,9 +66,11 @@ export function LabsRoute(props: LabsRouteProps) {
   const [comparisonCreateOpen, setComparisonCreateOpen] = useState(false);
   const profile = profileView.payload?.profile ?? null;
   const profileId = profile?.activeProfile ?? "default";
-  const learningClient = useLearningClient(profileView.connection, profileId);
-  const createImprove = useCreateImproveRuns({ connection: profileView.connection, profileId });
   const route = useModelsRoute();
+  const usesWorkspaceInventory = isEvaluationInventoryPage(route);
+  const modelConnection = usesWorkspaceInventory ? null : profileView.connection;
+  const learningClient = useLearningClient(modelConnection, profileId);
+  const createImprove = useCreateImproveRuns({ connection: modelConnection, profileId });
   const state = training.training.payload;
   const [modelCreateOpen, setModelCreateOpen] = useState(false);
   const [editingModelId, setEditingModelId] = useState<string | null>(null);
@@ -104,7 +106,7 @@ export function LabsRoute(props: LabsRouteProps) {
   const reportHostedResourceName = useCallback((name: string | null) => setHostedResourceTitle(current => current?.key === hostedResourceKey && current.name === name ? current : { key: hostedResourceKey, name }), [hostedResourceKey]);
   const priorWorkspace = useRef(workspaceKey);
   const workspaceEstablished = useRef(false);
-  const workspaceReady = Boolean(profileView.connection && profileView.payload && state);
+  const workspaceReady = Boolean(profileView.connection && profileView.payload && (state || usesWorkspaceInventory));
   const workspaceChanged = workspaceEstablished.current && priorWorkspace.current !== workspaceKey;
   useErrorToast(createImprove.error);
   useErrorToast(training.training.error);
@@ -127,11 +129,11 @@ export function LabsRoute(props: LabsRouteProps) {
   useEffect(() => {
     const previous = agentRunSync.current;
     agentRunSync.current = { workspaceKey, agentRunSyncKey };
-    if (!profileView.connection || previous.workspaceKey !== workspaceKey || previous.agentRunSyncKey === agentRunSyncKey) return;
+    if (!modelConnection || previous.workspaceKey !== workspaceKey || previous.agentRunSyncKey === agentRunSyncKey) return;
     let active = true;
-    void api.bootstrap(profileView.connection).then((payload) => { if (active) profileView.onPayload(payload); }).catch((error: unknown) => { if (active) profileView.onError(error instanceof Error ? error.message : String(error)); });
+    void api.bootstrap(modelConnection).then((payload) => { if (active) profileView.onPayload(payload); }).catch((error: unknown) => { if (active) profileView.onError(error instanceof Error ? error.message : String(error)); });
     return () => { active = false; };
-  }, [profileView.connection, profileView.onPayload, profileView.onError, agentRunSyncKey, workspaceKey]);
+  }, [modelConnection, profileView.onPayload, profileView.onError, agentRunSyncKey, workspaceKey]);
   useEffect(() => { if (modelRunSyncKey) void createImprove.refresh(); }, [modelRunSyncKey, createImprove.refresh]);
   useEffect(() => {
     if (!workspaceReady) return;
@@ -250,7 +252,8 @@ export function LabsRoute(props: LabsRouteProps) {
   const scopedState = useMemo(() => modelScopedResources(state, route?.modelId ?? null), [state, route?.modelId]);
   const unavailable = (message: string, back = () => open(modelsLocation(route?.page ?? "models"))) => <div className="labs-table-empty" role="status"><p>{message}</p><button className="training-button secondary" type="button" onClick={back}>Return to {route ? MODELS_PAGE_LABELS[route.page] : "Models"}</button></div>;
   let page: ReactNode;
-  if (workspaceChanged) page = <p role="status">Loading workspace…</p>;
+  // These collections use the active workspace account directly. Training state belongs to the Models console.
+  if (workspaceChanged && !usesWorkspaceInventory) page = <p role="status">Loading workspace…</p>;
   else if (route && ["runs", "versions"].includes(route.page) && route.resourceId && (!props.account || !profileView.payload || (!route.resourceId.startsWith("hosted-run:") && training.training.loading))) page = <p role="status">Loading training run…</p>;
   else if (!route) page = unavailable("This Models location is unavailable.");
   else if (route.page === "home") {

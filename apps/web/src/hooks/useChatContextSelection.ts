@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { canonicalJson, ExperimentDraftSchema, type ExperimentDraft, type ExperimentDraftRecord, type ExperimentDraftSave } from "openpond-sdk/training";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChatContextSelectionSchema, ChatContextOptionSchema, type ChatContextOption, type ChatContextSelection, type ChatContextTarget } from "@openpond/contracts";
@@ -45,6 +45,7 @@ type ChatContextSelectionState = {
   configureDraftId: string | null;
   closeDraftEditor: () => void;
   catalog: PagedContextQuery<{ options: ChatContextOption[]; warning: string | null }>;
+  setCatalogSource: (source: "dataset" | "model" | "experiment" | null) => void;
   refreshLocalCatalog: () => Promise<unknown>;
   runs: PagedContextQuery<{ runs: ChatContextOption[] }>;
   select: (target: ChatContextTarget | null, options?: ContextSelectionOptions) => Promise<boolean>;
@@ -68,7 +69,10 @@ export function useChatContextSelection(connection: ClientConnection | null, ses
   const staged = useSyncExternalStore(subscribe, () => selections.get(key), () => undefined);
   const selecting = useSyncExternalStore(subscribe, () => pending.has(key), () => false);
   const configureDraftId = useSyncExternalStore(subscribe, () => configureDrafts.get(key) ?? null, () => null);
-  const catalogPages = useInfiniteQuery({ queryKey: ["chat-context-catalog", "pages", scope, sessionId], enabled: Boolean(connection && hostedAvailable), staleTime: 30_000,
+  const [catalogSource, setCatalogSource] = useState<"dataset" | "model" | "experiment" | null>(null);
+  const browseHostedModels = hostedAvailable && catalogSource === "model";
+  const browseHostedDrafts = hostedAvailable && (catalogSource === "experiment" || catalogSource === "model");
+  const catalogPages = useInfiniteQuery({ queryKey: ["chat-context-catalog", "pages", scope, sessionId], enabled: Boolean(connection && browseHostedDrafts), staleTime: 30_000,
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page: { nextDraftCursor: string | null }) => page.nextDraftCursor ?? undefined,
     queryFn: async ({ signal, pageParam }) => {
@@ -78,7 +82,7 @@ export function useChatContextSelection(connection: ClientConnection | null, ses
       return { ...result, options: ChatContextOptionSchema.array().parse(result.options) };
     } });
   function sourceQuery(source: "local" | "models") {
-    return { queryKey: ["chat-context-catalog", source, scope, source === "local" ? sessionId : null], enabled: Boolean(connection && (source === "local" || hostedAvailable)), staleTime: 30_000,
+    return { queryKey: ["chat-context-catalog", source, scope, source === "local" ? sessionId : null], enabled: Boolean(connection && (source === "local" ? catalogSource : browseHostedModels)), staleTime: 30_000,
       queryFn: async ({ signal }: { signal: AbortSignal }) => {
         const result = await chatResourceRequest<ChatContextCatalogPage>(connection!, "dataset", {
           action: "context_catalog", payload: { source, ...(sessionId ? { sessionId } : {}) },
@@ -89,17 +93,21 @@ export function useChatContextSelection(connection: ClientConnection | null, ses
   const localCatalog = useQuery(sourceQuery("local"));
   const modelCatalog = useQuery(sourceQuery("models"));
   const catalog = { ...catalogPages,
-    isPending: localCatalog.isPending,
-    isFetching: localCatalog.isFetching || modelCatalog.isFetching || catalogPages.isFetching,
-    error: localCatalog.error ?? modelCatalog.error ?? catalogPages.error,
-    refetch: () => Promise.all([localCatalog.refetch(), ...(hostedAvailable ? [modelCatalog.refetch(), catalogPages.refetch()] : [])]),
+    isPending: localCatalog.isPending || (browseHostedModels && modelCatalog.isPending) || (browseHostedDrafts && catalogPages.isPending),
+    isFetching: localCatalog.isFetching || (browseHostedModels && modelCatalog.isFetching) || (browseHostedDrafts && catalogPages.isFetching),
+    error: localCatalog.error ?? (browseHostedModels ? modelCatalog.error : null) ?? (browseHostedDrafts ? catalogPages.error : null),
+    refetch: () => Promise.all([localCatalog.refetch(), ...(browseHostedModels ? [modelCatalog.refetch()] : []), ...(browseHostedDrafts ? [catalogPages.refetch()] : [])]),
     data: useMemo(() => {
-      const pages = [localCatalog.data, modelCatalog.data, ...(catalogPages.data?.pages ?? [])].filter(page => page !== undefined);
+      const pages = [
+        localCatalog.data,
+        browseHostedModels ? modelCatalog.data : undefined,
+        ...(browseHostedDrafts ? catalogPages.data?.pages ?? [] : []),
+      ].filter(page => page !== undefined);
       return pages.length ? {
         options: [...new Map(pages.flatMap(page => page.options).map(option => [canonicalJson(option.target), option])).values()],
         warning: [...new Set(pages.map(page => page.warning).filter(Boolean))].join(" ") || null,
       } : undefined;
-    }, [localCatalog.data, modelCatalog.data, catalogPages.data]),
+    }, [localCatalog.data, modelCatalog.data, catalogPages.data, browseHostedModels, browseHostedDrafts]),
   };
   const retained = useQuery({ queryKey: ["chat-context-selection", key], enabled: Boolean(connection && sessionId && !selecting), refetchInterval: 10_000,
     queryFn: async ({ signal }) => {
@@ -145,6 +153,15 @@ export function useChatContextSelection(connection: ClientConnection | null, ses
     await requestDesktopViewChange(() => { approved = true; });
     if (!approved || activeKey.current !== key) return false;
     if (pending.has(key)) throw new Error("Wait for the current context selection to finish.");
+    const saved = queries.getQueryData<ChatContextSelection | null>(["chat-context-selection", key]);
+    if (sessionId && options?.configureDraft && !options.benchmark && !options.newExperiment && !options.modelTrainingReview &&
+      saved?.localDraft && saved.draft?.operationType === "evaluate" && saved.target.sessionId === sessionId &&
+      target?.kind === "experiment" && target.scopeId && canonicalJson(saved.target) === canonicalJson(target)) {
+      configureDrafts.set(key, saved.draft.id);
+      for (const listener of listeners) listener();
+      requestChatContextReview(sessionId, scope);
+      return true;
+    }
     pending.add(key); for (const listener of listeners) listener();
     try {
       // A read started before the user changed selection must never overwrite that selection.
@@ -253,5 +270,5 @@ export function useChatContextSelection(connection: ClientConnection | null, ses
     ...(hostedAvailable ? [queries.fetchQuery(sourceQuery("models"))] : []),
   ]) : Promise.resolve();
   const selectionPending = Boolean(connection && sessionId && retained.isPending);
-  return { associateTraining, selection, selectionPending, selecting, configureDraftId, closeDraftEditor, catalog, refreshLocalCatalog, runs, select, saveDraft, selectionError: retained.error, moveToSession, scope, workspace };
+  return { associateTraining, selection, selectionPending, selecting, configureDraftId, closeDraftEditor, catalog, setCatalogSource, refreshLocalCatalog, runs, select, saveDraft, selectionError: retained.error, moveToSession, scope, workspace };
 }

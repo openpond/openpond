@@ -151,6 +151,8 @@ export type MainPaneProps = {
   onTrainingChatTaskSelect: (index: number) => void;
   onTrainingChatHandoffDismiss: () => void;
   onOpenSession: (sessionId: string) => void;
+  onOpenBenchmarkSetup: (sessionId: string) => void;
+  benchmarkReviewRequest: import("../../hooks/useTrainingSidebarContext").BenchmarkReviewRequest | null;
   onExperienceHandoff: (input: {
     target: Experience;
     sourceSessionId: string;

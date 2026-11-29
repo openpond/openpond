@@ -30,6 +30,7 @@ import type { ClientConnection } from "../../api";
 
 export type SidebarProps = {
   onOpenPonder?: () => void;
+  onOpenBenchmarkSetup: (sessionId: string) => void;
   workflowGroups?: import("@openpond/contracts").PonderDesktopHandoffPresentation[];
   allSessions?: Session[];
   workflowSessions?: Session[];
