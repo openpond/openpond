@@ -2,6 +2,7 @@ import { lazy, StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { AppStartupBoundary } from "./components/splash/AppStartupBoundary";
+import { isBenchmarkCollectionRoute, modelsRouteFromLocation } from "./components/labs/models-route";
 import "./styles.css";
 
 const App = lazy(() => import("./App").then((module) => ({ default: module.App })));
@@ -24,6 +25,13 @@ window.addEventListener("unhandledrejection", (event) => {
     reason: reason instanceof Error ? { name: reason.name, message: reason.message, stack: reason.stack } : String(reason),
   });
 });
+
+if (isBenchmarkCollectionRoute(modelsRouteFromLocation(window.location))) {
+  // A direct Benchmarks launch can load its view while App connects to Native.
+  void import("./components/app-shell/BenchmarkCollectionPane").catch(() => {
+    // The route's lazy boundary handles any import failure.
+  });
+}
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

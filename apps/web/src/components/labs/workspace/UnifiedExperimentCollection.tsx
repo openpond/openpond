@@ -51,8 +51,9 @@ export function UnifiedExperimentCollection({
   const localApi = useMemo(() => workspaceApiForLocation(api, "local"), [api]);
   const hostedApi = useMemo(() => workspaceApiForLocation(api, "hosted"), [api]);
   const showObservations = showManagedTraining && Boolean(localApi.actorId);
-  const local = useInfiniteQuery(localExperimentCatalogQuery(localApi, route.query, datasetHash));
-  const hosted = useInfiniteQuery(hostedExperimentCatalogQuery(hostedApi, route.query, datasetHash));
+  const catalogRead = { search: route.query, datasetHash };
+  const local = useInfiniteQuery(localExperimentCatalogQuery(localApi, catalogRead));
+  const hosted = useInfiniteQuery(hostedExperimentCatalogQuery(hostedApi, catalogRead));
   const training = useInfiniteQuery({
     queryKey: ["unified-experiments", hostedApi.key, "training", datasetHash, route.query],
     enabled: !benchmarksOnly,

@@ -1,14 +1,19 @@
 import { infiniteQueryOptions, type QueryClient } from "@tanstack/react-query";
-import { LocalExperimentRecordPageSchema } from "@openpond/contracts";
+import type { LocalExperimentRecordPageSchema } from "@openpond/contracts";
 import type { OpenPondExperimentsClient } from "openpond-sdk/experiments";
 import type { ClientConnection } from "../../../api/api-client";
-import { localRequest } from "./local-workspace-api";
-import { createWorkspaceApi, type WorkspaceApi } from "./workspace-api";
+import { createWorkspaceTransport, type WorkspaceTransport } from "./workspace-transport";
 
 type HostedPage = Awaited<ReturnType<OpenPondExperimentsClient["list"]>>;
 type LocalPage = ReturnType<typeof LocalExperimentRecordPageSchema.parse>;
 
-export function localExperimentCatalogQuery(api: WorkspaceApi, search: string, datasetHash?: string) {
+type CatalogRead = {
+  search: string;
+  datasetHash?: string;
+  prefetch?: boolean;
+};
+
+export function localExperimentCatalogQuery(api: WorkspaceTransport, { search, datasetHash, prefetch }: CatalogRead) {
   return infiniteQueryOptions({
     queryKey: ["unified-experiments", api.key, datasetHash, search],
     initialPageParam: undefined as string | undefined,
@@ -16,17 +21,23 @@ export function localExperimentCatalogQuery(api: WorkspaceApi, search: string, d
     refetchInterval: query => query.state.data?.pages.some(page =>
       page.items.some(item => ["queued", "running", "cancelling"].includes(item.status)),
     ) ? 2000 : false,
-    queryFn: ({ signal, pageParam }) => localRequest(api, LocalExperimentRecordPageSchema, "list", {
-      limit: 30,
-      ...(api.projectId ? { projectId: api.projectId } : {}),
-      ...(datasetHash ? { datasetHash } : {}),
-      ...(search ? { search } : {}),
-      ...(pageParam ? { afterId: pageParam } : {}),
-    }, signal),
+    queryFn: async (context) => {
+      const [response, { LocalExperimentRecordPageSchema }] = await Promise.all([
+        api.local("list", {
+          limit: 30,
+          ...(api.projectId ? { projectId: api.projectId } : {}),
+          ...(datasetHash ? { datasetHash } : {}),
+          ...(search ? { search } : {}),
+          ...(context.pageParam ? { afterId: context.pageParam } : {}),
+        }, prefetch ? undefined : context.signal),
+        import("@openpond/contracts"),
+      ]);
+      return LocalExperimentRecordPageSchema.parse(response);
+    },
   });
 }
 
-export function hostedExperimentCatalogQuery(api: WorkspaceApi, search: string, datasetHash?: string) {
+export function hostedExperimentCatalogQuery(api: WorkspaceTransport, { search, datasetHash, prefetch }: CatalogRead) {
   return infiniteQueryOptions({
     queryKey: ["unified-experiments", api.key, datasetHash, search],
     initialPageParam: undefined as string | undefined,
@@ -34,12 +45,12 @@ export function hostedExperimentCatalogQuery(api: WorkspaceApi, search: string, 
     refetchInterval: query => query.state.data?.pages.some(page =>
       page.items.some(item => ["queued", "running", "cancelling"].includes(item.summary.status)),
     ) ? 2000 : false,
-    queryFn: ({ signal, pageParam }) => api.request<HostedPage>("experiments", {
+    queryFn: (context) => api.request<HostedPage>("experiments", {
       limit: 30,
       ...(datasetHash ? { datasetHash } : {}),
       ...(search ? { search } : {}),
-      ...(pageParam ? { afterId: pageParam } : {}),
-    }, signal),
+      ...(context.pageParam ? { afterId: context.pageParam } : {}),
+    }, prefetch ? undefined : context.signal),
   });
 }
 
@@ -49,10 +60,12 @@ export function prefetchBenchmarkCatalog(
   scope: { teamId: string; actorId: string; accountKey: string },
   search: string,
 ) {
-  const local = createWorkspaceApi(connection, { ...scope, projectId: null, executionLocation: "local" });
-  const hosted = createWorkspaceApi(connection, { ...scope, projectId: null, executionLocation: "hosted" });
+  const local = createWorkspaceTransport(connection, { ...scope, projectId: null, executionLocation: "local" });
+  const hosted = createWorkspaceTransport(connection, { ...scope, projectId: null, executionLocation: "hosted" });
+  // Finish the scoped prefetch even if a table observer attaches and detaches
+  // during mount. Reads started by the table still use its cancellation signal.
   return Promise.all([
-    queries.prefetchInfiniteQuery(localExperimentCatalogQuery(local, search)),
-    queries.prefetchInfiniteQuery(hostedExperimentCatalogQuery(hosted, search)),
+    queries.prefetchInfiniteQuery(localExperimentCatalogQuery(local, { search, prefetch: true })),
+    queries.prefetchInfiniteQuery(hostedExperimentCatalogQuery(hosted, { search, prefetch: true })),
   ]);
 }
