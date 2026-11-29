@@ -336,16 +336,24 @@ test("links chat drafts to canonical storage across save, reopen, retry and focu
 // remote catalog reads. Local discovery must not acquire hosted authority at all.
 test("local picker discovery remains available without hosted account access", async () => {
   const access = vi.fn(async () => { throw new Error("hosted account offline"); });
+  const hostedResults = vi.fn(async () => { throw new Error("hosted results unavailable"); });
   const dataset = { kind: "dataset" as const, id: "local-data", revision: 3, name: "Local examples", state: "Ready", rows: [] };
+  const saved = {
+    id: "managed-chat", metadata: { resourceDraft: {
+      kind: "benchmark", id: "5ca7d2d5-5721-4523-b99c-a4d2213747a0", profileId: "default",
+      benchmarkVersion: { location: "cloud", modelProjectId: "model", jobId: "job", teamId: "team", versionHash: "a".repeat(64) },
+    } },
+  };
   const browser = createChatContextBrowser({
-    store: { listModelProjects: async () => [], sessionShells: async () => [] } as unknown as SqliteStore,
-    access, resources: async () => [dataset], resource: async () => dataset,
+    store: { listModelProjects: async () => [], sessionShells: async () => [saved] } as unknown as SqliteStore,
+    access, hostedResults, resources: async () => [dataset], resource: async () => dataset,
     selectResource: async () => {}, createExperiment: async () => {},
   });
   expect(await browser.catalog(true, undefined, undefined, "local")).toMatchObject({
     options: [{ target: { kind: "dataset", id: dataset.id, revision: 3 } }], warning: null,
   });
   expect(access).not.toHaveBeenCalled();
+  expect(hostedResults).not.toHaveBeenCalled();
 });
 
 // Failure story: a locally pulled model displayed no hosted jobs, while a late

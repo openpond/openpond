@@ -20,7 +20,7 @@ import { workspaceApiForLocation, type Inventory, type WorkspaceApi } from "./wo
 
 export type ExperimentSetupPanelProps = {
   api: WorkspaceApi;
-  inventory: Inventory | null;
+  inventory: Pick<Inventory, "projects"> | null;
   route: ModelsRoute;
   navigate: (route: ModelsRoute) => void;
   onSaved: (value: { id: string }) => void;
@@ -76,7 +76,7 @@ export function ExperimentSetupPanel(props: ExperimentSetupPanelProps) {
       />
     );
   if (!setup.draft) return null;
-  if (props.bindBenchmark)
+  if (props.bindBenchmark || (setup.operationType === "evaluate" && setup.allowedOperationTypes.length === 1))
     return <OrdinaryExperimentSetupPanel {...props} onSaveDraft={onSaveDraft} />;
   return (
     <>

@@ -6,7 +6,7 @@ import { InboxRoute } from "../human-review/InboxRoute";
 import { HostedEvaluationWorkspace } from "./workspace/HostedEvaluationWorkspace";
 import { LocalBenchmarkDrafts } from "./workspace/LocalBenchmarkDrafts";
 import { LabComparisonSeriesCreateDialog } from "./LabComparisonSeriesCreateDialog";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { LearnedPreferenceRewardBinding, TasksetDraft } from "@openpond/contracts";
 import { appendTaskIntake, taskIntakeSourceFiles } from "openpond-sdk/taskset-drafts";
@@ -39,8 +39,6 @@ import { useHostedModelRefresh } from "./use-hosted-model-refresh";
 import { LabModelComparisonsPage } from "./LabModelComparisonsPage";
 import { LabServingPage } from "./LabServingPage";
 import { LabsView } from "./LabsView";
-import { ModelRunEditorPage } from "./ModelRunEditorPage";
-import { ModelsResourceDetail } from "./ModelsResourceDetail";
 import { ModelsAggregatePage } from "./ModelsAggregatePage";
 import { ModelTrainingWorkspace } from "./ModelTrainingWorkspace";
 import { isEvaluationInventoryPage, isNativeTrainingResource } from "./models-route";
@@ -59,6 +57,13 @@ import { modelsLocation, modelsPath, modelsResourceLocation, MODELS_PAGE_LABELS,
 import type { LabsRouteProps } from "./labs-route-types";
 import type { ModelStarterPreview } from "../../hooks/useTraining";
 export type { LabsRouteProps } from "./labs-route-types";
+
+const ModelRunEditorPage = lazy(() =>
+  import("./ModelRunEditorPage").then((module) => ({ default: module.ModelRunEditorPage }))
+);
+const ModelsResourceDetail = lazy(() =>
+  import("./ModelsResourceDetail").then((module) => ({ default: module.ModelsResourceDetail }))
+);
 
 export function LabsRoute(props: LabsRouteProps) {
   const queries = useQueryClient();

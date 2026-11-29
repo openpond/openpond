@@ -25,6 +25,8 @@ import { createHostedTrainingRunDetail } from "./hosted-training-run-detail.js";
 
 type Access = { apiBaseUrl: string; token: string; teamId: string; actorId: string };
 type ModelSetupOwner = NonNullable<ChatExperimentScope["modelSetupOwner"]>;
+type CatalogResource = Pick<ChatResourceSummary,
+  "kind" | "id" | "revision" | "location" | "name" | "state" | "datasetRevision" | "model">;
 
 export function hasModelSetupAccess(owner: Omit<ModelSetupOwner, "modelId">, access: Access | null) {
   return Boolean(access && owner.teamId === access.teamId && owner.actorId === access.actorId &&
@@ -33,7 +35,8 @@ export function hasModelSetupAccess(owner: Omit<ModelSetupOwner, "modelId">, acc
 
 export function createChatContextBrowser(deps: {
   store: SqliteStore; access: () => Promise<Access>;
-  resources: () => Promise<ChatResourceSummary[]>;
+  resources: () => Promise<CatalogResource[]>;
+  hostedResults?: () => Promise<CatalogResource[]>;
   resource: (target: ChatContextTarget) => Promise<ChatResourceSummary>;
   selectResource: (sessionId: string, target: ChatContextTarget | null, version?: number) => Promise<void>;
   createExperiment: (sessionId: string, dataset: ChatContextTarget, expected?: { version: number; target: ChatContextTarget }) => Promise<void>;
@@ -68,50 +71,59 @@ export function createChatContextBrowser(deps: {
       const stored = await drafts.list(draftCursor);
       return { options: storedOptions(stored.options), warning: null, nextDraftCursor: stored.page.nextCursor };
     }
-    const resources = source === "all" || source === "local" ? await deps.resources() : [];
+    const local = source === "all" || source === "local";
+    const hostedDrafts = source === "all" || source === "drafts";
+    const [localResources, hostedResults, models, draftSessions] = await Promise.all([
+      local ? deps.resources() : [],
+      hostedDrafts ? deps.hostedResults?.() ?? [] : [],
+      local ? deps.store.listModelProjects() : [],
+      local || hostedDrafts ? deps.store.sessionShells() : [],
+    ]);
+    const resources = [...localResources, ...hostedResults];
     const options: ChatContextOption[] = resources.filter(item => item.kind !== "grader").map(item => ({
       target: { kind: item.kind as "dataset" | "experiment", id: item.id, revision: item.revision, location: item.location ?? "local" },
-      label: item.name, detail: item.kind === "dataset" ? `Dataset, revision ${item.revision}` : `${item.state}, Dataset revision ${item.datasetRevision ?? "—"}, ${item.model ?? ""}, ${item.id.slice(-8)}`,
+      label: item.name,
+      detail: item.kind === "dataset" ? `Dataset, revision ${item.revision}` :
+        [item.state, item.datasetRevision ? `Dataset revision ${item.datasetRevision}` : null, item.model, item.id.slice(-8)].filter(Boolean).join(", "),
     }));
-    for (const model of source === "all" || source === "local" ? await deps.store.listModelProjects() : []) options.push({
+    for (const model of models) options.push({
       target: { kind: "model", id: model.id, location: "local" }, label: model.name,
       detail: `Model, ${model.defaultBaseModel?.modelId ?? "Local"}`,
     });
-    const draftSessions = source === "all" || source === "local" ? await deps.store.sessionShells() : [];
-    const cloudDraftScope = draftSessions.some(owner =>
+    const cloudDraftScope = hostedDrafts && (scopes.some(scope => scope.weightSpace) || draftSessions.some(owner =>
       SessionResourceDraftSchema.safeParse(owner.metadata?.resourceDraft).data?.benchmarkVersion?.location === "cloud" ||
-      chatExperimentContext(owner.metadata).scopes.some(item => item.managedBenchmarkVersions))
+      chatExperimentContext(owner.metadata).scopes.some(item => item.managedBenchmarkVersions)))
       ? await deps.access().then(access => ({ ...access, apiOrigin: new URL(access.apiBaseUrl).origin })).catch(() => null)
       : null;
-    if (sessionId && (source === "all" || source === "local")) {
+    if (sessionId && (local || hostedDrafts)) {
       const resource = SessionResourceDraftSchema.safeParse(session?.metadata?.resourceDraft).data;
       for (const scope of scopes.filter(scope => !scope.model && !scope.modelSetupOwner && !scope.storedDraft &&
         (scope.dataset || scope.draft) && (!scope.selectedRunId || resource?.kind === "benchmark" && resource.id === scope.draft?.id))) {
         const version = scope.managedBenchmarkVersions?.candidate ?? (scope.draft?.id === resource?.id ? resource?.benchmarkVersion : undefined);
-        if (version?.location === "cloud" && !ownsHostedBenchmarkVersion(version, cloudDraftScope)) continue;
+        if (version?.location === "cloud" ? !ownsHostedBenchmarkVersion(version, cloudDraftScope) : !local) continue;
         options.unshift({
           target: { kind: "experiment", id: scope.id, scopeId: scope.id, sessionId, location: "local" },
           label: scope.name, detail: scope.draft ? `Draft, ${experimentOperationLabel(scope.draft.operationType)}` : `Draft, ${scope.dataset!.name}, revision ${scope.dataset!.revision}`,
         });
       }
     }
-    if (source === "all" || source === "local") {
+    if (local || hostedDrafts) {
       for (const owner of draftSessions) {
         if (owner.id === sessionId || owner.archived || owner.systemKind) continue;
         const resource = SessionResourceDraftSchema.safeParse(owner.metadata?.resourceDraft);
         if (!resource.success || resource.data.kind !== "benchmark") continue;
         const scope = chatExperimentContext(owner.metadata).scopes.find(item => item.draft?.id === resource.data.id);
         const version = scope?.managedBenchmarkVersions?.candidate ?? resource.data.benchmarkVersion;
-        if (version?.location === "cloud" && !ownsHostedBenchmarkVersion(version, cloudDraftScope)) continue;
+        if (version?.location === "cloud" ? !ownsHostedBenchmarkVersion(version, cloudDraftScope) : !local) continue;
         if (scope) options.push({
           target: { kind: "experiment", id: scope.id, scopeId: scope.id, sessionId: owner.id, location: "local" },
           label: scope.name, detail: `Benchmark draft, revision ${scope.draftRevision ?? 1}`,
         });
       }
     }
-    if ((source === "all" || source === "local") && scopes.some(scope=>scope.weightSpace)) {
-      const access = await deps.access().catch(() => null);
-      for (const scope of scopes) if (scope.weightSpace && access && scope.weightSpace.teamId === access.teamId && scope.weightSpace.actorId === access.actorId && scope.weightSpace.apiOrigin === new URL(access.apiBaseUrl).origin)
+    if (cloudDraftScope) {
+      const access = cloudDraftScope;
+      for (const scope of scopes) if (scope.weightSpace && scope.weightSpace.teamId === access.teamId && scope.weightSpace.actorId === access.actorId && scope.weightSpace.apiOrigin === access.apiOrigin)
         options.unshift({target:{kind:"weight_space_session",id:scope.weightSpace.id,location:"cloud",teamId:access.teamId,apiOrigin:scope.weightSpace.apiOrigin},label:scope.name,detail:"Weight-space programming"});
     }
     let warning: string | null = null;

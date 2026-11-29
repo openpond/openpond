@@ -51,9 +51,21 @@ export async function createChatResourceRuntime(deps:{store:SqliteStore;home:str
   const cloud=createChatCloudExperiments({store:deps.store,datasets,access:deps.access});
   const browser = createChatContextBrowser({ store: deps.store, access: deps.access,
     resources: async () => {
-      const page = await experiments.service.list({ teamId: experiments.scope }) as { items: import("@openpond/contracts").LocalExperimentRecord[] };
-      return [...(await deps.store.listLocalDatasetListings()).map(localDatasetSummary), ...await Promise.all(page.items.map(record => experiments.summary(record))), ...await cloud.list()];
+      const [page, listings] = await Promise.all([
+        experiments.service.list({ teamId: experiments.scope }),
+        deps.store.listLocalDatasetListings(),
+      ]);
+      return [
+        ...listings.map(localDatasetSummary),
+        // The authored Dataset and result are verified when the run is opened.
+        ...page.items.map(record => ({
+          kind: "experiment" as const, location: "local" as const, id: record.id, revision: 1,
+          name: record.configuration.request.name ?? record.id, state: record.status,
+          model: `${record.model.providerId}/${record.model.modelId}`,
+        })),
+      ];
     },
+    hostedResults: cloud.list,
     resource: async target => target.kind === "dataset"
       ? localDatasetSummary(await datasets.readListing(target.id, target.revision))
       : (await dispatch("experiment", { action: "status", payload: { id: target.id } }) as { summary: ChatResourceSummary }).summary,

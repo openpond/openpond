@@ -46,8 +46,9 @@ export function ChatExperimentEditor({ connection, context, onClose }: {
   if (trained && api.teamId !== trained.teamId)
     return <p>Choose the workspace that owns this saved Model version to review the Benchmark.</p>;
   const localTrainingDraft = Boolean(context.selection?.localDraft && draft.trainingForm);
+  const localBenchmarkDraft = context.selection?.localDraft && draft.operationType === "evaluate";
   return <EvaluationSetupProvider key={`${api.key}:${draft.id}:${trained?.contentHash ?? ""}`} initialExperiment={draft} initialRecord={record}
-    allowedOperationTypes={localTrainingDraft || trained ? [draft.operationType] : undefined} onNewDraft={async next => {
+    allowedOperationTypes={localTrainingDraft || localBenchmarkDraft || trained ? [draft.operationType] : undefined} onNewDraft={async next => {
     const selected = await context.select({kind: "experiment", id: next.id, location: "local", draft: next}, {newExperiment: true});
     if (!selected) throw new Error("The new experiment could not be selected. Your original editor remains available.");
   }}>
@@ -61,15 +62,16 @@ function EditorBody({ api, context, localTrainingDraft, onClose }: { api: Worksp
   const base = useRef(context.selection?.storedDraft ?? null);
   const savedBenchmarkVersions = useRef(base.current ? context.selection?.managedBenchmarkVersions : undefined);
   const [host, setHost] = useState<HTMLDivElement | null>(null);
-  const inventory = useQuery({ queryKey: ["evaluation-workspace", api.key, "chat-inventory"],
-    queryFn: ({ signal }) => api.request<Inventory>("inventory", {}, signal) });
+  const projects = useQuery({ queryKey: ["evaluation-workspace", api.key, "projects"],
+    enabled: Boolean(api.projectId),
+    queryFn: ({ signal }) => api.request<Inventory["projects"]>("projects", {}, signal) });
   const navigate = (route: Parameters<typeof navigateModelsRoute>[0]) => { void navigateModelsRoute({ ...route, area: "console" }); };
   const sessionId = context.selection?.target.sessionId;
   const hostedBenchmark = context.selection?.localDraft && context.selection.benchmarkVersion?.location === "cloud" && sessionId;
   return <WorkspacePanelHost.Provider value={host}>
     <div ref={setHost} className="evaluation-workspace-panel chat-experiment-editor" />
-    {inventory.error ? <ErrorToast error={inventory.error}><button type="button" className="training-text-button" onClick={() => void inventory.refetch()}>Retry workspace</button></ErrorToast> : null}
-    <ExperimentSetupPanel key={setup.initialExperiment?.id} api={api} inventory={inventory.data ?? null} localTrainingDraft={localTrainingDraft}
+    {projects.error ? <ErrorToast error={projects.error}><button type="button" className="training-text-button" onClick={() => void projects.refetch()}>Retry projects</button></ErrorToast> : null}
+    <ExperimentSetupPanel key={setup.initialExperiment?.id} api={api} inventory={projects.data ? { projects: projects.data } : null} localTrainingDraft={localTrainingDraft}
       bindBenchmark={hostedBenchmark ? async (preparationId, revision, versionHash) => {
         await chatResourceRequest(api.connection, "dataset", { action: "context_bind_benchmark", payload: { sessionId, preparationId, revision, versionHash } });
       } : undefined}
@@ -85,7 +87,7 @@ function EditorBody({ api, context, localTrainingDraft, onClose }: { api: Worksp
       route={modelsLocation("experiments", null, { projectId: api.projectId, executionLocation: api.location })}
       navigate={navigate} onClose={onClose}
       onTrainingStarted={async id => {
-        const current = inventory.data ?? await api.request<Inventory>("inventory");
+        const current = await api.request<Inventory>("inventory");
         if (current.teamId !== api.teamId || !setup.initialExperiment) throw new Error("The originating workspace changed.");
         await context.associateTraining(id, current.apiOrigin, setup.initialExperiment.id);
       }}

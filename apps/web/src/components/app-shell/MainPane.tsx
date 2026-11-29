@@ -114,7 +114,6 @@ import { mainPaneAccountScopeKey } from "./main-pane-account-scope";
 import { RightSidebarHomeActions } from "./RightSidebarHomePanel";
 import { RightSidebarOverview } from "./RightSidebarOverview";
 import { ChatExperimentWorkspaceContext } from "../chat/ChatExperimentWorkspaceContext";
-import { ChatDatasetSidebar } from "../chat/ChatDatasetSidebar";
 import { activeRun } from "../chat/dataset-workspace-data";
 import { useBrowserSidebar } from "../../hooks/useBrowserSidebar";
 import { BrowserTabButtons } from "../browser/BrowserTabs";
@@ -141,6 +140,9 @@ import {
   WorkspaceDiffPanel,
 } from "./MainPaneLazyViews";
 
+const ChatDatasetSidebar = lazy(() =>
+  import("../chat/ChatDatasetSidebar").then((module) => ({ default: module.ChatDatasetSidebar }))
+);
 const TrainingDraftPanel = lazy(() =>
   import("../training/TrainingDraftPanel").then((module) => ({
     default: module.TrainingDraftPanel,
@@ -1633,7 +1635,7 @@ export function MainPane({
       ) : view === "labs" ? (
         rightPanelExpanded ? rightPanelContent : (
           <>
-            <Suspense fallback={null}>
+            <Suspense fallback={<p className="labs-table-empty" role="status">Loading workspace…</p>}>
               <LabsRoute
                 resourceSessions={trainingSessions}
                 onOpenResourceChat={onOpenBenchmarkSetup}

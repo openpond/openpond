@@ -7,7 +7,7 @@ import { ExperimentHarnessCatalogSchema } from "openpond-sdk/experiments";
 
 export function useExperimentSources(
   api: WorkspaceApi,
-  inventory: Inventory | null,
+  inventory: Pick<Inventory, "projects"> | null,
   draft: ExperimentSetupDraft,
   existing: ExperimentSetupDefinition | null,
 ) {

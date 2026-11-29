@@ -14,25 +14,38 @@ import {
   useWorkspaceActions,
   type EvaluationSidebarControl,
 } from "./WorkspacePanel";
-import { useMemo } from "react";
+import { lazy, Suspense, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { z } from "zod";
 import { apiFetch, type ClientConnection } from "../../../api/api-client";
 import { connectionQueryScope } from "../../../lib/query-scope";
 import { modelsLocation, type ModelsRoute } from "../models-route";
 import { createWorkspaceApi, workspaceApiForLocation, type Inventory } from "./workspace-api";
-import { HostedExperimentsPage } from "./HostedExperimentsPage";
-import { LocalExperimentsPage } from "./LocalExperimentsPage";
 import { ManagedModificationDetail } from "./ManagedModificationDetail";
 import { ModificationRecordingDetail } from "./ModificationRecordingDetail";
 import { LocalProfileDatasetPage } from "./LocalProfileDatasetPage";
-import { HostedDatasetsPage } from "./HostedDatasetsPage";
-import { HostedGradersPage } from "./HostedGradersPage";
 import { ExperimentWorkspaceFrame } from "./ExperimentWorkspaceFrame";
 import { EvaluationSetupProvider, useEvaluationSetup } from "./EvaluationSetupState";
-import { ExperimentSetupPanel } from "./ExperimentSetupPanel";
-import { StoredExperimentDraftEntry } from "./StoredExperimentDraftEntry";
 import "../../../styles/labs/evaluation-workspace.css";
+
+const HostedDatasetsPage = lazy(() =>
+  import("./HostedDatasetsPage").then((module) => ({ default: module.HostedDatasetsPage }))
+);
+const HostedGradersPage = lazy(() =>
+  import("./HostedGradersPage").then((module) => ({ default: module.HostedGradersPage }))
+);
+const HostedExperimentsPage = lazy(() =>
+  import("./HostedExperimentsPage").then((module) => ({ default: module.HostedExperimentsPage }))
+);
+const LocalExperimentsPage = lazy(() =>
+  import("./LocalExperimentsPage").then((module) => ({ default: module.LocalExperimentsPage }))
+);
+const ExperimentSetupPanel = lazy(() =>
+  import("./ExperimentSetupPanel").then((module) => ({ default: module.ExperimentSetupPanel }))
+);
+const StoredExperimentDraftEntry = lazy(() =>
+  import("./StoredExperimentDraftEntry").then((module) => ({ default: module.StoredExperimentDraftEntry }))
+);
 
 const deviceOwnerSchema = z.object({ teamId: z.string().nullable() });
 
@@ -308,7 +321,7 @@ function HostedEvaluationWorkspaceContent({
         )}
 
         {setup.draft || setup.advancedTarget ? (
-          <InlineWorkspaceAction.Provider value={storedDraft ? "experiment" : null}><ExperimentSetupPanel
+          <InlineWorkspaceAction.Provider value={storedDraft ? "experiment" : null}><Suspense fallback={<p role="status">Loading Benchmark setup…</p>}><ExperimentSetupPanel
             key={setup.initialExperiment?.id ?? "advanced"}
             api={setupApi!}
             inventory={inventory}
@@ -346,7 +359,7 @@ function HostedEvaluationWorkspaceContent({
                 passId: null,
               });
             }}
-          /></InlineWorkspaceAction.Provider>
+          /></Suspense></InlineWorkspaceAction.Provider>
         ) : null}
       </ExperimentWorkspaceFrame>
     </WorkspaceResourceName.Provider>
@@ -368,7 +381,9 @@ export function HostedEvaluationWorkspace(
       ])}
     >
       <WorkspacePanelControls onControl={props.onSidebarControl}>
-        <HostedEvaluationWorkspaceContent {...props} />
+        <Suspense fallback={<p role="status">Loading workspace…</p>}>
+          <HostedEvaluationWorkspaceContent {...props} />
+        </Suspense>
       </WorkspacePanelControls>
     </EvaluationSetupProvider>
   );
