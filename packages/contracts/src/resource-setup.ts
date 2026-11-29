@@ -66,6 +66,12 @@ export const ManagedBenchmarkDatasetSchema = z.object({
   graders: ExperimentGraderSelectionSchema.array().max(100).optional(),
 }).strict();
 export type ManagedBenchmarkDataset = z.infer<typeof ManagedBenchmarkDatasetSchema>;
+export const ManagedBenchmarkDatasetEditsSchema = z.object({
+  release: z.uuid().optional(),
+  tasks: z.uuid().optional(),
+  graders: z.uuid().optional(),
+}).strict();
+export type ManagedBenchmarkDatasetEdits = z.infer<typeof ManagedBenchmarkDatasetEditsSchema>;
 const BenchmarkSamplingSchema = z.object({
   temperature: z.number().min(0).max(2).nullable(),
   topP: z.number().gt(0).max(1).nullable(),
@@ -90,6 +96,7 @@ export const ManagedBenchmarkReviewSchema = z.object({
   budget: z.number().min(0).max(10_000).optional(),
   seed: z.number().int().min(0).max(2_147_483_647).optional(),
   dataset: ManagedBenchmarkDatasetSchema.nullable().optional(),
+  datasetEdits: ManagedBenchmarkDatasetEditsSchema.optional(),
   split: DatasetSplitSchema.optional(),
   samples: z.number().int().min(1).max(100).optional(),
   outputTokens: z.number().int().min(1).max(4096).optional(),
@@ -282,6 +289,7 @@ export const ResourceSetupDraftSchema = z.object({
   benchmarkModelVersion: BenchmarkModelVersionSchema.optional(),
   managedBenchmarkVersions: ManagedBenchmarkVersionsSchema.optional(),
   managedBenchmarkDataset: ManagedBenchmarkDatasetSchema.nullable().optional(),
+  managedBenchmarkDatasetEdits: ManagedBenchmarkDatasetEditsSchema.optional(),
   managedBenchmarkProtocol: ManagedBenchmarkProtocolSchema.optional(),
   localBenchmarkInference: z.object({
     device: z.enum(["cpu", "cuda"]),

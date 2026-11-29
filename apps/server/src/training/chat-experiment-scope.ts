@@ -13,7 +13,7 @@ import {
   type ChatResourceSummary,
   type StoredExperimentDraftReference,
 } from "@openpond/contracts";
-import { parseEvaluationEnvironmentSeeds, type ManagedBenchmarkProtocol, type ManagedBenchmarkVersions } from "@openpond/contracts/resource-setup";
+import { parseEvaluationEnvironmentSeeds, type ManagedBenchmarkDatasetEdits, type ManagedBenchmarkProtocol, type ManagedBenchmarkVersions } from "@openpond/contracts/resource-setup";
 import { SessionResourceDraftSchema } from "@openpond/contracts/requests";
 import type { ReviewedBenchmarkDataset } from "./hosted-benchmark-dataset.js";
 import type { SqliteStore } from "../store/store.js";
@@ -176,6 +176,7 @@ export function createChatExperimentScopes(store: SqliteStore) {
     outputTokens?: number;
     protocol?: ManagedBenchmarkProtocol;
     dataset?: ReviewedBenchmarkDataset | null;
+    datasetEdits?: { previous?: ManagedBenchmarkDatasetEdits; applied: ManagedBenchmarkDatasetEdits };
   }): Promise<ChatExperimentContext> {
     return change(sessionId, (state, metadata) => {
       const resource = SessionResourceDraftSchema.safeParse(metadata.resourceDraft).data;
@@ -192,7 +193,9 @@ export function createChatExperimentScopes(store: SqliteStore) {
       const compatible = previousForm?.executionLocation === "hosted" && previousForm.form.mode === "model" ? previousForm : null;
       const { localRuntime: _localRuntime, temperature, topP, ...previousSettings } = compatible?.form ?? {};
       const protocol = input.protocol;
-      const selection = input.dataset === undefined ? compatible?.selection ?? null : input.dataset?.selection ?? null;
+      const selection = input.dataset === null ? null : input.dataset?.selection ?? compatible?.selection ?? null;
+      const releaseChanged = input.dataset === null || Boolean(input.dataset &&
+        canonicalJson(input.dataset.release) !== canonicalJson(compatible?.form.release ?? null));
       const authoredSeeds = input.seed !== undefined || protocol?.environmentSeeds !== undefined
         ? parseEvaluationEnvironmentSeeds(protocol?.environmentSeeds?.trim() || String(input.seed ?? 0)) : undefined;
       const seedText = authoredSeeds?.join(", ") ?? compatible?.form.seed ?? "0";
@@ -205,14 +208,15 @@ export function createChatExperimentScopes(store: SqliteStore) {
       const evaluationForm: ExperimentDraft["evaluationForm"] = {
         executionLocation: "hosted",
         selection,
-        source: input.dataset === undefined ? compatible?.source ?? null : null,
+        source: releaseChanged ? null : compatible?.source ?? null,
         form: {
           mode: "model", sourceId: "", profileChoiceId: "", release: null, modelId: "", outputTokens: 1024,
           prompt: "", targetId: "", graderChoices: {}, budget: null,
           ...previousSettings, name,
-          ...(input.dataset !== undefined && {
-            release: input.dataset?.selection.release ?? null,
-            graderChoices: input.dataset ? { [input.dataset.selection.release.contentHash]: input.dataset.graders } : {},
+          ...(input.dataset === null && { release: null, graderChoices: {} }),
+          ...(input.dataset && { release: input.dataset.release }),
+          ...(input.dataset?.graders && {
+            graderChoices: { ...compatible?.form.graderChoices, [input.dataset.release.contentHash]: input.dataset.graders },
           }),
           ...(input.outputTokens !== undefined ? { outputTokens: input.outputTokens } : {}),
           ...(input.budget !== undefined ? { budget: input.budget } : {}),
@@ -224,12 +228,20 @@ export function createChatExperimentScopes(store: SqliteStore) {
       const sameVersion = scope.draft.startingModel?.source === "trained" &&
         scope.draft.startingModel.trainedVersion.contentHash === input.model.trainedVersion.contentHash;
       const prepared = { ...scope.draft, name, startingModel: sameVersion ? scope.draft.startingModel : input.model, evaluationForm };
-      if (canonicalJson(scope.managedBenchmarkVersions ?? null) === canonicalJson(input.versions) &&
-        canonicalJson(scope.draft) === canonicalJson(prepared)) return;
-      if ((scope.draftRevision ?? 1) !== input.expectedRevision)
+      const sameDraft = canonicalJson(scope.managedBenchmarkVersions ?? null) === canonicalJson(input.versions) &&
+        canonicalJson(scope.draft) === canonicalJson(prepared);
+      const currentEdits = canonicalJson(scope.managedBenchmarkDatasetEdits ?? null);
+      const sameEdits = !input.datasetEdits || currentEdits === canonicalJson(input.datasetEdits.applied);
+      if (sameDraft && sameEdits) return;
+      if ((scope.draftRevision ?? 1) !== input.expectedRevision ||
+        (!sameEdits && currentEdits !== canonicalJson(input.datasetEdits?.previous ?? null)))
         throw new Error("The Benchmark changed. Reopen it before saving these settings.");
       if (resource.benchmarkVersion?.location === "cloud" && resource.benchmarkVersion.versionHash !== input.versions.candidate.versionHash)
         throw new Error("Keep the Model version this Benchmark was created from.");
+      if (input.datasetEdits && !sameEdits) scope.managedBenchmarkDatasetEdits = input.datasetEdits.applied;
+      // An acknowledged edit can normalize to the current setup. Keep the
+      // draft revision so the associated managed preparation stays recoverable.
+      if (sameDraft) return;
       scope.draft = prepared;
       scope.name = name;
       scope.managedBenchmarkVersions = input.versions;

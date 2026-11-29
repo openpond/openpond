@@ -1,7 +1,7 @@
 import { readChatWeightSpace } from "./chat-weight-space.js";
 import { createChatNextStepService } from "./chat-next-step.js";
 import { createChatContextBrowser, hasModelSetupAccess } from "./chat-context-browser.js";
-import { readManagedBenchmarkDataset } from "./hosted-benchmark-dataset.js";
+import { planManagedBenchmarkDataset, readManagedBenchmarkDataset } from "./hosted-benchmark-dataset.js";
 import { authorizeHostedBenchmarkVersion, readManagedBenchmarkSampling, readManagedBenchmarkVersions } from "./hosted-benchmark-access.js";
 import { readChatHostedTrainingAttachment } from "./chat-hosted-training-attachment.js";
 import { readChatTrainingAttachment } from "./chat-training-attachment.js";
@@ -250,9 +250,12 @@ export async function createChatResourceRuntime(deps:{store:SqliteStore;home:str
       }).parse(input.payload);
       if (query.target.sessionId !== query.sessionId || !query.target.scopeId)
         throw new Error("The Benchmark belongs to another conversation.");
-      const selected = await browser.resolve(query.target);
+      const [selected, session] = await Promise.all([browser.resolve(query.target), deps.store.getSession(query.sessionId)]);
       if (!selected.localDraft || selected.draft?.operationType !== "evaluate" || selected.benchmarkVersion?.location === "local")
         throw new Error("Open the originating Benchmark to choose saved Model versions.");
+      const scope = chatExperimentContext(session?.metadata).scopes.find(item => item.id === query.target.scopeId);
+      if (!scope?.draft || (scope.draftRevision ?? 1) !== selected.draftRevision)
+        throw new Error("The Benchmark changed. Reopen it before saving these settings.");
       const versions = await readManagedBenchmarkVersions(query.versions, deps.access);
       const { candidate, baseline } = versions;
       const sampling = query.protocol?.sampling;
@@ -263,10 +266,18 @@ export async function createChatResourceRuntime(deps:{store:SqliteStore;home:str
         ((retained.form.temperature ?? 0) !== 0 || (retained.form.topP ?? 1) !== 1);
       if ((sampling || retainedOverride) && !await readManagedBenchmarkSampling(versions, deps.access))
         throw new Error("Clear sampling overrides or choose saved Model versions that support them.");
-      const dataset = await readManagedBenchmarkDataset(query, deps.access);
+      const previousDatasetEdits = scope.managedBenchmarkDatasetEdits;
+      const changes = planManagedBenchmarkDataset(query, {
+        release: retained?.executionLocation === "hosted" && retained.form.mode === "model" ? retained.form.release : null,
+        saved: Boolean(scope.draftSave), edits: previousDatasetEdits,
+      });
+      const dataset = changes ? await readManagedBenchmarkDataset(query, deps.access, changes) : undefined;
       await scopes.setManagedBenchmarkVersions(query.sessionId, query.target.scopeId, {
         expectedRevision: query.expectedRevision, name: query.name, budget: query.budget, seed: query.seed,
         dataset, outputTokens: query.outputTokens, protocol: query.protocol,
+        ...(changes && query.datasetEdits ? { datasetEdits: {
+          previous: previousDatasetEdits, applied: { ...previousDatasetEdits, ...query.datasetEdits },
+        } } : {}),
         versions: ManagedBenchmarkVersionsSchema.parse({ candidate: candidate.pin, ...(baseline ? { baseline: baseline.pin } : {}) }),
         model: { source: "trained", label: candidate.model.name, baseModel: candidate.version.request.baseModel,
           inferenceModelId: null, trainedVersion: candidate.version },

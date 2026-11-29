@@ -3,7 +3,7 @@ import {
   StoredExperimentDraftReferenceSchema,
   StoredExperimentResultReferenceSchema,
 } from "openpond-sdk/training";
-import { BenchmarkRunPinSchema, ManagedBenchmarkVersionsSchema } from "./resource-setup.js";
+import { BenchmarkRunPinSchema, ManagedBenchmarkDatasetEditsSchema, ManagedBenchmarkVersionsSchema } from "./resource-setup.js";
 export {
   StoredExperimentDraftReferenceSchema,
   type StoredExperimentDraftReference,
@@ -169,6 +169,7 @@ export const ChatExperimentScopeSchema = z
       baselineVersionHash: Hash.optional(),
     }).optional(),
     managedBenchmarkVersions: ManagedBenchmarkVersionsSchema.optional(),
+    managedBenchmarkDatasetEdits: ManagedBenchmarkDatasetEditsSchema.optional(),
     draftRevision: z.number().int().positive().optional(),
     draftSave: z.object({ operationId: Id, requestHash: Hash }).strict().optional(),
     creationHash: Hash.optional(),

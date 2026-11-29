@@ -248,6 +248,8 @@ export function ResourceSetupEditor({ draft, configureTarget, editorRef, instruc
       draft.values.destination !== "OpenPond Managed" && raw === "OpenPond Managed";
     const sourceChanged = draft.kind === "dataset" && key === "source" && raw !== draft.values.source;
     const datasetEdited = draft.kind === "dataset" && ["name", "objective", "split"].includes(key);
+    const benchmarkTasksEdited = benchmarkApi &&
+      (key === "split" || key === "samples" || key === "seed" && draft.values.samples !== undefined);
     const parsed = ResourceSetupDraftSchema.safeParse({
       ...draft,
       revision: draft.revision + 1,
@@ -255,7 +257,9 @@ export function ResourceSetupEditor({ draft, configureTarget, editorRef, instruc
       ...(key === "baseModel" && draft.values.destination !== "OpenPond Managed" ? { localTrainingBase: undefined } : {}),
       ...(leavingLocal ? { localCandidate: undefined, localBaseline: undefined } : {}),
       ...(leavingManagedBenchmark ? { managedBenchmarkVersions: undefined, managedBenchmarkDataset: undefined,
-        managedBenchmarkProtocol: undefined } : {}),
+        managedBenchmarkProtocol: undefined, managedBenchmarkDatasetEdits: undefined } : {}),
+      ...(benchmarkTasksEdited ? { managedBenchmarkDatasetEdits: { ...draft.managedBenchmarkDatasetEdits,
+        tasks: crypto.randomUUID() } } : {}),
       ...(enteringManagedBenchmark ? { datasetRef: undefined } : {}),
       ...(sourceChanged ? { datasetRef: undefined, datasetExamples: undefined } : {}),
       ...(datasetEdited ? { datasetInputsDirty: true } : {}),
@@ -618,6 +622,8 @@ export function ResourceSetupEditor({ draft, configureTarget, editorRef, instruc
           onSplit={split => change("split", split ?? "")}
           onChoose={(dataset, split) => {
             onChange(draft, { ...draft, revision: draft.revision + 1, managedBenchmarkDataset: dataset, datasetRef: undefined,
+              managedBenchmarkDatasetEdits: { ...draft.managedBenchmarkDatasetEdits,
+                [field === "dataset" ? "release" : "graders"]: crypto.randomUUID() },
               values: { ...draft.values, split, dataset: undefined, datasetRevision: undefined, grader: undefined,
                 ...(dataset === null ? { samples: undefined } : {}) } });
           }} />
@@ -689,7 +695,7 @@ export function ResourceSetupEditor({ draft, configureTarget, editorRef, instruc
         })} />}
       {(version?.location === "cloud" || benchmarkApi) && <button type="button" className="training-button secondary"
         aria-busy={openingBenchmarkReview}
-        disabled={busy || context.selecting || !sessionId || !context.selection?.draftRevision ||
+        disabled={busy || context.selecting || benchmarkUnavailable || !sessionId || !context.selection?.draftRevision ||
           (!managedVersions && !openableVersion) || Boolean(draft.comparison && !managedVersions?.baseline)}
         onClick={async () => {
           const selected = context.selection;
@@ -701,10 +707,16 @@ export function ResourceSetupEditor({ draft, configureTarget, editorRef, instruc
               benchmark: { versions: reviewVersions, expectedRevision: selected.draftRevision, name: draft.values.name?.trim() || undefined,
                 budget: draft.values.budget, seed: draft.values.seed, outputTokens: draft.values.outputTokens,
                 dataset: visibleDraft.managedBenchmarkDataset,
+                datasetEdits: draft.managedBenchmarkDatasetEdits,
                 split: draft.values.split, samples: draft.values.samples,
                 protocol: protocol?.environmentSeeds === undefined && draft.values.seed !== undefined && retainedProtocol?.seed
                   ? { ...protocol, environmentSeeds: retainedProtocol.seed } : protocol },
-            } : {}) })) setConfigureOpen(false);
+            } : {}) })) {
+              if (reviewVersions && draft.managedBenchmarkDatasetEdits && latestDraft.current === draft) {
+                onChange(draft, { ...draft, revision: draft.revision + 1, managedBenchmarkDatasetEdits: undefined });
+              }
+              setConfigureOpen(false);
+            }
           } catch (cause) { setBenchmarkError(cause); }
           finally { setOpeningBenchmarkReview(false); }
         }}>{openingBenchmarkReview ? "Opening Benchmark review…" : "Open Benchmark review"}</button>}
