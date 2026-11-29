@@ -147,6 +147,7 @@ type SetupState = {
   selected: (release: DatasetRelease, id: string) => boolean;
   toggle: (release: DatasetRelease, id: string, checked: boolean) => void;
   selectAll: (release: DatasetRelease, all: boolean) => void;
+  selectSubset: (release: DatasetRelease, ids: string[]) => void;
   openSelection: (release: DatasetRelease, route: ModelsRoute) => void;
   count: (release: DatasetRelease, total: number) => number;
   open: (
@@ -569,6 +570,7 @@ export function EvaluationSetupProvider({
         };
       }),
     selectAll: (release, all) => setSelection({ release, mode: all ? "all" : "subset", ids: [] }),
+    selectSubset: (release, ids) => setSelection({ release, mode: "subset", ids }),
     count: (release, total) =>
       !matches(release)
         ? total

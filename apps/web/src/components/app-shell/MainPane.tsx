@@ -1506,6 +1506,17 @@ export function MainPane({
     browserPanel ??
     trainingDraftPanel ??
     homePanel;
+  const loadingResourceReview = showDiffPanel && workOutputsTabRequest?.tab === "outputs" &&
+    workOutputsTabRequest.overview === "experiments";
+  const rightPanelContent = (
+    <Suspense fallback={loadingResourceReview ? (
+      <aside className={`workspace-diff-panel${diffPanelExpanded ? " expanded" : ""}`} aria-label="Resource review" aria-busy="true">
+        <div className="workspace-diff-empty" role="status">Loading resource review…</div>
+      </aside>
+    ) : null}>
+      {rightPanel}
+    </Suspense>
+  );
   const terminalPanel = (
     <Suspense fallback={null}>
       <AppTerminalPanel
@@ -1554,7 +1565,7 @@ export function MainPane({
           onCodexReasoningEffortChange: changeCodexReasoningEffort,
           onOpenPondCommandAccessModeChange: changeOpenPondCommandAccessMode,
           showToast,
-        }} accountBaseUrl={projectsAccountBaseUrl} onOpenBrowserLink={handleOpenBrowserLink} onOpenLocalWork={onOpenSession} />{terminalPanel}<Suspense fallback={null}>{rightPanel}</Suspense></>
+        }} accountBaseUrl={projectsAccountBaseUrl} onOpenBrowserLink={handleOpenBrowserLink} onOpenLocalWork={onOpenSession} />{terminalPanel}{rightPanelContent}</>
       ) : view === "apps" ? (
         <Suspense fallback={null}>
           <AppsView
@@ -1618,9 +1629,7 @@ export function MainPane({
           />
         </Suspense>
       ) : view === "labs" ? (
-        rightPanelExpanded ? (
-          <Suspense fallback={null}>{rightPanel}</Suspense>
-        ) : (
+        rightPanelExpanded ? rightPanelContent : (
           <>
             <Suspense fallback={null}>
               <LabsRoute
@@ -1713,13 +1722,11 @@ export function MainPane({
               />
             </Suspense>
             {terminalPanel}
-            {showRightPanel ? (
-              <Suspense fallback={null}>{rightPanel}</Suspense>
-            ) : null}
+            {showRightPanel ? rightPanelContent : null}
           </>
         )
       ) : rightPanelExpanded ? (
-        <Suspense fallback={null}>{rightPanel}</Suspense>
+        rightPanelContent
       ) : showChatThread ? (
         <>
           <ConversationSurface hasApproval={Boolean(pendingApproval)} scroll={{
@@ -1847,7 +1854,7 @@ export function MainPane({
               />
             }/>
           {terminalPanel}
-          <Suspense fallback={null}>{rightPanel}</Suspense>
+          {rightPanelContent}
         </>
       ) : (
         <>
@@ -1951,7 +1958,7 @@ export function MainPane({
             </div>
           </section>
           {terminalPanel}
-          <Suspense fallback={null}>{rightPanel}</Suspense>
+          {rightPanelContent}
         </>
       )}
     </main>

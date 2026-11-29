@@ -90,6 +90,14 @@ export function OrdinaryExperimentSetupPanel({
   );
   const sourceReady = api.location !== "local" || draft.mode === "model" || sources.local.isSuccess;
   const population = useDatasetPopulation(api, release, localDataset?.id, sourceReady);
+  const selectedTasks = release
+    ? population.data?.items.filter((task) => setup.selected(release, task.id)) ?? []
+    : [];
+  const needsFrozenSelection = Boolean(trainedVersion && selectedTasks.some((task) => task.split !== "frozen_eval"));
+  const selectedFrozenTasks = needsFrozenSelection ? selectedTasks.filter((task) => task.split === "frozen_eval") : [];
+  const frozenTasks = needsFrozenSelection
+    ? population.data?.items.filter((task) => task.split === "frozen_eval") ?? []
+    : [];
   const choices = population.data ? groupDatasetGraders(population.data.graders) : [];
   const graders = release
     ? (draft.graderChoices[release.contentHash] ??
@@ -324,7 +332,7 @@ export function OrdinaryExperimentSetupPanel({
         };
       } else {
         if (!population.data || !release) throw new Error("Select a published Dataset version.");
-        const tasks = population.data.items.filter((task) => setup.selected(release, task.id));
+        const tasks = selectedTasks;
         if (!tasks.length) throw new Error("Select at least one task in the Dataset Tasks table.");
         const members = experimentPopulation({
           existing,
@@ -459,14 +467,9 @@ export function OrdinaryExperimentSetupPanel({
     graders: canonicalGraders,
     project: api.projectId,
     location: api.location,
-    population: population.data?.items
-      .filter((task) => release && setup.selected(release, task.id))
-      .map((task) => task.id),
+    population: selectedTasks.map((task) => task.id),
   });
-  const reviewCount =
-    release && population.data
-      ? population.data.items.filter((task) => setup.selected(release, task.id)).length
-      : 0;
+  const reviewCount = selectedTasks.length;
   let reviewIssue: string | null = null;
   try {
     if (!name.trim()) throw new Error("Name this Experiment before reviewing.");
@@ -476,15 +479,17 @@ export function OrdinaryExperimentSetupPanel({
       throw new Error(sourceUnavailable ?? "Wait for the authorized source choices.");
     if (trainedVersion && (!bindBenchmark || !onSaveDraft || api.location !== "hosted" || trainedVersion.teamId !== api.teamId || draft.mode !== "model"))
       throw new Error("Open the saved version's workspace and choose managed model evaluation.");
+    if (needsFrozenSelection)
+      throw new Error(frozenTasks.length
+        ? "Select only frozen holdout tasks to review this saved Model version."
+        : "Choose a released Dataset with frozen holdout tasks to review this saved Model version.");
     if (!trainedVersion && !localRuntime && !availableModels?.some((model) => model.id === modelId))
       throw new Error("Choose a model from the authorized current catalog.");
     if (!Number.isFinite(budget) || budget <= 0 || budget > 10_000)
       throw new Error("Set a whole Experiment ceiling greater than zero and at most $10,000.");
     if (graderConflict || !canonicalGraders.length || canonicalGraders.length > 100)
       throw new Error(graderConflict ?? "Select between one and 100 released graders.");
-    const taskIds = population.data.items
-      .filter((task) => setup.selected(release, task.id))
-      .map((task) => task.id);
+    const taskIds = selectedTasks.map((task) => task.id);
     if (!taskIds.length) throw new Error("Select at least one Dataset task.");
     if (profileMode) {
       if (
@@ -660,6 +665,7 @@ export function OrdinaryExperimentSetupPanel({
               max="10000"
               step="0.000001"
               value={draft.budget ?? ""}
+              disabled={busy}
               onChange={(event) =>
                 patch({ budget: event.target.value === "" ? null : event.target.valueAsNumber })
               }
@@ -672,7 +678,7 @@ export function OrdinaryExperimentSetupPanel({
             api={api}
             value={release}
             onChange={setup.changeRelease}
-            disabled={false}
+            disabled={busy}
             localChoices={sources.local.data?.profiles.filter(
               (choice) =>
                 !api.projectId ||
@@ -723,6 +729,19 @@ export function OrdinaryExperimentSetupPanel({
               >
                 Review tasks
               </button>
+              {bindBenchmark && frozenTasks.length > 0 ? (
+                <button
+                  type="button"
+                  className="training-text-button"
+                  disabled={busy || population.isFetching}
+                  onClick={() => {
+                    const tasks = selectedFrozenTasks.length ? selectedFrozenTasks : frozenTasks;
+                    setup.selectSubset(release, tasks.map((task) => task.id));
+                  }}
+                >
+                  {selectedFrozenTasks.length ? "Keep selected frozen tasks" : "Select frozen holdout tasks"}
+                </button>
+              ) : null}
             </p>
           ) : null}
         </EvaluationCard>

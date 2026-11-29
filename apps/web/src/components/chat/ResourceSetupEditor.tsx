@@ -158,9 +158,11 @@ export function ResourceSetupEditor({ draft, configureTarget, editorRef, instruc
   latestDraft.current = draft;
   const [field, setField] = useState<PromptField>("name");
   const [authoringBusy, setAuthoringBusy] = useState(false);
+  const [openingBenchmarkReview, setOpeningBenchmarkReview] = useState(false);
   const [benchmarkError, setBenchmarkError] = useState<unknown>(null);
   useErrorToast(benchmarkError);
-  const busy = composerBusy || authoringBusy;
+  const configureBusy = authoringBusy || openingBenchmarkReview;
+  const busy = composerBusy || configureBusy;
   const graderType = draft.kind === "grader" ? draft.values.graderType : undefined;
   const workspaceGraderMethod = graderType === "LLM judge" || graderType === "Human assessment" || graderType === "Python correctness"
     ? graderType : null;
@@ -660,10 +662,10 @@ export function ResourceSetupEditor({ draft, configureTarget, editorRef, instruc
     </button>, configureTarget) : null}
     {configureOpen && !benchmarkUnavailable ? createPortal(<AppDialog ariaLabel={title} className="training-dialog resource-setup-dialog"
       backdropClassName="resource-setup-dialog-backdrop" initialFocusKey={shownField}
-      dismissDisabled={authoringBusy} onClose={() => setConfigureOpen(false)}>
+      dismissDisabled={configureBusy} onClose={() => setConfigureOpen(false)}>
       <header className="training-dialog-header">
         <h2>{title}</h2>
-        <button className="training-icon-button" type="button" aria-label="Close" disabled={authoringBusy}
+        <button className="training-icon-button" type="button" aria-label="Close" disabled={configureBusy}
           onClick={() => setConfigureOpen(false)}><X size={16} /></button>
       </header>
       <div className="training-dialog-scroll-body resource-setup-dialog-body">
@@ -686,13 +688,15 @@ export function ResourceSetupEditor({ draft, configureTarget, editorRef, instruc
             datasetRevision: setup.dataset.revision },
         })} />}
       {(version?.location === "cloud" || benchmarkApi) && <button type="button" className="training-button secondary"
+        aria-busy={openingBenchmarkReview}
         disabled={busy || context.selecting || !sessionId || !context.selection?.draftRevision ||
           (!managedVersions && !openableVersion) || Boolean(draft.comparison && !managedVersions?.baseline)}
         onClick={async () => {
+          const selected = context.selection;
+          if (!selected || selected.target.sessionId !== sessionId || !selected.draftRevision) return;
           setBenchmarkError(null);
+          setOpeningBenchmarkReview(true);
           try {
-            const selected = context.selection;
-            if (!selected || selected.target.sessionId !== sessionId || !selected.draftRevision) return;
             if (await context.select(selected.target, { configureDraft: true, ...(reviewVersions ? {
               benchmark: { versions: reviewVersions, expectedRevision: selected.draftRevision, name: draft.values.name?.trim() || undefined,
                 budget: draft.values.budget, seed: draft.values.seed, outputTokens: draft.values.outputTokens,
@@ -702,7 +706,8 @@ export function ResourceSetupEditor({ draft, configureTarget, editorRef, instruc
                   ? { ...protocol, environmentSeeds: retainedProtocol.seed } : protocol },
             } : {}) })) setConfigureOpen(false);
           } catch (cause) { setBenchmarkError(cause); }
-        }}>Open Benchmark review</button>}
+          finally { setOpeningBenchmarkReview(false); }
+        }}>{openingBenchmarkReview ? "Opening Benchmark review…" : "Open Benchmark review"}</button>}
       {draft.kind === "dataset" && <DatasetSetupReview draft={draft} connection={connection}
         sessionId={sessionId} busy={busy} managedAvailable={managedAvailable} activeField={activeSection.fields.includes("preview") ? "preview" : shownField}
         onChange={onChange} onAttach={onAttachDataset} onBusy={setAuthoringBusy} />}
@@ -719,7 +724,7 @@ export function ResourceSetupEditor({ draft, configureTarget, editorRef, instruc
       </div> : null}
       </div>
       <footer className="training-dialog-actions">
-        <button type="button" className="training-button" disabled={authoringBusy} onClick={() => setConfigureOpen(false)}>Done</button>
+        <button type="button" className="training-button" disabled={configureBusy} onClick={() => setConfigureOpen(false)}>Done</button>
       </footer>
     </AppDialog>, document.body) : null}
     {workspaceGraderMethod && graderScope && graderScopeKey === openGraderScope && connection ? <Suspense fallback={null}>
