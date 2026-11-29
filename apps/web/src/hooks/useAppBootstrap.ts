@@ -275,7 +275,8 @@ export function useAppBootstrap(params: {
     setBootstrap((current) => (current ? { ...current, preferences: payload.preferences } : current));
   }, []);
 
-  useAccountScopeRefresh({ connection, events, refreshRef: accountScopeRefreshRef, setBootstrap, setError });
+  useAccountScopeRefresh({ connection, events, afterSequence: runtimeEventStreamStart?.afterSequence ?? null,
+    refreshRef: accountScopeRefreshRef, setBootstrap, setError });
 
   const rememberedChatSelection = useSyncExternalStore(
     subscribeClientChoices,

@@ -312,7 +312,7 @@ export function createServerPayloads(deps: {
       (input.workspaceTeamId === undefined
         ? loadAppPreferences().then(preferences => preferences.defaultTeamId)
         : Promise.resolve(input.workspaceTeamId))
-        .then(teamId => listManagedAdapterProviderModels(store, teamId)),
+        .then(teamId => listManagedAdapterProviderModels(store, teamId, { includeHosted: input.discover !== false })),
     ]);
     const settings = withManagedAdapterProviderModels(
       buildProviderSettings({
