@@ -81,7 +81,9 @@ export function OrdinaryExperimentSetupPanel({
     benchmarkRevision?: number;
   } | null>(null);
   const [reviewed, setReviewed] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [working, setBusy] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
+  const busy = working || reviewing;
   const [savingDraft, setSavingDraft] = useState(false);
   const active = useRef(false);
   const preparedRunOperation = useRef<Awaited<ReturnType<typeof api.operation>> | null>(null);
@@ -401,6 +403,8 @@ export function OrdinaryExperimentSetupPanel({
     }
   }
   async function review() {
+    if (active.current || reviewing) return;
+    setReviewing(true);
     try {
       const key = reviewKey,
         configuration = await prepareConfiguration();
@@ -421,6 +425,8 @@ export function OrdinaryExperimentSetupPanel({
       setReviewed(key);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setReviewing(false);
     }
   }
   async function run() {
@@ -949,11 +955,13 @@ export function OrdinaryExperimentSetupPanel({
           </button>
         ) : null}
         {!savedComparison && <button className="training-button" type="submit" disabled={busy || Boolean(trainedVersion && reviewed === reviewKey)}>
-          {busy && !savingDraft
+          {trainedVersion
+            ? reviewing ? "Reviewing Benchmark…" : reviewed === reviewKey ? "Review complete" : "Review Benchmark"
+            : busy && !savingDraft
             ? reviewed === reviewKey
               ? "Starting Experiment…"
               : "Reviewing Experiment…"
-            : trainedVersion ? "Review Benchmark" : reviewed === reviewKey
+            : reviewed === reviewKey
               ? "Start experiment"
               : "Review experiment"}
         </button>}
