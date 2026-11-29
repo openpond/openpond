@@ -2,7 +2,7 @@ import { isRegisteredAcpProvider } from "@openpond/contracts/providers";
 import { ComposerSubmissionControls } from "./ComposerSubmissionControls";
 import { NativeAgentControls } from "./NativeAgentControls";
 import { useCallback, useMemo, useState, type CSSProperties, type ReactNode, type RefCallback, type RefObject } from "react";
-import { Plus, Shield, SquareTerminal } from "../icons";
+import { Plus, Shield, SlidersHorizontal, SquareTerminal } from "../icons";
 import type {
   ChatProvider,
   CodexPermissionMode,
@@ -23,6 +23,7 @@ import {
 import type { ContextWindowStatus } from "../../lib/context-window";
 import type { ClientConnection } from "../../api";
 import type { ShowAppToast } from "../../app/app-state";
+import type { useChatContextSelection } from "../../hooks/useChatContextSelection";
 import { VoiceInputButton } from "../voice/VoiceInputButton";
 import { ComposerModelMenu } from "./ComposerControls";
 import { composerModelGroups } from "./composer-model-options";
@@ -42,6 +43,22 @@ const TEAM_CHAT_LOCAL_PROVIDER_IDS = new Set([
   "custom-openai-compatible",
   "setup-provider",
 ]);
+
+export function ConfigureSavedBenchmark({ context, sessionId, disabled, showToast }: {
+  context: ReturnType<typeof useChatContextSelection>;
+  sessionId: string | null | undefined;
+  disabled: boolean;
+  showToast: ShowAppToast;
+}) {
+  const selected = context.selection;
+  if (!selected?.localDraft || selected.draft?.operationType !== "evaluate" || selected.target.sessionId !== sessionId) return null;
+  return <button type="button" className="training-text-button resource-setup-configure"
+    disabled={disabled || context.selecting}
+    onClick={() => void context.select(selected.target, { configureDraft: true })
+      .catch(error => showToast(error instanceof Error ? error.message : String(error), "error"))}>
+    <SlidersHorizontal size={13} aria-hidden="true" /> Configure
+  </button>;
+}
 
 export function ComposerPrimaryControls({
   surface = "chat",

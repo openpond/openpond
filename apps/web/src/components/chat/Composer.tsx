@@ -2,7 +2,6 @@ import { consumeComposerAddMenuKey, handleComposerMenuKey } from "./composer-men
 import { useComposerNextStep } from "./useComposerNextStep";
 import { ComposerNextStep } from "./ComposerNextStep";
 import { ErrorToast } from "../common/ErrorToast";
-import { SlidersHorizontal } from "../icons";
 import { composerResourceMetadata, mergeComposerResourceContexts, composerSubmissionResourceContext } from "./composer-resource-context";
 import { useComposerResourceDrafts } from "./useComposerResourceDrafts";
 import { createComposerTaskSubmission } from "./composer-task-submission";
@@ -102,7 +101,7 @@ import {
   ComposerMentionMenu,
   type ComposerMentionMenuItem,
 } from "./ComposerMentionMenu";
-import { ComposerPrimaryControls } from "./ComposerPrimaryControls";
+import { ComposerPrimaryControls, ConfigureSavedBenchmark } from "./ComposerPrimaryControls";
 import { useDesktopLogIssueAction } from "./DesktopLogIssueAction";
 import { ResourceSetupEditor } from "./ResourceSetupEditor";
 import { benchmarkAccountMessage, canSubmitBenchmarkSetup, carryResourcePromptEdits, snapshotResourceSetup } from "../../lib/resource-setup-prompt";
@@ -1588,16 +1587,9 @@ export function Composer({
   const projectContext = <ComposerProjectTargetControl busy={busy || projectTarget.busy} placement={dropdownPlacement}
     state={projectTarget} onChange={onProjectTargetChange} sessionId={taskSessionId}
     resourceContext={showResourceContext ? contextSelection : undefined} preview={showResourceContext ? contextPreview : undefined} />;
-  const savedBenchmark = contextSelection.selection;
-  const configureSavedBenchmark = showResourceContext && !resourceSetup && draftResourceKind === "benchmark" &&
-    savedBenchmark?.localDraft && savedBenchmark.draft?.operationType === "evaluate" &&
-    savedBenchmark.target.sessionId === taskSessionId
-    ? <button type="button" className="training-text-button resource-setup-configure"
-      disabled={busy || running || contextSelection.selecting}
-      onClick={() => void contextSelection.select(savedBenchmark.target, { configureDraft: true })
-        .catch(error => showToast(error instanceof Error ? error.message : String(error), "error"))}>
-        <SlidersHorizontal size={13} aria-hidden="true" /> Configure
-      </button> : null;
+  const configureSavedBenchmark = showResourceContext && !resourceSetup && draftResourceKind === "benchmark"
+    ? <ConfigureSavedBenchmark context={contextSelection} sessionId={taskSessionId}
+      disabled={busy || running} showToast={showToast} /> : null;
 
   return (
     <form
