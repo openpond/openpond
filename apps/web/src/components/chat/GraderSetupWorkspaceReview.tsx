@@ -48,7 +48,7 @@ export default function GraderSetupWorkspaceReview({ connection, scope, method, 
   return <AppDialog ariaLabel="Workspace Grader review" className="training-dialog" onClose={requestClose}>
     <h2>{method}</h2>
     <div className="training-dialog-scroll-body">
-    {valid ? <RewardEditor embedded closeRef={close} client={client} reward={verifiedRelease}
+    {valid ? <RewardEditor embedded hosted closeRef={close} client={client} reward={verifiedRelease}
       authoringDraft={verifiedDraft} models={graderModels.data?.models ?? []} allowedKinds={[kindByMethod[method]]}
       initialFields={{
         ...(method === "Python correctness" ? pythonCorrectnessAuthoringFields() : {}),

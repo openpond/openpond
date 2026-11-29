@@ -29,7 +29,7 @@ const KINDS: Array<{ value: Kind; label: string }> = [
   { value: "human", label: "Human review rubric" },
 ];
 
-export function RewardEditor(props: { models?: GraderModelChoice[]; embedded?: boolean; initialFields?: Partial<Fields>; allowedKinds?: readonly Kind[]; closeRef?: Ref<DraftEditorHandle>; fromLabel?: { evidence: TaskEvidence; feedback: TaskFeedback }; authoringDraft?: AuthoringDraftFor<"reward">; client: OpenPondLearningClient | null; reward: RewardRelease | null; onSaved: (reward: RewardRelease, fields: Fields) => void; onDraftSaved?: (draft: AuthoringDraftFor<"reward">) => void; onClose: () => void }) {
+export function RewardEditor(props: { models?: GraderModelChoice[]; embedded?: boolean; hosted?: boolean; initialFields?: Partial<Fields>; allowedKinds?: readonly Kind[]; closeRef?: Ref<DraftEditorHandle>; fromLabel?: { evidence: TaskEvidence; feedback: TaskFeedback }; authoringDraft?: AuthoringDraftFor<"reward">; client: OpenPondLearningClient | null; reward: RewardRelease | null; onSaved: (reward: RewardRelease, fields: Fields) => void; onDraftSaved?: (draft: AuthoringDraftFor<"reward">) => void; onClose: () => void }) {
   const implementation = props.reward?.implementation;
   const assetId = implementation && "verifierRef" in implementation ? implementation.verifierRef.id
     : implementation && "rubricRef" in implementation ? implementation.rubricRef.id
@@ -40,9 +40,10 @@ export function RewardEditor(props: { models?: GraderModelChoice[]; embedded?: b
   return <RewardEditorForm {...props} sourceAsset={asset.resource} fixtureAsset={fixtures.resource} />;
 }
 
-function RewardEditorForm({ models, embedded, initialFields, allowedKinds, client, reward, sourceAsset, fixtureAsset, authoringDraft, fromLabel, onSaved, onDraftSaved, onClose, closeRef }: {
+function RewardEditorForm({ models, embedded, hosted, initialFields, allowedKinds, client, reward, sourceAsset, fixtureAsset, authoringDraft, fromLabel, onSaved, onDraftSaved, onClose, closeRef }: {
   models?: GraderModelChoice[];
   embedded?: boolean;
+  hosted?: boolean;
   initialFields?: Partial<Fields>;
   allowedKinds?: readonly Kind[];
   closeRef?: Ref<DraftEditorHandle>;
@@ -76,6 +77,10 @@ function RewardEditorForm({ models, embedded, initialFields, allowedKinds, clien
   const persistence = useAuthoringDraft(authoringDraft);
   const [checkBudget, setCheckBudget] = useState("5");
   const [savedCheckBudget, setSavedCheckBudget] = useState("5");
+  const [processBudget, setProcessBudget] = useState("");
+  const [savedProcessBudget, setSavedProcessBudget] = useState("");
+  const needsProcessBudget = hosted && draft.kind === "custom_verifier" && draft.verifierRuntime === "sandbox_process";
+  const budgetDirty = needsProcessBudget ? processBudget !== savedProcessBudget : checkBudget !== savedCheckBudget;
   const checkRequest = useRef<{ requestKey: string; operationId: string } | null>(null);
   const draftInput = () => ({ targetKind: "reward" as const, targetId: id, baseRelease: reward ? learningRef(reward) : null, fields: draft });
   async function saveDraft() {
@@ -122,24 +127,26 @@ function RewardEditorForm({ models, embedded, initialFields, allowedKinds, clien
   }
   async function checkFixtures() {
     return runAction("check", async api => {
-      compileRewardFixtures(draft.fixtures ?? []);
+      const fixtures = compileRewardFixtures(draft.fixtures ?? []);
+      const maximumSpendUsd = needsProcessBudget ? Number(processBudget) : draft.kind === "model_judge" ? Number(checkBudget) : 0;
+      if (!Number.isFinite(maximumSpendUsd) || maximumSpendUsd < 0 || maximumSpendUsd > 1000) throw new Error("Enter a fixture cost limit between $0 and $1,000.");
+      if (needsProcessBudget && maximumSpendUsd < fixtures.length / 1_000_000) throw new Error("Enter a positive cost limit for the isolated fixture check.");
       compileRewardAuthoring({ id, fields: draft, base: reward });
       const record = await persistence.save(api, draftInput());
       if (record.targetKind === "reward") onDraftSaved?.(record);
       setSaved(JSON.stringify(draft));
-      const maximumSpendUsd = draft.kind === "model_judge" ? Number(checkBudget) : 0;
-      if (!Number.isFinite(maximumSpendUsd) || maximumSpendUsd < 0 || maximumSpendUsd > 1000) throw new Error("Enter a fixture cost limit between $0 and $1,000.");
       const requestKey = JSON.stringify([record.contentHash, maximumSpendUsd]);
       const request = checkRequest.current?.requestKey === requestKey ? checkRequest.current : { requestKey, operationId: crypto.randomUUID() };
       checkRequest.current = request;
       const response = await api.command({ action: "queue_reward_check", operationId: request.operationId, draft: learningRef(record), timeoutMs: 300_000, maximumSpendUsd });
       const result = RewardCheckRunSchema.parse(response.resources[0]);
-      setSavedCheckBudget(checkBudget);
+      if (needsProcessBudget) setSavedProcessBudget(processBudget);
+      else setSavedCheckBudget(checkBudget);
       checkRequest.current = null;
       return result;
     });
   }
-  const guard = useDraftNavigation({ name: "Reward", dirty: JSON.stringify(draft) !== saved || checkBudget !== savedCheckBudget, busy: mutation.busy, save: checkBudget === savedCheckBudget ? saveDraft : undefined });
+  const guard = useDraftNavigation({ name: "Reward", dirty: JSON.stringify(draft) !== saved || budgetDirty, busy: mutation.busy, save: budgetDirty ? undefined : saveDraft });
   useImperativeHandle(closeRef, () => ({ requestClose: () => { void guard.requestLeave(onClose); } }));
   const modelIdentity = <><label>Model provider<input value={draft.providerId} onChange={(event) => patch({ providerId: event.target.value })} /></label><label>Judge model<input value={draft.modelId} onChange={(event) => patch({ modelId: event.target.value })} /></label><label>Model revision (optional)<input value={draft.modelRevision} onChange={(event) => patch({ modelRevision: event.target.value })} /></label></>;
   return <div className="labs-flat-body labs-resource-page learning-workspace">
@@ -168,6 +175,10 @@ function RewardEditorForm({ models, embedded, initialFields, allowedKinds, clien
     {draft.kind === "human" ? <><label>Reviewer role<input value={draft.reviewerRole} onChange={(event) => patch({ reviewerRole: event.target.value })} /></label><NativeHumanFormEditor value={draft.humanForm ?? ""} rubric={draft.rubric} onChange={humanForm => patch({ humanForm })} /></> : null}
     {draft.kind === "learned_model" ? <><label>Model version<input value={draft.learnedId} onChange={(event) => patch({ learnedId: event.target.value })} /></label><label>Model version content hash<input value={draft.learnedHash} onChange={(event) => patch({ learnedHash: event.target.value })} /></label><LearningJsonField label="Model input contract" value={draft.inputContract} onChange={(inputContract) => patch({ inputContract })} /><label>Raw score minimum<input type="number" value={draft.minimum} onChange={(event) => patch({ minimum: event.target.value })} /></label><label>Raw score maximum<input type="number" value={draft.maximum} onChange={(event) => patch({ maximum: event.target.value })} /></label></> : null}
     <RewardFixturesEditor fixtures={draft.fixtures ?? []} onChange={fixtures => patch({ fixtures })} />
+    {needsProcessBudget ? <label>Maximum fixture cost (USD)
+      <input type="number" min={0.000001} max={1000} step="any" value={processBudget} disabled={mutation.busy} onChange={event => setProcessBudget(event.target.value)} />
+      <small>The total limit for running these fixtures in private OpenPond compute.</small>
+    </label> : null}
     {draft.kind === "model_judge" ? <p>Check a passing and a failing example before publishing a calibrated judge. Publishing without a matching check keeps the judge pending.</p> : null}
     <details><summary>Advanced settings</summary>{embedded && draft.kind === "model_judge" ? modelIdentity : null}<label>Feedback key<input value={draft.feedbackKey} disabled={Boolean(reward)} maxLength={80} pattern="[a-z][a-z0-9_]{0,79}" onChange={event => { setAutomaticKey(false); patch({ feedbackKey: event.target.value }); }} /><small>{reward ? "This released score key stays fixed across grader updates." : "Derived from the name and this grader’s identity. Override before publication if you need a technical score key."}</small></label>{draft.kind === "model_judge" && (!embedded || draft.providerId === "openpond" && models?.some(model => model.id === draft.modelId && model.supportsSampling)) ? <label>Temperature<input type="number" min={0} max={2} step={0.1} value={draft.temperature} onChange={(event) => patch({ temperature: event.target.value })} /><small>0 uses deterministic sampling.</small></label> : embedded && draft.kind === "model_judge" ? <p>Sampling is managed by the selected model provider.</p> : null}{draft.kind === "model_judge" ? <label>Maximum fixture cost (USD)<input type="number" min={0} max={1000} step="0.01" value={checkBudget} onChange={event => setCheckBudget(event.target.value)} /><small>Total limit for this fixture check. A provider request starts only when its maximum charge fits the remaining limit.</small></label> : null}</details>
     <RewardCheckHistory client={client} targetId={id} draft={persistence.record?.targetKind === "reward" ? persistence.record : null} unchanged={JSON.stringify(draft) === JSON.stringify(persistence.record?.fields)} busy={mutation.busy || !draft.fixtures?.length} onCheck={checkFixtures} checking={pendingAction === "check"} />
