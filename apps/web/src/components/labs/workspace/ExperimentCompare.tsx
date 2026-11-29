@@ -112,7 +112,7 @@ export function ExperimentCompare({
   return (
     <EvaluationCard title="Compare retained results">
       {exactBenchmark ? <p>Choose another Model version run on this Benchmark revision.</p> : <p>
-        Baseline: {baselineId ?? "Choose a completed Experiment"}. Compatibility and eligible cases
+        Baseline: {baselineId ?? "Choose a completed Benchmark"}. Compatibility and eligible cases
         use the same comparison rules as the API and CLI.
       </p>}
       <div className="evaluation-workspace-scope">
@@ -121,7 +121,7 @@ export function ExperimentCompare({
           options={[{value:"",label:"Choose a run"},...(peers.data?.peers??[]).map(run=>({value:run.id,
             label:`Version ${run.versionHash.slice(0, 12)}`,description:`Run ${run.id}`}))]} /> : <>
         <label>
-          Candidate Experiment
+          Candidate Benchmark
           <select
             value={candidateExecution}
             onChange={(event) => {
@@ -129,7 +129,7 @@ export function ExperimentCompare({
               setCandidatePass("");
             }}
           >
-            <option value="">Choose retained Experiment</option>
+            <option value="">Choose a retained Benchmark</option>
             {executionItems.map((run) => (
               <option
                 key={run.summary.id}

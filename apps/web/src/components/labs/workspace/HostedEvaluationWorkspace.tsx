@@ -103,7 +103,7 @@ function HostedEvaluationWorkspaceContent({
   const storedDraft = route.collection === "drafts" && Boolean(route.resourceId);
   useWorkspaceActions(
     !storedDraft && (setup.draft || setup.advancedTarget)
-      ? [{ id: "experiment", label: "Experiment", onSelect: () => {} }]
+      ? [{ id: "experiment", label: setup.operationType === "evaluate" ? "Benchmark" : "Experiment", onSelect: () => {} }]
       : [],
   );
   const localResultId = route.page === "experiments" && route.collection === "default" &&

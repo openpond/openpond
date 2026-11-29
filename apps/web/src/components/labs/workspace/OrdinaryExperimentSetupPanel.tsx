@@ -170,7 +170,7 @@ export function OrdinaryExperimentSetupPanel({
       api.request<HostedTasksetSummary>("resolveDataset", { release }, signal),
   });
   const guard = useDraftNavigation({
-    name: "Experiment setup",
+    name: "Benchmark setup",
     dirty: setup.evaluationDirty || setup.operationDraftDirty,
     busy,
     onLeave: () => {
@@ -232,7 +232,7 @@ export function OrdinaryExperimentSetupPanel({
   }
   const operationForSetup = api.location === "local" ? api.localOperation : api.operation;
   async function prepareConfiguration(): Promise<RunExperiment> {
-    if (active.current) throw new Error("Experiment setup is already preparing.");
+    if (active.current) throw new Error("The Benchmark setup is already preparing.");
     active.current = true;
     setBusy(true);
     setError(null);
@@ -245,7 +245,7 @@ export function OrdinaryExperimentSetupPanel({
         throw new Error(
           "Open the saved version's workspace and choose managed model evaluation.",
         );
-      if (!name.trim()) throw new Error("Name this Experiment.");
+      if (!name.trim()) throw new Error("Name this Benchmark.");
       if (reviewIssue) throw new Error(reviewIssue);
       if (sourceUnavailable) throw new Error(sourceUnavailable);
       if (graderConflict) throw new Error(graderConflict);
@@ -488,7 +488,7 @@ export function OrdinaryExperimentSetupPanel({
   const reviewCount = selectedTasks.length;
   let reviewIssue: string | null = null;
   try {
-    if (!name.trim()) throw new Error("Name this Experiment before reviewing.");
+    if (!name.trim()) throw new Error("Name this Benchmark before reviewing.");
     if (!release || !population.data || population.isFetching || population.error)
       throw new Error("Choose an exact Dataset version and wait for its complete task population.");
     if (!sourceReady || sourceUnavailable)
@@ -503,7 +503,7 @@ export function OrdinaryExperimentSetupPanel({
     if (!trainedVersion && !localRuntime && !availableModels?.some((model) => model.id === modelId))
       throw new Error("Choose a model from the authorized current catalog.");
     if (!Number.isFinite(budget) || budget <= 0 || budget > 10_000)
-      throw new Error("Set a whole Experiment ceiling greater than zero and at most $10,000.");
+      throw new Error("Set a total Benchmark budget greater than zero and at most $10,000.");
     if (graderConflict || !canonicalGraders.length || canonicalGraders.length > 100)
       throw new Error(graderConflict ?? "Select between one and 100 released graders.");
     const taskIds = selectedTasks.map((task) => task.id);
@@ -588,7 +588,7 @@ export function OrdinaryExperimentSetupPanel({
   }
   return (
     <WorkspacePanel
-      label="Experiment setup"
+      label="Benchmark setup"
       action="experiment"
       onRequestClose={() =>
         void guard.requestLeave(() => {
@@ -598,7 +598,7 @@ export function OrdinaryExperimentSetupPanel({
       }
     >
       <header>
-        <h2>{trainedVersion ? "Benchmark saved Model version" : existing ? "Run another Experiment" : "Run Experiment"}</h2>
+        <h2>{trainedVersion ? "Benchmark saved Model version" : existing ? "Run another Benchmark" : "Run Benchmark"}</h2>
         {onClose ? (
           <button
             type="button"
@@ -882,7 +882,7 @@ export function OrdinaryExperimentSetupPanel({
             />
           ) : null}
           {!trainedVersion && <ExperimentSourceControls api={api} draft={draft} patch={patch} sources={sources} />}
-          <EvaluationCard title="Experiment">
+          <EvaluationCard title="Benchmark">
             <label>
               Name
               <input
@@ -976,11 +976,11 @@ export function OrdinaryExperimentSetupPanel({
             ? reviewing ? "Reviewing Benchmark…" : reviewed === reviewKey ? "Review complete" : "Review Benchmark"
             : busy && !savingDraft
             ? reviewed === reviewKey
-              ? "Starting Experiment…"
-              : "Reviewing Experiment…"
+              ? "Starting Benchmark…"
+              : "Reviewing Benchmark…"
             : reviewed === reviewKey
-              ? "Start experiment"
-              : "Review experiment"}
+              ? "Start Benchmark"
+              : "Review Benchmark"}
         </button>
       </form>
       {guard.dialog}

@@ -58,12 +58,13 @@ export function ExperimentCollectionTable({
       null,
       { ...route, executionLocation: row.location },
     );
-    controls?.select({ id: "experiment", label: "Experiment", onSelect: () => {} });
+    controls?.select({ id: "experiment", label: "Benchmark", onSelect: () => {} });
   }
   return (
     <>
       {selected ? (
-        <div className="evaluation-selection-bar" role="region" aria-label="Selected Experiment">
+        <div className="evaluation-selection-bar" role="region"
+          aria-label={route.page === "experiments" ? "Selected Benchmark" : "Selected Experiment"}>
           <span>
             Selected <strong>{selected.name || selected.id}</strong>
           </span>
