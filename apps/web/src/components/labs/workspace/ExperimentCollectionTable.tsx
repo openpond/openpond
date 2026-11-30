@@ -1,3 +1,4 @@
+import { BenchmarkHarnessVersion } from "./BenchmarkHarnessVersion";
 import { modificationSpendLabel } from "./ManagedModificationPrice";
 import { experimentOperationLabel } from "openpond-sdk/training";
 import { useState } from "react";
@@ -90,7 +91,7 @@ export function ExperimentCollectionTable({
       <div className="evaluation-table-scroll evaluation-table-frame">
         <table
           className="training-data-table evaluation-workspace-table evaluation-history-table"
-          style={{ minWidth: `${(showRunEvidence ? 1608 : 1480) + columns.length * 96}px` }}
+          style={{ minWidth: `${(showRunEvidence ? 1748 : 1620) + columns.length * 96}px` }}
         >
           <colgroup>
             <col className="evaluation-col-select" />
@@ -100,6 +101,7 @@ export function ExperimentCollectionTable({
             <col className="evaluation-col-origin" />
             <col className="evaluation-col-profile" />
             <col className="evaluation-col-workflow" />
+            <col className="evaluation-col-model" />
             <col className="evaluation-col-model" />
             <col className="evaluation-col-started" />
             <col className="evaluation-col-elapsed" />
@@ -125,6 +127,7 @@ export function ExperimentCollectionTable({
               <th>Profile</th>
               <th>Workflow</th>
               <th>Model</th>
+              <th>Harness</th>
               <th>Created</th>
               <th className="evaluation-numeric">Elapsed</th>
               <th>Location</th>
@@ -216,6 +219,7 @@ export function ExperimentCollectionTable({
                   <td>
                     <EvaluationModel name={row.modelId} />
                   </td>
+                  <td><BenchmarkHarnessVersion policy={row.kind === "evaluation" ? row.request.policy : undefined} /></td>
                   <td className="evaluation-time-cell">
                     <EvaluationTime value={row.createdAt} />
                   </td>
@@ -286,7 +290,7 @@ export function ExperimentCollectionTable({
               );
             })}
             <EvaluationTableState
-              columns={(showRunEvidence ? 14 : 13) + columns.length}
+              columns={(showRunEvidence ? 15 : 14) + columns.length}
               loading={loading}
               empty={!rows.length}
             >
