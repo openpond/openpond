@@ -1,0 +1,75 @@
+{
+  "capabilityRequirements": [],
+  "files": [
+    {
+      "id": "dependency-lock",
+      "kind": "dependency_lock",
+      "mediaType": "application/json",
+      "parentId": null,
+      "path": "dependency-lock.json",
+      "portability": "portable",
+      "visibility": "policy"
+    },
+    {
+      "id": "agent-runtime-program",
+      "kind": "program",
+      "mediaType": "application/json",
+      "parentId": null,
+      "path": "program.json",
+      "portability": "portable",
+      "visibility": "policy"
+    },
+    {
+      "id": "instruction-system",
+      "kind": "instruction",
+      "mediaType": "text/markdown",
+      "parentId": null,
+      "path": "instructions/system.md",
+      "portability": "portable",
+      "visibility": "policy"
+    },
+    {
+      "mediaType": "text/markdown",
+      "visibility": "policy",
+      "portability": "portable",
+      "id": "retail-order-review",
+      "kind": "skill",
+      "path": "skills/retail-order-review/SKILL.md",
+      "parentId": null
+    },
+    {
+      "mediaType": "text/markdown",
+      "visibility": "policy",
+      "portability": "portable",
+      "id": "retail-reference",
+      "kind": "skill_resource",
+      "path": "skills/retail-order-review/reference.md",
+      "parentId": "retail-order-review"
+    }
+  ],
+  "graderInterface": {
+    "privateVerifierIsolation": true,
+    "privilegedEvidence": [
+      "expected_output",
+      "private_verifier"
+    ],
+    "visibleEvidence": [
+      "output",
+      "runtime_events",
+      "artifacts"
+    ]
+  },
+  "lifecycle": {
+    "collect": true,
+    "create": true,
+    "destroy": true,
+    "reset": true,
+    "resetScope": "attempt",
+    "step": true
+  },
+  "metadata": {},
+  "name": "Personal Harness · τ Retail",
+  "runtimeProtocol": "openpond.agent-runtime.v1",
+  "schemaVersion": "openpond.harnessSourceManifest.v1",
+  "toolDeclarations": []
+}

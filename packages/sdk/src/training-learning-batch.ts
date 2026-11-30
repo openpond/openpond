@@ -21,8 +21,20 @@ export function materializeLearningBatchTaskset(input: {
   const release = compileTaskBatch(input);
   const metadata = taskBatchPackageMetadata(release);
   const work = release.environment.kind === "work";
-  if ((!work && (release.environment.kind !== "text" || release.tools.length || release.tasks.some(task => task.artifactRefs.length)))
-    || (work && release.tasks.some(task => !task.requiredOutputs?.length))) throw new Error("This learning batch requires a supported text or Work environment with declared outputs.");
+  const profileTask = release.environment.kind === "agent"
+    && release.environment.entrypoint === "openpond.profile-task.v1"
+    && input.batch.purpose === "reward_training";
+  const text = release.environment.kind === "text" && !release.tools.length;
+  if ((!work && ((!text && !profileTask) || release.tasks.some(task => task.artifactRefs.length)))
+    || (work && release.tasks.some(task => !task.requiredOutputs?.length))) {
+    throw new Error("This learning batch requires a supported text, Work or reward-training Profile environment.");
+  }
+  const environmentKind = work ? "work" : profileTask ? "agent" : "chat";
+  // A Profile environment owns its terminal state and grade. Its task schema
+  // describes verifier input and does not impose a JSON grammar on the policy.
+  const outputContract = work
+    ? { mode: "artifacts", requiredOutputSource: "task.requiredOutputs" }
+    : { mode: "structured_json", jsonSchema: input.definition.outputSchema, renderer: null };
   const sourceId = input.source.id;
   const materialized = materializeLearningBatchAssets({ tasks: release.tasks, sourceId, assets: input.assets, assetBytes: input.assetBytes });
   const portableTasks = new Map(release.tasks.map(task => [task.id, task]));
@@ -61,13 +73,13 @@ export function materializeLearningBatchTaskset(input: {
     profileId: input.profileId, profileRelease: null, createImproveRunId: null, name: `${input.definition.name} · ${input.batch.examples.length} approved examples`, objective: input.definition.instructions,
     purpose: "general", benchmark: null, status: "needs_review", sourceRefs: [input.source], datasetArtifact: null,
     policy: release.policy,
-    environment: { protocolVersion: "openpond.taskEnvironment.v1", kind: work ? "work" : "chat", entrypoint: release.environment.entrypoint, stateful: release.environment.stateful, deterministicSeeds: release.environment.deterministicSeeds, toolNames: release.tools.map(tool => tool.name), lifecycle: ["create", "reset", "step", "grade", "cleanup"], defaultTimeoutMs: release.environment.defaultTimeoutMs, networkPolicy: release.environment.networkPolicy, metadata: { portableEnvironment: release.environment, portableTools: release.tools } },
-    capabilities: { schemaVersion: "openpond.tasksetCapabilities.v1", taskKind: work ? "single_agent" : "chat", supportedSignals: signals.demonstrations.length ? ["demonstration", "reward"] : ["reward"], compatibleMethods: input.batch.purpose === "supervised_training" ? ["sft"] : input.batch.purpose === "reward_training" ? ["grpo", "ppo"] : ["none"], rewardKinds: [...new Set(release.graders.map(grader => grader.kind === "human" ? "human" : grader.kind === "model_judge" ? "model_judge" : "deterministic"))], requiresTools: release.tools.length > 0, requiresState: release.environment.stateful, requiresPrivilegedGrading: true, environmentPlacements: ["local", "remote"], exportable: true, portabilityBlockers: [] },
+    environment: { protocolVersion: "openpond.taskEnvironment.v1", kind: environmentKind, entrypoint: release.environment.entrypoint, stateful: release.environment.stateful, deterministicSeeds: release.environment.deterministicSeeds, toolNames: release.tools.map(tool => tool.name), lifecycle: ["create", "reset", "step", "grade", "cleanup"], defaultTimeoutMs: release.environment.defaultTimeoutMs, networkPolicy: release.environment.networkPolicy, metadata: { portableEnvironment: release.environment, portableTools: release.tools } },
+    capabilities: { schemaVersion: "openpond.tasksetCapabilities.v1", taskKind: environmentKind === "chat" ? "chat" : "single_agent", supportedSignals: signals.demonstrations.length ? ["demonstration", "reward"] : ["reward"], compatibleMethods: input.batch.purpose === "supervised_training" ? ["sft"] : input.batch.purpose === "reward_training" ? ["grpo", "ppo"] : ["none"], rewardKinds: [...new Set(release.graders.map(grader => grader.kind === "human" ? "human" : grader.kind === "model_judge" ? "model_judge" : "deterministic"))], requiresTools: release.tools.length > 0, requiresState: release.environment.stateful, requiresPrivilegedGrading: true, environmentPlacements: ["local", "remote"], exportable: true, portabilityBlockers: [] },
     tasks: materialized.tasks.map(task => ({ ...task, schemaVersion: "openpond.taskData.v1", sourceRefs: [sourceId], metadata: { portableTaskRecord: portableTasks.get(task.id)!, admission: metadata.admissions.find((entry) => entry.taskId === task.id), exampleOrigin: input.evidence.find((evidence) => evidence.id === task.id)?.correctionFeedbackId ? "corrected" : "extracted" } })),
     graders, graderFixtures: fixtures, learningSignals: signals,
     authoringProvenance: { schemaVersion: "openpond.taskAuthoringProvenance.v1", model: null, modelConfig: {}, skillHash: contentHash("openpond-learning-batch-v1"), promptTemplateVersion: "learning-batch-v1", buildIntent: input.batch.purpose === "supervised_training" ? "demonstrations" : "verifiable_reward", buildSpecification: null, evidenceHashes: input.batch.examples.map((entry) => entry.evidence.contentHash), tasksetSdkVersion: "learning-batch-v1", sourceCommit: null, repairHistory: [], createdAt: input.batch.sealedAt },
     readiness: null, contentHash: "00000000", createdAt: input.batch.sealedAt, updatedAt: input.batch.sealedAt,
-    metadata: { learning: metadata, learningRelease: learningRef(release), trainingMethod: input.batch.purpose === "supervised_training" ? "sft" : input.batch.purpose === "reward_training" ? "grpo" : "none", tasksetOutputContract: work ? { mode: "artifacts", requiredOutputSource: "task.requiredOutputs" } : { mode: "structured_json", jsonSchema: input.definition.outputSchema, renderer: null } },
+    metadata: { learning: metadata, learningRelease: learningRef(release), trainingMethod: input.batch.purpose === "supervised_training" ? "sft" : input.batch.purpose === "reward_training" ? "grpo" : "none", ...(profileTask ? {} : { tasksetOutputContract: outputContract }) },
   });
   return { taskset: TasksetSchema.parse({ ...taskset, contentHash: computeTasksetHash(taskset) }), release, generatedFiles, tasksetAssetBytes: materialized.tasksetAssetBytes };
 }
