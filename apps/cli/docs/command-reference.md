@@ -101,6 +101,7 @@ Usage:
   openpond datasets context --local [--focus-only] [--json]
   openpond datasets model-inputs <model-id> --local [--view summary|tasks|graders] [--role training|evaluation] [--split train|validation|test|frozen_eval] [--task-id <id>] [--limit <1..100>] [--offset <n>] [--location cloud --team <id> --api-origin <origin>] [--json]
   openpond datasets <upload|save|read|list|validate|publish|preparation> [folder|id] --team <id> --api-base-url <origin> [--operation-id <id>] [--expected-revision <n>] [--publish] [--project <id>] [--dataset-id <id>] [--input-file <path>]
+  openpond datasets add-task <dataset-id> --input-file <path> --operation-id <id> --team <id> --api-base-url <origin>
   openpond datasets <stage-file|upload-status|cancel-upload|storage> [file|import-id] --team <id> --api-base-url <origin> [--operation-id <id>]
   openpond datasets stage-folder <folder> --team <id> --api-base-url <origin> --operation-id <id>
   openpond datasets upload-begin --input-file <path> --team <id> --api-base-url <origin>

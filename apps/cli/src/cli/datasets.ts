@@ -1,14 +1,14 @@
 import { hostedCliFetch } from "./common/hosted-cli-fetch";
 import { loadOpenPondAccountContext } from "@openpond/runtime";
 import { captureTasksetDraftWorkspace } from "@openpond/taskset-sdk";
-import { DatasetPopulationQuerySchema, OpenPondDatasetImportClient, OpenPondDatasetPopulationClient, OpenPondDatasetWorkspaceClient, compileTasksetDraftWorkspace } from "openpond-sdk/dataset-workspaces";
+import { DatasetPopulationQuerySchema, DatasetTaskAppendRequestSchema, OpenPondDatasetImportClient, OpenPondDatasetPopulationClient, OpenPondDatasetWorkspaceClient, compileTasksetDraftWorkspace } from "openpond-sdk/dataset-workspaces";
 import { loadConfig } from "../config";
 import { ensureApiKey, optionString, resolveAccountOption, resolveApiBaseUrlOption, resolveBaseUrlOption, resolveBaseUrl, parseBooleanOption } from "./common";
 import { DATASET_PREPARATION_USAGE, runDatasetPreparationCommand } from "./datasets-preparation";
 import { runLocalDatasetsCommand } from "./datasets-local";
 import { isDatasetTransferAction, runDatasetTransferCommand } from "./datasets-transfer";
 import { isDatasetVersionAction, runDatasetVersionCommand } from "./datasets-versions";
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 
 export async function runDatasetsCommand(options: Record<string, string | boolean>, rest: string[]) {
   if (parseBooleanOption(options.local)) return runLocalDatasetsCommand(options,rest);
@@ -20,7 +20,7 @@ export async function runDatasetsCommand(options: Record<string, string | boolea
     const client = new OpenPondDatasetWorkspaceClient({ teamId, baseUrl, fetch: hostedCliFetch, apiKey: await ensureApiKey(config, resolveBaseUrl(config)) });
     return runDatasetPreparationCommand(client.preparations, options, rest.slice(1));
   }
-  if (action === "population" || isDatasetTransferAction(action) || isDatasetVersionAction(action)) {
+  if (action === "add-task" || action === "population" || isDatasetTransferAction(action) || isDatasetVersionAction(action)) {
     if (!teamId || !baseUrl || rest.length > 2)
       throw new Error("Use --team and --api-base-url with hosted dataset commands.");
     const account = resolveAccountOption(options);
@@ -37,6 +37,24 @@ export async function runDatasetsCommand(options: Record<string, string | boolea
       if (context.account) throw new Error("Select an account for the requested API origin or supply an API key for that origin.");
       const config = await loadConfig();
       apiKey = await ensureApiKey(config, resolveBaseUrl(config));
+    }
+    if (action === "add-task") {
+      const file = optionString(options, "inputFile");
+      const operationId = optionString(options, "operationId");
+      if (!id || !file || !operationId)
+        throw new Error("Add task requires a Dataset ID, --input-file and a stable --operation-id.");
+      const source = await stat(file);
+      if (!source.isFile() || source.size > 128 * 1024)
+        throw new Error("Provide a regular task JSON file of at most 128 KiB.");
+      const request = DatasetTaskAppendRequestSchema.parse({
+        schemaVersion: "openpond.datasetTaskAppend.v1",
+        operationId,
+        task: JSON.parse(await readFile(file, "utf8")),
+      });
+      const client = new OpenPondDatasetWorkspaceClient({ teamId, baseUrl, fetch: hostedCliFetch, apiKey });
+      const receipt = await client.addTask(id, request.task, { idempotencyKey: request.operationId });
+      console.log(JSON.stringify(receipt, null, 2));
+      return;
     }
     if (action === "population") {
       const revision = optionString(options, "versionRevision");

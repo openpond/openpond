@@ -40,7 +40,8 @@ export function useDesktopLogIssueAction({ conversationId, inbox, running, onSub
       const path = modelsPath(modelsLocation("datasets", null, { area: "console", resourceId: dataset.id, detailTab: "tasks", projectId: null, executionLocation: "hosted" }));
       const url = corrections.webBaseUrl ? new URL(path, corrections.webBaseUrl).href : null;
       const destination = url ? `[${dataset.name.replace(/[\\[\]]/g, "\\$&")}](${url})` : dataset.name;
-      const prompt = `Review the latest issue and add a task to my ${destination} dataset (ID: ${dataset.id}). Include what went wrong, the expected behavior, and relevant context. After this is done, continue with what you were currently working on.`;
+      const operationId = `desktop-issue-${crypto.randomUUID()}`;
+      const prompt = `Review the latest issue and add a task to my ${destination} dataset (ID: ${dataset.id}, workspace ID: ${corrections.data.teamId}). Include what went wrong, the expected behavior, and relevant context. Save it with datasets_add_task or openpond datasets add-task using operation ID ${operationId}. Reuse that ID and the original task on retry. After this is done, continue with what you were currently working on.`;
       // Historical chats have no task inbox; normal submission resumes the selected chat.
       // Both paths leave the draft and its attachments untouched.
       const accepted = active ? await inbox.steer(prompt) : await onSubmit([], null, null, { preservePrompt: true, promptOverride: prompt });

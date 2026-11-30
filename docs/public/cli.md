@@ -72,6 +72,16 @@ Preparation and apply do not qualify graders, approve source/privacy reviews, ch
 
 Project Actions use `openpond/actions` by default. `actions check` validates and builds their registry, `actions build` produces the deterministic local bundle, `actions run` invokes one built action in a child process, and `actions dev` watches the source tree and rebuilds after changes. These commands do not use hosted sandboxes or require an OpenPond API key.
 
+## Adding one task to a hosted Dataset
+
+Save an individual example or issue to an editable Dataset with a JSON file containing `name`, `input`, and optional `expectedOutput`, `split`, `source`, and `tags` fields. Use `input` to record observed failures and set `expectedOutput` only when the expected result is known.
+
+```bash
+openpond datasets add-task "$DATASET_ID" --input-file ./task.json --operation-id "$SOURCE_EVENT_ID" --team "$WORKSPACE_ID" --api-base-url "$API_ORIGIN"
+```
+
+Use the exact signed-in account and workspace that own the Dataset. Retry with the same task and operation ID to recover its receipt. The receipt identifies the saved task and Dataset revision. Publication, training review, and execution are separate actions.
+
 ## Transferring a hosted dataset source
 
 Use the workspace's configured API origin where resumable dataset uploads are available.
