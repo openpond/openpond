@@ -2,6 +2,7 @@ import { z } from "zod";
 
 const Id = z.string().trim().min(1).max(240);
 const Hash = z.string().trim().min(8).max(256);
+const MAX_SFT_SEQUENCE_LENGTH = 65_536;
 
 /** Shared recipe for the public API, local workbench, and managed executor.
  * Supervised training has no rollout-group, reward, or relative-loss settings.
@@ -27,7 +28,7 @@ export const SftRecipeSchema = z.object({
       .refine((ids) => new Set(ids).size === ids.length, "Validation task IDs must be unique.")
       .optional(),
     completionOnly: z.boolean(),
-    maxSequenceLength: z.number().int().positive().max(32_768),
+    maxSequenceLength: z.number().int().positive().max(MAX_SFT_SEQUENCE_LENGTH),
     maxExamples: z.number().int().positive().max(100_000).default(1_000),
     selectionStrategy: z.literal("stable_hash_top_n").default("stable_hash_top_n"),
     selectionSeed: z.number().int().default(17),
@@ -83,7 +84,7 @@ export function selectSftValidationTasks<T extends { id: string; split: string }
 export const ManagedSftRecipeSchema = SftRecipeSchema.safeExtend({
   dataset: SftRecipeSchema.shape.dataset.safeExtend({
     completionOnly: z.literal(true),
-    maxSequenceLength: z.number().int().min(2).max(8192),
+    maxSequenceLength: z.number().int().min(2).max(MAX_SFT_SEQUENCE_LENGTH),
     maxExamples: z.number().int().min(1).max(1000).default(1000),
   }),
   lora: SftRecipeSchema.shape.lora.safeExtend({
@@ -135,7 +136,7 @@ export const TrainingSftImageCapabilitiesSchema = z
     baseModel: SftRecipeSchema.shape.baseModel,
     gpuCount: z.literal(1),
     supportedRanks: z.array(z.number().int().min(1).max(64)).min(1).max(64),
-    maxSequenceLength: z.number().int().min(2).max(8192),
+    maxSequenceLength: z.number().int().min(2).max(MAX_SFT_SEQUENCE_LENGTH),
     maxEpochs: z.number().positive().max(20),
     maxOptimizerSteps: z.number().int().min(1).max(400),
     evidenceRef: z.string().trim().min(1).max(2048),
