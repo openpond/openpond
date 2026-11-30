@@ -61,6 +61,7 @@ export type HttpRouteDeps = {
     forceOpenPond?: boolean;
     refreshCloudProjects?: boolean;
     ensureProfile?: boolean;
+    deferProviderDiscovery?: boolean;
   }) => Promise<BootstrapPayload>;
   skillSourceFilePayload: (
     scope: "codex" | "profile" | "extension" | "builtin",
@@ -129,7 +130,7 @@ export type HttpRouteDeps = {
     requestUrl?: URL,
     signal?: AbortSignal,
   ) => Promise<unknown>;
-  localExperimentPayload?: (payload:unknown) => Promise<unknown>;
+  localExperimentPayload?: (payload:unknown, desktop?:boolean) => Promise<unknown>;
   modificationRecordings?: ReturnType<typeof import("../evaluations/modification-recordings.js").createLocalModificationRecordings>;
   chatResourcePayload?: (kind:"dataset"|"experiment",payload:unknown) => Promise<unknown>;
   experimentImprovementPayload?: (payload:unknown) => Promise<unknown>;
@@ -197,6 +198,7 @@ export type HttpRouteDeps = {
   profileRunPayload: (payload: unknown) => Promise<unknown>;
   updateAppPreferencesPayload: (payload: unknown) => Promise<unknown>;
   providerSettingsPayload: () => Promise<unknown>;
+  desktopProviderSnapshotPayload?: () => Promise<unknown>;
   providerPlanUsagePayload?: (provider: string) => Promise<unknown>;
   updateProviderSettingsPayload: (payload: unknown) => Promise<unknown>;
   listProviderModelsPayload: (
@@ -318,6 +320,8 @@ export type HttpRouteDeps = {
   ) => unknown;
   browserControlStatus: () => unknown;
   agentRuntime: AgentRuntimeHost;
+  createSessionResourceDraft?: (payload: unknown) => Promise<unknown>;
+  renameResourceDraft?: (sessionId: string, payload: unknown) => Promise<unknown>;
   createSession: (payload: unknown) => Promise<unknown>;
   patchSession: (sessionId: string, payload: unknown) => Promise<unknown>;
   sendTurn: (sessionId: string, payload: unknown) => Promise<unknown>;

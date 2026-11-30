@@ -20,43 +20,56 @@ export function SidebarTaskProjectGroup({
   kind,
   label,
   onToggle,
+  onOpen,
   onNewTask,
   onOpenProject,
   onRemoveProject,
   project,
   actions,
+  icon,
+  showInlineCaret = true,
+  selected,
+  status,
 }: {
   children: ReactNode;
   expanded: boolean;
   groupKey: string;
   kind: SidebarTaskGroupKind;
   label: string;
-  onToggle: () => void;
+  onToggle?: () => void;
+  onOpen?: () => void;
   onNewTask?: () => void;
   onOpenProject?: () => void;
   onRemoveProject?: () => void;
   project?: SidebarProjectItem | null;
   actions?: ReactNode;
+  icon?: ReactNode;
+  showInlineCaret?: boolean;
+  selected?: boolean;
+  status?: ReactNode;
 }) {
   const contentId = `sidebar-task-group-${groupKey.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
   const FallbackIcon = kind === "draft" ? FileText : MessageSquare;
   const [menuOpen, setMenuOpen] = useState(false);
   const hasProjectActions = Boolean(onNewTask || onOpenProject || onRemoveProject);
+  const togglesGroup = Boolean(onToggle && !onOpen);
 
   return (
     <section className="sidebar-task-project-group">
       <div className={`sidebar-task-project-group-header-shell${menuOpen ? " menu-open" : ""}`}>
         <button
           type="button"
-          className="sidebar-task-project-group-header"
-          aria-controls={contentId}
-          aria-expanded={expanded}
+          className={`sidebar-task-project-group-header${selected ? " is-selected" : ""}`}
+          title={label}
+          aria-controls={togglesGroup ? contentId : undefined}
+          aria-expanded={togglesGroup ? expanded : undefined}
+          aria-current={selected ? "true" : undefined}
           onClick={() => {
             setMenuOpen(false);
-            onToggle();
+            (onOpen ?? onToggle)?.();
           }}
         >
-          {project ? (
+          {icon ? <span className="sidebar-task-project-group-icon" aria-hidden="true">{icon}</span> : project ? (
             <ProjectKindIcon
               kind={project.kind}
               linkedCloud={Boolean(
@@ -70,9 +83,9 @@ export function SidebarTaskProjectGroup({
             <FallbackIcon className="sidebar-task-project-group-icon" size={14} aria-hidden="true" />
           )}
           <span className="sidebar-task-project-group-name">{label}</span>
-          <span className="sidebar-task-project-group-caret" aria-hidden="true">
+          {togglesGroup && showInlineCaret ? <span className="sidebar-task-project-group-caret" aria-hidden="true">
             {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-          </span>
+          </span> : null}
         </button>
         {actions ? <div className="sidebar-task-project-group-actions">{actions}</div> : null}
         {!actions && project && hasProjectActions ? (
@@ -127,6 +140,7 @@ export function SidebarTaskProjectGroup({
           </>
         ) : null}
       </div>
+      {status}
       {expanded ? (
         <div id={contentId} className="sidebar-task-project-group-content">
           {children}

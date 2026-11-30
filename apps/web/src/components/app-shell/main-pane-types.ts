@@ -2,6 +2,7 @@ import type {
   Approval,
   BootstrapPayload,
   ChatAttachment,
+  ChatContextTarget,
   ChatProvider,
   CloudProject,
   CodexPermissionMode,
@@ -56,7 +57,6 @@ import type {
   TerminalQueuedCommand,
   TerminalTab,
 } from "../terminal/terminal-overlay-types";
-import type { TrainingLaunchRequest } from "../training/training-workspace-types";
 import type {
   WorkspaceDiffPanelViewState,
   WorkspaceDiffTabRequest,
@@ -74,6 +74,9 @@ export type MainPaneProps = {
   onPonderModeChange?: (mode: "clean" | "activity" | null) => void;
   experience: Experience;
   view: AppView;
+  resourceWorkspaceId: string | null;
+  resourceDraftPreviewStatus: "saving" | "failed" | null;
+  modelContextRequest: { id: string; target: import("@openpond/contracts").ChatContextTarget | null } | null;
   teamChat: TeamChatViewProps;
   community: CommunityViewProps;
   bootstrap: BootstrapPayload | null;
@@ -88,8 +91,8 @@ export type MainPaneProps = {
   mainComposerFocusRequestId: number;
   labCloseDetailRequestId: number;
   labCloseDetailKind: LabDetailLocation["kind"] | null;
-  sideChatTrainingLaunchRequest: TrainingLaunchRequest | null;
-  onSideChatTrainingLaunchHandled: (id: number) => void;
+  onOpenChatTrainingSetup: (objective: string | null, sourceSessionId: string | null) => Promise<boolean>;
+  onOpenModelStarter: (method: NonNullable<import("../../lib/resource-setup-prompt").ResourceSetupMethod>) => void;
   mentionApps: OpenPondApp[];
   connectedAppMentions: ConnectedAppMentionOption[];
   profileSkills: OpenPondProfileSkill[];
@@ -148,6 +151,8 @@ export type MainPaneProps = {
   onTrainingChatTaskSelect: (index: number) => void;
   onTrainingChatHandoffDismiss: () => void;
   onOpenSession: (sessionId: string) => void;
+  onOpenBenchmarkSetup: (sessionId: string) => void;
+  benchmarkReviewRequest: import("../../hooks/useTrainingSidebarContext").BenchmarkReviewRequest | null;
   onExperienceHandoff: (input: {
     target: Experience;
     sourceSessionId: string;
@@ -234,7 +239,7 @@ export type MainPaneProps = {
   ) => Promise<void>;
   setMentionedAppId: (appId: string | null) => void;
   showToast: ShowAppToast;
-  onSaveTaskDraft: (prompt: string) => Promise<boolean>;
+  onSaveTaskDraft: (prompt: string, context?: ChatContextTarget) => Promise<boolean>;
   sendPrompt: (
     attachments?: ChatAttachment[],
     action?: SandboxActionCatalogEntry | null,

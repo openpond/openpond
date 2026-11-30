@@ -1,31 +1,20 @@
-import { useEffect, useState } from "react";
 import { buildConnectedAppStatusRows, type ConnectedAppStatusRow } from "@openpond/contracts";
+import { skipToken, useQuery } from "@tanstack/react-query";
 import { api, type ClientConnection } from "../api";
+import { connectionQueryScope } from "../lib/query-scope";
 
-export function useConnectedAppStatusRows(connection: ClientConnection | null): ConnectedAppStatusRow[] {
-  const [rows, setRows] = useState<ConnectedAppStatusRow[]>(() => buildConnectedAppStatusRows());
+const disconnectedRows = buildConnectedAppStatusRows();
 
-  useEffect(() => {
-    let active = true;
-    if (!connection) {
-      setRows(buildConnectedAppStatusRows());
-      return () => {
-        active = false;
-      };
-    }
-    void api
-      .connectedAppStatus(connection, { status: "all" })
-      .then((payload) => {
-        if (active) setRows(payload.apps);
-      })
-      .catch((error) => {
-        console.warn("Unable to load connected app mention status.", error);
-        if (active) setRows(buildConnectedAppStatusRows());
-      });
-    return () => {
-      active = false;
-    };
-  }, [connection]);
-
-  return rows;
+export function useConnectedAppStatusRows(
+  connection: ClientConnection | null,
+  accountScopeKey: string | null,
+): ConnectedAppStatusRow[] {
+  const status = useQuery({
+    queryKey: ["connected-app-status", connectionQueryScope(connection), accountScopeKey],
+    queryFn: connection && accountScopeKey
+      ? ({ signal }) => api.connectedAppStatus(connection, { status: "all" }, signal)
+      : skipToken,
+    retry: false,
+  });
+  return status.isError ? disconnectedRows : status.data?.apps ?? disconnectedRows;
 }

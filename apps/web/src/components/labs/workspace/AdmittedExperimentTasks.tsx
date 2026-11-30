@@ -10,9 +10,13 @@ import type { WorkspaceApi } from "./workspace-api";
 export function AdmittedExperimentTasks({
   api,
   run,
+  loadingResults,
+  retryResults,
 }: {
   api: WorkspaceApi;
   run: ExperimentRunDetails;
+  loadingResults: boolean;
+  retryResults?: () => void;
 }) {
   const [selected, setSelected] = useState<string | null>(null),
     [page, setPage] = useState(0),
@@ -78,8 +82,9 @@ export function AdmittedExperimentTasks({
           ))}
         </tbody>
       </table>
-      <p>Task results are unavailable. These rows are the immutable admitted population.</p>
+      <p role="status">{loadingResults ? "Loading retained results…" : "Showing tasks selected for this run."}</p>
       <div>
+        {retryResults ? <button type="button" onClick={retryResults}>Retry results</button> : null}
         <button disabled={page === 0} onClick={() => setPage((page) => page - 1)}>
           Previous tasks
         </button>

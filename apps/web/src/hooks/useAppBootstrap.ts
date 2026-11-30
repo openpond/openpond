@@ -134,6 +134,9 @@ export function useAppBootstrap(params: {
   const clientChoiceAccountKeyRef = useRef<string | null>(null);
   const profileRefreshCreatePipelineKeyRef = useRef<string | null>(null);
   const accountScopeRefreshRef = useRef<AccountScopeRefresh | null>(null);
+  const startupProviderRefreshRef = useRef<AbortController | null>(null);
+
+  useEffect(() => () => startupProviderRefreshRef.current?.abort(), []);
 
   useEffect(() => {
     signedResourceUrlCache.activateConnection(connection);
@@ -272,7 +275,8 @@ export function useAppBootstrap(params: {
     setBootstrap((current) => (current ? { ...current, preferences: payload.preferences } : current));
   }, []);
 
-  useAccountScopeRefresh({ connection, events, refreshRef: accountScopeRefreshRef, setBootstrap, setError });
+  useAccountScopeRefresh({ connection, events, afterSequence: runtimeEventStreamStart?.afterSequence ?? null,
+    refreshRef: accountScopeRefreshRef, setBootstrap, setError });
 
   const rememberedChatSelection = useSyncExternalStore(
     subscribeClientChoices,
@@ -454,6 +458,7 @@ export function useAppBootstrap(params: {
   }, [connection, organizationRefreshAccountKey, setError]);
 
   const load = useCallback(async (signal: AbortSignal) => {
+    startupProviderRefreshRef.current?.abort();
     setBlockingStartupStage("connecting");
     setRuntimeEventStreamStart(null);
     const nextConnection = await resolveConnection();
@@ -461,7 +466,7 @@ export function useAppBootstrap(params: {
     setConnection((current) => (isSameConnection(current, nextConnection) ? current : nextConnection));
     setBlockingStartupStage("account");
     const [payload] = await Promise.all([
-      api.bootstrap(nextConnection, signal),
+      api.desktopStartup(nextConnection, signal),
       connectClientChoices(nextConnection, { signal }),
     ]);
     signal.throwIfAborted();
@@ -472,6 +477,26 @@ export function useAppBootstrap(params: {
     setError((current) =>
       current && (isConnectionErrorMessage(current) || current === "Event stream disconnected") ? null : current
     );
+    const controller = new AbortController();
+    startupProviderRefreshRef.current = controller;
+    const accountKey = openPondOrganizationCacheKey(payload.account);
+    const workspaceTeamId = payload.preferences.defaultTeamId ?? null;
+    void api.desktopProviderSnapshot(nextConnection, controller.signal).then(snapshot => {
+      if (controller.signal.aborted || snapshot.workspaceTeamId !== workspaceTeamId ||
+          openPondOrganizationCacheKey(snapshot.account) !== accountKey) return;
+      setBootstrap(current => {
+        if (!current || current.server.id !== payload.server.id || current.providers !== payload.providers ||
+            (current.preferences.defaultTeamId ?? null) !== workspaceTeamId ||
+            openPondOrganizationCacheKey(current.account) !== accountKey) return current;
+        return { ...current, providers: snapshot.providers, codex: snapshot.codex };
+      });
+    }).catch((error: unknown) => {
+      if (controller.signal.aborted) return;
+      const message = error instanceof Error ? error.message : String(error);
+      if (!isConnectionErrorMessage(message)) setError(current => current ?? message);
+    }).finally(() => {
+      if (startupProviderRefreshRef.current === controller) startupProviderRefreshRef.current = null;
+    });
   }, [applyBootstrapPayload, completeStartup, setBlockingStartupStage, setError]);
   const recovery = useStartupRecovery(load);
   useConnectionRecovery(connection, recovery.recover);

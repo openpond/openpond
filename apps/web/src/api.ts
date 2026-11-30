@@ -256,6 +256,12 @@ export const api = {
   ...communityApi,
   bootstrap: (connection: ClientConnection, signal?: AbortSignal) =>
     apiFetch<BootstrapPayload>(connection, "/v1/bootstrap?refreshCodex=1", { signal }),
+  desktopStartup: (connection: ClientConnection, signal: AbortSignal) =>
+    apiFetch<BootstrapPayload>(connection, "/v1/bootstrap?deferProviderDiscovery=1", { signal }),
+  desktopProviderSnapshot: (connection: ClientConnection, signal: AbortSignal) =>
+    apiFetch<Pick<BootstrapPayload, "account" | "codex" | "providers"> & { workspaceTeamId: string | null }>(
+      connection, "/v1/providers/desktop-snapshot", { signal }
+    ),
   accountScopeSnapshot: (connection: ClientConnection) =>
     apiFetch<BootstrapPayload>(connection, "/v1/bootstrap?ensureProfile=0"),
   localProjectActions: (connection: ClientConnection, projectId: string) =>

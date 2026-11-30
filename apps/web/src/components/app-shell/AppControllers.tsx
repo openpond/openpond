@@ -1,9 +1,12 @@
 import {
   lazy,
   Suspense,
+  useEffect,
+  useState,
   type ComponentProps,
   type CSSProperties,
 } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Sidebar } from "../sidebar/Sidebar";
 import { DesktopNavigationRail } from "../sidebar/DesktopNavigationRail";
 import { CloudSetupDialog } from "../workspace/CloudSetupDialog";
@@ -14,9 +17,14 @@ import { PageChromeProvider } from "./PageChrome";
 import type { MainPaneProps } from "./main-pane-types";
 import { ProjectConfirmDialog } from "./ProjectConfirmDialog";
 import { RenderCommitBoundary } from "../../lib/render-commit-metrics";
+import type { ModelsRoute } from "../labs/models-route";
+import { prefetchBenchmarkCatalog } from "../labs/workspace/experiment-catalog-queries";
 
 const MainPane = lazy(() =>
   import("./MainPane").then((module) => ({ default: module.MainPane }))
+);
+const BenchmarkCollectionPane = lazy(() =>
+  import("./BenchmarkCollectionPane").then((module) => ({ default: module.BenchmarkCollectionPane }))
 );
 
 export type AppShellControllerProps = {
@@ -25,6 +33,7 @@ export type AppShellControllerProps = {
   sidebar: ComponentProps<typeof Sidebar>;
   topBar: ComponentProps<typeof AppTopBar>;
   mainPane: MainPaneProps;
+  benchmarkCollection: ModelsRoute | null;
   cloudSetup: ComponentProps<typeof CloudSetupDialog>;
   projectConfirm: ComponentProps<typeof ProjectConfirmDialog>;
   lazyPanels: ComponentProps<typeof AppLazyPanels>;
@@ -37,11 +46,32 @@ export function AppShellController({
   sidebar,
   topBar,
   mainPane,
+  benchmarkCollection,
   cloudSetup,
   projectConfirm,
   lazyPanels,
   toast,
 }: AppShellControllerProps) {
+  // A direct Benchmarks launch can leave the main pane unloaded. Keep its
+  // state once another destination has used it.
+  const [mainPaneVisited, setMainPaneVisited] = useState(false);
+  useEffect(() => {
+    if (!benchmarkCollection && !mainPaneVisited) setMainPaneVisited(true);
+  }, [benchmarkCollection, mainPaneVisited]);
+  const queries = useQueryClient();
+  const benchmarkSearch = benchmarkCollection?.query;
+  const { connection, resourceWorkspaceId } = mainPane;
+  const account = mainPane.bootstrap?.account;
+  const actorId = account?.state === "signed_in" ? account.profile?.id : null;
+  const accountKey = `${account?.apiBaseUrl ?? ""}:${account?.activeProfile?.handle ?? ""}`;
+  useEffect(() => {
+    if (benchmarkSearch === undefined || !connection || !resourceWorkspaceId || !actorId) return;
+    // The table subscribes to these same scoped queries when it mounts.
+    void prefetchBenchmarkCatalog(
+      queries, connection, { teamId: resourceWorkspaceId, actorId, accountKey }, benchmarkSearch,
+    );
+  }, [queries, benchmarkSearch, connection, resourceWorkspaceId, actorId, accountKey]);
+
   return (
     <PageChromeProvider>
     <div className={className} style={style}>
@@ -61,13 +91,17 @@ export function AppShellController({
 
       <div className="content-shell">
         <AppTopBar {...topBar} />
-        <Suspense
-          fallback={
-            <main className="main-pane" aria-busy="true" aria-label="Loading workspace" />
-          }
-        >
-          <MainPane {...mainPane} />
-        </Suspense>
+        {benchmarkCollection ? (
+          <Suspense fallback={<main className="main-pane" aria-busy="true" aria-label="Loading Benchmarks" />}>
+            <BenchmarkCollectionPane pane={mainPane} route={benchmarkCollection} />
+          </Suspense>
+        ) : null}
+        {!benchmarkCollection || mainPaneVisited ? (
+          <Suspense fallback={benchmarkCollection ? null :
+            <main className="main-pane" aria-busy="true" aria-label="Loading workspace" />}>
+            <MainPane {...mainPane} hideForBenchmarkCollection={Boolean(benchmarkCollection)} />
+          </Suspense>
+        ) : null}
         <div className="app-toast-anchor"><AppToastView {...toast} /></div>
       </div>
 

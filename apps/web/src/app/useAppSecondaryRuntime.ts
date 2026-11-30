@@ -1,7 +1,7 @@
 import { connectionQueryScope } from "../lib/query-scope";
 import type { ThreadToastTarget } from "../lib/app-toasts";
 import { requestThreadNotificationReveal } from "../hooks/useThreadNotificationReveal";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import type {
   RuntimeEvent,
   Session,
@@ -33,16 +33,11 @@ import { useSidebarMutations } from "../hooks/useSidebarMutations";
 import { useWorkspaceActions } from "../hooks/useWorkspaceActions";
 import { teamChatThreadTitle } from "../lib/team-chat-thread";
 import type { AppPrimaryRuntime } from "./useAppPrimaryRuntime";
-import type { TrainingLaunchRequest } from "../components/training/training-workspace-types";
 import {
   isTaskDraftSession,
   withoutTaskDraftMetadata,
 } from "../lib/task-drafts";
-import {
-  navigateDesktopRoute,
-  navigateModelsRoute,
-  modelsLocation,
-} from "../components/labs/lab-primary-tab-state";
+import { navigateDesktopRoute } from "../components/labs/lab-primary-tab-state";
 
 const EMPTY_RUNTIME_EVENTS: RuntimeEvent[] = [];
 
@@ -220,10 +215,10 @@ export function useAppSecondaryRuntime(primary: AppPrimaryRuntime) {
   const navigationScopeRef = useRef(navigationScope);
   navigationScopeRef.current = navigationScope;
   const openSessionInChat = useCallback(
-    async (sessionId: string, target?: ThreadToastTarget, isOriginCurrent: () => boolean = () => true): Promise<boolean> => {
+    async (sessionId: string, target?: ThreadToastTarget, isOriginCurrent: () => boolean = () => true, created?: Session): Promise<boolean> => {
       const isCurrent = () => navigationScopeRef.current === navigationScope && isOriginCurrent();
       if (!connection || !isCurrent()) return false;
-      let session = sidebarSessions.find(item => item.id === sessionId);
+      let session = created?.id === sessionId ? created : sidebarSessions.find(item => item.id === sessionId);
       if (!session && sessionId.startsWith("codex_history_")) {
         const payload = await api.codexHistoryThread(connection, sessionId, { tail: true });
         if (!isCurrent()) return false;
@@ -825,20 +820,6 @@ export function useAppSecondaryRuntime(primary: AppPrimaryRuntime) {
     onOpenSession: openSessionInChat,
     onShowBrowserPanel: showBrowserPanel,
   });
-  const [rightChatTrainingLaunchRequest, setRightChatTrainingLaunchRequest] =
-    useState<TrainingLaunchRequest | null>(null);
-  const openLabTraining = useCallback(
-    (input: { objective: string | null; sessionId: string | null }) => {
-      setRightChatTrainingLaunchRequest({
-        id: Date.now(),
-        objective: input.objective,
-        initialSessionIds: input.sessionId ? [input.sessionId] : [],
-      });
-      navigateModelsRoute(modelsLocation());
-      setView("labs");
-    },
-    [setView]
-  );
   const {
     activateRightChatPanel,
     closeRightChatPanel,
@@ -860,7 +841,6 @@ export function useAppSecondaryRuntime(primary: AppPrimaryRuntime) {
     connectedAppMentions,
     connection,
     contextCompaction: appDefaults.contextCompaction,
-    openLabTraining,
     locallyActiveCodexHistorySessionIds,
     openPondCommandAccessMode,
     pendingChatUserMessages,
@@ -973,8 +953,6 @@ export function useAppSecondaryRuntime(primary: AppPrimaryRuntime) {
     showBrowserPanel,
     showChangesPanel,
     showGoalSidebarTab,
-    rightChatTrainingLaunchRequest,
-    setRightChatTrainingLaunchRequest,
     closeRightChatPanel,
     openRightChatPanel,
     rightChatPanelViews,

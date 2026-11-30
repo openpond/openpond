@@ -14,6 +14,7 @@ import { PanelRight } from "lucide-react";
 const PanelBody = createContext(false);
 export const useWorkspacePanelBody = () => useContext(PanelBody);
 export const WorkspacePanelHost = createContext<HTMLElement | null>(null);
+export const InlineWorkspaceAction = createContext<string | null>(null);
 export const WorkspaceResourceName = createContext<(name: string | null) => void>(() => {});
 export function useWorkspaceResourceName(name: string | null) {
   const report = useContext(WorkspaceResourceName);
@@ -200,14 +201,16 @@ export function WorkspacePanel({
   visible?:boolean;
 }) {
   const host = useContext(WorkspacePanelHost);
+  const inlineAction = useContext(InlineWorkspaceAction);
+  const inline = Boolean(action && action === inlineAction);
   const controls = useWorkspacePanelControls();
   const id = useId();
   const panelId = action ? `${action}:${id}` : id;
-  const show = controls?.show;
-  const close = controls?.close;
+  const show = inline ? undefined : controls?.show;
+  const close = inline ? undefined : controls?.close;
   const latestClose = useRef(onRequestClose);
   latestClose.current = onRequestClose;
-  const registerClose = controls?.registerClose;
+  const registerClose = inline ? undefined : controls?.registerClose;
   useEffect(() => {
     if (!registerClose || !onRequestClose) return;
     return registerClose(panelId, () => latestClose.current?.());
@@ -217,6 +220,7 @@ export function WorkspacePanel({
     else close?.(panelId);
     return () => close?.(panelId);
   }, [show, close, panelId,visible]);
+  if (inline) return <section aria-label={label} hidden={!visible} className="evaluation-inline-panel">{children}</section>;
   return host
     ? createPortal(
         <section aria-label={label} hidden={!visible||Boolean(controls && controls.active !== panelId)}>

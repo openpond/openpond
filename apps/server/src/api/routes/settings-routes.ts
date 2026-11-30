@@ -183,6 +183,11 @@ export async function handleSettingsRoutes({
     sendJson(response, 200, await providerSettingsPayload());
     return true;
   }
+  if (request.method === "GET" && requestUrl.pathname === "/v1/providers/desktop-snapshot" && deps.desktopProviderSnapshotPayload) {
+    response.setHeader("Cache-Control", "no-store");
+    sendJson(response, 200, await deps.desktopProviderSnapshotPayload());
+    return true;
+  }
   if (request.method === "PATCH" && requestUrl.pathname === "/v1/providers") {
     sendJson(
       response,

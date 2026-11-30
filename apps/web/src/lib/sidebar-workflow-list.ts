@@ -1,5 +1,4 @@
 import type { PonderDesktopHandoffPresentation, Session } from "@openpond/contracts";
-import { sidebarInboxTime } from "./sidebar-inbox";
 import { isSidebarTaskPinned } from "./sidebar-task-list";
 
 export type SidebarWorkflowRow = {
@@ -26,29 +25,4 @@ export function sidebarWorkflowRows(
     const children = members.filter(session => visibleIds.has(session.id) && (pinned || !isSidebarTaskPinned(session)));
     return children.length ? [{ group, members, sessions: children, pinned, archived: members.every(session => session.archived) }] : [];
   });
-}
-
-export type SidebarInboxEntry =
-  | { kind: "session"; id: string; session: Session; time: number; running: boolean }
-  | { kind: "workflow"; id: string; workflow: SidebarWorkflowRow; time: number; running: boolean };
-
-/** A workflow occupies one inbox position, using its latest meaningful member activity. */
-export function sidebarWorkflowInbox(
-  sessions: readonly Session[],
-  workflows: readonly SidebarWorkflowRow[],
-  workflowSessionIds: ReadonlySet<string>,
-  activity: Readonly<Record<string, string>>,
-  runningIds: ReadonlySet<string>,
-): SidebarInboxEntry[] {
-  const entries: SidebarInboxEntry[] = [...new Map(sessions.map(session => [session.id, session])).values()]
-    .filter(session => !workflowSessionIds.has(session.id) && !isSidebarTaskPinned(session))
-    .map(session => ({ kind: "session", id: `session:${session.id}`, session, time: sidebarInboxTime(session, activity), running: runningIds.has(session.id) }));
-  for (const workflow of workflows) {
-    if (workflow.pinned) continue;
-    entries.push({ kind: "workflow", id: `workflow:${workflow.group.id}`, workflow,
-      time: Math.max(...workflow.members.map(session => sidebarInboxTime(session, activity))),
-      running: workflow.members.some(session => runningIds.has(session.id)),
-    });
-  }
-  return entries.sort((left, right) => Number(right.running) - Number(left.running) || right.time - left.time || left.id.localeCompare(right.id));
 }

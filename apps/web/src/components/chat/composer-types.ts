@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { ComposerDraftStore } from "../../lib/composer-draft-store";
+import type { ResourceSetupDraft } from "../../lib/resource-setup-prompt";
 import type {
   ChatAttachment,
   Session,
@@ -64,6 +65,9 @@ export type ComposerProps = {
   taskEvents?: readonly RuntimeEvent[];
   submissionScopeKey?: string;
   composerDraftStore?: ComposerDraftStore;
+  resourceSetup?: ResourceSetupDraft | null;
+  draftResourceKind?: "model" | "benchmark";
+  draftResourceName?: string | null;
   getCurrentSubmissionScopeKey?: () => string;
   voiceInputChannelKey?: string;
   initialSteerDrafts?: ComposerSteerDraft[];
@@ -99,7 +103,7 @@ export type ComposerProps = {
   onOpenPondCommandAccessModeChange: (value: OpenPondCommandAccessMode) => void;
   onPromptChange: (value: string) => void;
   onMentionAppSelect?: (appId: string | null) => void;
-  onSaveTaskDraft?: (prompt: string) => Promise<boolean>;
+  onSaveTaskDraft?: (prompt: string, context?: import("@openpond/contracts").ChatContextTarget) => Promise<boolean>;
   showToast: ShowAppToast;
   onSubmit: (
     attachments?: ChatAttachment[],

@@ -22,11 +22,13 @@ export function ExperimentCollectionTable({
   loading,
   route,
   navigate,
+  showRunEvidence = true,
 }: {
   rows: ExperimentCollectionRecord[];
   loading: boolean;
   route: ModelsRoute;
   navigate: (route: ModelsRoute) => void;
+  showRunEvidence?: boolean;
 }) {
   const [selected, setSelected] = useState<ExperimentCollectionRecord | null>(null);
   const setup = useEvaluationSetup(),
@@ -38,11 +40,11 @@ export function ExperimentCollectionTable({
         : ["queued", "running", "cancelling"].includes(row.status),
     ),
   );
-  const columns = [
+  const columns = showRunEvidence ? [
     ...new Map(
       rows.flatMap((row) => row.graders).map((grader) => [graderColumnKey(grader), grader]),
     ).values(),
-  ];
+  ] : [];
   const open = (row: ExperimentCollectionRecord, detailTab = "tasks") => navigate(experimentRecordRoute(row, route, detailTab));
   function duplicate(row: EvaluationExperimentCollectionRecord) {
     setup.open(
@@ -56,12 +58,13 @@ export function ExperimentCollectionTable({
       null,
       { ...route, executionLocation: row.location },
     );
-    controls?.select({ id: "experiment", label: "Experiment", onSelect: () => {} });
+    controls?.select({ id: "experiment", label: "Benchmark", onSelect: () => {} });
   }
   return (
     <>
       {selected ? (
-        <div className="evaluation-selection-bar" role="region" aria-label="Selected Experiment">
+        <div className="evaluation-selection-bar" role="region"
+          aria-label={route.page === "experiments" ? "Selected Benchmark" : "Selected Experiment"}>
           <span>
             Selected <strong>{selected.name || selected.id}</strong>
           </span>
@@ -87,12 +90,12 @@ export function ExperimentCollectionTable({
       <div className="evaluation-table-scroll evaluation-table-frame">
         <table
           className="training-data-table evaluation-workspace-table evaluation-history-table"
-          style={{ minWidth: `${1608 + columns.length * 96}px` }}
+          style={{ minWidth: `${(showRunEvidence ? 1608 : 1480) + columns.length * 96}px` }}
         >
           <colgroup>
             <col className="evaluation-col-select" />
             <col className="evaluation-col-status" />
-            <col className="evaluation-col-cost" />
+            {showRunEvidence ? <col className="evaluation-col-cost" /> : null}
             <col className="evaluation-col-experiment" />
             <col className="evaluation-col-origin" />
             <col className="evaluation-col-profile" />
@@ -111,13 +114,13 @@ export function ExperimentCollectionTable({
           <thead>
             <tr>
               <th>
-                <span className="sr-only">Select Experiment</span>
+                <span className="sr-only">Select row</span>
               </th>
               <th>
                 <span className="sr-only">Status</span>
               </th>
-              <th className="evaluation-numeric">Cost / usage</th>
-              <th>Experiment</th>
+              {showRunEvidence ? <th className="evaluation-numeric">Cost / usage</th> : null}
+              <th>Name</th>
               <th>Type</th>
               <th>Profile</th>
               <th>Workflow</th>
@@ -167,7 +170,7 @@ export function ExperimentCollectionTable({
                   <td className="evaluation-centered">
                     <EvaluationStatus iconOnly status={row.status} />
                   </td>
-                  <td className="evaluation-numeric">
+                  {showRunEvidence ? <td className="evaluation-numeric">
                     {row.kind === "managed-modification" ? (
                       modificationSpendLabel(row.execution.plan.maximumSpendUsd)
                     ) : row.kind === "draft" || row.kind === "modification" ? (
@@ -179,7 +182,7 @@ export function ExperimentCollectionTable({
                     ) : (
                       <HostedExperimentCost api={row.api} run={row.raw.value} />
                     )}
-                  </td>
+                  </td> : null}
                   <td>
                     <ExperimentIdentity id={row.id} title={row.name} onOpen={() => open(row)} />
                   </td>
@@ -283,7 +286,7 @@ export function ExperimentCollectionTable({
               );
             })}
             <EvaluationTableState
-              columns={14 + columns.length}
+              columns={(showRunEvidence ? 14 : 13) + columns.length}
               loading={loading}
               empty={!rows.length}
             >

@@ -1,10 +1,8 @@
 import { ErrorToast } from "../common/ErrorToast";
-import { ConnectedOverview } from "./workspace/ConnectedOverview";
-import { HostedTrainingRunRoute } from "./HostedTrainingRunRoute";
-import { InboxRoute } from "../human-review/InboxRoute";
+import { ModelProjectPageHeader } from "./ModelProjectPageHeader";
 import { HostedEvaluationWorkspace } from "./workspace/HostedEvaluationWorkspace";
 import { LabComparisonSeriesCreateDialog } from "./LabComparisonSeriesCreateDialog";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { LearnedPreferenceRewardBinding, TasksetDraft } from "@openpond/contracts";
 import { appendTaskIntake, taskIntakeSourceFiles } from "openpond-sdk/taskset-drafts";
 import { learningRef, type TaskBatch } from "openpond-sdk/learning";
@@ -13,36 +11,30 @@ import { apiFetch } from "../../api/api-client";
 import { parseModelNativeRunPage } from "openpond-sdk/model-projects";
 import { useCreateImproveRuns } from "../../hooks/useCreateImproveRuns";
 import { useErrorToast } from "../../app/AppToastContext";
+import { hostedModelScope } from "../../lib/hosted-model-scope";
 import { buildHostedTrainingModelChatHandoff, buildTrainingModelChatHandoff } from "../../lib/training-model-chat-handoff";
-import { HostedTrainingPolicyRoute } from "./HostedTrainingPolicyRoute";
 import { AppDialog } from "../dialogs/AppDialog";
 import { DropdownSelect } from "../DropdownSelect";
 import { DatasetSourcePickerDialog, type DatasetCreateSource } from "../datasets/DatasetSourcePickerDialog";
 import { HuggingFaceDatasetImportDialog } from "../datasets/HuggingFaceDatasetImportDialog";
-import { TasksetDraftEditor } from "../datasets/TasksetDraftEditor";
 import { TaskIntakeForm } from "./learning/TaskIntakeForm";
-import { LabDatasetsPage, type TasksetDetailTab } from "./LabDatasetsPage";
+import type { TasksetDetailTab } from "./LabDatasetsPage";
 import { LabTasksPage } from "./LabTasksPage";
-import { LabEvaluationsPage, type EvaluationDetailTab } from "./LabEvaluationsPage";
-import { LabHumanReviewsPage } from "./LabHumanReviewsPage";
+import type { EvaluationDetailTab } from "./LabEvaluationsPage";
 import { LabScoringPage } from "./LabScoringPage";
 import type { LabScorerCreateInput } from "./LabScorerCreateDialog";
 import { LabModelCreateDialog, type LabModelCreateInput } from "./LabModelCreateDialog";
 import { ModelStarterCatalog } from "./ModelStarterCatalog";
 import { LabModelsPage } from "./LabModelsPage";
 import { useHostedModelRefresh } from "./use-hosted-model-refresh";
-import { LabModelComparisonsPage } from "./LabModelComparisonsPage";
 import { LabServingPage } from "./LabServingPage";
-import { LabsView, type LabPrimaryTab } from "./LabsView";
-import { ModelRunEditorPage } from "./ModelRunEditorPage";
-import { ModelsResourceDetail } from "./ModelsResourceDetail";
+import { LabsView } from "./LabsView";
+import { WorkspaceInventoryRoute } from "./WorkspaceInventoryRoute";
 import { ModelsAggregatePage } from "./ModelsAggregatePage";
 import { ModelTrainingWorkspace } from "./ModelTrainingWorkspace";
-import { isNativeTrainingResource } from "./models-route";
+import { isEvaluationInventoryPage, isNativeTrainingResource } from "./models-route";
 import { LearningRewardsPage } from "./learning/LearningRewardsPage";
 import { LearningCombinedRewardsPage } from "./learning/LearningCombinedRewardsPage";
-import { LearningTaskFormatsPage } from "./learning/LearningTaskFormatsPage";
-import { LearningReviewPage } from "./learning/LearningReviewPage";
 import { LearningBatchesPage } from "./learning/LearningBatchesPage";
 import { useLearningClient } from "./learning/useLearningResources";
 import { modelResourceOwner, modelScopedResources } from "./models-resource-scope";
@@ -55,14 +47,58 @@ import type { LabsRouteProps } from "./labs-route-types";
 import type { ModelStarterPreview } from "../../hooks/useTraining";
 export type { LabsRouteProps } from "./labs-route-types";
 
+// The collection route should not wait for the Inbox, training runs or editors to load.
+const ConnectedOverview = lazy(() =>
+  import("./workspace/ConnectedOverview").then((module) => ({ default: module.ConnectedOverview }))
+);
+const HostedTrainingRunRoute = lazy(() =>
+  import("./HostedTrainingRunRoute").then((module) => ({ default: module.HostedTrainingRunRoute }))
+);
+const InboxRoute = lazy(() =>
+  import("../human-review/InboxRoute").then((module) => ({ default: module.InboxRoute }))
+);
+const HostedTrainingPolicyRoute = lazy(() =>
+  import("./HostedTrainingPolicyRoute").then((module) => ({ default: module.HostedTrainingPolicyRoute }))
+);
+const TasksetDraftEditor = lazy(() =>
+  import("../datasets/TasksetDraftEditor").then((module) => ({ default: module.TasksetDraftEditor }))
+);
+const LabDatasetsPage = lazy(() =>
+  import("./LabDatasetsPage").then((module) => ({ default: module.LabDatasetsPage }))
+);
+const LabEvaluationsPage = lazy(() =>
+  import("./LabEvaluationsPage").then((module) => ({ default: module.LabEvaluationsPage }))
+);
+const LabHumanReviewsPage = lazy(() =>
+  import("./LabHumanReviewsPage").then((module) => ({ default: module.LabHumanReviewsPage }))
+);
+const LabModelComparisonsPage = lazy(() =>
+  import("./LabModelComparisonsPage").then((module) => ({ default: module.LabModelComparisonsPage }))
+);
+const LearningTaskFormatsPage = lazy(() =>
+  import("./learning/LearningTaskFormatsPage").then((module) => ({ default: module.LearningTaskFormatsPage }))
+);
+const LearningReviewPage = lazy(() =>
+  import("./learning/LearningReviewPage").then((module) => ({ default: module.LearningReviewPage }))
+);
+
+const ModelRunEditorPage = lazy(() =>
+  import("./ModelRunEditorPage").then((module) => ({ default: module.ModelRunEditorPage }))
+);
+const ModelsResourceDetail = lazy(() =>
+  import("./ModelsResourceDetail").then((module) => ({ default: module.ModelsResourceDetail }))
+);
+
 export function LabsRoute(props: LabsRouteProps) {
   const { profileView, training } = props;
   const [comparisonCreateOpen, setComparisonCreateOpen] = useState(false);
   const profile = profileView.payload?.profile ?? null;
   const profileId = profile?.activeProfile ?? "default";
-  const learningClient = useLearningClient(profileView.connection, profileId);
-  const createImprove = useCreateImproveRuns({ connection: profileView.connection, profileId });
   const route = useModelsRoute();
+  const usesWorkspaceInventory = isEvaluationInventoryPage(route);
+  const modelConnection = usesWorkspaceInventory ? null : profileView.connection;
+  const learningClient = useLearningClient(modelConnection, profileId);
+  const createImprove = useCreateImproveRuns({ connection: modelConnection, profileId });
   const state = training.training.payload;
   const [modelCreateOpen, setModelCreateOpen] = useState(false);
   const [editingModelId, setEditingModelId] = useState<string | null>(null);
@@ -82,7 +118,7 @@ export function LabsRoute(props: LabsRouteProps) {
   const [startingRun, setStartingRun] = useState(false);
   const [runSetupError, setRunSetupError] = useState<unknown>(null);
   useErrorToast(runSetupError);
-  const workspaceKey = JSON.stringify([profileView.connection?.serverUrl ?? null, profileId, training.settingsPreferences.defaultTeamId ?? null, props.account?.apiBaseUrl ?? null, props.account?.activeProfile?.handle ?? null]);
+  const workspaceKey = JSON.stringify([profileView.connection?.serverUrl ?? null, profileId, training.workspaceTeamId ?? null, props.account?.apiBaseUrl ?? null, props.account?.activeProfile?.handle ?? null]);
   const launchScope = JSON.stringify([workspaceKey, route ? modelsPath(route) : null, Boolean(runTarget), runTarget ? selectedRunTarget : null]);
   const liveLaunchScope = useRef(launchScope);
   liveLaunchScope.current = launchScope;
@@ -92,36 +128,40 @@ export function LabsRoute(props: LabsRouteProps) {
   }, [launchScope]);
   // Packaged Desktop chooses a new local API port at launch. Catalog authority
   // is the hosted account/workspace, so its persisted key must survive that port.
-  const starterCacheScope = props.account?.state === "signed_in" ? JSON.stringify([props.account.apiBaseUrl, props.account.activeProfile?.handle ?? null, profileId, training.settingsPreferences.defaultTeamId ?? null]) : null;
+  const starterCacheScope = props.account?.state === "signed_in" ? JSON.stringify([props.account.apiBaseUrl, props.account.activeProfile?.handle ?? null, profileId, training.workspaceTeamId ?? null]) : null;
   const hostedResourceKey = JSON.stringify([workspaceKey, route?.area, route?.page, route?.resourceId]);
   const [hostedResourceTitle, setHostedResourceTitle] = useState<{ key: string; name: string | null } | null>(null);
   const reportHostedResourceName = useCallback((name: string | null) => setHostedResourceTitle(current => current?.key === hostedResourceKey && current.name === name ? current : { key: hostedResourceKey, name }), [hostedResourceKey]);
   const priorWorkspace = useRef(workspaceKey);
   const workspaceEstablished = useRef(false);
-  const workspaceReady = Boolean(profileView.connection && profileView.payload && state);
+  const workspaceReady = Boolean(profileView.connection && profileView.payload && (state || usesWorkspaceInventory));
   const workspaceChanged = workspaceEstablished.current && priorWorkspace.current !== workspaceKey;
   useErrorToast(createImprove.error);
   useErrorToast(training.training.error);
   const workproducts = useMemo(() => labWorkproductProjection({ profile, training: state, runs: createImprove.runs }), [profile, state, createImprove.runs]);
   const models = useMemo(() => {
-    const team = training.settingsPreferences.defaultTeamId?.trim() ?? null;
-    const ids = new Set((state?.modelProjects ?? []).filter((project) => project.profileId === profileId && (project.hosted === null || project.hosted.teamId === team && project.hosted.apiOrigin === props.account?.apiBaseUrl)).map((project) => project.id));
+    const workspace = hostedModelScope(props.account, training.workspaceTeamId);
+    const ids = new Set((state?.modelProjects ?? []).filter((project) => project.profileId === profileId &&
+      (project.hosted === null || (workspace && project.hosted.teamId === workspace.teamId && project.hosted.apiOrigin === workspace.apiOrigin))).map(project => project.id));
     return workproducts.filter((item) => item.kind === "model" && ids.has(item.id));
-  }, [state, profileId, training.settingsPreferences.defaultTeamId, props.account?.apiBaseUrl, workproducts]);
+  }, [state, profileId, training.workspaceTeamId, props.account, workproducts]);
   const selected = models.find((model) => model.id === route?.modelId) ?? null;
   const refreshModel = route?.resourceId
     ? models.find(model => model.id === modelResourceOwner(route, state)) ?? null
     : selected;
   const hostedRefreshError = useHostedModelRefresh(state?.modelProjects.find(model => model.id === refreshModel?.id) ?? null,
-    training.settingsPreferences.defaultTeamId ?? null, props.account?.apiBaseUrl ?? null, training.training);
+    training.workspaceTeamId ?? null, props.account?.apiBaseUrl ?? null, training.training);
   const modelRunSyncKey = useMemo(() => trainingModelRunSyncKey(state), [state]);
   const agentRunSyncKey = useMemo(() => computeProfileAgentRunSyncKey(createImprove.runs), [createImprove.runs]);
+  const agentRunSync = useRef({ workspaceKey, agentRunSyncKey });
   useEffect(() => {
-    if (!profileView.connection) return;
+    const previous = agentRunSync.current;
+    agentRunSync.current = { workspaceKey, agentRunSyncKey };
+    if (!modelConnection || previous.workspaceKey !== workspaceKey || previous.agentRunSyncKey === agentRunSyncKey) return;
     let active = true;
-    void api.bootstrap(profileView.connection).then((payload) => { if (active) profileView.onPayload(payload); }).catch((error: unknown) => { if (active) profileView.onError(error instanceof Error ? error.message : String(error)); });
+    void api.bootstrap(modelConnection).then((payload) => { if (active) profileView.onPayload(payload); }).catch((error: unknown) => { if (active) profileView.onError(error instanceof Error ? error.message : String(error)); });
     return () => { active = false; };
-  }, [profileView.connection, profileView.onPayload, profileView.onError, agentRunSyncKey]);
+  }, [modelConnection, profileView.onPayload, profileView.onError, agentRunSyncKey, workspaceKey]);
   useEffect(() => { if (modelRunSyncKey) void createImprove.refresh(); }, [modelRunSyncKey, createImprove.refresh]);
   useEffect(() => {
     if (!workspaceReady) return;
@@ -135,7 +175,6 @@ export function LabsRoute(props: LabsRouteProps) {
     intakeDraft.current = null;
     intakeBusy.current = false;
     setRunTarget(null);
-    void navigateModelsRoute(modelsLocation(), "replace");
   }, [workspaceChanged, workspaceKey, workspaceReady]);
   useEffect(() => {
     props.onSkillSelectionChange(null);
@@ -241,28 +280,54 @@ export function LabsRoute(props: LabsRouteProps) {
   const scopedState = useMemo(() => modelScopedResources(state, route?.modelId ?? null), [state, route?.modelId]);
   const unavailable = (message: string, back = () => open(modelsLocation(route?.page ?? "models"))) => <div className="labs-table-empty" role="status"><p>{message}</p><button className="training-button secondary" type="button" onClick={back}>Return to {route ? MODELS_PAGE_LABELS[route.page] : "Models"}</button></div>;
   let page: ReactNode;
-  if (workspaceChanged) page = <p role="status">Loading workspace…</p>;
+  // These collections use the active workspace account directly. Training state belongs to the Models console.
+  if (workspaceChanged && !usesWorkspaceInventory) page = <p role="status">Loading workspace…</p>;
   else if (route && ["runs", "versions"].includes(route.page) && route.resourceId && (!props.account || !profileView.payload || (!route.resourceId.startsWith("hosted-run:") && training.training.loading))) page = <p role="status">Loading training run…</p>;
   else if (!route) page = unavailable("This Models location is unavailable.");
   else if (route.page === "home") {
-    const teamId = training.settingsPreferences.defaultTeamId, actorId = props.account?.profile?.id;
+    const teamId = training.workspaceTeamId, actorId = props.account?.profile?.id;
     page = profileView.connection && teamId && actorId && props.account?.apiBaseUrl ? <ConnectedOverview key={workspaceKey} connection={profileView.connection} teamId={teamId} actorId={actorId} accountKey={workspaceKey} apiOrigin={props.account.apiBaseUrl} profileId={profileId} projectId={route.projectId ?? null}
-      training={training.training} onNavigate={open} onCreateModel={() => { setStarterPreview(null); setEditingModelId(null); setModelCreateOpen(true); }} onCreateDataset={() => setImportSource("source")} /> : unavailable("Sign in and select a workspace to view Overview.");
+      training={training.training} onNavigate={open} /> : (
+      <main className="evaluation-workspace connected-overview">
+        <div className="connected-overview-content">
+          <ModelProjectPageHeader title="Overview" description="Create drafts and work with resources on this device." />
+          <div className="model-build-actions">
+            <button type="button" className="training-button secondary" onClick={() => open(modelsLocation("models"))}>Models</button>
+            <button type="button" className="training-button secondary" onClick={() => open(modelsLocation("tasksets"))}>Local datasets</button>
+          </div>
+        </div>
+      </main>
+    );
   }
-  else if (route.page === "inbox") page = <InboxRoute connection={profileView.connection} teamId={training.settingsPreferences.defaultTeamId ?? null} actorId={props.account?.profile?.id ?? null} route={route} onNavigate={open} onSidebarControl={props.onEvaluationSidebarControl} />;
-  else if (["datasets", "graders", "experiments"].includes(route.page)) page = <HostedEvaluationWorkspace key={workspaceKey} connection={profileView.connection} teamId={training.settingsPreferences.defaultTeamId ?? null} actorId={props.account?.profile?.id ?? null} accountKey={`${props.account?.apiBaseUrl ?? ""}:${props.account?.activeProfile?.handle ?? ""}`} route={route} onNavigate={open} onResourceName={reportHostedResourceName} onSidebarControl={props.onEvaluationSidebarControl} onLocalDatasets={() => open(modelsLocation("tasksets"))} onOpenWork={props.onOpenRunConversation} />;
-  else if (route.page === "runs" && isNativeTrainingResource(route.resourceId)) page = <HostedEvaluationWorkspace key={`${workspaceKey}:${route.modelId}`} connection={profileView.connection} teamId={training.settingsPreferences.defaultTeamId ?? null} actorId={props.account?.profile?.id ?? null} accountKey={`${props.account?.apiBaseUrl ?? ""}:${props.account?.activeProfile?.handle ?? ""}`}
+  else if (route.page === "inbox") page = <InboxRoute connection={profileView.connection} teamId={training.workspaceTeamId ?? null} actorId={props.account?.profile?.id ?? null} route={route} onNavigate={open} onSidebarControl={props.onEvaluationSidebarControl} />;
+  else if (["datasets", "graders", "experiments"].includes(route.page)) {
+    page = <WorkspaceInventoryRoute
+      account={props.account}
+      resourceSessions={props.resourceSessions}
+      onOpenResourceChat={props.onOpenResourceChat}
+      onOpenRunConversation={props.onOpenRunConversation}
+      onEvaluationSidebarControl={props.onEvaluationSidebarControl}
+      profileView={profileView}
+      workspaceId={training.workspaceTeamId ?? null}
+      workspaceKey={workspaceKey}
+      route={route}
+      navigate={open}
+      onResourceName={reportHostedResourceName}
+    />;
+  }
+  else if (route.page === "runs" && isNativeTrainingResource(route.resourceId)) page = <HostedEvaluationWorkspace key={`${workspaceKey}:${route.modelId}`} connection={profileView.connection} teamId={training.workspaceTeamId ?? null} actorId={props.account?.profile?.id ?? null} accountKey={`${props.account?.apiBaseUrl ?? ""}:${props.account?.activeProfile?.handle ?? ""}`}
+    apiBaseUrl={props.account?.apiBaseUrl}
     modelProjectId={state?.modelProjects.find(model => model.id === route.modelId)?.hosted?.projectId ?? null}
     route={{ ...route, page: "experiments", modelId: null, area: "console" }}
     onNavigate={next => open(next.page === "experiments" && (!next.resourceId || isNativeTrainingResource(next.resourceId)) ? { ...next, page: "runs", modelId: route.modelId, executionLocation: undefined } : next)}
     onResourceName={reportHostedResourceName} onSidebarControl={props.onEvaluationSidebarControl} onLocalDatasets={() => open(modelsLocation("tasksets"))} onOpenWork={props.onOpenRunConversation} />;
   else if (route.page === "runs" && route.resourceId?.startsWith("hosted-policy:")) {
-    const teamId=training.settingsPreferences.defaultTeamId,actorId=props.account?.profile?.id;
+    const teamId=training.workspaceTeamId,actorId=props.account?.profile?.id;
     page=profileView.connection&&teamId&&actorId?<HostedTrainingPolicyRoute key={`${workspaceKey}:${route.resourceId}`} connection={profileView.connection} teamId={teamId} actorId={actorId} projectId={route.projectId??null} policyId={route.resourceId.slice(14)}
       onOpenJob={id=>open(modelsLocation("runs",null,{resourceId:`hosted-run:${id}`,projectId:route.projectId}))} onOpenExperiment={id=>open(modelsLocation("experiments",null,{resourceId:id,projectId:route.projectId}))}/>:unavailable("Sign in and select a workspace to open this policy.");
   }
   else if (route.page === "runs" && route.resourceId?.startsWith("hosted-run:")) {
-    const teamId = training.settingsPreferences.defaultTeamId, actorId=props.account?.profile?.id;
+    const teamId = training.workspaceTeamId, actorId=props.account?.profile?.id;
     page = profileView.connection && teamId && actorId ? <HostedTrainingRunRoute key={`${workspaceKey}:${route.resourceId}`} connection={profileView.connection} teamId={teamId} actorId={actorId} projectId={route.projectId??null} jobId={route.resourceId.slice(11)} accountKey={workspaceKey} loadModel={async id => (await training.training.actions.pullHostedModelProject(id))?.project.id ?? null} diagnostics={route.detailTab==="diagnostics"} onDiagnostics={value=>open({...route,detailTab:value?"diagnostics":"details"})} onOpenExperiment={id => open(modelsLocation("experiments",null,{resourceId:id,projectId:route.projectId}))} /> : unavailable("Sign in and select a workspace to open this training run.");
   }
   else if (route.modelId && !state) page = <p role="status">Loading model…</p>;
@@ -311,7 +376,7 @@ export function LabsRoute(props: LabsRouteProps) {
       />}
     </>;
   } else if (route.page === "serving") {
-    page = <LabServingPage connection={profileView.connection} teamId={training.settingsPreferences.defaultTeamId ?? null} actorId={props.account?.profile?.id ?? null} accountKey={workspaceKey} training={training.training} modelProjectId={route.modelId} />;
+    page = <LabServingPage connection={profileView.connection} teamId={training.workspaceTeamId ?? null} actorId={props.account?.profile?.id ?? null} accountKey={workspaceKey} training={training.training} modelProjectId={route.modelId} />;
   } else if (route.page === "runs" && route.collection === "series") {
     page = <>
       <LabModelComparisonsPage connection={profileView.connection} state={scopedState} training={training.training} selectedSeriesId={route.resourceId} selectedEntryId={route.detailTab}
@@ -323,9 +388,11 @@ export function LabsRoute(props: LabsRouteProps) {
     </>;
   } else if (route.page === "models" && !route.modelId) {
     page = <LabModelsPage activeProfileId={profileId} hostedScope={props.account?.state === "signed_in" ? `${props.account.apiBaseUrl}:${props.account.activeProfile?.handle}:${workspaceKey}` : null} hostedApiOrigin={props.account?.apiBaseUrl ?? null} items={models} loading={training.training.loading && !models.length} runs={createImprove.runs} state={state} training={training.training}
-      onCompare={() => open(modelsLocation("runs", null, { collection: "series" }))} onPulled={(_id, name, runCount) => toast(`${name} pulled with ${runCount} runs.`, "success")}
-      onOpened={(id) => open(modelsLocation("runs", id, { area: "console" }))}
-      onSelect={(key) => { const model = models.find((model) => model.key === key); if (model) open(modelsLocation("runs", model.id, { area: "console" })); }} onUseModel={useModel} onConfigure={(id) => { setStarterPreview(null); setEditingModelId(id); setModelCreateOpen(true); }}
+      connection={profileView.connection} actorId={props.account?.profile?.id ?? null}
+      onCompare={() => open(modelsLocation("runs", null, { collection: "series" }))} onPulled={name => toast(`${name} pulled.`, "success")}
+      onOpened={(id) => open(modelsLocation("models", id))}
+      onOpenRun={(id, runKey) => open(modelsLocation("runs", id, { area: "console", resourceId: runKey }))}
+      onSelect={(key) => { const model = models.find((model) => model.key === key); if (model) open(modelsLocation("models", model.id)); }} onUseModel={useModel} onConfigure={(id) => { setStarterPreview(null); setEditingModelId(id); setModelCreateOpen(true); }}
     />;
   } else if ((route.page === "runs" || (route.page === "versions" && !route.modelId)) && !route.resourceId) {
     const runs = <>
@@ -346,8 +413,7 @@ export function LabsRoute(props: LabsRouteProps) {
       <ModelsResourceDetail key={`${workspaceKey}:${owner.id}:${route.page}`} accountKey={workspaceKey} props={props} model={owner} profile={profile} runs={createImprove.runs} route={route} />
     </> : unavailable("This resource is unavailable in the active workspace.", () => open(modelsLocation(route.page, route.modelId)));
   }
-  const tab: LabPrimaryTab = (route?.page === "home" || route?.page === "models" || route?.page === "get-started") ? "overview" : route?.page === "runs" ? "training" : route?.page === "evaluations" || route?.page === "labeling" ? "evals" : route?.page === "tasks" ? "tasksets" : route?.page === "datasets" ? "tasksets" : route?.page === "graders" ? "rewards" : route?.page === "experiments" || route?.page === "inbox" ? "evals" : route?.page ?? "overview";
-  return <LabsView activeTab={tab} showHeader={route?.page === "models" && !route.modelId} onCreateDataset={() => setImportSource("source")} onCreateModel={() => { setStarterPreview(null); setEditingModelId(null); setModelCreateOpen(true); }}>
+  return <LabsView>
     {hostedRefreshError ? <ErrorToast error={hostedRefreshError} /> : null}
     {route && !route.modelId && (route.page === "runs" || route.page === "evaluations") ? <ModelsRunViews route={route} /> : null}
     {page}

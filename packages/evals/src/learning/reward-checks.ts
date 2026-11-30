@@ -82,10 +82,7 @@ export function compileRetainedRewardCheck(draft: AuthoringDraftFor<"reward">, b
 }
 
 /** Fixture data is authored test data, never an owner-recorded production attempt. */
-export async function executeRewardFixture(input: {
-  reward: RewardRelease; fixture: RewardFixture; signal?: AbortSignal;
-  customVerifier?: CustomVerifierRunner; modelJudge?: ModelJudgeRunner;
-}): Promise<BoundRewardResult> {
+export function compileRewardFixture(input: { reward: RewardRelease; fixture: RewardFixture }) {
   const fixture = RewardFixtureSchema.parse(input.fixture);
   const task = TaskRecordSchema.parse({
     id: fixture.id, clusterKey: fixture.id, split: "validation", input: fixture.input,
@@ -96,10 +93,19 @@ export async function executeRewardFixture(input: {
     sources: [{ graderId: input.reward.id, reward: learningRef(input.reward), role: "evaluation", normalization: input.reward.rawScore.minimum === 0 && input.reward.rawScore.maximum === 1 ? { kind: "identity" } : { kind: "linear", minimum: input.reward.rawScore.minimum, maximum: input.reward.rawScore.maximum, direction: "higher" }, weight: 1, required: true, hardGate: false, privileged: true, fixtureRefs: [] }],
     aggregation: "weighted_mean", unscorable: "exclude_optional_require_all_required",
   }, [input.reward]);
-  const composition = await executeRewardBinding({ binding, rewards: [input.reward], task,
+  return { binding, rewards: [input.reward], task,
     evaluatorContext: fixture.evaluatorContext,
     evidence: { output: fixture.output, artifactRefs: fixture.artifactRefs, runtimeEventRefs: fixture.runtimeEventRefs, infrastructureError: fixture.infrastructureError },
-    signal: input.signal, customVerifier: input.customVerifier, modelJudge: input.modelJudge, purpose: "fixture_calibration",
+    purpose: "fixture_calibration" as const,
+  };
+}
+
+export async function executeRewardFixture(input: {
+  reward: RewardRelease; fixture: RewardFixture; signal?: AbortSignal;
+  customVerifier?: CustomVerifierRunner; modelJudge?: ModelJudgeRunner;
+}): Promise<BoundRewardResult> {
+  const composition = await executeRewardBinding({ ...compileRewardFixture(input),
+    signal: input.signal, customVerifier: input.customVerifier, modelJudge: input.modelJudge,
   });
   return composition.results[0]!;
 }

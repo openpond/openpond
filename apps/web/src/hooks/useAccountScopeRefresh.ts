@@ -3,9 +3,10 @@ import type { BootstrapPayload, RuntimeEvent } from "@openpond/contracts";
 import { api, type ClientConnection } from "../api";
 import { createAccountScopeRefresh, type AccountScopeRefresh } from "../lib/account-scope-refresh";
 
-export function useAccountScopeRefresh({ connection, events, refreshRef, setBootstrap, setError }: {
+export function useAccountScopeRefresh({ connection, events, afterSequence, refreshRef, setBootstrap, setError }: {
   connection: ClientConnection | null;
   events: readonly RuntimeEvent[];
+  afterSequence: number | null;
   refreshRef: MutableRefObject<AccountScopeRefresh | null>;
   setBootstrap: Dispatch<SetStateAction<BootstrapPayload | null>>;
   setError: Dispatch<SetStateAction<string | null>>;
@@ -41,13 +42,16 @@ export function useAccountScopeRefresh({ connection, events, refreshRef, setBoot
   }, [connection, refreshRef, setBootstrap, setError]);
 
   let scopeChangeId: string | undefined;
-  for (let index = events.length - 1; index >= 0; index -= 1) {
-    const event = events[index]!;
-    if (event.name === "diagnostic" && event.status === "completed" && (
-      event.action?.startsWith("openpond.account.") || event.action === "openpond.preferences.update"
-    )) {
-      scopeChangeId = event.id;
-      break;
+  if (afterSequence !== null) {
+    for (let index = events.length - 1; index >= 0; index -= 1) {
+      const event = events[index]!;
+      if (event.sequence !== undefined && event.sequence <= afterSequence) continue;
+      if (event.name === "diagnostic" && event.status === "completed" && (
+        event.action?.startsWith("openpond.account.") || event.action === "openpond.preferences.update"
+      )) {
+        scopeChangeId = event.id;
+        break;
+      }
     }
   }
   useEffect(() => {

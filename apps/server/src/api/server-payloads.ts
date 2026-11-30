@@ -302,14 +302,19 @@ export function createServerPayloads(deps: {
       account?: AccountState | null;
       codex?: CodexStatus | null;
       refreshCatalog?: boolean;
+      discover?: boolean;
+      workspaceTeamId?: string | null;
     } = {}
   ): Promise<ProviderSettings> {
     const [providerState, secrets, managedAdapterModels] = await Promise.all([
       loadProvidersFileWithCatalog({ refresh: input.refreshCatalog ?? true }),
       readProviderSecrets(providerSecretPaths),
-      loadAppPreferences().then((preferences) => listManagedAdapterProviderModels(store, preferences.defaultTeamId)),
+      (input.workspaceTeamId === undefined
+        ? loadAppPreferences().then(preferences => preferences.defaultTeamId)
+        : Promise.resolve(input.workspaceTeamId))
+        .then(teamId => listManagedAdapterProviderModels(store, teamId, { includeHosted: input.discover !== false })),
     ]);
-    return withUrlModels(store.home, await providerModelCatalogs(await applyNativeAgentStatus(withManagedAdapterProviderModels(
+    const settings = withManagedAdapterProviderModels(
       buildProviderSettings({
         file: providerState.file,
         secrets,
@@ -318,7 +323,11 @@ export function createServerPayloads(deps: {
         catalog: providerState.catalog,
       }),
       managedAdapterModels
-    )), secrets, input.codex ?? getCodexStatus()));
+    );
+    if (input.discover === false) return withUrlModels(store.home, settings);
+    return withUrlModels(store.home, await providerModelCatalogs(
+      await applyNativeAgentStatus(settings), secrets, input.codex ?? getCodexStatus()
+    ));
   }
 
   async function providerModelCatalogs(settings: ProviderSettings, secrets: Awaited<ReturnType<typeof readProviderSecrets>>, codex: CodexStatus, force = false) {
@@ -743,6 +752,22 @@ export function createServerPayloads(deps: {
     };
   }
 
+  async function desktopProviderSnapshotPayload() {
+    const [openPond, preferences, codex] = await Promise.all([
+      loadOpenPondData(),
+      loadAppPreferences(),
+      refreshCodexStatus?.(true) ?? getCodexStatus(),
+    ]);
+    const workspaceTeamId = preferences.defaultTeamId;
+    const settings = await loadProviderSettings({ account: openPond.account, codex, workspaceTeamId });
+    return {
+      account: accountStateForClient(openPond.account),
+      workspaceTeamId,
+      codex,
+      providers: providerSettingsBootstrapSummary(settings),
+    };
+  }
+
   async function providerDiagnosticsPayload(): Promise<unknown> {
     const state = await localProviderRuntimeState();
     return providerDiagnostics.snapshot(state.settings);
@@ -892,6 +917,7 @@ export function createServerPayloads(deps: {
       forceOpenPond?: boolean;
       refreshCloudProjects?: boolean;
       ensureProfile?: boolean;
+      deferProviderDiscovery?: boolean;
     } = {}
   ): Promise<BootstrapPayload> {
     const [
@@ -942,7 +968,13 @@ export function createServerPayloads(deps: {
       sidebarAppPreferences,
       sidebarFileBookmarks,
     ] = await Promise.all([
-      loadProviderSettings({ account: openPond.account, codex, refreshCatalog: true })
+      loadProviderSettings({
+        account: openPond.account,
+        codex,
+        refreshCatalog: !bootstrapOptions.deferProviderDiscovery,
+        discover: !bootstrapOptions.deferProviderDiscovery,
+        workspaceTeamId: preferences.defaultTeamId,
+      })
         .then(providerSettingsBootstrapSummary),
       loadCloudProjectsForBootstrap(openPond.account, {
         force: bootstrapOptions.refreshCloudProjects === true,
@@ -1560,9 +1592,9 @@ export function createServerPayloads(deps: {
       `Uploaded ${input.fileCount} file${
         input.fileCount === 1 ? "" : "s"
       } to OpenPond Git.`,
-      `${formatByteCount(input.byteCount)} · ${
+      `${formatByteCount(input.byteCount)}, ${
         input.skippedCount
-      } skipped · ${commit} · ${input.branch}`,
+      } skipped, ${commit}, ${input.branch}`,
       `Cloud project ${input.cloudProjectId} is ready for Hybrid or Cloud workspace use.`,
     ].join("\n");
   }
@@ -1859,6 +1891,7 @@ export function createServerPayloads(deps: {
     loadProviderSettings,
     updateAppPreferencesPayload,
     providerSettingsPayload,
+    desktopProviderSnapshotPayload,
     nativeHistoryPayload,
     providerPlanUsagePayload,
     acpRegistryPayload: createAcpRegistrationService(providersFilePath, providerSettingsPayload),

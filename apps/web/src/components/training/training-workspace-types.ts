@@ -18,7 +18,6 @@ export type TrainingController = ReturnType<typeof useTraining>;
 export type TrainingLaunchRequest = {
   id: number;
   objective: string | null;
-  initialSessionIds?: string[];
   initialTasksetId?: string;
   initialModelId?: string;
   learnedPreferenceReward?: LearnedPreferenceRewardBinding | null;
@@ -47,7 +46,7 @@ export type TrainingWorkspaceProps = {
   launchRequest: TrainingLaunchRequest | null;
   onLaunchHandled: (id: number) => void;
   preferences: AppPreferences["training"];
-  settingsPreferences: AppPreferences;
+  workspaceTeamId: string | null;
   providerSettings: ProviderSettings | null;
   reasoningEffort: CodexReasoningEffort;
 };

@@ -82,6 +82,15 @@ export type { ExperimentOperationType } from "openpond-sdk/training";
 type ExperimentOperationType = ExperimentDraft["operationType"];
 type SetupTransitionGuard = (action: () => void) => Promise<void>;
 type TrainingParent = NonNullable<TrainingExperimentSetupRequest["parent"]>;
+function definedEvaluationForm(draft: ExperimentSetupDraft): ExperimentSetupDraft {
+  const { localRuntime, temperature, topP, ...required } = draft;
+  return {
+    ...required,
+    ...(localRuntime !== undefined ? { localRuntime } : {}),
+    ...(temperature !== undefined ? { temperature } : {}),
+    ...(topP !== undefined ? { topP } : {}),
+  };
+}
 type SetupState = {
   startingModel: ExperimentStartingModel | null;
   chooseInferenceModel: (
@@ -109,7 +118,7 @@ type SetupState = {
   storedRecord: ExperimentDraftRecord | null;
   openDraft: (draft: ExperimentDraft, route: ModelsRoute) => Promise<void>;
   openStored: (record: ExperimentDraftRecord, route: ModelsRoute) => void;
-  acceptSaved: (record: ExperimentDraftRecord) => void;
+  acceptSaved: (saved: ExperimentDraftRecord | ExperimentDraft) => void;
   evaluationDirty: boolean;
   initialExperiment: ExperimentDraft | null;
   allowedOperationTypes: readonly ExperimentOperationType[];
@@ -138,6 +147,7 @@ type SetupState = {
   selected: (release: DatasetRelease, id: string) => boolean;
   toggle: (release: DatasetRelease, id: string, checked: boolean) => void;
   selectAll: (release: DatasetRelease, all: boolean) => void;
+  selectSubset: (release: DatasetRelease, ids: string[]) => void;
   openSelection: (release: DatasetRelease, route: ModelsRoute) => void;
   count: (release: DatasetRelease, total: number) => number;
   open: (
@@ -200,6 +210,7 @@ export function EvaluationSetupProvider({
   const startingModelRef = useRef(startingModel);
   startingModelRef.current = startingModel;
   function setOperationType(value: ExperimentOperationType) {
+    if (authoring?.benchmarkBaseline && value !== "evaluate") return;
     if (startingModelRef.current?.source === "alphaedit" && value !== "alphaedit") return;
     if (startingModelRef.current?.source === "neuron_training") return;
     if (startingModelRef.current?.source === "decision" && value !== "decision_model") return;
@@ -217,19 +228,27 @@ export function EvaluationSetupProvider({
     initialExperiment?.trainingForm?.parent ?? null,
   );
   const [advancedTarget, setAdvancedTarget] = useState<AdvancedExperimentTarget | null>(null);
-  const [draft, setDraft] = useState<ExperimentSetupDraft | null>(() => {
+  const [draft, setDraftState] = useState<ExperimentSetupDraft | null>(() => {
     const form =
       initialExperiment?.evaluationForm?.form ??
-      (initialExperiment ? initialDraft(null, null, "model") : null);
+      (initialExperiment ? { ...initialDraft(null, null, "model"),
+        ...(initialExperiment.startingModel?.source === "trained" ? { budget: null } : {}) } : null);
     const selected = initialExperimentStartingModel(initialExperiment);
-    return form && selected
+    if (!form) return null;
+    return definedEvaluationForm(selected
       ? {
           ...form,
           modelId: selected.source === "inference" ? selected.inferenceModelId! : "",
           localRuntime: selected.source !== "inference" ? undefined : form.localRuntime,
         }
-      : form;
+      : form);
   });
+  const setDraft = useCallback<SetupState["setDraft"]>((next) => {
+    setDraftState(previous => {
+      const form = typeof next === "function" ? next(previous) : next;
+      return !form || form === previous ? form : definedEvaluationForm(form);
+    });
+  }, []);
   function setTrainingBaseModel(
     value: TrainingExperimentSetupRequest["baseModel"] | null,
     label?: string,
@@ -326,7 +345,7 @@ export function EvaluationSetupProvider({
         );
       }
     },
-    [],
+    [setDraft],
   );
   const [existing, setExisting] = useState<ExperimentSetupDefinition | null>(
     initialExperiment?.evaluationForm?.source ?? null,
@@ -334,7 +353,7 @@ export function EvaluationSetupProvider({
   const [baseline, setBaseline] = useState(() =>
     initialExperiment
       ? canonicalJson({
-          draft: initialExperiment.evaluationForm?.form ?? initialDraft(null, null, "model"),
+          draft,
           selection: initialExperiment.evaluationForm?.selection ?? null,
         })
       : "",
@@ -393,7 +412,7 @@ export function EvaluationSetupProvider({
           }
         : null,
     );
-    setBaseline(canonicalJson({ draft: next, selection: nextSelection }));
+    setBaseline(canonicalJson({ draft: definedEvaluationForm(next), selection: nextSelection }));
     setReviewRoute(route);
   }
   function applyDraft(
@@ -422,7 +441,7 @@ export function EvaluationSetupProvider({
     setDraft(next);
     setExisting(evaluation?.source ?? null);
     setSelection(evaluation?.selection ?? null);
-    setBaseline(canonicalJson({ draft: next, selection: evaluation?.selection ?? null }));
+    setBaseline(canonicalJson({ draft: definedEvaluationForm(next), selection: evaluation?.selection ?? null }));
     setReviewRoute({ ...route, executionLocation: evaluation?.executionLocation ?? "hosted" });
   }
   function openStored(record: ExperimentDraftRecord, route: ModelsRoute) {
@@ -439,14 +458,15 @@ export function EvaluationSetupProvider({
     else apply();
     await opening;
   }
-  function acceptSaved(record: ExperimentDraftRecord) {
-    if (authoring?.id !== record.id) return;
-    setStoredRecord(record);
-    if (record.draft.evaluationForm)
+  function acceptSaved(result: ExperimentDraftRecord | ExperimentDraft) {
+    const saved = "draft" in result ? result.draft : result;
+    if (authoring?.id !== saved.id) return;
+    if ("draft" in result) setStoredRecord(result);
+    if (saved.evaluationForm)
       setBaseline(
         canonicalJson({
-          draft: record.draft.evaluationForm.form,
-          selection: record.draft.evaluationForm.selection,
+          draft: definedEvaluationForm(saved.evaluationForm.form),
+          selection: saved.evaluationForm.selection,
         }),
       );
   }
@@ -490,7 +510,7 @@ export function EvaluationSetupProvider({
     acceptSaved,
     evaluationDirty: canonicalJson({ draft, selection }) !== baseline,
     initialExperiment: authoring,
-    allowedOperationTypes,
+    allowedOperationTypes: authoring?.benchmarkBaseline ? ["evaluate"] : allowedOperationTypes,
     operationDraftDirty: Object.values(trainingDirty).some(Boolean),
     reportOperationDraftDirty,
     operationType,
@@ -551,6 +571,7 @@ export function EvaluationSetupProvider({
         };
       }),
     selectAll: (release, all) => setSelection({ release, mode: all ? "all" : "subset", ids: [] }),
+    selectSubset: (release, ids) => setSelection({ release, mode: "subset", ids }),
     count: (release, total) =>
       !matches(release)
         ? total

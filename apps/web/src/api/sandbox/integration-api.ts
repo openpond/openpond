@@ -20,12 +20,14 @@ export const sandboxIntegrationApi = {
       agentId?: string;
       status?: SandboxIntegrationConnectionStatusFilter;
     } = {},
+    signal?: AbortSignal,
   ) => {
     const query = sandboxScopeQuery(input);
     query.set("status", input.status ?? "all");
     return apiFetch<ConnectedAppStatusResponse>(
       connection,
       `/v1/connected-apps/status${query.size > 0 ? `?${query.toString()}` : ""}`,
+      { signal },
     );
   },
   integrationConnections: (

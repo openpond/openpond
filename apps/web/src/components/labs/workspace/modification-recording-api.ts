@@ -1,5 +1,5 @@
-import { canonicalJson, canonicalSha256, verifyModificationRecording, verifyModificationRecordingRead, verifyModificationRecordingRequest,
-  ModificationRecordingPageSchema, type ModificationRecordingRequest, type ModificationRecordingListQuery } from "openpond-sdk/training";
+import { verifyModificationRecording, verifyModificationRecordingRead,
+  ModificationRecordingPageSchema, type ModificationRecordingListQuery } from "openpond-sdk/training";
 import { apiFetch } from "../../../api/api-client";
 import type { WorkspaceApi } from "./workspace-api";
 
@@ -8,14 +8,6 @@ import type { WorkspaceApi } from "./workspace-api";
 export function modificationRecordingApi(api: WorkspaceApi, signal?: AbortSignal) {
   const endpoint = (path = "", params: Record<string, string> = {}) => `/v1/modification-recordings${path}?${new URLSearchParams({ teamId: api.teamId, ...params })}`;
   return {
-    async record(raw: ModificationRecordingRequest) {
-      const command = await verifyModificationRecordingRequest(raw);
-      if (command.teamId !== api.teamId) throw new Error("The observation belongs to another workspace.");
-      const value = await verifyModificationRecording(await apiFetch(api.connection, "/v1/modification-recordings", {
-        method: "POST", body: canonicalJson(command), signal }), api.teamId, api.actorId ?? undefined);
-      if (value.operationId !== command.operationId || value.commandHash !== await canonicalSha256(command)) throw new Error("The observation operation changed.");
-      return value;
-    },
     async read(id: string) {
       const value = await verifyModificationRecordingRead(await apiFetch(api.connection, endpoint(`/${encodeURIComponent(id)}`), { signal }), api.teamId, api.actorId ?? undefined);
       if (value.recording.id !== id || api.projectId && value.recording.projectId !== api.projectId) throw new Error("The service returned another observation or Project.");

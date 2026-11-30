@@ -20,7 +20,7 @@ export function ExperimentOverviewTable({
       <table className="training-data-table overview-experiments-table">
         <thead>
           <tr>
-            <th>Experiment</th>
+            <th>Name</th>
             <th>Status</th>
             <th>Created</th>
           </tr>
@@ -62,7 +62,7 @@ export function ExperimentOverviewTable({
             </tr>
           ))}
           <EvaluationTableState columns={3} loading={loading} empty={!rows.length}>
-            Your training and evaluation runs will appear here.
+            Your benchmark drafts and runs will appear here.
           </EvaluationTableState>
         </tbody>
       </table>

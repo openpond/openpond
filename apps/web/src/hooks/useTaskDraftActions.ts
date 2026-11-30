@@ -1,6 +1,7 @@
 import { useCallback, useEffect, type Dispatch, type SetStateAction } from "react";
 import {
   DEFAULT_OPENPOND_CHAT_MODEL,
+  type ChatContextTarget,
   type ChatProvider,
   type CloudProject,
   type CreateSessionRequest,
@@ -54,7 +55,7 @@ export function useTaskDraftActions(input: {
   ]);
 
   return useCallback(
-    async (prompt: string): Promise<boolean> => {
+    async (prompt: string, context?: ChatContextTarget): Promise<boolean> => {
       const value = prompt.trim();
       if (
         !input.connection ||
@@ -105,6 +106,7 @@ export function useTaskDraftActions(input: {
             : !currentSession && input.workspaceTarget === "local"
             ? { workspaceTarget: "local" }
             : {};
+          const contextMetadata = context ? { chatContextSelection: context } : {};
           let request: CreateSessionRequest;
 
           if (!currentSession && input.workspaceTarget === "hybrid") {
@@ -123,7 +125,7 @@ export function useTaskDraftActions(input: {
             request = {
               ...hybridRequest,
               experience: "work",
-              metadata: withTaskDraftMetadata(hybridRequest.metadata, value),
+              metadata: withTaskDraftMetadata({ ...hybridRequest.metadata, ...contextMetadata }, value),
             };
           } else {
             request = {
@@ -168,7 +170,7 @@ export function useTaskDraftActions(input: {
                 currentSession?.cwd ??
                 input.selectedProject?.workspacePath ??
                 null,
-              metadata: withTaskDraftMetadata(baseMetadata, value),
+              metadata: withTaskDraftMetadata({ ...baseMetadata, ...contextMetadata }, value),
               title,
             };
           }

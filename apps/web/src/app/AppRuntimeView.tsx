@@ -2,10 +2,16 @@ import { rememberChatSelection } from "../lib/chat-selection-preference";
 import { useToastPresentation } from "../hooks/useToastPresentation";
 import { useThreadNotifications } from "../hooks/useThreadNotifications";
 import { useThreadNotificationReveal } from "../hooks/useThreadNotificationReveal";
+import { useManagedStartingModels } from "../hooks/useManagedStartingModels";
 import { connectionQueryScope } from "../lib/query-scope";
+import { hostedModelScope } from "../lib/hosted-model-scope";
+import { sessionBenchmarkDraft } from "../lib/session-benchmark";
+import { mainPaneAccountScopeKey } from "../components/app-shell/main-pane-account-scope";
+import type { BenchmarkReviewRequest } from "../hooks/useTrainingSidebarContext";
 import { sidebarActivityTimes, sidebarEventsBySession } from "../lib/sidebar-inbox";
 import { usePonderActivity } from "../components/ponder/usePonderActivity";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   type CloudProject,
   type Experience,
@@ -17,6 +23,11 @@ import {
   TerminalScope,
 } from "@openpond/contracts";
 import { api } from "../api";
+import { ApiRequestError } from "../api/api-client";
+import { CreateSessionResourceDraftRequestSchema, SessionResourceDraftSchema, type CreateSessionResourceDraftRequest } from "@openpond/contracts/requests";
+import { DesktopNewContext, type DesktopNewKind } from "../components/chat/DesktopNewMenu";
+import { HostedModelServingStatusProvider } from "../components/labs/HostedModelServingStatus";
+import { newResourceSetup, selectModelSetupMethod, type ResourceSetupCandidate, type ResourceSetupMethod } from "../lib/resource-setup-prompt";
 import {
   AppSettingsController,
   AppShellController,
@@ -36,6 +47,7 @@ import type { AppSecondaryRuntime } from "./useAppSecondaryRuntime";
 import {
   DEFAULT_APP_PREFERENCES,
   defaultModelForProvider,
+  normalizeChatModel,
   projectSelectionKey,
   providerOptionsFromSettings,
 } from "../lib/app-models";
@@ -46,6 +58,7 @@ import {
 } from "../lib/sidebar-files";
 import type { SkillSourceDocument } from "../components/app-shell/skill-source-document";
 import type { SkillPackageSourceSelection } from "../components/app-shell/skill-package-source";
+import type { MainPaneProps } from "../components/app-shell/main-pane-types";
 import { extensionSourceSelection } from "../components/settings/extension-source-selection";
 import { AppToastProvider } from "./AppToastContext";
 import { composerSkillsForProfile } from "../lib/profile-selection";
@@ -55,6 +68,8 @@ import {
 } from "../lib/product-area";
 import { useTaskDraftActions } from "../hooks/useTaskDraftActions";
 import {
+  hasResourceSidebar,
+  isBenchmarkCollectionRoute,
   navigateDesktopRoute,
   settingsReturnRoute,
   navigateModelsRoute,
@@ -68,8 +83,10 @@ interface AppRuntimeViewProps {
 }
 
 const EMPTY_CLOUD_PROJECTS: CloudProject[] = [];
+const RESOURCE_DRAFT_PREVIEW_KEY = "openpond.resource-draft-preview.v1";
 
 export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
+  const queryClient = useQueryClient();
   const [ponderMode, setPonderMode] = useState<"clean" | "activity" | null>(null);
   const [ponderNavigationVersion, setPonderNavigationVersion] = useState(0);
   const ponderModeRestored = useRef(new Set<string>());
@@ -200,6 +217,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
     appDefaults,
     startMessage,
     organizations,
+    resourceWorkspaceId,
     teamChatOrganization,
     teamChatTeamId,
     teamChat,
@@ -326,8 +344,6 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
     openUrlInBrowserPanel,
     showBrowserPanel,
     showGoalSidebarTab,
-    rightChatTrainingLaunchRequest,
-    setRightChatTrainingLaunchRequest,
     closeRightChatPanel,
     openRightChatPanel,
     rightChatPanelViews,
@@ -406,6 +422,193 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
       beginNewThread,
     ],
   );
+  const [resourceDraftPreviewStatus, setResourceDraftPreviewStatus] = useState<"saving" | "failed" | null>(() => {
+    try { return window.localStorage.getItem(RESOURCE_DRAFT_PREVIEW_KEY) ? "failed" : null; }
+    catch { return null; }
+  });
+  const newResourceSequence = useRef(0);
+  const [modelContextRequest, setModelContextRequest] = useState<MainPaneProps["modelContextRequest"]>(null);
+  const newResourceRequests = useRef(new Map<string, CreateSessionResourceDraftRequest>());
+  const pendingResourceNames = useRef(new Map<string, Promise<void>>());
+  const refreshTrainingNavigation = trainingNavigation.refetch;
+  const hostedModels = hostedModelScope(bootstrap?.account, resourceWorkspaceId);
+  useManagedStartingModels(connection, hostedModels);
+  const accountWebBase = bootstrap?.account.baseUrl;
+  const accountWebUrl = accountWebBase && URL.canParse(accountWebBase) ? new URL(accountWebBase) : null;
+  const creditsScope = hostedModels?.actorId && accountWebUrl && !accountWebUrl.username && !accountWebUrl.password &&
+    (accountWebUrl.protocol === "https:" || accountWebUrl.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(accountWebUrl.hostname))
+    ? { ...hostedModels, actorId: hostedModels.actorId, baseUrl: accountWebUrl.origin } : null;
+  const renameResourceDraft = useCallback((sessionId: string, value: string) => {
+    const name = value.trim();
+    if (!connection || !name) return;
+    const previous = pendingResourceNames.current.get(sessionId) ?? Promise.resolve();
+    const save = previous.then(async () => {
+      const updated = await api.renameResourceDraft(connection, sessionId, name);
+      setSessions(sessions => sessions.map(session => session.id === updated.id ? { ...session, title: updated.title, metadata: updated.metadata, updatedAt: updated.updatedAt } : session));
+      window.dispatchEvent(new CustomEvent("openpond-resource-focus-changed", { detail: { sessionId } }));
+      const draft = SessionResourceDraftSchema.safeParse(updated.metadata?.resourceDraft).data;
+      if (draft?.kind === "model") {
+        void queryClient.invalidateQueries({ queryKey: ["training", connectionQueryScope(connection), draft.profileId] });
+        void refreshTrainingNavigation();
+      }
+    }).catch(error => { showToast(error instanceof Error ? error.message : String(error), "error"); });
+    pendingResourceNames.current.set(sessionId, save);
+    void save.then(() => { if (pendingResourceNames.current.get(sessionId) === save) pendingResourceNames.current.delete(sessionId); });
+  }, [connection, queryClient, refreshTrainingNavigation, setSessions, showToast]);
+  const openHomeChat = useCallback(() => {
+    newResourceSequence.current++;
+    setModelContextRequest({ id: crypto.randomUUID(), target: null });
+    setResourceDraftPreviewStatus(null);
+    try { window.localStorage.removeItem(RESOURCE_DRAFT_PREVIEW_KEY); } catch { /* The renderer also retains preview state. */ }
+    setPonderMode(null);
+    composerDraftStore.setResourceSetup("new-chat", () => null);
+    beginNewChat(null);
+  }, [beginNewChat, composerDraftStore]);
+  const selectSidebarModelContext = useCallback(async (modelId: string) => {
+    if (!await navigateDesktopRoute({ kind: "chat", sessionId: null })) return;
+    if (selectedSessionId || resourceDraftPreviewStatus) openHomeChat();
+    else {
+      setPonderMode(null);
+      beginNewChat(null);
+    }
+    setModelContextRequest({ id: crypto.randomUUID(), target: { kind: "model", id: modelId, location: "local" } });
+  }, [beginNewChat, openHomeChat, resourceDraftPreviewStatus, selectedSessionId, setPonderMode]);
+  const createDesktopResource = useCallback(async (kind: DesktopNewKind, candidate?: ResourceSetupCandidate,
+    requestedModelSetup?: CreateSessionResourceDraftRequest["modelSetup"], initialMethod?: ResourceSetupMethod): Promise<boolean> => {
+    if (kind === "chat") {
+      if (!await navigateDesktopRoute({ kind: "chat", sessionId: null })) return false;
+      openHomeChat();
+      composerDraftStore.setForScope("new-chat", () => "");
+      return true;
+    }
+    if (!connection || !bootstrap) {
+      showToast("Wait for OpenPond to connect before creating a draft.", "info");
+      return false;
+    }
+    const routePath = () => window.location.pathname + window.location.search;
+    const profileId = bootstrap.profile.activeProfile ?? "default";
+    let modelSetup = requestedModelSetup;
+    if (!modelSetup && kind === "model" && resourceDraftPreviewStatus === "failed" && routePath() === "/chat/new") {
+      try {
+        const key = window.localStorage.getItem(RESOURCE_DRAFT_PREVIEW_KEY);
+        const pending = key ? CreateSessionResourceDraftRequestSchema.safeParse(JSON.parse(window.localStorage.getItem(key) ?? "null")).data : undefined;
+        if (pending?.kind === "model" && pending.profileId === profileId) modelSetup = pending.modelSetup;
+      } catch { /* A new operation can still be started from the sidebar. */ }
+    }
+    let source: CreateSessionResourceDraftRequest["benchmarkVersion"];
+    if (candidate) {
+      const { label: _label, ...version } = candidate;
+      if (version.location === "cloud") {
+        const workspace = hostedModelScope(bootstrap.account, resourceWorkspaceId);
+        if (!workspace?.actorId || workspace.teamId !== version.teamId) {
+          showToast("Choose the OpenPond account and workspace that owns this saved Model.", "info");
+          return false;
+        }
+        source = { ...version, owner: { actorId: workspace.actorId, apiOrigin: workspace.apiOrigin } };
+      } else {
+        source = version;
+      }
+    }
+    const operationKey = JSON.stringify(source ? [profileId, kind, source] : [profileId, kind, null, modelSetup ?? null]);
+    const storageKey = `openpond.resource-draft-creation.v1:${operationKey}`;
+    const sequence = ++newResourceSequence.current;
+    const isCurrent = () => newResourceSequence.current === sequence;
+    const isPreviewCurrent = () => isCurrent() && routePath() === "/chat/new";
+    try {
+      const modelId = normalizeChatModel(activeProvider, activeModel, bootstrap.providers);
+      let storedRequest: CreateSessionResourceDraftRequest | undefined;
+      try {
+        const saved = CreateSessionResourceDraftRequestSchema.safeParse(JSON.parse(window.localStorage.getItem(storageKey) ?? "null"));
+        if (saved.success && saved.data.kind === kind && saved.data.profileId === profileId &&
+          JSON.stringify(saved.data.benchmarkVersion ?? null) === JSON.stringify(source ?? null) &&
+          JSON.stringify(saved.data.modelSetup ?? null) === JSON.stringify(modelSetup ?? null)) storedRequest = saved.data;
+      } catch { /* In-flight requests are also retained in this renderer. */ }
+      const retainedRequest = newResourceRequests.current.get(operationKey) ?? storedRequest;
+      const request = retainedRequest ?? CreateSessionResourceDraftRequestSchema.parse({
+        kind,
+        operationId: crypto.randomUUID(),
+        provider: activeProvider,
+        modelRef: modelId ? { providerId: activeProvider, modelId } : null,
+        profileId,
+        ...(source ? { benchmarkVersion: source } : {}),
+        ...(modelSetup ? { modelSetup } : {}),
+      });
+      if (!await navigateDesktopRoute({ kind: "chat", sessionId: null }, "push", isCurrent)) return false;
+      setPonderMode(null);
+      setModelContextRequest(null);
+      beginNewChat(null);
+      setResourceDraftPreviewStatus("saving");
+      try { window.localStorage.setItem(RESOURCE_DRAFT_PREVIEW_KEY, storageKey); } catch { /* The renderer also retains preview state. */ }
+      const seed = initialMethod ? selectModelSetupMethod(newResourceSetup(kind), initialMethod) : newResourceSetup(kind);
+      if (modelSetup?.objective) seed.values.objective = modelSetup.objective;
+      composerDraftStore.setResourceSetup("new-chat", current => {
+        if (retainedRequest && current?.kind === kind && JSON.stringify(current.benchmarkModelVersion ?? null) === JSON.stringify(source ?? null)) return current;
+        return kind === "benchmark" && source
+          ? { ...seed, benchmarkModelVersion: source, values: { ...seed.values, candidate: candidate?.label,
+              ...(source.location === "cloud" ? { destination: "OpenPond Managed" as const } : {}) } }
+          : seed;
+      });
+      if (!retainedRequest) composerDraftStore.setForScope("new-chat", () => "");
+      requestMainComposerFocus();
+      newResourceRequests.current.set(operationKey, request);
+      try { window.localStorage.setItem(storageKey, JSON.stringify(request)); } catch { /* In-flight requests remain available in this renderer. */ }
+      const session = await api.createSessionResourceDraft(connection, request);
+      if (kind === "model") void refreshTrainingNavigation();
+      if (!isPreviewCurrent()) return false;
+      const retainedSource = SessionResourceDraftSchema.safeParse(session.metadata?.resourceDraft).data?.benchmarkVersion;
+      const edited = composerDraftStore.getResourceSetup("new-chat") ?? seed;
+      const previewText = composerDraftStore.getDrafts()["new-chat"];
+      const sessionScope = `session:${session.id}`;
+      composerDraftStore.setResourceSetup(sessionScope, () => kind === "benchmark" && retainedSource
+        ? { ...edited, benchmarkModelVersion: retainedSource } : edited);
+      composerDraftStore.setForScope(sessionScope, () => typeof previewText === "string" ? previewText : previewText?.prompt ?? "");
+      if (await openSessionInChat(session.id, undefined, () => isCurrent() &&
+        (routePath() === "/chat/new" || window.location.pathname === `/chat/${session.id}`), session)) {
+        newResourceRequests.current.delete(operationKey);
+        try { window.localStorage.removeItem(storageKey); } catch { /* The retained operation remains idempotent. */ }
+        try { window.localStorage.removeItem(RESOURCE_DRAFT_PREVIEW_KEY); } catch { /* The renderer also retains preview state. */ }
+        setResourceDraftPreviewStatus(null);
+        composerDraftStore.setResourceSetup("new-chat", () => null);
+        composerDraftStore.setForScope("new-chat", () => "");
+        if ((kind === "model" || kind === "benchmark") && edited.values.name) renameResourceDraft(session.id, edited.values.name);
+        requestMainComposerFocus();
+        return true;
+      } else if (isPreviewCurrent()) {
+        setResourceDraftPreviewStatus("failed");
+        showToast("Draft saved. Choose New again to reopen it.", "info");
+      }
+    } catch (error) {
+      if (!isCurrent()) return false;
+      if (isPreviewCurrent()) setResourceDraftPreviewStatus("failed");
+      showToast(error instanceof ApiRequestError && error.status === 404
+        ? "This local server is older than the app. Restart pnpm dev, then choose New again to save the draft."
+        : error instanceof Error ? error.message : String(error), "error");
+    }
+    return false;
+  }, [activeModel, activeProvider, beginNewChat, bootstrap, composerDraftStore, connection, openHomeChat, openSessionInChat, refreshTrainingNavigation, renameResourceDraft, requestMainComposerFocus, resourceDraftPreviewStatus, resourceWorkspaceId, setPonderMode, showToast]);
+  const openChatTrainingSetup = useCallback((objective: string | null, sourceSessionId: string | null) =>
+    createDesktopResource("model", undefined, objective || sourceSessionId
+      ? { objective: objective ?? undefined, sourceSessionId: sourceSessionId ?? undefined } : undefined), [createDesktopResource]);
+  const [benchmarkReviewRequest, setBenchmarkReviewRequest] = useState<BenchmarkReviewRequest | null>(null);
+  const benchmarkReviewSequence = useRef(0);
+  const benchmarkReviewScope = mainPaneAccountScopeKey(bootstrap, hostedModelScope(account, resourceWorkspaceId)?.teamId ?? null);
+  const openBenchmarkSetup = useCallback((sessionId: string) => {
+    const id = ++benchmarkReviewSequence.current;
+    const isCurrent = () => benchmarkReviewSequence.current === id;
+    const session = sidebarSessions.find(item => item.id === sessionId);
+    const scope = session && sessionBenchmarkDraft(session, hostedModelScope(account, resourceWorkspaceId));
+    if (!scope) { showToast("The saved Benchmark is unavailable in this workspace.", "error"); return; }
+    void openSessionInChat(sessionId, undefined, isCurrent).then(opened => {
+      if (opened && isCurrent()) setBenchmarkReviewRequest({
+        id, sessionId, scopeId: scope.id, accountScope: benchmarkReviewScope,
+        consume: () => setBenchmarkReviewRequest(current => current?.id === id ? null : current),
+      });
+    }).catch(error => { if (isCurrent()) showToast(error instanceof Error ? error.message : String(error), "error"); });
+  }, [account, benchmarkReviewScope, openSessionInChat, resourceWorkspaceId, showToast, sidebarSessions]);
+  const managedResourcesAvailable = bootstrap?.account.state === "signed_in";
+  const desktopNewAction = useMemo(() => ({
+    create: createDesktopResource, managedAvailable: managedResourcesAvailable, renameResourceDraft,
+  }), [createDesktopResource, managedResourcesAvailable, renameResourceDraft]);
   const selectSidebarTeam = useCallback(
     async (teamId: string | null) => {
       if (!connection || !bootstrap) return;
@@ -915,7 +1118,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
   }
 
   const desktopShell = isDesktopShell();
-  const sidebarAvailable = productArea === "console" || view === "chat";
+  const sidebarAvailable = view === "chat" || (view === "labs" && desktopRoute?.kind === "models" && hasResourceSidebar(desktopRoute.route.page));
   const visibleSidebarOpen = sidebarAvailable && sidebarOpen;
   const platform = connection?.platform ?? navigator.platform;
   const isMac = desktopShell && isMacPlatform(platform);
@@ -932,6 +1135,16 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
     view === "labs" ||
     (view === "scheduled" && scheduledDetailOpen) ||
     (view === "team" && Boolean(teamAiThreadId));
+  const toggleChatAwareSidebar = () => {
+    if (view === "chat" && !diffPanelOpen) {
+      if (ponderMode) return showRightPanelDiffTab("outputs", "agents");
+      const draft = SessionResourceDraftSchema.safeParse(selectedSession?.metadata?.resourceDraft).data;
+      if (draft?.kind === "model" || draft?.kind === "benchmark" || (!selectedSessionId && modelContextRequest?.target)) {
+        return showRightPanelDiffTab("outputs", "experiments");
+      }
+    }
+    toggleRightSidebar();
+  };
   const appShellClassName = [
     "app-shell",
     isMac ? "platform-macos" : "",
@@ -970,11 +1183,18 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
 
   return (
     <AppToastProvider showToast={showToast}>
+      <DesktopNewContext.Provider value={desktopNewAction}>
+      <HostedModelServingStatusProvider connection={connection} scope={hostedModels}
+        actorId={bootstrap?.account.profile?.id ?? null} accountHandle={bootstrap?.account.activeProfile?.handle ?? null}
+        visible={view === "labs" || visibleSidebarOpen}>
       <AppShellController
         className={appShellClassName}
         style={appShellStyle}
+        benchmarkCollection={view === "labs" && desktopRoute?.kind === "models" &&
+          isBenchmarkCollectionRoute(desktopRoute.route) ? desktopRoute.route : null}
         sidebar={{
           activityTimes: sidebarActivity,
+          onOpenBenchmarkSetup: openBenchmarkSetup,
           onOpenPonder: () => {
             setPonderNavigationVersion(version => version + 1);
             navigateDesktopRoute({ kind: "chat", sessionId: null });
@@ -984,9 +1204,13 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
           },
           productArea,
           modelProjects: (trainingNavigation.data?.projects ?? []).filter((project) =>
-            project.teamId === null || project.teamId === (appDefaults.defaultTeamId?.trim() ?? null),
+            (!project.profileId || project.profileId === (bootstrap?.profile.activeProfile ?? "default")) &&
+            (project.teamId === null || (hostedModels && project.teamId === hostedModels.teamId && project.apiOrigin === hostedModels.apiOrigin)),
           ),
           modelTrainingActivityByProjectId: trainingNavigation.data?.activityByProjectId ?? {},
+          resourceWorkspaceId: hostedModels?.teamId ?? null,
+          onSelectModelContext: selectSidebarModelContext,
+          modelContextRequest,
           onProductAreaChange: changeProductArea,
           experience: activeExperience,
           view,
@@ -1060,6 +1284,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
           setCloudProjectsExpanded,
           setChatRowsVisibleCount,
           beginNewChat: beginContextualNewChat,
+          openHomeChat,
           beginProjectChat,
           onAddProject: openExistingProjectPathDialog,
           dockSessionRight: openRightChatPanel,
@@ -1099,7 +1324,10 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
           sidebarAvailable,
           title: view === "chat" && ponderMode ? "Pal" : title,
           backAction: labDetailNavigation.backAction,
-          breadcrumbs: labDetailNavigation.breadcrumbs,
+          breadcrumbs: view === "labs" && desktopRoute?.kind === "models" && desktopRoute.route.page === "experiments" &&
+            (!desktopRoute.route.resourceId || labDetailNavigation.breadcrumbs?.length === 1)
+            ? [{ label: "Benchmarks" }]
+            : labDetailNavigation.breadcrumbs,
           workspaceName: viewWorkspaceName,
           workspaceId: viewWorkspaceId,
           busy,
@@ -1111,27 +1339,20 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
           managedWorkspace,
           workspaceBusy,
           defaultTeamId: appDefaults.defaultTeamId,
-          activityActorId: bootstrap?.account.profile?.id ?? null,
-          activityProjectId: desktopRoute?.kind === "models" ? desktopRoute.route.projectId ?? null : null,
+          creditsScope,
           showDiffControls:
             view === "chat" && activeExperience === "development",
           diffPanelOpen,
           terminalOpen,
           rightSidebarAvailable: rightSidebarAvailableForView,
           rightSidebarOpen: view === "labs" && workspaceSidebarActive ? evaluationSidebar?.open ?? false : view === "scheduled" ? scheduledDetailOpen : diffPanelOpen,
-          onToggleDiffPanel: () => {
-            if(view === "chat" && ponderMode && !diffPanelOpen) showRightPanelDiffTab("outputs", "agents");
-            else toggleRightSidebar();
-          },
+          onToggleDiffPanel: toggleChatAwareSidebar,
           onToggleRightSidebar:
             view === "labs" && workspaceSidebarActive ? evaluationSidebar?.toggle : view === "scheduled"
               ? () => setScheduledDetailOpen((open) => !open)
               : view === "team" && Boolean(teamAiThreadId)
               ? toggleTeamAiSidebar
-              : () => {
-                if(view === "chat" && ponderMode && !diffPanelOpen) showRightPanelDiffTab("outputs", "agents");
-                else toggleRightSidebar();
-              },
+              : toggleChatAwareSidebar,
           onOpenSearch: () => {
             setSectionMenuOpen(null);
             setSearchOpen(true);
@@ -1175,6 +1396,9 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
             ),
         }}
         mainPane={{
+          resourceWorkspaceId: hostedModels?.teamId ?? null,
+          resourceDraftPreviewStatus,
+          modelContextRequest,
           ponderNavigationVersion,
           ponderMode,
           onPonderModeChange: setPonderMode,
@@ -1255,11 +1479,8 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
           mainComposerFocusRequestId,
           labCloseDetailRequestId: labDetailNavigation.closeDetailRequestId,
           labCloseDetailKind: labDetailNavigation.closeDetailKind,
-          sideChatTrainingLaunchRequest: rightChatTrainingLaunchRequest,
-          onSideChatTrainingLaunchHandled: (id) =>
-            setRightChatTrainingLaunchRequest((current) =>
-              current?.id === id ? null : current
-            ),
+          onOpenChatTrainingSetup: openChatTrainingSetup,
+          onOpenModelStarter: method => { void createDesktopResource("model", undefined, undefined, method); },
           mentionApps: chatMentionApps,
           connectedAppMentions,
           profileSkills: harnessSkills,
@@ -1315,6 +1536,8 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
           onTrainingChatTaskSelect: selectTrainingChatTaskForComposer,
           onTrainingChatHandoffDismiss: dismissTrainingChatHandoff,
           onOpenSession: openSessionInChat,
+          onOpenBenchmarkSetup: openBenchmarkSetup,
+          benchmarkReviewRequest,
           onExperienceHandoff: handoffExperience,
           cloudProjects: bootstrap?.cloudProjects ?? [],
           projects: projectsForActiveTeam,
@@ -1365,7 +1588,8 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
           onRightChatPromptChange: updateRightChatPrompt,
           onRightChatScrollStateChange: updateRightChatScrollState,
           onRightChatProviderChange: updateRightChatProvider,
-          onSubmitRightChat: submitRightChatPrompt,
+          onSubmitRightChat: (panelId, attachments, action, command, options) =>
+            submitRightChatPrompt(panelId, attachments, action, command, options, openChatTrainingSetup),
           onStopRightChat: (sessionId) => stopTurn(sessionId),
           onCloseTerminal: () => setTerminalOpen(false),
           onLoadMoreChatHistory: loadMoreSelectedChatHistory,
@@ -1470,6 +1694,8 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
           ...toastPresentation,
         }}
       />
+      </HostedModelServingStatusProvider>
+      </DesktopNewContext.Provider>
     </AppToastProvider>
   );
 }

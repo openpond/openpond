@@ -23,10 +23,12 @@ export function ChatExperimentTool({
   connection,
   sessionId,
   events,
+  onOpenSourceChat,
 }: {
   connection: ClientConnection;
   sessionId: string | null;
   events: RuntimeEvent[];
+  onOpenSourceChat?: () => void;
 }) {
   const context = useChatContextSelection(connection, sessionId);
   const resources = useChatResourceFocus(
@@ -116,6 +118,9 @@ export function ChatExperimentTool({
     <div className="chat-experiment-tool">
       <ErrorToast error={error} />
       <PonderWorkbench context={context} connection={connection} sessionId={sessionId} resources={scopedResources}>
+      {onOpenSourceChat ? <div className="chat-experiment-tool-content">
+        <button className="training-button secondary" type="button" onClick={onOpenSourceChat}>Open source chat</button>
+      </div> : null}
       {selected?.weightSpace ? (
         <WeightSpaceSessionPanel key={`${selected.target.apiOrigin}:${selected.weightSpace.teamId}:${selected.weightSpace.ownerUserId}:${selected.weightSpace.id}`} connection={connection} apiOrigin={selected.target.apiOrigin!} initial={selected.weightSpace}/>
       ) : selected?.alphaEditResult?.result ? (
@@ -295,7 +300,7 @@ export function ChatExperimentTool({
             className="training-button secondary"
             onClick={() => setEditingDraft(true)}
           >
-            Configure experiment
+            {selected.draft.operationType === "evaluate" ? "Configure Benchmark" : "Configure experiment"}
           </button>
         </div>
       ) : selected?.resource ||

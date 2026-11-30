@@ -12,7 +12,7 @@ import { api, type ClientConnection } from "../api";
 import type { RightChatPanel, RightPanelMode, ShowAppToast } from "../app/app-state";
 import type { ComposerSubmitOptions } from "../components/chat/Composer";
 import type { WorkspaceDiffTabRequest } from "../components/workspace-diff/workspace-diff-panel-model";
-import type { ComposerSlashCommand } from "../lib/composer-slash-commands";
+import { parseComposerSlashCommandPrompt, type ComposerSlashCommand } from "../lib/composer-slash-commands";
 import type { AppView } from "../lib/app-models";
 import { preferredChatModel, rememberChatSelection } from "../lib/chat-selection-preference";
 import type { PendingChatUserMessage } from "../lib/pending-chat-messages";
@@ -50,7 +50,6 @@ export function useRightChatPanels(input: {
   connectedAppMentions: ConnectedAppMentionOption[];
   connection: ClientConnection | null;
   contextCompaction: AppPreferences["contextCompaction"];
-  openLabTraining: (input: { objective: string | null; sessionId: string | null }) => void;
   locallyActiveCodexHistorySessionIds: ReadonlySet<string>;
   openPondCommandAccessMode: OpenPondCommandAccessMode;
   pendingChatUserMessages: Record<string, PendingChatUserMessage>;
@@ -85,7 +84,6 @@ export function useRightChatPanels(input: {
     connectedAppMentions,
     connection,
     contextCompaction,
-    openLabTraining,
     locallyActiveCodexHistorySessionIds,
     openPondCommandAccessMode,
     pendingChatUserMessages,
@@ -344,24 +342,23 @@ export function useRightChatPanels(input: {
       action: SandboxActionCatalogEntry | null = null,
       command: ComposerSlashCommand | null = null,
       options: ComposerSubmitOptions = {},
+      openChatTrainingSetup: (objective: string | null, sourceSessionId: string | null) => Promise<boolean>,
     ) => {
       const panel = rightChatPanels.find((candidate) => candidate.id === panelId);
       if (!panel) return false;
       const panelPromptForSubmit = options.promptOverride ?? panel.prompt;
+      const typedCommand = action || command ? null : parseComposerSlashCommandPrompt(panelPromptForSubmit);
       const commandPolicy = command
         ? rightChatCommandPolicy(command, panelPromptForSubmit)
-        : null;
+        : typedCommand?.command === "train" ? rightChatCommandPolicy({ id: "train" }, typedCommand.args) : null;
       if (commandPolicy?.kind === "open_training") {
         if (attachments.length > 0) {
-          showToast("/train uses this chat; add other chats from Models.", "error");
+          showToast("/train uses the selected chat without attachments.", "error");
           return false;
         }
-        openLabTraining({
-          objective: commandPolicy.objective,
-          sessionId: panel.sessionId,
-        });
-        if (!options.preservePrompt) updateRightChatPrompt(panelId, "");
-        return true;
+        const opened = await openChatTrainingSetup(commandPolicy.objective, panel.sessionId);
+        if (opened && !options.preservePrompt) updateRightChatPrompt(panelId, "");
+        return opened;
       }
       if (
         command
@@ -456,7 +453,6 @@ export function useRightChatPanels(input: {
       runtimeIndexes,
       runtimeEventStore,
       selectedSessionId,
-      openLabTraining,
       openPondCommandAccessMode,
       sendPrompt,
       setRightChatPanels,

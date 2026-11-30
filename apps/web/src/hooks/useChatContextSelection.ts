@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { canonicalJson, ExperimentDraftSchema, type ExperimentDraft, type ExperimentDraftRecord, type ExperimentDraftSave } from "openpond-sdk/training";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChatContextSelectionSchema, ChatContextOptionSchema, type ChatContextOption, type ChatContextSelection, type ChatContextTarget } from "@openpond/contracts";
@@ -7,9 +7,16 @@ import type { ClientConnection } from "../api";
 import { connectionQueryScope } from "../lib/query-scope";
 import { ChatExperimentWorkspaceContext } from "../components/chat/ChatExperimentWorkspaceContext";
 import { requestDesktopViewChange } from "../components/labs/lab-primary-tab-state";
+import type { ManagedBenchmarkReview } from "@openpond/contracts/resource-setup";
+import type { ModelSetupScope } from "../lib/resource-setup-prompt";
+import { matchesRetainedBenchmarkReview } from "../lib/retained-benchmark-review";
 
 export const ChatContextAccountScope = createContext("default");
-export const CHAT_CONTEXT_SELECTED = "openpond-chat-context-selected";
+export const CHAT_CONTEXT_REVIEW_REQUESTED = "openpond-chat-context-review-requested";
+
+export function requestChatContextReview(sessionId: string | null, scope: string) {
+  window.dispatchEvent(new CustomEvent(CHAT_CONTEXT_REVIEW_REQUESTED, { detail: { sessionId, scope } }));
+}
 const selections = new Map<string, ChatContextSelection | null>();
 const pending = new Set<string>();
 const configureDrafts = new Map<string, string>();
@@ -29,26 +36,32 @@ type PagedContextQuery<T> = {
   fetchNextPage: () => Promise<unknown>;
   refetch: () => Promise<unknown>;
 };
+type ContextSelectionOptions = { newExperiment?: boolean; configureDraft?: boolean; modelTrainingReview?: boolean;
+  modelReviewOwner?: { actorId: string; teamId: string; apiOrigin: string }; benchmark?: ManagedBenchmarkReview };
 type ChatContextSelectionState = {
   associateTraining: (jobId: string, apiOrigin: string, draftId: string) => Promise<void>;
   selection: ChatContextSelection | null;
+  selectionPending: boolean;
   selecting: boolean;
   configureDraftId: string | null;
   closeDraftEditor: () => void;
   catalog: PagedContextQuery<{ options: ChatContextOption[]; warning: string | null }>;
+  setCatalogSource: (source: "dataset" | "model" | "experiment" | null) => void;
   refreshLocalCatalog: () => Promise<unknown>;
   runs: PagedContextQuery<{ runs: ChatContextOption[] }>;
-  select: (target: ChatContextTarget | null, options?: { newExperiment?: boolean }) => Promise<boolean>;
+  select: (target: ChatContextTarget | null, options?: ContextSelectionOptions) => Promise<boolean>;
   saveDraft: (draft: ExperimentDraft, base?: ExperimentDraftRecord | null) => Promise<ChatContextSelection>;
   selectionError: Error | null;
   moveToSession: (id: string) => void;
   scope: string;
+  workspace: ModelSetupScope | null;
 };
 function publish(key: string, value: ChatContextSelection | null) { selections.set(key, value); for (const listener of listeners) listener(); }
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
 export function useChatContextSelection(connection: ClientConnection | null, sessionId: string | null, scopeOverride?: string): ChatContextSelectionState {
   const inheritedScope = useContext(ChatContextAccountScope);
   const workspace = useContext(ChatExperimentWorkspaceContext);
+  const hostedAvailable = Boolean(workspace?.actorId);
   const scope = `${connection ? connectionQueryScope(connection) : "disconnected"}:${scopeOverride ?? inheritedScope}`;
   const key = `${scope}:${sessionId ?? "new"}`;
   const activeKey = useRef(key); activeKey.current = key;
@@ -57,7 +70,10 @@ export function useChatContextSelection(connection: ClientConnection | null, ses
   const staged = useSyncExternalStore(subscribe, () => selections.get(key), () => undefined);
   const selecting = useSyncExternalStore(subscribe, () => pending.has(key), () => false);
   const configureDraftId = useSyncExternalStore(subscribe, () => configureDrafts.get(key) ?? null, () => null);
-  const catalogPages = useInfiniteQuery({ queryKey: ["chat-context-catalog", "pages", scope, sessionId], enabled: Boolean(connection), staleTime: 30_000,
+  const [catalogSource, setCatalogSource] = useState<"dataset" | "model" | "experiment" | null>(null);
+  const browseHostedModels = hostedAvailable && catalogSource === "model";
+  const browseHostedDrafts = hostedAvailable && (catalogSource === "experiment" || catalogSource === "model");
+  const catalogPages = useInfiniteQuery({ queryKey: ["chat-context-catalog", "pages", scope, sessionId], enabled: Boolean(connection && browseHostedDrafts), staleTime: 30_000,
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page: { nextDraftCursor: string | null }) => page.nextDraftCursor ?? undefined,
     queryFn: async ({ signal, pageParam }) => {
@@ -67,10 +83,10 @@ export function useChatContextSelection(connection: ClientConnection | null, ses
       return { ...result, options: ChatContextOptionSchema.array().parse(result.options) };
     } });
   function sourceQuery(source: "local" | "models") {
-    return { queryKey: ["chat-context-catalog", source, scope, source === "local" ? sessionId : null], enabled: Boolean(connection), staleTime: 30_000,
+    return { queryKey: ["chat-context-catalog", source, scope, source === "local" ? sessionId : null], enabled: Boolean(connection && (source === "local" ? catalogSource : browseHostedModels)), staleTime: 30_000,
       queryFn: async ({ signal }: { signal: AbortSignal }) => {
         const result = await chatResourceRequest<ChatContextCatalogPage>(connection!, "dataset", {
-          action: "context_catalog", payload: { source, ...(sessionId ? { sessionId } : {}) },
+          action: "context_catalog", payload: { source: source === "local" ? "device" : source, ...(sessionId ? { sessionId } : {}) },
         }, signal);
         return { ...result, options: ChatContextOptionSchema.array().parse(result.options) };
       } };
@@ -78,17 +94,21 @@ export function useChatContextSelection(connection: ClientConnection | null, ses
   const localCatalog = useQuery(sourceQuery("local"));
   const modelCatalog = useQuery(sourceQuery("models"));
   const catalog = { ...catalogPages,
-    isPending: localCatalog.isPending,
-    isFetching: localCatalog.isFetching || modelCatalog.isFetching || catalogPages.isFetching,
-    error: localCatalog.error ?? modelCatalog.error ?? catalogPages.error,
-    refetch: () => Promise.all([localCatalog.refetch(), modelCatalog.refetch(), catalogPages.refetch()]),
+    isPending: localCatalog.isPending || (browseHostedModels && modelCatalog.isPending) || (browseHostedDrafts && catalogPages.isPending),
+    isFetching: localCatalog.isFetching || (browseHostedModels && modelCatalog.isFetching) || (browseHostedDrafts && catalogPages.isFetching),
+    error: localCatalog.error ?? (browseHostedModels ? modelCatalog.error : null) ?? (browseHostedDrafts ? catalogPages.error : null),
+    refetch: () => Promise.all([localCatalog.refetch(), ...(browseHostedModels ? [modelCatalog.refetch()] : []), ...(browseHostedDrafts ? [catalogPages.refetch()] : [])]),
     data: useMemo(() => {
-      const pages = [localCatalog.data, modelCatalog.data, ...(catalogPages.data?.pages ?? [])].filter(page => page !== undefined);
+      const pages = [
+        localCatalog.data,
+        browseHostedModels ? modelCatalog.data : undefined,
+        ...(browseHostedDrafts ? catalogPages.data?.pages ?? [] : []),
+      ].filter(page => page !== undefined);
       return pages.length ? {
         options: [...new Map(pages.flatMap(page => page.options).map(option => [canonicalJson(option.target), option])).values()],
         warning: [...new Set(pages.map(page => page.warning).filter(Boolean))].join(" ") || null,
       } : undefined;
-    }, [localCatalog.data, modelCatalog.data, catalogPages.data]),
+    }, [localCatalog.data, modelCatalog.data, catalogPages.data, browseHostedModels, browseHostedDrafts]),
   };
   const retained = useQuery({ queryKey: ["chat-context-selection", key], enabled: Boolean(connection && sessionId && !selecting), refetchInterval: 10_000,
     queryFn: async ({ signal }) => {
@@ -127,34 +147,50 @@ export function useChatContextSelection(connection: ClientConnection | null, ses
   const runs = { ...runPages, data: runPages.data ? {
     runs: [...new Map(runPages.data.pages.flatMap(page => page.runs).map(run => [canonicalJson(run.target), run])).values()],
   } : undefined };
-  const select = useCallback(async (target: ChatContextTarget | null, options?: { newExperiment?: boolean }) => {
+  const select = useCallback(async (target: ChatContextTarget | null, options?: ContextSelectionOptions) => {
     if (!connection) throw new Error("Connect before selecting experiment context.");
     if (pending.has(key)) throw new Error("Wait for the current context selection to finish.");
     let approved = false;
     await requestDesktopViewChange(() => { approved = true; });
     if (!approved || activeKey.current !== key) return false;
     if (pending.has(key)) throw new Error("Wait for the current context selection to finish.");
+    const saved = queries.getQueryData<ChatContextSelection | null>(["chat-context-selection", key]);
+    if (sessionId && options?.configureDraft && !options.newExperiment && !options.modelTrainingReview &&
+      saved?.localDraft && saved.draft?.operationType === "evaluate" && saved.target.sessionId === sessionId &&
+      target?.kind === "experiment" && target.scopeId && canonicalJson(saved.target) === canonicalJson(target) &&
+      (!options.benchmark || matchesRetainedBenchmarkReview(saved, options.benchmark, workspace))) {
+      configureDrafts.set(key, saved.draft.id);
+      for (const listener of listeners) listener();
+      requestChatContextReview(sessionId, scope);
+      return true;
+    }
     pending.add(key); for (const listener of listeners) listener();
     try {
       // A read started before the user changed selection must never overwrite that selection.
       await queries.cancelQueries({ queryKey: ["chat-context-selection", key] });
-      const result = await chatResourceRequest<{ selection: unknown }>(connection, "dataset", { action: "context_select", payload: { target, ...(options?.newExperiment ? { newExperiment: true } : {}), ...(sessionId ? { sessionId } : {}) } });
+      const result = await chatResourceRequest<{ selection: unknown }>(connection, "dataset", options?.benchmark ? {
+        action: "context_prepare_benchmark", payload: { target, sessionId, ...options.benchmark },
+      } : { action: "context_select", payload: {
+        target, ...(options?.newExperiment ? { newExperiment: true } : {}),
+        ...(options?.modelTrainingReview ? { modelTrainingReview: true } : {}),
+        ...(options?.modelReviewOwner ? { modelReviewOwner: options.modelReviewOwner } : {}), ...(sessionId ? { sessionId } : {}),
+      } });
       const value = result.selection ? ChatContextSelectionSchema.parse(result.selection) : null;
       if (activeKey.current !== key) return false;
-      if (options?.newExperiment && value?.draft) configureDrafts.set(key, value.draft.id);
+      if ((options?.newExperiment || options?.configureDraft) && value?.draft) configureDrafts.set(key, value.draft.id);
       else configureDrafts.delete(key);
       await queries.cancelQueries({ queryKey: ["chat-context-selection", key] });
       publish(key, value);
       if (sessionId) queries.setQueryData(["chat-context-selection", key], value);
-      if (options?.newExperiment) {
+      if (options?.newExperiment || options?.benchmark) {
         void queries.invalidateQueries({ queryKey: ["chat-context-catalog", "local", scope, sessionId] });
         void queries.invalidateQueries({ queryKey: ["chat-context-catalog", "pages", scope, sessionId] });
       }
       if (sessionId) window.dispatchEvent(new CustomEvent("openpond-resource-focus-changed", { detail: { sessionId } }));
-      if (value) window.dispatchEvent(new CustomEvent(CHAT_CONTEXT_SELECTED, { detail: { sessionId, scope, targetKey: JSON.stringify(value.target) } }));
+      if (value?.draft && (options?.newExperiment || options?.configureDraft)) requestChatContextReview(sessionId, scope);
       return true;
     } finally { pending.delete(key); for (const listener of listeners) listener(); }
-  }, [connection, key, queries, scope, sessionId]);
+  }, [connection, key, queries, scope, sessionId, workspace]);
   const associateTraining = useCallback(async (jobId: string, apiOrigin: string, draftId: string) => {
     if (!connection || !workspace?.teamId) throw new Error("The originating account is unavailable.");
     await queries.cancelQueries({ queryKey: ["chat-context-selection", key] });
@@ -183,8 +219,9 @@ export function useChatContextSelection(connection: ClientConnection | null, ses
     if (selection?.draft?.hostedEvaluationForm)
       throw new Error("Open this saved evaluation in its hosted editor to preserve its native settings.");
     const draft = ExperimentDraftSchema.parse(raw);
-    if (!connection || !selection?.draft || selection.draft.id !== draft.id || !workspace?.teamId)
+    if (!connection || !selection?.draft || selection.draft.id !== draft.id || (!selection.localDraft && !workspace?.teamId))
       throw new Error("Reopen the intended experiment in an OpenPond workspace before saving settings.");
+    const local = selection.localDraft === true;
     if (pending.has(key)) throw new Error("Wait for the current experiment action to finish.");
     pending.add(key); for (const listener of listeners) listener();
     try {
@@ -204,17 +241,21 @@ export function useChatContextSelection(connection: ClientConnection | null, ses
         pendingDraftSave.current = null;
       }
       if (activeKey.current !== key) throw new Error("The active chat or account changed. The draft remains in Experiments.");
-      if (!result || !record || canonicalJson(record.draft) !== canonicalJson(draft)) {
+      if (!result || canonicalJson(result.saved.draft) !== canonicalJson(draft)) {
         pendingDraftSave.current = { key, target: selection.target, update: {
-          schemaVersion: "openpond.experimentDraftSave.v1", teamId: workspace.teamId, projectId: record?.projectId ?? null,
-          operationId: `draft-save-${crypto.randomUUID()}`, expectedRevision: record?.revision ?? 0, draft,
+          schemaVersion: "openpond.experimentDraftSave.v1", teamId: local ? "local" : workspace!.teamId!, projectId: record?.projectId ?? null,
+          operationId: `draft-save-${crypto.randomUUID()}`,
+          expectedRevision: local ? result?.saved.draftRevision ?? selection.draftRevision ?? 1 : record?.revision ?? 0,
+          draft,
         } };
         result = await write(pendingDraftSave.current);
         pendingDraftSave.current = null;
       }
-      if (!result.saved.storedDraft || canonicalJson(result.saved.draft) !== canonicalJson(draft) ||
-          result.currentSaved.storedDraft?.contentHash !== result.saved.storedDraft.contentHash)
-        throw new Error("This experiment changed elsewhere. Your edits are still here; reopen the saved draft to load its current settings.");
+      const matchesSave = local
+        ? result.saved.localDraft && result.currentSaved.draftRevision === result.saved.draftRevision
+        : result.saved.storedDraft && result.currentSaved.storedDraft?.contentHash === result.saved.storedDraft.contentHash;
+      if (!matchesSave || canonicalJson(result.saved.draft) !== canonicalJson(draft))
+        throw new Error(`This ${draft.operationType === "evaluate" ? "Benchmark" : "training review"} changed elsewhere. Reopen the saved draft to load its current settings.`);
       if (activeKey.current !== key) return result.saved;
       await queries.cancelQueries({ queryKey: ["chat-context-selection", key] });
       publish(key, result.focused);
@@ -226,6 +267,10 @@ export function useChatContextSelection(connection: ClientConnection | null, ses
     } finally { pending.delete(key); for (const listener of listeners) listener(); }
   }, [connection, selection, workspace?.teamId, key, queries, scope, sessionId]);
   const closeDraftEditor = useCallback(() => { configureDrafts.delete(key); for (const listener of listeners) listener(); }, [key]);
-  const refreshLocalCatalog = () => connection ? Promise.all([queries.fetchQuery(sourceQuery("local")), queries.fetchQuery(sourceQuery("models"))]) : Promise.resolve();
-  return { associateTraining, selection, selecting, configureDraftId, closeDraftEditor, catalog, refreshLocalCatalog, runs, select, saveDraft, selectionError: retained.error, moveToSession, scope };
+  const refreshLocalCatalog = () => connection ? Promise.all([
+    queries.fetchQuery(sourceQuery("local")),
+    ...(hostedAvailable ? [queries.fetchQuery(sourceQuery("models"))] : []),
+  ]) : Promise.resolve();
+  const selectionPending = Boolean(connection && sessionId && retained.isPending);
+  return { associateTraining, selection, selectionPending, selecting, configureDraftId, closeDraftEditor, catalog, setCatalogSource, refreshLocalCatalog, runs, select, saveDraft, selectionError: retained.error, moveToSession, scope, workspace };
 }

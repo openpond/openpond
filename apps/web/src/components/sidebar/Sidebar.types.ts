@@ -2,6 +2,7 @@ import type { Dispatch, DragEvent, PointerEvent, SetStateAction } from "react";
 import type {
   AccountState,
   BootstrapPayload,
+  ChatContextTarget,
   OpenPondApp,
   Session,
   SidebarFileBookmark,
@@ -11,7 +12,7 @@ import type {
   CommunitySummary,
   Experience,
   ProductArea,
-  ModelProject,
+  TrainingNavigationResponse,
 } from "@openpond/contracts";
 import type { SidebarSectionMenuId } from "../../app/app-state";
 import type {
@@ -29,6 +30,7 @@ import type { ClientConnection } from "../../api";
 
 export type SidebarProps = {
   onOpenPonder?: () => void;
+  onOpenBenchmarkSetup: (sessionId: string) => void;
   workflowGroups?: import("@openpond/contracts").PonderDesktopHandoffPresentation[];
   allSessions?: Session[];
   workflowSessions?: Session[];
@@ -40,11 +42,11 @@ export type SidebarProps = {
   onProductAreaChange: (productArea: ProductArea) => void;
   experience: Experience;
   view: AppView;
-  modelProjects: Pick<ModelProject, "id" | "name">[];
-  modelTrainingActivityByProjectId: Record<
-    string,
-    { label: string; status: string }
-  >;
+  modelProjects: TrainingNavigationResponse["projects"];
+  resourceWorkspaceId: string | null;
+  onSelectModelContext: (modelId: string) => void;
+  modelContextRequest?: { id: string; target: ChatContextTarget | null } | null;
+  modelTrainingActivityByProjectId: TrainingNavigationResponse["activityByProjectId"];
   selectedAppId: string | null;
   selectedProjectId: string | null;
   selectedSessionId: string | null;
@@ -117,6 +119,7 @@ export type SidebarProps = {
   setCloudProjectsExpanded: Dispatch<SetStateAction<boolean>>;
   setChatRowsVisibleCount: Dispatch<SetStateAction<number>>;
   beginNewChat: (app?: OpenPondApp | null) => void;
+  openHomeChat: () => void;
   beginProjectChat: (projectId: string) => void;
   onAddProject: () => void;
   dockSessionRight: (session: Session) => void;

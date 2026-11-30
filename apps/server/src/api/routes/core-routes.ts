@@ -1,6 +1,8 @@
+import { loadOpenPondAccountContext } from "@openpond/runtime";
 import { readJson, sendJson } from "../http.js";
 import type { HttpRouteContext } from "../http-route-types.js";
 import { isDesktopLocalRequest } from "../local-human-authority.js";
+import { readWorkspaceCredits } from "../../openpond/workspace-credits.js";
 
 export async function handleCoreRoutes({
   deps,
@@ -52,6 +54,7 @@ export async function handleCoreRoutes({
       await bootstrapPayload({
         forceOpenPond: requestUrl.searchParams.get("refreshOpenPond") === "1",
         ensureProfile: requestUrl.searchParams.get("ensureProfile") !== "0",
+        deferProviderDiscovery: requestUrl.searchParams.get("deferProviderDiscovery") === "1",
       })
     );
     return true;
@@ -244,6 +247,15 @@ export async function handleCoreRoutes({
       account: payload.account,
       accountMeta: payload.accountMeta,
     });
+    return true;
+  }
+  if (request.method === "GET" && requestUrl.pathname === "/v1/openpond/workspace-credits") {
+    if (!isDesktopLocalRequest(request)) {
+      sendJson(response, 403, { error: "Workspace credits are available on the local desktop." });
+      return true;
+    }
+    response.setHeader("Cache-Control", "no-store");
+    sendJson(response, 200, await readWorkspaceCredits(requestUrl, loadOpenPondAccountContext));
     return true;
   }
   if (

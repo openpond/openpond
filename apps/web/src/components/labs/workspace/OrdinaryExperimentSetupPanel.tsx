@@ -7,9 +7,9 @@ import { ClaudeCodeChoice } from "../../human-review/ClaudeCodeChoice";
 import { TrainedVersionExperimentControl } from "../TrainedVersionExperimentControl";
 import { LocalInferenceChoice } from "../../human-review/LocalInferenceChoice";
 import { useRef, useState } from "react";
-import { ExperimentDraftSchema } from "openpond-sdk/training";
+import { canonicalJson, ExperimentDraftSchema } from "openpond-sdk/training";
 import { ExperimentTypeControl } from "./ExperimentTypeControl";
-import { LocalExperimentRecordSchema, LocalExperimentRunFromReleaseSchema } from "@openpond/contracts";
+import { ChatContextSelectionSchema, LocalExperimentRecordSchema, LocalExperimentRunFromReleaseSchema } from "@openpond/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { contentHash } from "@openpond/harness";
 import { RunExperimentSchema, groupDatasetGraders, canonicalDatasetGraderSelection, type ExperimentRunDetails, type RunExperiment, type PreparedHarnessExperimentSchema } from "openpond-sdk/experiments";
@@ -29,6 +29,7 @@ import { experimentPopulation } from "./experiment-population";
 import { useExperimentSetupTransition } from "./useExperimentSetupTransition";
 import { useEvaluationSetup } from "./EvaluationSetupState";
 import { WorkspacePanel } from "./WorkspacePanel";
+import { BenchmarkVersionChoice, type BenchmarkVersionChoiceValue } from "./BenchmarkVersionChoice";
 
 type Prepared = z.infer<typeof PreparedHarnessExperimentSchema>;
 export function OrdinaryExperimentSetupPanel({
@@ -40,10 +41,24 @@ export function OrdinaryExperimentSetupPanel({
   dispatch,
   onClose,
   onSaveDraft,
+  bindBenchmark,
+  recoverBenchmark,
+  retainedBenchmark,
+  savedBenchmarkVersions,
 }: ExperimentSetupPanelProps) {
   const setup = useEvaluationSetup();
   const draft = setup.draft!;
-  const { name, release, modelId, prompt, seed } = draft;
+  const { name, release, prompt, seed } = draft;
+  const originalVersion = setup.startingModel?.source === "trained" ? {
+    version: setup.startingModel.trainedVersion, label: setup.startingModel.label,
+  } : null;
+  const [selectedVersion, setSelectedVersion] = useState<BenchmarkVersionChoiceValue | null>(null);
+  const runTarget = originalVersion ? selectedVersion ?? originalVersion : null;
+  const trainedVersion = runTarget?.version;
+  const benchmarkBaseline = setup.initialExperiment?.benchmarkBaseline;
+  const hostedVersionDraft = Boolean(originalVersion && setup.storedRecord && !bindBenchmark);
+  const comparisonVersions = retainedBenchmark?.versions ?? savedBenchmarkVersions;
+  const modelId = trainedVersion?.request.baseModel.modelId ?? draft.modelId;
   const budget = draft.budget ?? Number.NaN,
     outputTokens = draft.outputTokens ?? Number.NaN;
   const existing = setup.existing;
@@ -59,9 +74,12 @@ export function OrdinaryExperimentSetupPanel({
   const [reviewConfiguration, setReviewConfiguration] = useState<{
     key: string;
     configuration: RunExperiment;
+    benchmarkRevision?: number;
   } | null>(null);
   const [reviewed, setReviewed] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [working, setBusy] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
+  const busy = working || reviewing;
   const [savingDraft, setSavingDraft] = useState(false);
   const active = useRef(false);
   const preparedRunOperation = useRef<Awaited<ReturnType<typeof api.operation>> | null>(null);
@@ -70,6 +88,14 @@ export function OrdinaryExperimentSetupPanel({
   );
   const sourceReady = api.location !== "local" || draft.mode === "model" || sources.local.isSuccess;
   const population = useDatasetPopulation(api, release, localDataset?.id, sourceReady);
+  const selectedTasks = release
+    ? population.data?.items.filter((task) => setup.selected(release, task.id)) ?? []
+    : [];
+  const needsFrozenSelection = Boolean(trainedVersion && selectedTasks.some((task) => task.split !== "frozen_eval"));
+  const selectedFrozenTasks = needsFrozenSelection ? selectedTasks.filter((task) => task.split === "frozen_eval") : [];
+  const frozenTasks = needsFrozenSelection
+    ? population.data?.items.filter((task) => task.split === "frozen_eval") ?? []
+    : [];
   const choices = population.data ? groupDatasetGraders(population.data.graders) : [];
   const graders = release
     ? (draft.graderChoices[release.contentHash] ??
@@ -119,7 +145,7 @@ export function OrdinaryExperimentSetupPanel({
   }
   const models = useQuery({
     queryKey: ["evaluation-workspace", api.key, "modelChoices", release?.contentHash],
-    enabled: Boolean(release) && !localDataset && sourceReady,
+    enabled: Boolean(release) && !localDataset && sourceReady && !trainedVersion,
     queryFn: ({ signal }) =>
       api.request<{
         available: boolean;
@@ -144,10 +170,14 @@ export function OrdinaryExperimentSetupPanel({
       api.request<HostedTasksetSummary>("resolveDataset", { release }, signal),
   });
   const guard = useDraftNavigation({
-    name: "Experiment setup",
+    name: "Benchmark setup",
     dirty: setup.evaluationDirty || setup.operationDraftDirty,
     busy,
-    onLeave: setup.close,
+    onLeave: () => {
+      setup.close();
+      // The chat sidebar can keep its editor mounted after the form is closed.
+      if (retainedBenchmark) onClose?.();
+    },
     retainForDestination(destination) {
       const next = modelsRouteFromLocation(new URL(destination, window.location.origin));
       return Boolean(
@@ -202,7 +232,7 @@ export function OrdinaryExperimentSetupPanel({
   }
   const operationForSetup = api.location === "local" ? api.localOperation : api.operation;
   async function prepareConfiguration(): Promise<RunExperiment> {
-    if (active.current) throw new Error("Experiment setup is already preparing.");
+    if (active.current) throw new Error("The Benchmark setup is already preparing.");
     active.current = true;
     setBusy(true);
     setError(null);
@@ -211,11 +241,11 @@ export function OrdinaryExperimentSetupPanel({
         throw new Error(
           "This evaluation owner cannot apply the saved steering profile. Choose another starting model or use neuron steering.",
         );
-      if (setup.startingModel?.source === "trained")
+      if (trainedVersion && (!bindBenchmark || !onSaveDraft || api.location !== "hosted" || trainedVersion.teamId !== api.teamId || draft.mode !== "model"))
         throw new Error(
-          "Evaluate this exact checkpoint through trained-version preparation. Its base model is not a substitute.",
+          "Open the saved version's workspace and choose managed model evaluation.",
         );
-      if (!name.trim()) throw new Error("Name this Experiment.");
+      if (!name.trim()) throw new Error("Name this Benchmark.");
       if (reviewIssue) throw new Error(reviewIssue);
       if (sourceUnavailable) throw new Error(sourceUnavailable);
       if (graderConflict) throw new Error(graderConflict);
@@ -304,7 +334,7 @@ export function OrdinaryExperimentSetupPanel({
         };
       } else {
         if (!population.data || !release) throw new Error("Select a published Dataset version.");
-        const tasks = population.data.items.filter((task) => setup.selected(release, task.id));
+        const tasks = selectedTasks;
         if (!tasks.length) throw new Error("Select at least one task in the Dataset Tasks table.");
         const members = experimentPopulation({
           existing,
@@ -316,7 +346,7 @@ export function OrdinaryExperimentSetupPanel({
         });
         if (!canonicalGraders.length || canonicalGraders.length > 100)
           throw new Error("Select between one and 100 Dataset graders.");
-        if (!localRuntime && !availableModels?.some((model) => model.id === modelId))
+        if (!trainedVersion && !localRuntime && !availableModels?.some((model) => model.id === modelId))
           throw new Error(models.data?.unavailableReason ?? "Choose a supported hosted model.");
         request = {
           schemaVersion: "openpond.modelTasksetRunRequest.v1",
@@ -354,7 +384,9 @@ export function OrdinaryExperimentSetupPanel({
         graders: canonicalGraders,
         ...(existing ? { sourceExperimentId: existing.id } : {}),
       };
-      const operation = await operationForSetup("run", submission);
+      const operation = await operationForSetup("run", trainedVersion ? {
+        ...submission, benchmarkId: setup.initialExperiment?.id, versionHash: trainedVersion.contentHash,
+      } : submission);
       const configuration = RunExperimentSchema.parse({
         ...submission,
         operationId: operation.id,
@@ -371,17 +403,42 @@ export function OrdinaryExperimentSetupPanel({
     }
   }
   async function review() {
+    if (active.current || reviewing) return;
+    if (hostedVersionDraft) {
+      setError(null);
+      setReviewed(reviewKey);
+      return;
+    }
+    setReviewing(true);
     try {
       const key = reviewKey,
         configuration = await prepareConfiguration();
-      setReviewConfiguration({ key, configuration });
+      let benchmarkRevision: number | undefined;
+      if (trainedVersion && onSaveDraft) {
+        const release = configuration.request.taskset;
+        const taskIds = [...new Set(configuration.request.population.map(member => member.taskId))];
+        const snapshot = snapshotDraft(canonicalGraders, { release, mode: "subset", ids: taskIds });
+        if (retainedBenchmark && canonicalJson(retainedBenchmark.draft) === canonicalJson(snapshot)) {
+          benchmarkRevision = retainedBenchmark.revision;
+          setup.acceptSaved(retainedBenchmark.draft);
+        } else {
+          const saved = ChatContextSelectionSchema.parse(await onSaveDraft(snapshot));
+          if (!saved.localDraft || !saved.draftRevision) throw new Error("Save the exact local Benchmark revision before review.");
+          benchmarkRevision = saved.draftRevision;
+        }
+        setup.setDraft(previous => previous === draft ? snapshot.evaluationForm!.form : previous);
+        setup.selectSubset(release, taskIds);
+      }
+      setReviewConfiguration({ key, configuration, benchmarkRevision });
       setReviewed(key);
-    } catch {
-      /* The preparation exposes its exact error above. */
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setReviewing(false);
     }
   }
   async function run() {
-    if (active.current || reviewConfiguration?.key !== reviewKey) return;
+    if (trainedVersion || active.current || reviewConfiguration?.key !== reviewKey) return;
     active.current = true;
     setBusy(true);
     setError(null);
@@ -419,34 +476,37 @@ export function OrdinaryExperimentSetupPanel({
     }
   }
   const reviewKey = JSON.stringify({
-    draft,
+    // The canonical selection below already covers the active Dataset's graders.
+    draft: { ...draft, graderChoices: undefined },
+    versionHash: trainedVersion?.contentHash ?? null,
+    baselineVersionHash: benchmarkBaseline?.versionHash ?? null,
     graders: canonicalGraders,
     project: api.projectId,
     location: api.location,
-    population: population.data?.items
-      .filter((task) => release && setup.selected(release, task.id))
-      .map((task) => task.id),
+    population: selectedTasks.map((task) => task.id),
   });
-  const reviewCount =
-    release && population.data
-      ? population.data.items.filter((task) => setup.selected(release, task.id)).length
-      : 0;
+  const reviewCount = selectedTasks.length;
   let reviewIssue: string | null = null;
   try {
-    if (!name.trim()) throw new Error("Name this Experiment before reviewing.");
+    if (!name.trim()) throw new Error("Name this Benchmark before reviewing.");
     if (!release || !population.data || population.isFetching || population.error)
       throw new Error("Choose an exact Dataset version and wait for its complete task population.");
     if (!sourceReady || sourceUnavailable)
       throw new Error(sourceUnavailable ?? "Wait for the authorized source choices.");
-    if (!localRuntime && !availableModels?.some((model) => model.id === modelId))
+    if (trainedVersion && ((!hostedVersionDraft && (!bindBenchmark || !onSaveDraft)) ||
+      api.location !== "hosted" || trainedVersion.teamId !== api.teamId || draft.mode !== "model"))
+      throw new Error("Open the saved version's workspace and choose managed model evaluation.");
+    if (needsFrozenSelection)
+      throw new Error(frozenTasks.length
+        ? "Select only frozen holdout tasks to review this saved Model version."
+        : "Choose a released Dataset with frozen holdout tasks to review this saved Model version.");
+    if (!trainedVersion && !localRuntime && !availableModels?.some((model) => model.id === modelId))
       throw new Error("Choose a model from the authorized current catalog.");
     if (!Number.isFinite(budget) || budget <= 0 || budget > 10_000)
-      throw new Error("Set a whole Experiment ceiling greater than zero and at most $10,000.");
+      throw new Error("Set a total Benchmark budget greater than zero and at most $10,000.");
     if (graderConflict || !canonicalGraders.length || canonicalGraders.length > 100)
       throw new Error(graderConflict ?? "Select between one and 100 released graders.");
-    const taskIds = population.data.items
-      .filter((task) => setup.selected(release, task.id))
-      .map((task) => task.id);
+    const taskIds = selectedTasks.map((task) => task.id);
     if (!taskIds.length) throw new Error("Select at least one Dataset task.");
     if (profileMode) {
       if (
@@ -490,6 +550,22 @@ export function OrdinaryExperimentSetupPanel({
   } catch (cause) {
     reviewIssue = cause instanceof Error ? cause.message : String(cause);
   }
+  function snapshotDraft(graders: typeof canonicalGraders, selection = setup.selection) {
+    return ExperimentDraftSchema.parse({
+      schemaVersion: "openpond.experimentDraft.v1",
+      id: setup.initialExperiment?.id,
+      operationType: "evaluate",
+      name: name.trim() || "Evaluation",
+      ...(setup.startingModel ? { startingModel: setup.startingModel } : {}),
+      ...(benchmarkBaseline ? { benchmarkBaseline } : {}),
+      evaluationForm: {
+        form: { ...draft, ...(release ? { graderChoices: { ...draft.graderChoices, [release.contentHash]: graders } } : {}) },
+        selection,
+        source: existing,
+        executionLocation: api.location,
+      },
+    });
+  }
   async function saveDraft() {
     if (!onSaveDraft || !setup.initialExperiment || active.current) return;
     active.current = true;
@@ -497,30 +573,11 @@ export function OrdinaryExperimentSetupPanel({
     setSavingDraft(true);
     setError(null);
     try {
-      const form = {
-        ...draft,
-        ...(release
-          ? { graderChoices: { ...draft.graderChoices, [release.contentHash]: graders } }
-          : {}),
-      };
+      const saved = snapshotDraft(trainedVersion ? canonicalGraders : graders);
       // Resolve implicit default graders into the saved authoring snapshot.
       // Later edits remain dirty even if this response arrives after them.
-      setup.setDraft((previous) => (previous === draft ? form : previous));
-      await onSaveDraft(
-        ExperimentDraftSchema.parse({
-          schemaVersion: "openpond.experimentDraft.v1",
-          id: setup.initialExperiment.id,
-          operationType: "evaluate",
-          name: name.trim() || "Evaluation",
-          ...(setup.startingModel ? { startingModel: setup.startingModel } : {}),
-          evaluationForm: {
-            form,
-            selection: setup.selection,
-            source: existing,
-            executionLocation: api.location,
-          },
-        }),
-      );
+      setup.setDraft((previous) => (previous === draft ? saved.evaluationForm!.form : previous));
+      await onSaveDraft(saved);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -531,7 +588,7 @@ export function OrdinaryExperimentSetupPanel({
   }
   return (
     <WorkspacePanel
-      label="Experiment setup"
+      label="Benchmark setup"
       action="experiment"
       onRequestClose={() =>
         void guard.requestLeave(() => {
@@ -541,7 +598,7 @@ export function OrdinaryExperimentSetupPanel({
       }
     >
       <header>
-        <h2>{existing ? "Run another Experiment" : "Run Experiment"}</h2>
+        <h2>{trainedVersion ? "Benchmark saved Model version" : existing ? "Run another Benchmark" : "Run Benchmark"}</h2>
         {onClose ? (
           <button
             type="button"
@@ -565,12 +622,21 @@ export function OrdinaryExperimentSetupPanel({
             setError(reviewIssue);
             return;
           }
-          if (reviewed === reviewKey) void run();
+          if (reviewed === reviewKey && !trainedVersion) void run();
           else void review();
         }}
       >
         <EvaluationCard title="Model and budget">
-          <label>
+          {runTarget && originalVersion ? hostedVersionDraft ? <dl className="training-context-facts">
+            <dt>{benchmarkBaseline ? "Candidate version" : "Saved version"}</dt>
+            <dd>{originalVersion.label}<br /><code className="saved-model-version-reference">{originalVersion.version.contentHash}</code></dd>
+            {benchmarkBaseline ? <>
+              <dt>Baseline version</dt>
+              <dd><code className="saved-model-version-reference">{benchmarkBaseline.versionHash}</code></dd>
+            </> : null}
+          </dl>
+            : <BenchmarkVersionChoice api={api} original={originalVersion} selected={runTarget}
+            disabled={busy} onSelect={setSelectedVersion} versions={comparisonVersions} /> : <label>
             Model
             <DropdownSelect
               label="Model"
@@ -599,12 +665,12 @@ export function OrdinaryExperimentSetupPanel({
               ]}
               onChange={(value) => patch({ modelId: value, localRuntime: undefined })}
             />
-          </label>
-          {!localRuntime && localDataset && sampling.isSuccess && !sampling.data.models.length ? (
+          </label>}
+          {!trainedVersion && !localRuntime && localDataset && sampling.isSuccess && !sampling.data.models.length ? (
             <p role="status">
               No models are available for this account. Choose a configured local provider below.
             </p>
-          ) : !localRuntime &&
+          ) : !trainedVersion && !localRuntime &&
             !localDataset &&
             models.isSuccess &&
             (!models.data.available || !models.data.models.length) ? (
@@ -615,13 +681,14 @@ export function OrdinaryExperimentSetupPanel({
           ) : null}
           <ExperimentTypeControl disabled={busy} />
           <label>
-            Whole execution budget ($)
+            {trainedVersion ? "Budget per version run ($)" : "Whole execution budget ($)"}
             <input
               type="number"
               min="0.000001"
               max="10000"
               step="0.000001"
               value={draft.budget ?? ""}
+              disabled={busy}
               onChange={(event) =>
                 patch({ budget: event.target.value === "" ? null : event.target.valueAsNumber })
               }
@@ -634,7 +701,7 @@ export function OrdinaryExperimentSetupPanel({
             api={api}
             value={release}
             onChange={setup.changeRelease}
-            disabled={false}
+            disabled={busy}
             localChoices={sources.local.data?.profiles.filter(
               (choice) =>
                 !api.projectId ||
@@ -685,6 +752,19 @@ export function OrdinaryExperimentSetupPanel({
               >
                 Review tasks
               </button>
+              {bindBenchmark && frozenTasks.length > 0 ? (
+                <button
+                  type="button"
+                  className="training-text-button"
+                  disabled={busy || population.isFetching}
+                  onClick={() => {
+                    const tasks = selectedFrozenTasks.length ? selectedFrozenTasks : frozenTasks;
+                    setup.selectSubset(release, tasks.map((task) => task.id));
+                  }}
+                >
+                  {selectedFrozenTasks.length ? "Keep selected frozen tasks" : "Select frozen holdout tasks"}
+                </button>
+              ) : null}
             </p>
           ) : null}
         </EvaluationCard>
@@ -770,7 +850,7 @@ export function OrdinaryExperimentSetupPanel({
               }}
             />
           ) : null}
-          {api.actorId && !dispatch && !localRuntime ? (
+          {api.actorId && !dispatch && !localRuntime && !trainedVersion ? (
             <TrainedVersionExperimentControl
               connection={api.connection}
               teamId={api.teamId}
@@ -801,8 +881,8 @@ export function OrdinaryExperimentSetupPanel({
               }}
             />
           ) : null}
-          <ExperimentSourceControls api={api} draft={draft} patch={patch} sources={sources} />
-          <EvaluationCard title="Experiment">
+          {!trainedVersion && <ExperimentSourceControls api={api} draft={draft} patch={patch} sources={sources} />}
+          <EvaluationCard title="Benchmark">
             <label>
               Name
               <input
@@ -817,7 +897,7 @@ export function OrdinaryExperimentSetupPanel({
           <EvaluationCard title="Reviewed configuration">
             <p>
               {reviewCount} selected tasks /{" "}
-              {(localDataset ? sampling.data?.models : models.data?.models)?.find(
+              {runTarget?.label ?? (localDataset ? sampling.data?.models : models.data?.models)?.find(
                 (model) => model.id === modelId,
               )?.name ??
                 (modelId || "Choose model")}{" "}
@@ -837,10 +917,10 @@ export function OrdinaryExperimentSetupPanel({
                 )
                 .join(", ") || "No graders selected"}
             </p>
-            <p>
+            {!trainedVersion && <p>
               Start creates a new immutable Experiment after server admission. The original remains
               unchanged.
-            </p>
+            </p>}
           </EvaluationCard>
         ) : null}
         <p>
@@ -862,12 +942,25 @@ export function OrdinaryExperimentSetupPanel({
             }
           />
         ) : null}
-        <ReviewedExperimentScheduleControl
+        {!trainedVersion && <ReviewedExperimentScheduleControl
           api={api}
           configuration={
             reviewConfiguration?.key === reviewKey ? reviewConfiguration.configuration : null
           }
-        />
+        />}
+        {hostedVersionDraft && <p>Open the local Benchmark setup to prepare runs.</p>}
+        {trainedVersion && api.actorId && !dispatch && !hostedVersionDraft && (
+          <TrainedVersionExperimentControl
+            connection={api.connection} teamId={api.teamId} actorId={api.actorId} projectId={api.projectId}
+            configuration={reviewConfiguration?.key === reviewKey ? reviewConfiguration.configuration : null}
+            version={trainedVersion} retainOperation={api.operation} onBusyChange={setBusy}
+            benchmarkId={setup.initialExperiment?.id}
+            benchmarkRevision={reviewConfiguration?.key === reviewKey ? reviewConfiguration.benchmarkRevision
+              : retainedBenchmark?.draft.evaluationForm ? retainedBenchmark.revision : undefined}
+            bindBenchmark={bindBenchmark} recoverBenchmark={recoverBenchmark}
+            onStarted={(id) => { guard.allowNextNavigation(); setup.close(); onSaved({ id }); }}
+          />
+        )}
         {onSaveDraft ? (
           <button
             className="training-button secondary"
@@ -878,14 +971,16 @@ export function OrdinaryExperimentSetupPanel({
             {savingDraft ? "Saving draft…" : "Save draft"}
           </button>
         ) : null}
-        <button className="training-button" type="submit" disabled={busy}>
-          {busy && !savingDraft
+        <button className="training-button" type="submit" disabled={busy || Boolean(trainedVersion && reviewed === reviewKey)}>
+          {trainedVersion
+            ? reviewing ? "Reviewing Benchmark…" : reviewed === reviewKey ? "Review complete" : "Review Benchmark"
+            : busy && !savingDraft
             ? reviewed === reviewKey
-              ? "Starting Experiment…"
-              : "Reviewing Experiment…"
+              ? "Starting Benchmark…"
+              : "Reviewing Benchmark…"
             : reviewed === reviewKey
-              ? "Start experiment"
-              : "Review experiment"}
+              ? "Start Benchmark"
+              : "Review Benchmark"}
         </button>
       </form>
       {guard.dialog}

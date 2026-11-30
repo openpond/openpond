@@ -26,6 +26,13 @@ export type ParsedComposerDirectCommand = {
   command: string;
 };
 
+export const SUBMIT_ISSUE_COMMAND: ComposerSlashCommand = {
+  id: "submit-issue",
+  command: "/submit-issue",
+  label: "Submit issue",
+  description: "File a GitHub issue in openpond/openpond through the connected GitHub app.",
+};
+
 export const COMPOSER_SLASH_COMMANDS: ComposerSlashCommand[] = [
   {
     id: "agent",
@@ -53,17 +60,12 @@ export const COMPOSER_SLASH_COMMANDS: ComposerSlashCommand[] = [
     label: "Schedule workflow",
     description: "Create a recurring prompt that posts each run back into this chat.",
   },
-  {
-    id: "submit-issue",
-    command: "/submit-issue",
-    label: "Submit issue",
-    description: "File a GitHub issue in openpond/openpond through the connected GitHub app.",
-  },
+  SUBMIT_ISSUE_COMMAND,
   {
     id: "train",
     command: "/train",
-    label: "Create training task",
-    description: "Create a training plan from this chat or select chats in Training.",
+    label: "Set up a model",
+    description: "Open Model setup with this chat as the source.",
   },
   {
     id: "sync-cloud",
@@ -86,7 +88,7 @@ export function composerSlashCommandAllowedInExperience(
   experience: Experience,
 ): boolean {
   if (experience === "work")
-    return command.id === "submit-issue" || command.id === "workflow";
+    return command.id === "submit-issue" || command.id === "workflow" || command.id === "train";
   if (experience === "development") return command.id !== "workflow";
   if (experience === "chat") return command.id !== "sync-cloud";
   return true;

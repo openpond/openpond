@@ -40,6 +40,21 @@ export function writeLocalFlatSnapshot(db:OpenPondSqliteConnection,execution:Loc
 }
 export function localFlatRecord(db:OpenPondSqliteConnection,teamId:string,id:string) {
   const execution=localExecution(db,teamId,id),{snapshot}=localFlatSnapshot(db,execution);
+  return publicRecord(execution,snapshot);
+}
+
+/** Collection rows are sealed configuration records. Full task-package
+ * verification remains at the detail and execution boundaries. */
+export function localListedRecord(db:OpenPondSqliteConnection,teamId:string,id:string) {
+  const execution=localExecution(db,teamId,id);
+  const row=db.get<{payload:string}>("SELECT payload FROM local_experiment_configurations WHERE team_id=? AND execution_id=?",[teamId,id]);
+  const snapshot=row ? LocalExperimentConfigurationSnapshotSchema.parse(JSON.parse(row.payload)) : localFlatSnapshot(db,execution).snapshot;
+  if(snapshot.packageHash!==execution.packageHash)
+    throw new LocalExperimentError("local_package_pin_conflict","The retained Experiment package differs from its admission.");
+  return publicRecord(execution,snapshot);
+}
+
+function publicRecord(execution:LocalExperimentExecution,snapshot:LocalExperimentConfigurationSnapshot) {
   const {definition,...publicExecution}=execution;
   void definition;
   return LocalExperimentRecordSchema.parse({...publicExecution,...snapshot});

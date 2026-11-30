@@ -17,6 +17,7 @@ type ManagedModelCatalog = { models: ProviderModel[]; error: string | null };
 export async function listManagedAdapterProviderModels(
   store: SqliteStore,
   teamId?: string | null,
+  options: { includeHosted?: boolean } = {},
 ): Promise<ManagedModelCatalog> {
   const [lineages, bindings, modelProjects] = await Promise.all([
     store.listModelArtifactLineage(),
@@ -68,6 +69,7 @@ export async function listManagedAdapterProviderModels(
       }),
     );
   if (!teamId) return { models: [], error: null };
+  if (options.includeHosted === false) return { models: localModels, error: null };
   try {
     const [adapterCatalog, steeringCatalog, engramCatalog, weightCatalog, decisionCatalog] = await Promise.allSettled([readManagedModelCatalog(teamId), listManagedSteeringChatModels(store, teamId), listManagedEngramChatModels(store, teamId), listManagedWeightChatModels(store, teamId), listManagedDecisionChatModels(store, teamId)]);
     const remote = adapterCatalog.status === "fulfilled" ? adapterCatalog.value : [];

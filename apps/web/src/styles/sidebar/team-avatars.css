@@ -1,5 +1,4 @@
 .sidebar-team-avatars { flex: 0 0 auto; }
-.sidebar-threads-header { container: thread-header / inline-size; }
 .sidebar-team-avatars.dropdown-select.compact .dropdown-trigger {
   height: 28px;
   padding: 0 3px;
@@ -63,10 +62,13 @@
   font-size: 10px;
 }
 
-@container thread-header (max-width: 270px) {
+@container sidebar-toolbar (max-width: 270px) {
   .sidebar-team-avatars.dropdown-select.compact .dropdown-trigger { padding-inline: 0; }
   .sidebar-team-avatars .sidebar-team-avatar { width: 20px; height: 20px; font-size: 8px; }
   .sidebar-team-avatar + .sidebar-team-avatar { margin-left: -9px; }
-  .sidebar-threads-header-actions:has(.sidebar-team-avatars) { gap: 2px; }
-  .sidebar-threads-header-actions:has(.sidebar-team-avatars) .sidebar-task-list-controls { gap: 4px; }
+}
+
+@container sidebar-toolbar (max-width: 230px) {
+  .sidebar-team-avatars .sidebar-team-avatar:not(:first-child),
+  .sidebar-team-avatars .sidebar-team-avatar-more { display: none; }
 }

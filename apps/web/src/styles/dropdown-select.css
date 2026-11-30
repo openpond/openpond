@@ -109,6 +109,15 @@
   bottom: calc(100% + 5px);
 }
 
+.evaluation-action-menu .dropdown-menu[popover] {
+  position: fixed;
+  position-area: bottom span-left;
+  position-try-fallbacks: flip-block, flip-inline;
+  inset: auto;
+  margin: 5px 0;
+  color: var(--text-secondary);
+}
+
 .settings-select-field .dropdown-menu {
   left: 0;
   right: auto;
@@ -153,6 +162,17 @@
 .dropdown-menu button.with-icon svg {
   flex: 0 0 auto;
   color: currentColor;
+}
+
+.dropdown-menu button > span > :is(.dropdown-option-icon, .dropdown-option-end) {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+
+.dropdown-option-end {
+  margin-inline-start: auto;
+  color: var(--text-muted);
 }
 
 .dropdown-menu button:hover,

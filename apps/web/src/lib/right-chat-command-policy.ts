@@ -11,7 +11,7 @@ export type RightChatCommandPolicy =
  * degrading into a generic goal prompt.
  */
 export function rightChatCommandPolicy(
-  command: ComposerSlashCommand,
+  command: Pick<ComposerSlashCommand, "id">,
   prompt: string,
 ): RightChatCommandPolicy {
   const args = prompt.trim();

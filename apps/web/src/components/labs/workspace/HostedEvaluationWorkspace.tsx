@@ -1,40 +1,82 @@
-import { WeightSpaceDetail } from "./WeightSpaceDetail";
-import { ManagedAlphaEditDetail } from "./ManagedAlphaEditDetail";
-import { ManagedNeuronTrainingDetail } from "./ManagedNeuronTrainingDetail";
-import { ManagedDecisionDetail } from "./ManagedDecisionDetail";
-import { ManagedEngramDetail } from "./ManagedEngramDetail";
 import { ErrorToast } from "../../common/ErrorToast";
 import { UnifiedExperimentsPage } from "./UnifiedExperimentsPage";
-import { LocalGraderPage } from "./LocalGraderPage";
-import { LocalSavedDatasetPage } from "./LocalSavedDatasetPage";
 import {
   WorkspaceResourceName,
   WorkspacePanelControls,
+  InlineWorkspaceAction,
   useWorkspaceActions,
   type EvaluationSidebarControl,
 } from "./WorkspacePanel";
-import { useEffect, useMemo } from "react";
+import { lazy, Suspense, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { ClientConnection } from "../../../api/api-client";
+import { z } from "zod";
+import { apiFetch, type ClientConnection } from "../../../api/api-client";
+import { connectionQueryScope } from "../../../lib/query-scope";
 import { modelsLocation, type ModelsRoute } from "../models-route";
 import { createWorkspaceApi, workspaceApiForLocation, type Inventory } from "./workspace-api";
-import { HostedExperimentsPage } from "./HostedExperimentsPage";
-import { LocalExperimentsPage } from "./LocalExperimentsPage";
-import { ManagedModificationDetail } from "./ManagedModificationDetail";
-import { ModificationRecordingDetail } from "./ModificationRecordingDetail";
-import { LocalProfileDatasetPage } from "./LocalProfileDatasetPage";
-import { HostedDatasetsPage } from "./HostedDatasetsPage";
-import { HostedGradersPage } from "./HostedGradersPage";
-import { ProjectScopePicker } from "./ProjectScopePicker";
 import { ExperimentWorkspaceFrame } from "./ExperimentWorkspaceFrame";
 import { EvaluationSetupProvider, useEvaluationSetup } from "./EvaluationSetupState";
-import { ExperimentSetupPanel } from "./ExperimentSetupPanel";
-import { StoredExperimentDraftEntry } from "./StoredExperimentDraftEntry";
 import "../../../styles/labs/evaluation-workspace.css";
+
+// Load detail views only when a collection route selects their record.
+const WeightSpaceDetail = lazy(() =>
+  import("./WeightSpaceDetail").then((module) => ({ default: module.WeightSpaceDetail }))
+);
+const ManagedAlphaEditDetail = lazy(() =>
+  import("./ManagedAlphaEditDetail").then((module) => ({ default: module.ManagedAlphaEditDetail }))
+);
+const ManagedNeuronTrainingDetail = lazy(() =>
+  import("./ManagedNeuronTrainingDetail").then((module) => ({ default: module.ManagedNeuronTrainingDetail }))
+);
+const ManagedDecisionDetail = lazy(() =>
+  import("./ManagedDecisionDetail").then((module) => ({ default: module.ManagedDecisionDetail }))
+);
+const ManagedEngramDetail = lazy(() =>
+  import("./ManagedEngramDetail").then((module) => ({ default: module.ManagedEngramDetail }))
+);
+const LocalGraderPage = lazy(() =>
+  import("./LocalGraderPage").then((module) => ({ default: module.LocalGraderPage }))
+);
+const LocalSavedDatasetPage = lazy(() =>
+  import("./LocalSavedDatasetPage").then((module) => ({ default: module.LocalSavedDatasetPage }))
+);
+const ManagedModificationDetail = lazy(() =>
+  import("./ManagedModificationDetail").then((module) => ({ default: module.ManagedModificationDetail }))
+);
+const ModificationRecordingDetail = lazy(() =>
+  import("./ModificationRecordingDetail").then((module) => ({ default: module.ModificationRecordingDetail }))
+);
+const LocalProfileDatasetPage = lazy(() =>
+  import("./LocalProfileDatasetPage").then((module) => ({ default: module.LocalProfileDatasetPage }))
+);
+
+const HostedDatasetsPage = lazy(() =>
+  import("./HostedDatasetsPage").then((module) => ({ default: module.HostedDatasetsPage }))
+);
+const HostedGradersPage = lazy(() =>
+  import("./HostedGradersPage").then((module) => ({ default: module.HostedGradersPage }))
+);
+const HostedExperimentsPage = lazy(() =>
+  import("./HostedExperimentsPage").then((module) => ({ default: module.HostedExperimentsPage }))
+);
+const LocalExperimentsPage = lazy(() =>
+  import("./LocalExperimentsPage").then((module) => ({ default: module.LocalExperimentsPage }))
+);
+const ExperimentSetupPanel = lazy(() =>
+  import("./ExperimentSetupPanel").then((module) => ({ default: module.ExperimentSetupPanel }))
+);
+const StoredExperimentDraftEntry = lazy(() =>
+  import("./StoredExperimentDraftEntry").then((module) => ({ default: module.StoredExperimentDraftEntry }))
+);
+
+const deviceOwnerSchema = z.object({ teamId: z.string().nullable() });
+
 function HostedEvaluationWorkspaceContent({
   connection,
   teamId,
   accountKey,
+  apiBaseUrl,
+  webBaseUrl,
   actorId,
   route,
   onNavigate,
@@ -46,6 +88,8 @@ function HostedEvaluationWorkspaceContent({
   connection: ClientConnection | null;
   teamId: string | null;
   accountKey: string;
+  apiBaseUrl?: string | null;
+  webBaseUrl?: string | null;
   actorId?: string | null;
   route: ModelsRoute;
   onNavigate: (route: ModelsRoute) => void;
@@ -56,11 +100,31 @@ function HostedEvaluationWorkspaceContent({
   onSidebarControl?: (control: EvaluationSidebarControl | null) => void;
 }) {
   const setup = useEvaluationSetup();
+  const storedDraft = route.collection === "drafts" && Boolean(route.resourceId);
   useWorkspaceActions(
-    setup.draft || setup.advancedTarget
-      ? [{ id: "experiment", label: "Experiment", onSelect: () => {} }]
+    !storedDraft && (setup.draft || setup.advancedTarget)
+      ? [{ id: "experiment", label: setup.operationType === "evaluate" ? "Benchmark" : "Experiment", onSelect: () => {} }]
       : [],
   );
+  const localResultId = route.page === "experiments" && route.collection === "default" &&
+    !route.projectId && route.resourceId &&
+    (route.executionLocation ?? (route.resourceId.startsWith("local-") ? "local" : "hosted")) === "local"
+    ? route.resourceId : null;
+  const deviceOwner = useQuery({
+    queryKey: ["device-benchmark-owner", connectionQueryScope(connection), localResultId],
+    enabled: Boolean(connection && localResultId),
+    queryFn: async ({ signal }) => deviceOwnerSchema.parse(await apiFetch(connection!, "/v1/local-experiments", {
+      method: "POST",
+      body: JSON.stringify({ action: "deviceOwner", payload: { id: localResultId } }),
+      signal,
+    })),
+  });
+  const deviceTeamId = deviceOwner.data?.teamId;
+  const deviceApi = useMemo(() => connection && deviceTeamId
+    ? createWorkspaceApi(connection, { teamId: deviceTeamId, accountKey: connectionQueryScope(connection),
+        projectId: null, executionLocation: "local" })
+    : null, [connection, deviceTeamId]);
+  const resolvingDevice = Boolean(connection && localResultId && !deviceOwner.isSuccess);
   const api = useMemo(
     () =>
       connection && teamId
@@ -105,84 +169,78 @@ function HostedEvaluationWorkspaceContent({
         : null,
     [api, setup.reviewRoute?.executionLocation, setup.reviewRoute?.projectId],
   );
-  useEffect(() => {
-    if (route.projectId !== undefined) return;
-    const scope = `${accountKey}:${teamId}`;
-    const remembered = localStorage.getItem(`openpond:evaluation-project:${scope}`);
-    if (remembered)
-      onNavigate({ ...route, projectId: remembered, resourceId: null, detailTab: null });
-  }, [accountKey, teamId, route, onNavigate]);
-  const inventory = useQuery({
-    queryKey: ["evaluation-workspace", api?.key, route.query, route.after, route.sort],
-    enabled: Boolean(api),
-    queryFn: ({ signal }) =>
-      api!.request<Inventory>(
-        "inventory",
-        {
-          ...(route.page === "datasets" ? { sort: route.sort ?? "name" } : {}),
-          ...(route.query ? { search: route.query } : {}),
-          ...(route.after
-            ? route.page === "datasets"
-              ? route.after.startsWith("catalog:")
-                ? { catalogCursor: route.after.slice(8) }
-                : {
-                    cursor: route.after.startsWith("workspace:")
-                      ? route.after.slice(10)
-                      : route.after,
-                  }
-              : { afterId: route.after }
-            : {}),
-        },
-        signal,
-      ),
+  const loadingSetup = Boolean(setup.draft || setup.advancedTarget);
+  const projects = useQuery({
+    queryKey: ["evaluation-workspace", hostedApi?.key, "projects"],
+    enabled: Boolean(hostedApi && !deviceApi && !resolvingDevice && (route.projectId || loadingSetup)),
+    staleTime: 60_000,
+    retry: false,
+    queryFn: ({ signal }) => hostedApi!.request<Inventory["projects"]>("projects", {}, signal),
   });
-  function changeProject(projectId: string | null) {
-    localStorage.setItem(`openpond:evaluation-project:${accountKey}:${teamId}`, projectId ?? "");
-    onNavigate({
-      ...route,
-      modelId: null,
-      projectId,
-      resourceId: null,
-      detailTab: null,
-      revision: undefined,
-      contentHash: undefined,
-      executionId: null,
-      passId: null,
-      after: null,
-    });
+  const datasetCollection = route.page === "datasets" && !route.resourceId;
+  const catalogCursor = datasetCollection && route.after?.startsWith("catalog:") ? route.after.slice(8) : undefined;
+  const authoredCursor = datasetCollection && !catalogCursor ? route.after?.replace(/^workspace:/, "") : undefined;
+  const datasetSort = datasetCollection ? route.sort ?? "name" : "name";
+  const datasetSearch = datasetCollection ? route.query : "";
+  const datasets = useQuery({
+    queryKey: ["evaluation-workspace", hostedApi?.key, "datasets", authoredCursor, datasetSearch, datasetSort],
+    enabled: Boolean(hostedApi && datasetCollection),
+    retry: false,
+    queryFn: ({ signal }) => hostedApi!.request<Inventory["datasets"]>("datasets", {
+      cursor: authoredCursor, search: datasetSearch || undefined, sort: datasetSort,
+    }, signal),
+  });
+  const catalogApi = datasetCollection ? hostedApi : setupApi;
+  const releasedDatasets = useQuery({
+    queryKey: ["evaluation-workspace", catalogApi?.key, "catalogDatasets", catalogCursor, datasetSearch, datasetSort],
+    enabled: Boolean(catalogApi && (datasetCollection || loadingSetup)),
+    retry: false,
+    queryFn: ({ signal }) => catalogApi!.request<Inventory["releasedDatasets"]>("catalogDatasets", {
+      limit: 100, afterId: catalogCursor, search: datasetSearch || undefined, sort: datasetSort,
+    }, signal),
+  });
+  const inventory: Inventory | null = api ? {
+    teamId: api.teamId,
+    apiOrigin: apiBaseUrl && URL.canParse(apiBaseUrl) ? new URL(apiBaseUrl).origin : "",
+    projects: projects.data ?? { projects: [], nextCursor: null },
+    datasets: datasets.data ?? { teamId: api.teamId, datasets: [], nextCursor: null },
+    releasedDatasets: releasedDatasets.data ?? { items: [], nextCursor: null },
+    experiments: { items: [], nextCursor: null },
+  } : null;
+  if (resolvingDevice) {
+    return deviceOwner.error ? (
+      <ErrorToast error={deviceOwner.error}>
+        <button className="training-button secondary" onClick={() => void deviceOwner.refetch()}>Retry Benchmark</button>
+      </ErrorToast>
+    ) : <p role="status">Loading Benchmark…</p>;
+  }
+  if (deviceApi) {
+    return (
+      <WorkspaceResourceName.Provider value={onResourceName}>
+        <ExperimentWorkspaceFrame>
+          <LocalExperimentsPage key={`${deviceApi.key}:${route.resourceId}`} api={deviceApi}
+            route={route} navigate={onNavigate} installationRead />
+        </ExperimentWorkspaceFrame>
+      </WorkspaceResourceName.Provider>
+    );
   }
   if (!api)
     return (
       <div className="labs-table-empty" role="status">
         Connect an OpenPond account and choose a workspace to open datasets, graders and
-        experiments.
+        benchmarks.
       </div>
     );
   return (
     <WorkspaceResourceName.Provider value={onResourceName}>
       <ExperimentWorkspaceFrame>
-        <div className="evaluation-workspace-scope evaluation-scope-bar">
-          <ProjectScopePicker
-            key={api.key}
-            api={api}
-            page={inventory.data?.projects}
-            selectedId={route.projectId ?? null}
-            onChange={changeProject}
-          />
-        </div>
-        {inventory.error ? (
-          <ErrorToast error={inventory.error}>
-            <button className="training-button secondary" onClick={() => void inventory.refetch()}>
-              Retry workspace
+        {projects.error && route.projectId ? (
+          <ErrorToast error={projects.error} prefix="Projects">
+            <button className="training-button secondary" onClick={() => void projects.refetch()}>
+              Retry projects
             </button>
-            {route.projectId ? (
-              <button className="training-button secondary" onClick={() => changeProject(null)}>
-                Return to All projects
-              </button>
-            ) : null}
           </ErrorToast>
         ) : null}
-        {inventory.isPending ? <p role="status">Loading workspace…</p> : null}
         {route.page === "graders" ? (
           route.resourceId && api.location === "local" ? (
             <LocalGraderPage api={api} route={route} navigate={onNavigate} />
@@ -190,7 +248,7 @@ function HostedEvaluationWorkspaceContent({
             <HostedGradersPage
               key={`${api.key}:${route.resourceId ?? "collection"}`}
               api={hostedApi!}
-              inventory={inventory.data ?? null}
+              inventory={inventory}
               route={route}
               navigate={onNavigate}
             />
@@ -206,13 +264,19 @@ function HostedEvaluationWorkspaceContent({
             <HostedDatasetsPage
               key={`${hostedApi!.key}:${route.resourceId ?? "collection"}`}
               api={hostedApi!}
-              inventory={inventory.data ?? null}
-              inventoryLoading={inventory.isPending}
-              inventoryError={inventory.error?.message}
+              inventory={inventory}
+              inventoryLoading={datasetCollection && (datasets.isPending || releasedDatasets.isPending)}
+              inventoryError={datasets.error?.message}
               route={{ ...route, executionLocation: "hosted" }}
               navigate={onNavigate}
               onLocalDatasets={onLocalDatasets}
-              onRefresh={() => void inventory.refetch()}
+              onRefresh={() => {
+                if (!datasetCollection) return;
+                void datasets.refetch();
+                void releasedDatasets.refetch();
+              }}
+              releaseError={releasedDatasets.error?.message}
+              onRetryReleases={() => void releasedDatasets.refetch()}
             />
           )
         ) : route.resourceId?.startsWith("managed-alphaedit:") ? (
@@ -254,17 +318,10 @@ function HostedEvaluationWorkspaceContent({
             api={workspaceApiForLocation(api, "local")}
             id={route.resourceId.slice("modification-recording:".length)}
           />
-        ) : !route.resourceId || route.collection === "drafts" ? (
-          <>
-            {route.collection === "drafts" && route.resourceId ? (
-              <StoredExperimentDraftEntry
-                key={`${api.key}:${route.resourceId}`}
-                api={api}
-                route={route}
-              />
-            ) : null}
-            <UnifiedExperimentsPage api={api} route={route} navigate={onNavigate} />
-          </>
+        ) : storedDraft ? (
+          <StoredExperimentDraftEntry api={api} route={route} webBaseUrl={webBaseUrl} />
+        ) : !route.resourceId ? (
+          <UnifiedExperimentsPage api={api} route={route} navigate={onNavigate} />
         ) : api.location === "local" ? (
           <LocalExperimentsPage
             key={`${api.key}:${route.resourceId}`}
@@ -277,21 +334,19 @@ function HostedEvaluationWorkspaceContent({
           <HostedExperimentsPage
             key={`${api.key}:${route.resourceId}`}
             api={api}
-            inventory={inventory.data ?? null}
-            inventoryLoading={inventory.isPending}
-            inventoryError={inventory.error?.message}
+            inventory={inventory}
             route={route}
             navigate={onNavigate}
             onOpenWork={onOpenWork}
-            refresh={() => void inventory.refetch()}
+            refresh={() => void projects.refetch()}
           />
         )}
 
         {setup.draft || setup.advancedTarget ? (
-          <ExperimentSetupPanel
+          <InlineWorkspaceAction.Provider value={storedDraft ? "experiment" : null}><Suspense fallback={<p role="status">Loading Benchmark setup…</p>}><ExperimentSetupPanel
             key={setup.initialExperiment?.id ?? "advanced"}
             api={setupApi!}
-            inventory={inventory.data ?? null}
+            inventory={inventory}
             route={route}
             navigate={onNavigate}
             onClose={() => {
@@ -312,7 +367,6 @@ function HostedEvaluationWorkspaceContent({
               );
             }}
             onSaved={(value) => {
-              void inventory.refetch();
               onNavigate({
                 ...route,
                 page: "experiments",
@@ -327,7 +381,7 @@ function HostedEvaluationWorkspaceContent({
                 passId: null,
               });
             }}
-          />
+          /></Suspense></InlineWorkspaceAction.Provider>
         ) : null}
       </ExperimentWorkspaceFrame>
     </WorkspaceResourceName.Provider>
@@ -345,10 +399,13 @@ export function HostedEvaluationWorkspace(
         props.connection?.serverUrl ?? null,
         props.teamId,
         props.route.projectId ?? null,
+        props.route.collection === "drafts" ? props.route.resourceId : null,
       ])}
     >
       <WorkspacePanelControls onControl={props.onSidebarControl}>
-        <HostedEvaluationWorkspaceContent {...props} />
+        <Suspense fallback={<p role="status">Loading workspace…</p>}>
+          <HostedEvaluationWorkspaceContent {...props} />
+        </Suspense>
       </WorkspacePanelControls>
     </EvaluationSetupProvider>
   );

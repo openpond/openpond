@@ -26,7 +26,7 @@ function AppRuntime() {
     if (primary.bootstrap) primary.applyBootstrapPayload({ ...primary.bootstrap, providers });
   }}>
     <ProviderPlanUsageBootstrapContext.Provider value={usageBootstrap}>
-    <DesktopCorrectionsProvider connection={primary.connection} payload={primary.bootstrap}>
+    <DesktopCorrectionsProvider connection={primary.connection} payload={primary.bootstrap} teamId={primary.resourceWorkspaceId}>
     <AppRuntimeView primary={primary} secondary={secondary} />
     <DesktopGettingStarted ready={primary.startup.ready} connection={primary.connection}
       payload={primary.bootstrap} onPayload={primary.applyBootstrapPayload} />

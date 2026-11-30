@@ -2,7 +2,7 @@ import path from "node:path";
 import type { ModelProject, Taskset } from "@openpond/contracts";
 import { hashTasksetDraftPackage } from "@openpond/taskset-sdk";
 import { SqliteStoreDomain } from "./store-domain.js";
-import type { ModelProjectSaveRequest } from "openpond-sdk/model-projects";
+import { ModelProjectSchema, type ModelProjectSaveRequest } from "openpond-sdk/model-projects";
 import { commitModelProjectSave, findModelProjectSave } from "./store-model-project-authoring.js";
 import { commitModelStarterCreation, findModelStarterCreation, type ModelStarterCommitInput } from "./store-model-starters.js";
 import { commitModelProjectHosting } from "./store-model-project-hosting.js";
@@ -63,6 +63,25 @@ export class SqliteModelConfigurationStore extends SqliteStoreDomain {
     await this.writeQueue;
     if (!this.db) throw new Error("Model check failed because the local store is closed.");
     return findModelProjectSave(this.db, request);
+  }
+
+  async renameModelProject(projectId: string, profileId: string, name: string) {
+    await this.ready;
+    const operation = this.writeQueue.then(() => {
+      const row = this.database.get<{ payload: string }>(
+        "SELECT payload FROM model_projects WHERE id = ? AND profile_id = ?", [projectId, profileId],
+      );
+      if (!row) throw new Error("This Model draft is unavailable.");
+      const project = ModelProjectSchema.parse(JSON.parse(row.payload));
+      if (project.name !== name) {
+        const updated = ModelProjectSchema.parse({ ...project, name, revision: project.revision + 1, updatedAt: new Date().toISOString() });
+        this.database.run("UPDATE model_projects SET payload = ?, updated_at = ? WHERE id = ? AND profile_id = ?",
+          [JSON.stringify(updated), updated.updatedAt, projectId, profileId]);
+      }
+      return project.name;
+    });
+    this.writeQueue = operation.then(() => undefined, () => undefined);
+    return operation;
   }
 
   async saveModelProjectConfiguration(request: ModelProjectSaveRequest): Promise<ModelProject> {

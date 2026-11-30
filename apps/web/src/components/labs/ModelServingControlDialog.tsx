@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import {
   MODEL_SERVING_IDLE_TIMEOUT_SECONDS,
   SERVERLESS_SERVING_IDLE_SECONDS,
@@ -7,7 +8,7 @@ import {
 } from "openpond-sdk/training";
 import { DropdownSelect } from "../DropdownSelect";
 import { ErrorToast } from "../common/ErrorToast";
-import { AppDialog } from "../dialogs/AppDialog";
+import { ModelServingDialog } from "./ModelServingDialog";
 import { useDraftNavigation } from "./useDraftNavigation";
 import { useModelServingControl } from "./useModelServingControl";
 import type { WorkspaceApi } from "./workspace/workspace-api";
@@ -28,13 +29,14 @@ export function ModelServingControlDialog({
   const saved = useModelServingControl(api, version.modelProjectId, value);
   const retained = saved.retained?.command.request;
   const serverless =
-    version.schemaVersion === "openpond.trainingModelVersion.v1" &&
+    (version.schemaVersion === "openpond.trainingModelVersion.v1" || version.schemaVersion === "openpond.registeredAdapterVersion.v1") &&
     (!retained || ("serverlessApproval" in retained && Boolean(retained.serverlessApproval)));
   const idle = serverless ? SERVERLESS_SERVING_IDLE_SECONDS : MODEL_SERVING_IDLE_TIMEOUT_SECONDS;
   const [spendingLimit, setSpendingLimit] = useState("");
   const [gpuTypeId, setGpuTypeId] = useState("");
-  const availableReview =
-    value?.schemaVersion === "openpond.trainingModelServing.v1" ? value.serverlessReview : null;
+  const checkpoint = value?.schemaVersion === "openpond.trainingModelServing.v1" || value?.schemaVersion === "openpond.registeredAdapterServing.v1"
+    ? value : null;
+  const availableReview = checkpoint?.serverlessReview;
   const [defaultProfile, setDefaultProfile] = useState(
     value?.schemaVersion === "openpond.engramModelServing.v1"
       ? value.defaultEnabled
@@ -43,10 +45,7 @@ export function ModelServingControlDialog({
         : true,
   );
   const actual = retained?.action ?? action;
-  const acceptedReview =
-    value?.schemaVersion === "openpond.trainingModelServing.v1"
-      ? value.control?.serverless?.review
-      : null;
+  const acceptedReview = checkpoint?.control?.serverless?.review;
   const retainedReviewHash =
     retained && "serverlessApproval" in retained ? retained.serverlessApproval?.reviewHash : null;
   const serverlessReview = retainedReviewHash
@@ -69,6 +68,8 @@ export function ModelServingControlDialog({
         value.control.versionHash === version.contentHash);
   const guard = useDraftNavigation({
     name: "Serving setup",
+    dialogClassName: "model-serving-dialog",
+    backdropClassName: "model-serving-backdrop",
     busy: saved.busy,
     dirty:
       Boolean(retained) ||
@@ -89,10 +90,8 @@ export function ModelServingControlDialog({
   });
   return (
     <>
-      <AppDialog
+      <ModelServingDialog
         ariaLabel={actual === "activate" ? "Serve model" : "Stop serving"}
-        className="labs-rename-dialog"
-        backdropClassName="labs-rename-backdrop"
         dismissDisabled={saved.busy}
         onClose={() => void guard.requestLeave(onClose)}
       >
@@ -108,6 +107,7 @@ export function ModelServingControlDialog({
         <p>
           {version.schemaVersion === "openpond.steeringModelVersion.v1"
             ? version.publication.baseModel.modelId
+            : version.schemaVersion === "openpond.registeredAdapterVersion.v1" ? version.baseModel.repository
             : version.schemaVersion === "openpond.engramModelVersion.v1" ||
                 version.schemaVersion === "openpond.decisionModelVersion.v1" ||
                 version.schemaVersion === "openpond.alphaEditModelVersion.v1" ||
@@ -116,6 +116,16 @@ export function ModelServingControlDialog({
               ? version.baseModel.modelId
               : version.request.baseModel.modelId}
         </p>
+        <p className="training-muted">Version <code>{version.contentHash}</code></p>
+        {checkpoint?.state === "starting"
+          ? <p role="status">Serving is starting.</p> : null}
+        {checkpoint?.state === "retiring"
+          ? <p role="status">Serving capacity is retiring.</p> : null}
+        {actual === "activate" && checkpoint && !serverlessReview ? (
+          <p role="status">{checkpoint.registry?.revoked || checkpoint.registry?.deleted
+            ? "This adapter is no longer available for serving."
+            : "Managed serving pricing is unavailable for this version."}</p>
+        ) : null}
         {actual === "activate" &&
         (retained
           ? retained.schemaVersion === "openpond.steeringModelServingControlRequest.v1" ||
@@ -154,7 +164,7 @@ export function ModelServingControlDialog({
             />
           </label>
         ) : null}
-        {actual === "activate" && serverless ? (
+        {actual === "activate" && serverless && serverlessReview ? (
           <>
             {(serverlessReview?.schemaVersion === "openpond.serverlessServingReview.v3" || serverlessReview?.schemaVersion === "openpond.serverlessServingReview.v4") && serverlessReview.hardware ? (
               <label className="model-build-field"><span>GPU</span><DropdownSelect label="GPU"
@@ -162,21 +172,19 @@ export function ModelServingControlDialog({
                 options={[{ value: "automatic", label: "Automatic" }, ...serverlessReview.hardware.gpuTypeIds.map(id => ({ value: id, label: id }))]}
                 disabled={saved.busy || Boolean(retained)} onChange={id => setGpuTypeId(id === "automatic" ? "" : id)} /></label>
             ) : null}
-            {serverlessReview ? (
-              <p>
-                {new Intl.NumberFormat("en-US", {
-                  style: "currency",
-                  currency: "USD",
-                  maximumFractionDigits: 9,
-                }).format(Number(serverlessReview.price.hourlyUsd) / 3_600)}{" "}
-                per second (US${serverlessReview.price.hourlyUsd} per hour equivalent), billed for{" "}
-                {serverlessReview.schemaVersion === "openpond.serverlessServingReview.v4"
-                  ? "each request’s engine execution. Startup, model loading, queue, idle and cleanup are not billed separately."
-                  : serverlessReview.rules.startupBillable
-                    ? "your allocated share of worker runtime, including startup, model loading, execution and idle time through full shutdown. Failed startup is billable. Waiting without a running worker is not billed."
-                    : "your allocated share of engine execution. These retained terms exclude startup, queue and idle time."}
-              </p>
-            ) : null}
+            <p>
+              {new Intl.NumberFormat("en-US", {
+                style: "currency",
+                currency: "USD",
+                maximumFractionDigits: 9,
+              }).format(Number(serverlessReview.price.hourlyUsd) / 3_600)}{" "}
+              per second (US${serverlessReview.price.hourlyUsd} per hour equivalent), billed for{" "}
+              {serverlessReview.schemaVersion === "openpond.serverlessServingReview.v4"
+                ? "each request’s engine execution. Startup, model loading, queue, idle and cleanup are not billed separately."
+                : serverlessReview.rules.startupBillable
+                  ? "your allocated share of worker runtime, including startup, model loading, execution and idle time through full shutdown. Failed startup is billable. Waiting without a running worker is not billed."
+                  : "your allocated share of engine execution. These retained terms exclude startup, queue and idle time."}
+            </p>
             <label className="model-build-field">
               <span>Serving spending limit (USD, optional)</span>
               <input
@@ -193,12 +201,12 @@ export function ModelServingControlDialog({
               />
             </label>
             <p>
-              {serverlessReview?.schemaVersion === "openpond.serverlessServingReview.v3" || serverlessReview?.schemaVersion === "openpond.serverlessServingReview.v4"
+              {serverlessReview.schemaVersion === "openpond.serverlessServingReview.v3" || serverlessReview.schemaVersion === "openpond.serverlessServingReview.v4"
                 ? "Measured runtime is charged against workspace credits. Serving stops when your spending limit or available credits run out."
                 : "Requests reserve bounded funding until their usage is reconciled. Unused GPUs are released automatically."}
             </p>
           </>
-        ) : actual === "activate" ? (
+        ) : actual === "activate" && !serverless ? (
           <p>Idle timeout: {(retained?.idleTimeoutSeconds ?? idle) / 60} minutes.</p>
         ) : null}
         {saved.receipt ? (
@@ -258,12 +266,12 @@ export function ModelServingControlDialog({
               : retained
                 ? "Retry request"
                 : actual === "activate"
-                  ? "Serve"
+                  ? "Deploy to OpenPond Managed"
                   : "Stop serving"}
           </button>
         </div>
-      </AppDialog>
-      {guard.dialog}
+      </ModelServingDialog>
+      {guard.dialog ? createPortal(guard.dialog, document.body) : null}
     </>
   );
 }

@@ -5,8 +5,10 @@ import {HumanResultControls} from "../../human-review/HumanResultControls";
 import {HumanReviewInspector} from "../../human-review/HumanReviewInspector";
 import {humanApi,type HumanInboxContext} from "../../human-review/api";
 import type {HumanReviewView} from "@openpond/evals/human-review";
-import { EvaluationTableState } from "./EvaluationTableState";
-import { ExperimentGraderLabel, experimentGraderName } from "./ExperimentGraderLabel";
+import { experimentCaseKey } from "@openpond/evals/experiments";
+import { BenchmarkCaseConversation } from "./BenchmarkCaseConversation";
+import { BenchmarkTaskTable } from "./BenchmarkTaskTable";
+import { experimentGraderName } from "./ExperimentGraderLabel";
 import type { ExperimentGraderPin } from "openpond-sdk/experiments";
 import { useDraftNavigation } from "../useDraftNavigation";
 import { CaseUsage } from "./CaseUsage";
@@ -33,6 +35,8 @@ export function ExperimentCases({
   busy,
   onScore,
   onSelectPass,
+  selectedCaseKey,
+  onSelectCase,
   graders = saved.graders,
   onOpenGrader, humanContext:contextInput, projectId:projectInput,
 }: {
@@ -50,13 +54,14 @@ export function ExperimentCases({
   busy: boolean;
   onScore: (action: () => Promise<void>) => void;
   onSelectPass: (id: string) => void;
+  selectedCaseKey?: string | null;
+  onSelectCase: (caseKey: string | null) => void;
 }) {
   const humanContext=contextInput??api.humanContext??undefined,projectId=projectInput??api.projectId??undefined;
   const humanChoices=useHumanGraderChoices(humanContext,projectId,saved.request.taskset),humanGraders=humanChoices.choices;
   const [humanReview,setHumanReview]=useState<HumanReviewView|null>(null),[humanError,setHumanError]=useState<string|null>(null);
   async function openHuman(id:string){if(!humanContext)return;try{setHumanReview(await humanApi.get(humanContext,id));}catch(e){setHumanError(e instanceof Error?e.message:"Review unavailable.");}}
   const controls = useWorkspacePanelControls();
-  const [selected, setSelected] = useState<string | null>(null);
   const [selectingGrader, setSelectingGrader] = useState(false);
   const [newGrader, setNewGrader] = useState<RewardRelease | null>(null);
   const [newMappings, setNewMappings] = useState<ExperimentFieldMapping[]>([]);
@@ -78,8 +83,9 @@ export function ExperimentCases({
     setSelectingGrader(true);
   }
   const cases = evidence.result.cases;
-  const [eventCursor, setEventCursor] = useState<string | undefined>();
-  const item = cases.find((row) => JSON.stringify(row.identity) === selected);
+  const [tracePage, setTracePage] = useState<{ caseKey: string; cursor: string }>();
+  const eventCursor = tracePage?.caseKey === selectedCaseKey ? tracePage?.cursor : undefined;
+  const item = selectedCaseKey ? cases.find((row) => experimentCaseKey(row.identity) === selectedCaseKey) : undefined;
   const population = execution?.request.population.find(
     (member) =>
       member.taskId === item?.identity.caseId &&
@@ -96,8 +102,8 @@ export function ExperimentCases({
       eventCursor,
     ],
     enabled: Boolean(execution && population),
-    queryFn: ({ signal }) =>
-      api.request<ExperimentCaseInspection>(
+    queryFn: async ({ signal }) => {
+      const data = await api.request<ExperimentCaseInspection>(
         "case",
         {
           id: execution!.summary.id,
@@ -105,8 +111,14 @@ export function ExperimentCases({
           ...(eventCursor ? { afterId: eventCursor } : {}),
         },
         signal,
-      ),
+      );
+      if (data.teamId !== api.teamId || data.executionId !== execution!.summary.id ||
+          data.receiptId !== population!.receiptId || data.manifestHash !== execution!.summary.manifestHash)
+        throw new Error("Could not verify the retained Benchmark task.");
+      return data;
+    },
   });
+  const nextEventCursor = inspection.data?.nextEventCursor;
   const totalTokens = cases.every((row) => row.usage.totalTokens !== null)
     ? cases.reduce((total, row) => total + row.usage.totalTokens!, 0)
     : null;
@@ -149,9 +161,9 @@ export function ExperimentCases({
     });
   }
   function inspectCase(key: string) {
-    setSelected(key);
-    setEventCursor(undefined);
-    controls?.select({ id: "case", label: "Case", onSelect: () => {} });
+    setTracePage(undefined);
+    if (key === selectedCaseKey) controls?.select({ id: "case", label: "Case", onSelect: () => {} });
+    else onSelectCase(key);
   }
   const selectSidebarAction = useWorkspaceActions([
     ...(execution ? [{ id: "grader", label: "Grader", onSelect: openGrading }] : []),
@@ -160,44 +172,6 @@ export function ExperimentCases({
   return (
     <>
       {gradingGuard.dialog}
-      <p>
-        {cases.length} retained cases,{" "}
-        {totalTokens === null
-          ? "Tokens unknown"
-          : `${totalTokens.toLocaleString()} recorded tokens`}{" "}
-       , {cost === null ? "Spend unknown" : `$${cost.toFixed(6)} recorded spend`}
-      </p>
-      <button
-        className="training-button secondary"
-        disabled={busy || !execution}
-        onClick={() => selectSidebarAction("grader")}
-      >
-        Apply a different grader
-      </button>
-      <EvaluationCard title="Retained grading">
-        <div className="evaluation-workspace-scope">
-          <label>
-            Grading budget ($){" "}
-            <input
-              type="number"
-              min="0.000001"
-              step="0.000001"
-              value={scoreBudget}
-              onChange={(event) => setScoreBudget(Number(event.target.value))}
-            />
-          </label>
-          <button
-            className="training-button secondary"
-            disabled={busy || !execution || !saved.graders.some((grader) => grader.release)}
-            onClick={() => {
-              setSelectingGrader(false);
-              score(false);
-            }}
-          >
-            Reapply original graders
-          </button>
-        </div>
-      </EvaluationCard>
       {selectingGrader ? (
         <WorkspacePanel
           action="grader"
@@ -244,81 +218,23 @@ export function ExperimentCases({
           >
             Grade retained output
           </button>
+          <button type="button" className="training-button secondary"
+            disabled={busy || !execution || !saved.graders.some(grader => grader.release)}
+            onClick={() => score(false)}>Reapply original graders</button>
         </WorkspacePanel>
       ) : null}
-      <table className="training-data-table evaluation-workspace-table">
-        <thead>
-          <tr>
-            <th>Task</th>
-            <th>Status</th>
-            {evidence.manifest.evaluators.map((grader) => (
-              <th key={grader.feedbackKey}>
-                {graders.find((pin) => pin.feedbackKey === grader.feedbackKey) ? (
-                  <ExperimentGraderLabel
-                    grader={graders.find((pin) => pin.feedbackKey === grader.feedbackKey)!}
-                    onOpen={onOpenGrader}
-                  />
-                ) : (
-                  "Grader name unavailable"
-                )}
-              </th>
-            ))}
-            <th>Tokens</th>
-            <th>Spend</th>
-          </tr>
-        </thead>
-        <tbody>
-          {cases.map((row) => {
-            const key = JSON.stringify(row.identity);
-            return (
-              <tr
-                key={key}
-                tabIndex={0}
-                onClick={() => inspectCase(key)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") inspectCase(key);
-                }}
-              >
-                <td>
-                  {row.identity.caseId}, Seed {row.identity.seed}
-                </td>
-                <td>
-                  <EvaluationStatus status={row.status} />
-                </td>
-                {evidence.manifest.evaluators.map((grader) => {
-                  const feedback = row.feedback.find(
-                    (value) => value.feedbackKey === grader.feedbackKey,
-                  );
-                  return (
-                    <td key={grader.feedbackKey}>
-                      {feedback?.status === "scored"
-                        ? String(feedback.value)
-                        : (feedback?.status ?? "Not scored")}
-                    </td>
-                  );
-                })}
-                <td>{row.usage.totalTokens ?? "Unknown"}</td>
-                <td>
-                  {row.usage.costUsd === null
-                    ? "Unknown"
-                    : `$${Number(row.usage.costUsd).toFixed(6)}`}
-                </td>
-              </tr>
-            );
-          })}
-          <EvaluationTableState
-            columns={4 + evidence.manifest.evaluators.length}
-            empty={!cases.length}
-          >
-            Open a completed Experiment to inspect its retained cases.
-          </EvaluationTableState>
-        </tbody>
-      </table>
+      <BenchmarkTaskTable key={evidence.manifest.id} evidence={evidence} graders={graders}
+        onOpenGrader={onOpenGrader} onInspect={inspectCase} />
+      <div className="evaluation-workspace-scope">
+        <span>{cases.length} retained tasks{totalTokens === null ? "" : `, ${totalTokens.toLocaleString()} tokens`}{cost === null ? "" : `, $${cost.toFixed(6)} recorded spend`}</span>
+        <button type="button" className="training-button secondary" disabled={busy || !execution}
+          onClick={() => selectSidebarAction("grader")}>Rescore</button>
+      </div>
       {item ? (
         <WorkspacePanel
           action="case"
           label="Case inspector"
-          onRequestClose={() => setSelected(null)}
+          onRequestClose={() => onSelectCase(null)}
         >
           <header>
             <h2>{item.identity.caseId}</h2>
@@ -328,6 +244,7 @@ export function ExperimentCases({
             <EvaluationStatus status={item.status} />
           </p>
           {inspection.error ? <ErrorToast error={inspection.error} /> : null}
+          <BenchmarkCaseConversation messages={inspection.data?.events.filter(event => event.kind === "model_message") ?? []} />
           <EvaluationCard title="Retained input">
             {inspection.data?.input ? (
               <pre>{JSON.stringify(inspection.data.input, null, 2)}</pre>
@@ -393,10 +310,13 @@ export function ExperimentCases({
               <p>No trace events retained for this case.</p>
             )}
             {eventCursor ? (
-              <button onClick={() => setEventCursor(undefined)}>First trace page</button>
+              <button onClick={() => setTracePage(undefined)}>First trace page</button>
             ) : null}
-            {inspection.data?.nextEventCursor ? (
-              <button onClick={() => setEventCursor(inspection.data!.nextEventCursor!)}>
+            {selectedCaseKey && nextEventCursor ? (
+              <button onClick={() => setTracePage({
+                caseKey: selectedCaseKey,
+                cursor: nextEventCursor,
+              })}>
                 Next trace page
               </button>
             ) : null}

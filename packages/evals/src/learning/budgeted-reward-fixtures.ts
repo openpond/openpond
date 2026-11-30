@@ -4,7 +4,7 @@ import { verifyLearningTextAsset } from "./assets.js";
 import { createBudgetedJudgeExecutor } from "./judge-budget.js";
 import { createBoundModelJudgeRunner, type BoundJudgeRequest, type BoundJudgeResponse } from "./model-judge.js";
 import { createRewardCheckJudgeBudgetStore } from "./reward-check-budget.js";
-import { createIsolatedRewardFixtureExecutor } from "./reward-fixture-executor.js";
+import { createIsolatedRewardFixtureExecutor, type RewardFixtureProcessHost } from "./reward-fixture-executor.js";
 import { requireLearningResource, type LearningRepository } from "./repository.js";
 import type { RewardCheckRun, RewardCheckRuntime } from "./reward-checks.js";
 import type { RewardFixtureExecutor } from "./reward-check-worker.js";
@@ -19,10 +19,11 @@ export interface BoundJudgeProvider {
 export function createBudgetedRewardFixtureExecutor(options: {
   runtime: RewardCheckRuntime; repository: LearningRepository; provider: BoundJudgeProvider;
   executeJavaScript: typeof executeJavaScriptVerifier;
+  processHost?: RewardFixtureProcessHost;
   transportPolicy?: Parameters<typeof createBoundModelJudgeRunner>[0]["transportPolicy"];
 }): RewardFixtureExecutor {
   return createIsolatedRewardFixtureExecutor({
-    runtime: options.runtime, executeJavaScript: options.executeJavaScript,
+    runtime: options.runtime, executeJavaScript: options.executeJavaScript, processHost: options.processHost,
     async cancelModelJudge(input) {
       const run = await options.repository.transaction(input.scope, tx => requireLearningResource(tx, "reward_check", input.run.id));
       if (run.judgeCalls?.some(call => call.status === "reserved")) return false;

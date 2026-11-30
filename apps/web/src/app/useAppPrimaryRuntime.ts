@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useModelsRoute } from "../components/labs/lab-primary-tab-state";
-import { isNativeTrainingResource } from "../components/labs/models-route";
+import { isEvaluationInventoryPage, isNativeTrainingResource } from "../components/labs/models-route";
 import type {
   RuntimeEvent,
   SidebarFileBookmark,
@@ -14,6 +14,7 @@ import {
   projectSelectionKey,
 } from "../lib/app-models";
 import { openPondOrganizationCacheKey } from "../lib/openpond-organization-memory";
+import { personalModelWorkspaceId } from "../lib/hosted-model-scope";
 import { desktopExperience } from "../lib/experience-options";
 import {
   migrateDraftTerminalTabs,
@@ -325,12 +326,17 @@ export function useAppPrimaryRuntime() {
     },
     [connection, setError, sidebarFileBookmarks]
   );
-  const connectedAppRows = useConnectedAppStatusRows(connection);
+  const accountScopeKey = useMemo(
+    () => openPondAccountScopeKey(bootstrap?.account ?? null),
+    [bootstrap?.account]
+  );
+  const connectedAppRows = useConnectedAppStatusRows(connection, accountScopeKey);
   const trainingProfileId = bootstrap?.profile?.activeProfile ?? "default";
   const trainingNavigation = useTrainingNavigation(bootstrap ? connection : null, trainingProfileId);
   const modelsRoute = useModelsRoute();
+  const showTrainingState = view === "labs" && !isEvaluationInventoryPage(modelsRoute);
   const libraryProjection = view === "labs" && modelsRoute && (
-    ["home", "inbox", "datasets", "graders", "experiments"].includes(modelsRoute.page)
+    ["home", "inbox", "serving"].includes(modelsRoute.page)
     || modelsRoute.page === "models" && !modelsRoute.modelId
     || modelsRoute.page === "runs" && modelsRoute.collection === "default" && (!modelsRoute.resourceId || isNativeTrainingResource(modelsRoute.resourceId))
   );
@@ -338,7 +344,7 @@ export function useAppPrimaryRuntime() {
     connection: bootstrap ? connection : null,
     profileId: trainingProfileId,
     projection: libraryProjection ? "models" : "full",
-    enabled: view === "labs" || Boolean(selectedSessionId && trainingNavigation.data?.creationSessionIds.includes(selectedSessionId)),
+    enabled: showTrainingState || (view === "chat" && Boolean(selectedSessionId && trainingNavigation.data?.creationSessionIds.includes(selectedSessionId))),
   });
   const {
     projectsCollapsed,
@@ -437,15 +443,12 @@ export function useAppPrimaryRuntime() {
     selectedSessionId,
     selectedSessionLinkedProject,
   });
-  const accountScopeKey = useMemo(
-    () => openPondAccountScopeKey(bootstrap?.account ?? null),
-    [bootstrap?.account]
-  );
   const organizationCacheKey = useMemo(
     () => openPondOrganizationCacheKey(bootstrap?.account ?? null),
     [bootstrap?.account]
   );
   const organizations = useOpenPondOrganizations(organizationCacheKey);
+  const resourceWorkspaceId = appDefaults.defaultTeamId ?? personalModelWorkspaceId(organizations);
   const teamChatOrganization = useMemo(
     () =>
       resolveTeamChatOpenPondOrganization(
@@ -1099,6 +1102,7 @@ export function useAppPrimaryRuntime() {
     workspaceName,
     accountScopeKey,
     organizations,
+    resourceWorkspaceId,
     teamChatOrganization,
     teamChatTeamId,
     teamChat,

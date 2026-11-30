@@ -10,12 +10,9 @@ import {
   type ManagedModificationExecutionPage,
 } from "openpond-sdk/training";
 import { ErrorToast } from "../../common/ErrorToast";
-import type { z } from "zod";
 import { useEffect, useMemo } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { LocalExperimentRecordPageSchema } from "@openpond/contracts";
-import type { OpenPondExperimentsClient } from "openpond-sdk/experiments";
-import { localRequest } from "./local-workspace-api";
+import { hostedExperimentCatalogQuery, localExperimentCatalogQuery } from "./experiment-catalog-queries";
 import { workspaceApiForLocation, type WorkspaceApi } from "./workspace-api";
 import { experimentDraftApi } from "./experiment-draft-api";
 import { modificationRecordingApi } from "./modification-recording-api";
@@ -32,8 +29,6 @@ import {
 } from "./experiment-collection-record";
 import type { ModelsRoute } from "../models-route";
 
-type HostedPage = Awaited<ReturnType<OpenPondExperimentsClient["list"]>>;
-type LocalExperimentRecordPage = z.infer<typeof LocalExperimentRecordPageSchema>;
 export function UnifiedExperimentCollection({
   api,
   route,
@@ -41,6 +36,7 @@ export function UnifiedExperimentCollection({
   datasetHash,
   datasetId,
   previewLimit,
+  showRunEvidence,
 }: {
   api: WorkspaceApi;
   route: ModelsRoute;
@@ -48,60 +44,19 @@ export function UnifiedExperimentCollection({
   datasetHash?: string;
   datasetId?: string;
   previewLimit?: number;
+  showRunEvidence?: boolean;
 }) {
+  const benchmarksOnly = route.page === "experiments";
+  const showManagedTraining = !benchmarksOnly && !datasetHash && !datasetId;
   const localApi = useMemo(() => workspaceApiForLocation(api, "local"), [api]);
   const hostedApi = useMemo(() => workspaceApiForLocation(api, "hosted"), [api]);
-  const local = useInfiniteQuery({
-    queryKey: ["unified-experiments", localApi.key, datasetHash, route.query],
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (page: LocalExperimentRecordPage) => page.nextCursor ?? undefined,
-    refetchInterval: (query) =>
-      query.state.data?.pages.some((page) =>
-        page.items.some((item) => ["queued", "running", "cancelling"].includes(item.status)),
-      )
-        ? 2000
-        : false,
-    queryFn: ({ signal, pageParam }) =>
-      localRequest(
-        localApi,
-        LocalExperimentRecordPageSchema,
-        "list",
-        {
-          limit: 30,
-          ...(api.projectId ? { projectId: api.projectId } : {}),
-          ...(datasetHash ? { datasetHash } : {}),
-          ...(route.query ? { search: route.query } : {}),
-          ...(pageParam ? { afterId: pageParam } : {}),
-        },
-        signal,
-      ),
-  });
-  const hosted = useInfiniteQuery({
-    queryKey: ["unified-experiments", hostedApi.key, datasetHash, route.query],
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (page: HostedPage) => page.nextCursor ?? undefined,
-    refetchInterval: (query) =>
-      query.state.data?.pages.some((page) =>
-        page.items.some((item) =>
-          ["queued", "running", "cancelling"].includes(item.summary.status),
-        ),
-      )
-        ? 2000
-        : false,
-    queryFn: ({ signal, pageParam }) =>
-      hostedApi.request<HostedPage>(
-        "experiments",
-        {
-          limit: 30,
-          ...(datasetHash ? { datasetHash } : {}),
-          ...(route.query ? { search: route.query } : {}),
-          ...(pageParam ? { afterId: pageParam } : {}),
-        },
-        signal,
-      ),
-  });
+  const showObservations = showManagedTraining && Boolean(localApi.actorId);
+  const catalogRead = { search: route.query, datasetHash };
+  const local = useInfiniteQuery(localExperimentCatalogQuery(localApi, catalogRead));
+  const hosted = useInfiniteQuery(hostedExperimentCatalogQuery(hostedApi, catalogRead));
   const training = useInfiniteQuery({
     queryKey: ["unified-experiments", hostedApi.key, "training", datasetHash, route.query],
+    enabled: !benchmarksOnly,
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page: TrainingExecutionPage) => page.nextCursor ?? undefined,
     refetchInterval: (query) =>
@@ -145,7 +100,7 @@ export function UnifiedExperimentCollection({
       "modification-recordings",
       route.query,
     ],
-    enabled: !datasetHash && !datasetId && Boolean(localApi.actorId),
+    enabled: showObservations,
     retry: false,
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (
@@ -157,10 +112,10 @@ export function UnifiedExperimentCollection({
         ...(pageParam ? { cursor: pageParam } : {}),
       }),
   });
-  const modificationClient = useManagedModificationClient(hostedApi, !datasetHash && !datasetId);
+  const modificationClient = useManagedModificationClient(hostedApi, showManagedTraining);
   const modifications = useInfiniteQuery({
     queryKey: ["unified-experiments", hostedApi.key, hostedApi.actorId, "managed-modifications"],
-    enabled: !datasetHash && !datasetId && Boolean(modificationClient.data),
+    enabled: showManagedTraining && Boolean(modificationClient.data),
     retry: false,
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page: ManagedModificationExecutionPage) => page.nextCursor ?? undefined,
@@ -182,10 +137,10 @@ export function UnifiedExperimentCollection({
           ? 3000
           : false,
   });
-  const decisionClient = useManagedDecisionClient(hostedApi, !datasetHash && !datasetId);
+  const decisionClient = useManagedDecisionClient(hostedApi, showManagedTraining);
   const decisions = useInfiniteQuery({
     queryKey: ["unified-experiments", hostedApi.key, hostedApi.actorId, "managed-decisions"],
-    enabled: !datasetHash && !datasetId && Boolean(decisionClient.data),
+    enabled: showManagedTraining && Boolean(decisionClient.data),
     retry: false,
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page: import("openpond-sdk/training").ManagedDecisionExecutionPage) =>
@@ -208,10 +163,10 @@ export function UnifiedExperimentCollection({
           ? 3000
           : false,
   });
-  const engramClient = useManagedEngramClient(hostedApi, !datasetHash && !datasetId);
+  const engramClient = useManagedEngramClient(hostedApi, showManagedTraining);
   const engrams = useInfiniteQuery({
     queryKey: ["unified-experiments", hostedApi.key, hostedApi.actorId, "managed-engrams"],
-    enabled: !datasetHash && !datasetId && Boolean(engramClient.data),
+    enabled: showManagedTraining && Boolean(engramClient.data),
     retry: false,
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page: import("openpond-sdk/training").ManagedEngramExecutionPage) =>
@@ -234,10 +189,10 @@ export function UnifiedExperimentCollection({
           ? 3000
           : false,
   });
-  const alphaEditsClient = useManagedAlphaEditClient(hostedApi, !datasetHash && !datasetId);
+  const alphaEditsClient = useManagedAlphaEditClient(hostedApi, showManagedTraining);
   const alphaEdits = useInfiniteQuery({
     queryKey: ["unified-experiments", hostedApi.key, hostedApi.actorId, "managed-alphaedit"],
-    enabled: !datasetHash && !datasetId && Boolean(alphaEditsClient.data),
+    enabled: showManagedTraining && Boolean(alphaEditsClient.data),
     retry: false,
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page: import("openpond-sdk/training").ManagedAlphaEditExecutionPage) =>
@@ -262,11 +217,11 @@ export function UnifiedExperimentCollection({
   });
   const neuronTrainingsClient = useManagedNeuronTrainingClient(
     hostedApi,
-    !datasetHash && !datasetId,
+    showManagedTraining,
   );
   const neuronTrainings = useInfiniteQuery({
     queryKey: ["unified-experiments", hostedApi.key, hostedApi.actorId, "managed-neuron-training"],
-    enabled: !datasetHash && !datasetId && Boolean(neuronTrainingsClient.data),
+    enabled: showManagedTraining && Boolean(neuronTrainingsClient.data),
     retry: false,
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page: import("openpond-sdk/training").ManagedNeuronTrainingExecutionPage) =>
@@ -291,11 +246,11 @@ export function UnifiedExperimentCollection({
   });
   const weightSpacesClient = useManagedWeightSpaceClient(
     hostedApi,
-    !datasetHash && !datasetId,
+    showManagedTraining,
   );
   const weightSpaces = useInfiniteQuery({
     queryKey: ["unified-experiments", hostedApi.key, hostedApi.actorId, "managed-weight-space"],
-    enabled: !datasetHash && !datasetId && Boolean(weightSpacesClient.data),
+    enabled: showManagedTraining && Boolean(weightSpacesClient.data),
     retry: false,
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page: import("openpond-sdk/training").WeightSpaceExecutionPage) =>
@@ -390,7 +345,7 @@ export function UnifiedExperimentCollection({
         ...(drafts.data?.pages.flatMap((page) => page.items) ?? []).map((item) =>
           draftExperimentRecord(hostedApi, item),
         ),
-        ...(!datasetHash && !datasetId
+        ...(showObservations
           ? (observations.data?.pages.flatMap((page) => page.items) ?? [])
           : []
         ).map((item) => modificationExperimentRecord(localApi, item)),
@@ -406,9 +361,13 @@ export function UnifiedExperimentCollection({
       ].map((row) => [row.key, row]),
     ).values(),
   ].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.key.localeCompare(b.key));
-  const matching = datasetHash
-    ? rows.filter((row) => row.dataset?.contentHash === datasetHash)
+  const collection = benchmarksOnly
+    ? rows.filter(row => row.kind === "evaluation" ||
+        (row.kind === "draft" && row.record.draft.operationType === "evaluate"))
     : rows;
+  const matching = datasetHash
+    ? collection.filter((row) => row.dataset?.contentHash === datasetHash)
+    : collection;
   const visible = datasetId
     ? matching.filter(
         (row) =>
@@ -448,32 +407,31 @@ export function UnifiedExperimentCollection({
     training.isFetchNextPageError,
   ]);
   if (previewLimit) {
-    const sources = [local, hosted, training, drafts, observations, modifications, alphaEdits, neuronTrainings, weightSpaces, engrams, decisions,
-      modificationClient, alphaEditsClient, neuronTrainingsClient, weightSpacesClient, engramClient, decisionClient];
+    const sources = showObservations ? [local, hosted, drafts, observations] : [local, hosted, drafts];
     const error = sources.find(source => source.error)?.error;
     return <>
       <ErrorToast error={error} />
-      {error ? <button className="training-text-button" type="button" onClick={() => { for (const source of sources) if (source.error) void source.refetch(); }}>Retry experiments</button> : null}
+      {error ? <button className="training-text-button" type="button" onClick={() => { for (const source of sources) if (source.error) void source.refetch(); }}>Retry benchmarks</button> : null}
       <ExperimentOverviewTable rows={visible.slice(0, previewLimit)} loading={!visible.length && sources.some(source => source.isLoading)} route={route} navigate={navigate} />
     </>;
   }
   return (
     <>
       {local.error ? (
-        <ErrorToast error={local.error} prefix="Desktop experiments">
+        <ErrorToast error={local.error} prefix={benchmarksOnly ? "Desktop benchmarks" : "Desktop experiments"}>
           <button className="training-text-button" onClick={() => void local.refetch()}>
             Retry
           </button>
         </ErrorToast>
       ) : null}
       {hosted.error ? (
-        <ErrorToast error={hosted.error} prefix="Hosted experiments">
+        <ErrorToast error={hosted.error} prefix={benchmarksOnly ? "Hosted benchmarks" : "Hosted experiments"}>
           <button className="training-text-button" onClick={() => void hosted.refetch()}>
             Retry
           </button>
         </ErrorToast>
       ) : null}
-      {training.error ? (
+      {!benchmarksOnly && training.error ? (
         <ErrorToast error={training.error} prefix="Training experiments">
           <button className="training-text-button" onClick={() => void training.refetch()}>
             Retry training history
@@ -481,12 +439,13 @@ export function UnifiedExperimentCollection({
         </ErrorToast>
       ) : null}
       {drafts.error ? (
-        <ErrorToast error={drafts.error} prefix="Experiment drafts">
+        <ErrorToast error={drafts.error} prefix={benchmarksOnly ? "Benchmark drafts" : "Experiment drafts"}>
           <button className="training-text-button" onClick={() => void drafts.refetch()}>
             Retry drafts
           </button>
         </ErrorToast>
       ) : null}
+      {showManagedTraining ? <>
       <ErrorToast error={alphaEdits.error ?? alphaEditsClient.error} prefix="AlphaEdit experiments">
         <button
           className="training-text-button"
@@ -562,20 +521,22 @@ export function UnifiedExperimentCollection({
           Retry activation history
         </button>
       </ErrorToast>
-      <ErrorToast error={observations.error} prefix="Local observations">
+      </> : null}
+      {showObservations ? <ErrorToast error={observations.error} prefix="Local observations">
         <button className="training-text-button" onClick={() => void observations.refetch()}>
           Retry observations
         </button>
-      </ErrorToast>
+      </ErrorToast> : null}
       <ExperimentCollectionTable
         rows={visible}
+        showRunEvidence={showRunEvidence}
         loading={
           !visible.length &&
           (local.isPending ||
             hosted.isPending ||
-            training.isPending ||
+            (!benchmarksOnly && training.isPending) ||
             drafts.isPending ||
-            observations.isLoading ||
+            (showObservations && observations.isLoading) ||
             modifications.isLoading ||
             alphaEdits.isLoading ||
             neuronTrainings.isLoading || weightSpaces.isLoading ||
@@ -592,7 +553,7 @@ export function UnifiedExperimentCollection({
         route={route}
         navigate={navigate}
       />
-      {alphaEdits.hasNextPage ? (
+      {showManagedTraining && alphaEdits.hasNextPage ? (
         <button
           className="training-button secondary evaluation-more"
           disabled={alphaEdits.isFetchingNextPage}
@@ -601,7 +562,7 @@ export function UnifiedExperimentCollection({
           More AlphaEdit experiments
         </button>
       ) : null}
-      {neuronTrainings.hasNextPage ? (
+      {showManagedTraining && neuronTrainings.hasNextPage ? (
         <button
           className="training-button secondary evaluation-more"
           disabled={neuronTrainings.isFetchingNextPage}
@@ -610,7 +571,7 @@ export function UnifiedExperimentCollection({
           More neuron training experiments
         </button>
       ) : null}
-      {weightSpaces.hasNextPage ? (
+      {showManagedTraining && weightSpaces.hasNextPage ? (
         <button
           className="training-button secondary evaluation-more"
           disabled={weightSpaces.isFetchingNextPage}
@@ -619,7 +580,7 @@ export function UnifiedExperimentCollection({
           More weight-space programming experiments
         </button>
       ) : null}
-      {decisions.hasNextPage ? (
+      {showManagedTraining && decisions.hasNextPage ? (
         <button
           className="training-button secondary evaluation-more"
           disabled={decisions.isFetchingNextPage}
@@ -628,7 +589,7 @@ export function UnifiedExperimentCollection({
           More Decision experiments
         </button>
       ) : null}
-      {engrams.hasNextPage ? (
+      {showManagedTraining && engrams.hasNextPage ? (
         <button
           className="training-button secondary evaluation-more"
           disabled={engrams.isFetchingNextPage}
@@ -637,7 +598,7 @@ export function UnifiedExperimentCollection({
           More Engram experiments
         </button>
       ) : null}
-      {modifications.hasNextPage ? (
+      {showManagedTraining && modifications.hasNextPage ? (
         <button
           className="training-button secondary evaluation-more"
           disabled={modifications.isFetchingNextPage}
@@ -646,7 +607,7 @@ export function UnifiedExperimentCollection({
           More hosted activation experiments
         </button>
       ) : null}
-      {!datasetHash && !datasetId && observations.hasNextPage ? (
+      {showObservations && observations.hasNextPage ? (
         <button
           className="training-button secondary evaluation-more"
           disabled={observations.isFetchingNextPage}
@@ -661,7 +622,7 @@ export function UnifiedExperimentCollection({
           disabled={drafts.isFetchingNextPage}
           onClick={() => void drafts.fetchNextPage()}
         >
-          More experiment drafts
+          {benchmarksOnly ? "More benchmark drafts" : "More experiment drafts"}
         </button>
       ) : null}
       {local.hasNextPage ? (
@@ -670,7 +631,7 @@ export function UnifiedExperimentCollection({
           disabled={local.isFetchingNextPage}
           onClick={() => void local.fetchNextPage()}
         >
-          More Desktop experiments
+          {benchmarksOnly ? "More Desktop benchmarks" : "More Desktop experiments"}
         </button>
       ) : null}
       {hosted.hasNextPage ? (
@@ -679,10 +640,10 @@ export function UnifiedExperimentCollection({
           disabled={hosted.isFetchingNextPage}
           onClick={() => void hosted.fetchNextPage()}
         >
-          More Hosted experiments
+          {benchmarksOnly ? "More hosted benchmarks" : "More Hosted experiments"}
         </button>
       ) : null}
-      {training.hasNextPage ? (
+      {!benchmarksOnly && training.hasNextPage ? (
         <button
           className="training-button secondary evaluation-more"
           disabled={training.isFetchingNextPage}

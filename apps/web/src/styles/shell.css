@@ -157,6 +157,34 @@
   gap: 16px;
 }
 
+.workspace-credits-control {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  height: 27px;
+  border: 1px solid var(--border-default);
+  border-radius: 6px;
+  color: var(--text-primary);
+}
+
+.workspace-credits-amount {
+  padding-inline: 8px;
+  font: 12px var(--font-mono, monospace);
+  font-variant-numeric: tabular-nums;
+}
+
+.workspace-credits-control > a {
+  display: grid;
+  width: 26px;
+  height: 100%;
+  place-items: center;
+  border-left: 1px solid var(--border-default);
+  border-radius: 0 5px 5px 0;
+  color: inherit;
+}
+
+.workspace-credits-control > a:hover { background: var(--state-hover); }
+
 .window-controls {
   gap: 7px;
 }

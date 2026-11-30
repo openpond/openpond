@@ -11,7 +11,8 @@ import { chatResourceRequest } from "../../api/chat-resource-api";
 import { sessionApi } from "../../api/session-api";
 import type { ChatResourceFocus } from "../../hooks/useChatResourceFocus";
 import type { HtmlVisualResourceSelection } from "@openpond/contracts/html-visuals";
-import { SendTurnRequestSchema } from "@openpond/contracts/requests";
+import { SendTurnRequestSchema, SessionResourceDraftSchema } from "@openpond/contracts/requests";
+import { ownsHostedBenchmarkVersion } from "@openpond/contracts/resource-setup";
 import { useHtmlVisualTabs } from "../../hooks/useHtmlVisualTabs";
 import { htmlContentPreviewUrl, isHtmlFilePath } from "../../lib/html-preview";
 import {
@@ -113,7 +114,6 @@ import { mainPaneAccountScopeKey } from "./main-pane-account-scope";
 import { RightSidebarHomeActions } from "./RightSidebarHomePanel";
 import { RightSidebarOverview } from "./RightSidebarOverview";
 import { ChatExperimentWorkspaceContext } from "../chat/ChatExperimentWorkspaceContext";
-import { ChatDatasetSidebar } from "../chat/ChatDatasetSidebar";
 import { activeRun } from "../chat/dataset-workspace-data";
 import { useBrowserSidebar } from "../../hooks/useBrowserSidebar";
 import { BrowserTabButtons } from "../browser/BrowserTabs";
@@ -140,6 +140,9 @@ import {
   WorkspaceDiffPanel,
 } from "./MainPaneLazyViews";
 
+const ChatDatasetSidebar = lazy(() =>
+  import("../chat/ChatDatasetSidebar").then((module) => ({ default: module.ChatDatasetSidebar }))
+);
 const TrainingDraftPanel = lazy(() =>
   import("../training/TrainingDraftPanel").then((module) => ({
     default: module.TrainingDraftPanel,
@@ -151,11 +154,15 @@ const TrainingCreationPanel = lazy(() =>
   }))
 );
 export function MainPane({
+  hideForBenchmarkCollection = false,
   ponderNavigationVersion = 0,
   ponderMode = null,
   onPonderModeChange,
   experience,
   view,
+  resourceWorkspaceId,
+  resourceDraftPreviewStatus,
+  modelContextRequest,
   teamChat,
   community,
   bootstrap,
@@ -170,8 +177,8 @@ export function MainPane({
   mainComposerFocusRequestId,
   labCloseDetailRequestId,
   labCloseDetailKind,
-  sideChatTrainingLaunchRequest,
-  onSideChatTrainingLaunchHandled,
+  onOpenChatTrainingSetup,
+  onOpenModelStarter,
   mentionApps,
   connectedAppMentions,
   profileSkills,
@@ -225,6 +232,8 @@ export function MainPane({
   onTrainingChatTaskSelect,
   onTrainingChatHandoffDismiss,
   onOpenSession,
+  onOpenBenchmarkSetup,
+  benchmarkReviewRequest,
   cloudProjects,
   projects,
   projectsAccountBaseUrl,
@@ -302,7 +311,7 @@ export function MainPane({
   onStopRightChat,
   onCloseTerminal,
   onLoadMoreChatHistory,
-}: MainPaneProps) {
+}: MainPaneProps & { hideForBenchmarkCollection?: boolean }) {
   const sidebarBrowser = useBrowserSidebar(browserConversationId);
   const [agentSelectionRequest, setAgentSelectionRequest] = useState<{sessionId:string; version:number} | undefined>();
   const [chatProjector] = useState(() => new IncrementalChatProjector());
@@ -366,18 +375,29 @@ export function MainPane({
     [bootstrap?.sessions, selectedSessionId]
   );
   const selectedNativeSession = trainingSessions.find(session => session.id === selectedSessionId) ?? selectedProfileSession;
+  const selectedResourceDraft = SessionResourceDraftSchema.safeParse(selectedNativeSession?.metadata?.resourceDraft).data;
+  const modelSourceChatId = selectedResourceDraft?.sourceSessionId;
   const selectedProfileRef =
     selectedProfileSession?.currentProfile ??
     bootstrap?.profileLibrary?.lastUsed ??
     null;
-  const accountTeamScopeKey = mainPaneAccountScopeKey(bootstrap);
-  const experimentTeamId = bootstrap?.preferences.defaultTeamId ?? null;
-  const experimentActorId = bootstrap?.account.profile?.id ?? null;
+  const accountTeamScopeKey = mainPaneAccountScopeKey(bootstrap, resourceWorkspaceId);
+  const experimentTeamId = resourceWorkspaceId;
+  const experimentAccount = bootstrap?.account;
+  const experimentActorId = experimentAccount?.state === "signed_in" ? experimentAccount.profile?.id ?? null : null;
+  const experimentApiUrl = experimentAccount?.apiBaseUrl;
+  const experimentApiOrigin = experimentActorId && experimentApiUrl && URL.canParse(experimentApiUrl) ? new URL(experimentApiUrl).origin : null;
   const experimentWebBaseUrl = bootstrap?.account.activeProfile?.baseUrl ?? bootstrap?.account.baseUrl ?? null;
   const experimentWorkspaceScope = useMemo(() => ({ accountKey: accountTeamScopeKey, teamId: experimentTeamId,
-    actorId: experimentActorId, webBaseUrl: experimentWebBaseUrl }), [accountTeamScopeKey, experimentTeamId, experimentActorId, experimentWebBaseUrl]);
+    actorId: experimentActorId, apiOrigin: experimentApiOrigin, webBaseUrl: experimentWebBaseUrl }),
+  [accountTeamScopeKey, experimentTeamId, experimentActorId, experimentApiOrigin, experimentWebBaseUrl]);
+  const draftKind = selectedResourceDraft?.kind;
+  const draftBenchmarkVersion = selectedResourceDraft?.benchmarkVersion;
+  const draftResourceKind = (draftKind === "model" || draftKind === "benchmark") &&
+    (draftBenchmarkVersion?.location !== "cloud" || ownsHostedBenchmarkVersion(draftBenchmarkVersion, experimentWorkspaceScope))
+    ? draftKind : undefined;
   const trainingLabel = useTrainingSidebarContext({ connection, sessionId: selectedSessionId, accountScope: accountTeamScopeKey,
-    active: view === "chat", onOpen: onShowExperimentsPanel });
+    active: view === "chat", onOpen: onShowExperimentsPanel, selectionRequest: modelContextRequest, benchmarkReviewRequest, showToast });
   const selectedProfileState =
     profileStateForRef(
       bootstrap?.profileLibrary ?? { lastUsed: null, profiles: [] },
@@ -848,8 +868,8 @@ export function MainPane({
     turnRunning &&
     !pendingApproval &&
     shouldShowThinkingIndicator(chatMessages);
-  const showChatThread =
-    forceChatThread || chatMessages.length > 0 || showThinkingIndicator;
+  const showChatThread = Boolean((forceChatThread && !selectedResourceDraft) ||
+    chatMessages.length || pendingUserMessage || showThinkingIndicator);
   const composerSubmissionScopeKey =
     selectedSessionId ??
     `draft:${view}:${activeWorkspaceKind ?? "none"}:${
@@ -909,6 +929,12 @@ export function MainPane({
       selectedCommand: ComposerSlashCommand | null = null,
       options: ComposerSubmitOptions = {}
     ) => {
+      if (!selectedSessionId && resourceDraftPreviewStatus) {
+        showToast(resourceDraftPreviewStatus === "saving"
+          ? "The draft is still saving. Try sending again in a moment."
+          : "Choose the same resource from New to retry saving this draft.", "info");
+        return false;
+      }
       const promptForSubmit =
         options.promptOverride ?? composerDraftStore.getSnapshot();
       const clearSubmittedDraft = captureSubmittedDraftClear(composerDraftStore);
@@ -935,29 +961,14 @@ export function MainPane({
           if (command.command === "train") {
             if (attachments.length > 0) {
               showToast(
-                "/train uses the selected chat; add other chats from Models.",
+                "/train uses the selected chat without attachments.",
                 "error"
               );
               return false;
             }
-            if (!selectedSessionId) {
-              clearMainPrompt();
-              setTrainingLaunchRequest({
-                id: Date.now(),
-                objective: command.args.trim() || null,
-                initialSessionIds: [],
-              });
-              setView("labs");
-              return true;
-            }
-            clearMainPrompt();
-            setTrainingLaunchRequest({
-              id: Date.now(),
-              objective: command.args.trim() || null,
-              initialSessionIds: [selectedSessionId],
-            });
-            setView("labs");
-            return true;
+            const opened = await onOpenChatTrainingSetup(command.args.trim() || null, selectedSessionId);
+            if (opened) clearMainPrompt();
+            return opened;
           }
           if (
             !command.args &&
@@ -1041,6 +1052,8 @@ export function MainPane({
       connectedAppMentions,
       composerDraftStore,
       experience,
+      onOpenChatTrainingSetup,
+      resourceDraftPreviewStatus,
       sendPrompt,
       selectedSessionId,
       setMentionedAppId,
@@ -1183,17 +1196,18 @@ export function MainPane({
     if(id===seenWorkspaceRun.current.eventId)return;
     seenWorkspaceRun.current={sessionId:selectedSessionId,eventId:id};
     const data=event?.data as {chatResource?:{kind?:string;state?:string};chatResourcePresentation?:string}|undefined;
-    if(view==="chat"&&data?.chatResourcePresentation!=="context"&&data?.chatResource?.kind==="experiment"&&activeRun(data.chatResource.state??"")){
+    if(diffPanelOpen&&view==="chat"&&data?.chatResourcePresentation!=="context"&&data?.chatResource?.kind==="experiment"&&activeRun(data.chatResource.state??"")){
       onShowExperimentsPanel();
     }
-  },[runtimeEvents,selectedSessionId,view,onShowExperimentsPanel]);
+  },[runtimeEvents,selectedSessionId,view,diffPanelOpen,onShowExperimentsPanel]);
   const candidateSidebarId = labCandidateReview.selection
     ? `candidate:${labCandidateReview.selection.runId}:${labCandidateReview.selection.candidateId}`
     : null;
   const workPanel = view === "chat" ? (openFile: () => void, tabId: number) => {
     if (tabId === AGENTS_OVERVIEW_TAB_ID && connection) return <PonderAgentsView selectionRequest={ponderMode ? agentSelectionRequest : undefined} connection={connection} accountScopeKey={accountTeamScopeKey} ponder={Boolean(ponderMode)} parentSessionId={selectedSessionId} sessions={trainingSessions} onOpenChat={onOpenSession}/>;
-    const Overview = tabId === -1 ? ChatDatasetSidebar : RightSidebarOverview;
-    return <Overview conversationId={browserConversationId} onOpenBrowser={onShowBrowserPanel} sessionId={selectedSessionId} connection={connection} workspaceId={activeWorkspaceAppId} sandboxId={rightSidebarUsesSandbox ? rightSidebarSandboxId : null} messages={chatMessages} events={runtimeEvents} onOpenFile={handleOpenFileInSidebar}
+    if (tabId === -1) return <ChatDatasetSidebar connection={connection} sessionId={selectedSessionId} events={runtimeEvents}
+      sourceChatId={modelSourceChatId} onOpenChat={onOpenSession} />;
+    return <RightSidebarOverview conversationId={browserConversationId} onOpenBrowser={onShowBrowserPanel} sessionId={selectedSessionId} connection={connection} workspaceId={activeWorkspaceAppId} sandboxId={rightSidebarUsesSandbox ? rightSidebarSandboxId : null} messages={chatMessages} events={runtimeEvents} onOpenFile={handleOpenFileInSidebar}
       actions={<RightSidebarHomeActions terminalOpen={terminalOpen} sideChatAvailable
         onOpenFile={openFile} onOpenFiles={onShowFilesPanel} onOpenAgents={onShowAgentsPanel} onOpenExperiments={onShowExperimentsPanel}
         onOpenReview={onShowDiffPanel} onOpenSideChat={onAddRightChat}
@@ -1497,6 +1511,17 @@ export function MainPane({
     browserPanel ??
     trainingDraftPanel ??
     homePanel;
+  const loadingResourceReview = showDiffPanel && workOutputsTabRequest?.tab === "outputs" &&
+    workOutputsTabRequest.overview === "experiments";
+  const rightPanelContent = (
+    <Suspense fallback={loadingResourceReview ? (
+      <aside className={`workspace-diff-panel${diffPanelExpanded ? " expanded" : ""}`} aria-label="Resource review" aria-busy="true">
+        <div className="workspace-diff-empty" role="status">Loading resource review…</div>
+      </aside>
+    ) : null}>
+      {rightPanel}
+    </Suspense>
+  );
   const terminalPanel = (
     <Suspense fallback={null}>
       <AppTerminalPanel
@@ -1513,6 +1538,8 @@ export function MainPane({
       />
     </Suspense>
   );
+  if (hideForBenchmarkCollection) return null;
+
   return (
     <ChatContextAccountScope.Provider value={accountTeamScopeKey}><ChatExperimentWorkspaceContext.Provider value={experimentWorkspaceScope}><OpenHtmlVisualContext.Provider value={openHtmlVisual}><SelectHtmlResourceContext.Provider value={selectHtmlResource}>
     <main tabIndex={-1} data-thread-session={view === "chat" && !ponderMode ? selectedSessionId ?? undefined : undefined}
@@ -1545,7 +1572,7 @@ export function MainPane({
           onCodexReasoningEffortChange: changeCodexReasoningEffort,
           onOpenPondCommandAccessModeChange: changeOpenPondCommandAccessMode,
           showToast,
-        }} accountBaseUrl={projectsAccountBaseUrl} onOpenBrowserLink={handleOpenBrowserLink} onOpenLocalWork={onOpenSession} />{terminalPanel}<Suspense fallback={null}>{rightPanel}</Suspense></>
+        }} accountBaseUrl={projectsAccountBaseUrl} onOpenBrowserLink={handleOpenBrowserLink} onOpenLocalWork={onOpenSession} />{terminalPanel}{rightPanelContent}</>
       ) : view === "apps" ? (
         <Suspense fallback={null}>
           <AppsView
@@ -1609,12 +1636,12 @@ export function MainPane({
           />
         </Suspense>
       ) : view === "labs" ? (
-        rightPanelExpanded ? (
-          <Suspense fallback={null}>{rightPanel}</Suspense>
-        ) : (
+        rightPanelExpanded ? rightPanelContent : (
           <>
-            <Suspense fallback={null}>
+            <Suspense fallback={<p className="labs-table-empty" role="status">Loading workspace…</p>}>
               <LabsRoute
+                resourceSessions={trainingSessions}
+                onOpenResourceChat={onOpenBenchmarkSetup}
                 account={bootstrap?.account ?? null}
                 closeDetailRequestId={labCloseDetailRequestId}
                 closeDetailKind={labCloseDetailKind}
@@ -1622,7 +1649,6 @@ export function MainPane({
                   setTrainingLaunchRequest({
                     id: Date.now(),
                     objective: null,
-                    initialSessionIds: [],
                     initialTasksetId,
                     learnedPreferenceReward,
                     initialModelId,
@@ -1684,19 +1710,14 @@ export function MainPane({
                   onOpenChat: onOpenSession,
                   onChatWithModel: onBeginNewChatWithModel,
                   onOpenTasksetFiles: onShowFilesPanel,
-                  launchRequest:
-                    sideChatTrainingLaunchRequest ?? trainingLaunchRequest,
+                  launchRequest: trainingLaunchRequest,
                   onLaunchHandled: (id) => {
-                    if (sideChatTrainingLaunchRequest?.id === id) {
-                      onSideChatTrainingLaunchHandled(id);
-                      return;
-                    }
                     setTrainingLaunchRequest((current) =>
                       current?.id === id ? null : current
                     );
                   },
                   preferences: trainingPreferences,
-                  settingsPreferences: appPreferences,
+                  workspaceTeamId: resourceWorkspaceId,
                   providerSettings: bootstrap?.providers ?? null,
                   reasoningEffort: codexReasoningEffort,
                   selectedTasksetId: activeTrainingTasksetId,
@@ -1708,13 +1729,11 @@ export function MainPane({
               />
             </Suspense>
             {terminalPanel}
-            {showRightPanel ? (
-              <Suspense fallback={null}>{rightPanel}</Suspense>
-            ) : null}
+            {showRightPanel ? rightPanelContent : null}
           </>
         )
       ) : rightPanelExpanded ? (
-        <Suspense fallback={null}>{rightPanel}</Suspense>
+        rightPanelContent
       ) : showChatThread ? (
         <>
           <ConversationSurface hasApproval={Boolean(pendingApproval)} scroll={{
@@ -1796,6 +1815,8 @@ export function MainPane({
                 running={turnRunning}
                 taskSessionId={liveSessionId}
                 conversationId={selectedSessionId}
+                draftResourceKind={draftResourceKind}
+                draftResourceName={selectedNativeSession?.title}
                 goalSessionId={selectedSessionId}
                 taskEvents={runtimeEvents}
                 submissionScopeKey={composerSubmissionScopeKey}
@@ -1840,7 +1861,7 @@ export function MainPane({
               />
             }/>
           {terminalPanel}
-          <Suspense fallback={null}>{rightPanel}</Suspense>
+          {rightPanelContent}
         </>
       ) : (
         <>
@@ -1860,6 +1881,8 @@ export function MainPane({
               submissionScopeKey={composerSubmissionScopeKey}
               getCurrentSubmissionScopeKey={getCurrentComposerSubmissionScopeKey}
               disabled={turnRunning}
+              resourceKind={selectedResourceDraft?.kind}
+              onOpenModel={onOpenModelStarter}
               onFocus={() => setStarterFocusVersion(current => current + 1)}
             />
             <div className="composer-stack start">
@@ -1895,6 +1918,8 @@ export function MainPane({
                 running={turnRunning}
                 taskSessionId={liveSessionId}
                 conversationId={selectedSessionId}
+                draftResourceKind={draftResourceKind}
+                draftResourceName={selectedNativeSession?.title}
                 goalSessionId={selectedSessionId}
                 taskEvents={runtimeEvents}
                 submissionScopeKey={composerSubmissionScopeKey}
@@ -1940,7 +1965,7 @@ export function MainPane({
             </div>
           </section>
           {terminalPanel}
-          <Suspense fallback={null}>{rightPanel}</Suspense>
+          {rightPanelContent}
         </>
       )}
     </main>

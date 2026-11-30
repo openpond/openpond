@@ -68,7 +68,7 @@ export function LocalExperimentCompare({
   return (
     <EvaluationCard title="Compare retained local results">
       <label>
-        Candidate Experiment
+        Candidate Benchmark
         <select
           value={candidateId}
           onChange={(event) => {
@@ -76,7 +76,7 @@ export function LocalExperimentCompare({
             setFeedbackKey("");
           }}
         >
-          <option value="">Choose retained Experiment</option>
+          <option value="">Choose a retained Benchmark</option>
           {executions
             .filter((item) => item.id !== baselineId && item.completedAt && item.cleanupComplete)
             .map((item) => (
@@ -91,7 +91,7 @@ export function LocalExperimentCompare({
           disabled={collection.isFetchingNextPage}
           onClick={() => void collection.fetchNextPage()}
         >
-          More experiments
+          More Benchmarks
         </button>
       ) : null}
       {collection.error ? <ErrorToast error={collection.error} /> : null}

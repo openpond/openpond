@@ -8,6 +8,7 @@ type AccountRequest = {
   body?: Record<string, unknown>;
   idempotencyKey?: string;
   timeoutMs?: number;
+  redirect?: "error";
   signal?: AbortSignal;
 };
 
@@ -28,6 +29,7 @@ export function createCapturedOpenPondPublicApiClient(context: RuntimeAccountCon
         method: params.method ?? "GET",
         signal: params.signal,
         explicitBearerAuth: !apiKeyAuth,
+        redirect: params.redirect,
         headers: {
           ...(apiKeyAuth ? { "openpond-api-key": apiKey } : {}),
           ...(params.idempotencyKey ? { "idempotency-key": params.idempotencyKey } : {}),
