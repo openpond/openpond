@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { DESKTOP_PERSONAL_HARNESS_OWNER_ID } from "./harness/local-harness-selection.js";
 import { loadAuthenticatedOpenPondAccountContext } from "@openpond/runtime";
 import { createPonderHostedService } from "./openpond/ponder-hosted-service.js";
 import { createCapturedOpenPondPublicApiClient } from "./openpond/account-public-api-client.js";
@@ -1733,6 +1734,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
       listWorkEvidenceFeedbackPayload: workEvidenceApi.listFeedback,
       classifyWorkEvidencePayload: workEvidenceApi.eligibility,
       ...harnessSettingsRoutes,
+      trainingHarnessReleases: () => store.listPersonalTrainingHarnessReleases(DESKTOP_PERSONAL_HARNESS_OWNER_ID),
       ...refinerSettingsRoutes,
       ...hostedSavedWorkRoutePayloads,
       ...chatWorkflows.routePayloads,

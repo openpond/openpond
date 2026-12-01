@@ -7,6 +7,10 @@ export async function handleHarnessRoutes({
   requestUrl,
   response,
 }: HttpRouteContext): Promise<boolean> {
+  if (request.method === "GET" && requestUrl.pathname === "/v1/harness/training-releases") {
+    sendJson(response, 200, await deps.trainingHarnessReleases());
+    return true;
+  }
   if (request.method === "GET" && requestUrl.pathname === "/v1/harness") {
     sendJson(response, 200, await deps.harnessHistoryPayload());
     return true;

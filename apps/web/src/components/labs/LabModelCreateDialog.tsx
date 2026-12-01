@@ -1,3 +1,5 @@
+import { ModelRunHarnessRelease } from "./ModelRunHarnessRelease";
+import type { ClientConnection } from "../../api";
 import { ErrorToast } from "../common/ErrorToast";
 import { useMemo, useRef, useState, type FormEvent, type ReactNode, type Ref } from "react";
 import type { BaseModelCandidate, BaseModelPreference, ModelProject, Taskset } from "@openpond/contracts";
@@ -15,6 +17,7 @@ import type { TasksetDraftEditorHandle } from "../datasets/TasksetDraftEditor";
 
 export type LabModelCreateInput = {
   starterRequest?: ModelStarterCreationRequest;
+  harnessRelease: ModelProject["trainingSetup"]["harnessRelease"];
   id: string;
   name: string;
   description: string | null;
@@ -26,7 +29,8 @@ export type LabModelCreateInput = {
 };
 const STEPS = ["Setup", "Tasks", "Reward"] as const;
 
-export function LabModelCreateDialog({ baseModelCandidates, tasksets, busy: saving, initialName, project = null, starter = null, learningClient, onClose, onCheck, onCreate, onSaved, onManageModels, renderTasksetBuilder }: {
+export function LabModelCreateDialog({ connection, baseModelCandidates, tasksets, busy: saving, initialName, project = null, starter = null, learningClient, onClose, onCheck, onCreate, onSaved, onManageModels, renderTasksetBuilder }: {
+  connection: ClientConnection | null;
   starter?: { preview: ModelStarterPreview; profileId: string } | null;
   renderTasksetBuilder: (onPublished: (id: string) => void, onClose: () => void, closeRef: Ref<TasksetDraftEditorHandle>) => ReactNode;
   baseModelCandidates: BaseModelCandidate[]; tasksets: Taskset[]; busy: boolean; initialName: string;
@@ -40,7 +44,7 @@ export function LabModelCreateDialog({ baseModelCandidates, tasksets, busy: savi
   const activeStarter = starter;
   const [operationId] = useState(() => `starter-create:${crypto.randomUUID()}`);
   const [pendingRequest, setPendingRequest] = useState<ModelStarterCreationRequest | null>(null);
-  const initial = { name: project?.name ?? starter?.preview.starter.name ?? initialName, description: project?.objective ?? starter?.preview.starter.description ?? "", baseModel: project?.trainingSetup.baseModel ?? project?.defaultBaseModel ?? starter?.preview.starter.startingModel ?? null, tasksetRef: project?.trainingSetup.tasksetRef ?? null, rewardBindingRef: project?.trainingSetup.rewardBindingRef ?? starter?.preview.starter.rewardBinding ?? null };
+  const initial = { harnessRelease: project?.trainingSetup.harnessRelease ?? null, name: project?.name ?? starter?.preview.starter.name ?? initialName, description: project?.objective ?? starter?.preview.starter.description ?? "", baseModel: project?.trainingSetup.baseModel ?? project?.defaultBaseModel ?? starter?.preview.starter.startingModel ?? null, tasksetRef: project?.trainingSetup.tasksetRef ?? null, rewardBindingRef: project?.trainingSetup.rewardBindingRef ?? starter?.preview.starter.rewardBinding ?? null };
   const [draft, setDraft] = useState({ ...initial, recipe: project?.trainingSetup.recipe ?? null });
   const [initialSnapshot] = useState(() => JSON.stringify({ ...initial, recipe: project?.trainingSetup.recipe ?? null }));
   const [step, setStep] = useState(0);
@@ -77,7 +81,7 @@ export function LabModelCreateDialog({ baseModelCandidates, tasksets, busy: savi
   }
   function configuration(): LabModelCreateInput {
     const starterRequest = pendingRequest ?? (activeStarter && draft.baseModel ? { schemaVersion: "openpond.modelStarterCreation.v1" as const, operationId, profileId: activeStarter.profileId, modelId: id, name: normalizedName, starter: { id: activeStarter.preview.starter.id, revision: activeStarter.preview.starter.revision, contentHash: activeStarter.preview.starter.contentHash }, startingModel: draft.baseModel, method: activeStarter.preview.starter.defaultMethod, rewardBindingRef: activeStarter.preview.starter.rewardBinding } : undefined);
-    return { starterRequest, id, name: normalizedName, description: draft.description.trim() || null, defaultBaseModel: draft.baseModel, tasksetRef: selectedTaskset ? { id: selectedTaskset.id, revision: selectedTaskset.revision, contentHash: selectedTaskset.contentHash } : draft.tasksetRef, rewardBindingRef: draft.rewardBindingRef, recipe: draft.recipe, expectedRevision };
+    return { starterRequest, harnessRelease: draft.harnessRelease, id, name: normalizedName, description: draft.description.trim() || null, defaultBaseModel: draft.baseModel, tasksetRef: selectedTaskset ? { id: selectedTaskset.id, revision: selectedTaskset.revision, contentHash: selectedTaskset.contentHash } : draft.tasksetRef, rewardBindingRef: draft.rewardBindingRef, recipe: draft.recipe, expectedRevision };
   }
   async function checkConfiguration(): Promise<boolean> {
     const problem = checkSetup();
@@ -120,6 +124,9 @@ export function LabModelCreateDialog({ baseModelCandidates, tasksets, busy: savi
           {step === 0 ? <>
             <label><span>Name</span><input data-autofocus maxLength={200} value={draft.name} onChange={(event) => patch({ name: event.target.value })} /></label>
             <div className="labs-model-create-field"><span>Starting model</span><div className="labs-model-create-select-row"><DropdownSelect floating label="Starting model" value={selectedBase?.selectionKey ?? ""} options={[{ value: "", label: draft.baseModel && !selectedBase ? `${draft.baseModel.modelId}, unavailable` : "Choose later" }, ...listedCandidates.map((candidate) => ({ value: candidate.selectionKey, label: `${candidate.label}, ${candidate.sourceLabel}${candidate.available ? "" : ", Unavailable"}`, disabled: !candidate.available }))]} onChange={(key) => patch({ baseModel: listedCandidates.find((candidate) => candidate.selectionKey === key)?.preference ?? null })} /><button aria-label="Manage starting models" className="labs-model-create-add" title="Manage models in Compute settings" type="button" onClick={() => { void guard.requestLeave(onManageModels); }}>+</button></div></div>
+            {!activeStarter ? <ModelRunHarnessRelease connection={connection} value={draft.harnessRelease}
+              disabled={fieldsLocked || Boolean(project?.trainingSetup.profileEvaluation)}
+              onChange={harnessRelease => patch({ harnessRelease: harnessRelease ?? null })} /> : null}
             <ModelTrainingSettings recipe={draft.recipe} onChange={recipe => patch({ recipe })} />
           </> : step === 1 && activeStarter ? <>
             <div className="labs-model-create-field"><span>Taskset</span><div className="labs-model-create-select-row"><select aria-label="Taskset" disabled value={activeStarter.preview.starter.taskset.id}><option value={activeStarter.preview.starter.taskset.id}>{activeStarter.preview.starter.name}</option></select></div></div>

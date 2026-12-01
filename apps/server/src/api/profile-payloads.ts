@@ -60,6 +60,7 @@ import { profileEvaluationsForRelease } from "../harness/local-profile-evaluatio
 import { createProfileEvaluationRunPreparationService } from "../harness/profile-evaluation-run-preparation.js";
 import { loadLocalProfileEvaluationTaskset } from "../harness/local-profile-evaluation-taskset.js";
 import { createProfileEvaluationComparisonService } from "../harness/profile-evaluation-comparison-service.js";
+import { profileTrainingSource } from "../harness/profile-training-source.js";
 import { createProfileEvaluationReportService } from "../harness/profile-evaluation-report-service.js";
 import { inspectProfileEvaluationRun, ProfileEvaluationInspectionRequestSchema } from "../harness/profile-evaluation-run-inspection.js";
 
@@ -427,9 +428,23 @@ export function createProfilePayloads(deps: {
       manifest.profiles[profile.activeProfile ?? manifest.defaultProfile]
         ?.path ?? "profiles/default";
     const upload = await collectProfileSourceUploadEntries(profile.repoPath);
+    let trainingSource;
+    if (input.trainingSourceRevision !== undefined) {
+      if (input.trainingSourceRevision !== profile.git.head) throw new Error("The reviewed Profile commit changed. Reopen Sync.");
+      const catalog = await profileWorkflowsPayload();
+      if (!catalog || catalog.sourceRevision !== profile.git.head || catalog.profileRef.profileId !== profile.activeProfile)
+        throw new Error("The selected Profile changed. Reopen Sync.");
+      const release = await deps.store.getHarnessReleaseRecord(catalog.harnessRelease.contentHash);
+      if (!release || release.harnessRelease.id !== catalog.harnessRelease.id) throw new Error("The selected Profile release is unavailable.");
+      trainingSource = await profileTrainingSource({ release, storeDir: deps.storeDir });
+      const current = await loadOpenPondProfileState();
+      if (current.repoPath !== profile.repoPath || current.sourcePath !== profile.sourcePath || current.git?.dirty || current.git?.head !== profile.git.head)
+        throw new Error("The Profile changed during release preparation. Reopen Sync.");
+    }
     const pushPayload = asRecord(
       await sandboxRequestPayload({
         type: "profile_push",
+        trainingSource,
         payload: {
           teamId,
           entries: upload.entries,
@@ -468,6 +483,10 @@ export function createProfilePayloads(deps: {
       sourceRef: stringValue(pushedSourceUpload?.sourceRef),
     };
     await saveProfilePushStatus(pushStatus);
+
+    if (pushPayload.trainingReleaseError) throw new Error(
+      `Profile synced. Training release publication failed: ${String(pushPayload.trainingReleaseError)}`
+    );
 
     const hostedSourceAgentId =
       stringValue(input.hostedSourceAgentId) ??
