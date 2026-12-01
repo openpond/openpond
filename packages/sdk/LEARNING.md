@@ -119,6 +119,8 @@ passed to `buildTasksetTrainingBundle` or materialized beside the local Taskset.
 Input content participates in the existing privacy scan. File state is reset and
 cleaned up between attempts; a Work environment may hold state during an attempt.
 
+Reviewed reward-training batches can also use the agent entrypoint `openpond.profile-task.v1`. Preparation preserves its tool schemas and stateful environment. The Profile grades the terminal state. Before execution, the host must qualify the runtime against the reviewed source and the selected evaluation release.
+
 ### Simple continual-learning creation
 
 Hosted creation can pass `learning` to `createModelProjectSaveRequest` as its
