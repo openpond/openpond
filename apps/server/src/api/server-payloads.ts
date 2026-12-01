@@ -383,24 +383,38 @@ export function createServerPayloads(deps: {
 
   async function providerSettingsPayload(options: { refreshCatalog?: boolean; refreshCodexModels?: boolean } = {}): Promise<ProviderSettings> {
     return providerDiagnostics.track("provider_settings", null, async () => {
-      const [openPond, providerState, secrets, managedAdapterModels] =
+      const [openPond, providerState, secrets, managedAdapterModels, probedCodex] =
         await Promise.all([
           loadOpenPondData({ force: false }),
           loadProvidersFileWithCatalog({ refresh: options.refreshCatalog ?? true }),
           readProviderSecrets(providerSecretPaths),
           loadAppPreferences().then((preferences) => listManagedAdapterProviderModels(store, preferences.defaultTeamId)),
+          options.refreshCodexModels
+            ? refreshCodexStatus?.(true)
+            : undefined,
         ]);
+      const codex = probedCodex ?? getCodexStatus();
       return withUrlModels(store.home, await providerModelCatalogs(await applyNativeAgentStatus(withManagedAdapterProviderModels(
         buildProviderSettings({
           file: providerState.file,
           secrets,
           account: openPond.account,
-          codex: getCodexStatus(),
+          codex,
           catalog: providerState.catalog,
         }),
         managedAdapterModels
-      )), secrets, getCodexStatus(), options.refreshCodexModels));
+      )), secrets, codex, options.refreshCodexModels));
     });
+  }
+
+  async function codexModelCatalogPayload() {
+    const [file, codex] = await Promise.all([
+      loadProvidersFile(),
+      refreshCodexStatus?.() ?? getCodexStatus(),
+    ]);
+    const settings = await withCodexModelCatalog(buildProviderSettings({ file, codex }), codex);
+    const cache = settings.modelCaches.codex;
+    return { cache: cache?.source === "provider" ? cache : null };
   }
 
   async function localProviderRuntimeState(): Promise<{
@@ -1892,6 +1906,7 @@ export function createServerPayloads(deps: {
     updateAppPreferencesPayload,
     providerSettingsPayload,
     desktopProviderSnapshotPayload,
+    codexModelCatalogPayload,
     nativeHistoryPayload,
     providerPlanUsagePayload,
     acpRegistryPayload: createAcpRegistrationService(providersFilePath, providerSettingsPayload),

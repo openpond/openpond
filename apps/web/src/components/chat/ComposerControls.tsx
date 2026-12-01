@@ -534,6 +534,7 @@ export function ComposerModelMenu({
   providerSettings,
   reasoningEffort,
   showReasoning,
+  onOpen,
   onModelSelectionChange,
   onReasoningEffortChange,
 }: {
@@ -545,6 +546,7 @@ export function ComposerModelMenu({
   providerSettings?: ProviderSettings | null;
   reasoningEffort: CodexReasoningEffort;
   showReasoning: boolean;
+  onOpen?: () => void;
   onModelSelectionChange: (provider: ChatProvider, model: string) => void;
   onReasoningEffortChange: (value: CodexReasoningEffort) => void;
 }) {
@@ -614,7 +616,10 @@ export function ComposerModelMenu({
         aria-label={controlLabel}
         aria-haspopup="menu"
         aria-expanded={open}
-        onClick={() => setOpen((current) => !current)}
+        onClick={() => {
+          if (!open) onOpen?.();
+          setOpen(!open);
+        }}
       >
         <span>{triggerLabel}</span>
         <ChevronDown size={14} />

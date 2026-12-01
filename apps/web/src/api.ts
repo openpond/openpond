@@ -1031,6 +1031,8 @@ export const api = {
     }),
   providerSettings: (connection: ClientConnection) =>
     apiFetch<ProviderSettings>(connection, "/v1/providers"),
+  codexModelCatalog: (connection: ClientConnection) =>
+    apiFetch<{ cache: ProviderSettings["modelCaches"][string] | null }>(connection, "/v1/providers/codex/catalog"),
   loadProviderModels: (
     connection: ClientConnection,
     providerId: string,

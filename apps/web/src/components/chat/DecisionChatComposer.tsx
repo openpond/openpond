@@ -9,6 +9,7 @@ import { DecisionScoringFields } from "../labs/workspace/DecisionFields";
 import { initialDecisionForm } from "../labs/workspace/decision-form-defaults";
 import { ComposerModelMenu } from "./ComposerControls";
 import { composerModelGroups } from "./composer-model-options";
+import { useCodexPickerCatalog } from "./useCodexPickerCatalog";
 import { ComposerSubmissionControls } from "./ComposerSubmissionControls";
 import type { ComposerProps } from "./composer-types";
 import { NativeConversationUnavailable, useNativeConversationAvailability } from "./NativeConversationAvailability";
@@ -51,9 +52,10 @@ export function DecisionChatComposer(props: Props) {
   const submittingRef = useRef(false);
   const form: ScoreForm = { ...emptyForm(), ...draft };
   const disabled = props.busy || submitting || Boolean(props.running) || Boolean(native.reason) || !props.connection;
-  const modelOptions = modelOptionsForProvider(props.provider, props.providerSettings);
+  const { pickerSettings, recheckCodexCatalog } = useCodexPickerCatalog(props.connection, props.providerSettings);
+  const modelOptions = modelOptionsForProvider(props.provider, pickerSettings);
   const groups = composerModelGroups({ currentModelOptions: modelOptions, currentProvider: props.provider,
-    providerOptions: providerOptionsFromSettings(props.providerSettings, { enabledOnly: true }), providerSettings: props.providerSettings });
+    providerOptions: providerOptionsFromSettings(pickerSettings, { enabledOnly: true }), providerSettings: pickerSettings });
   const lastInput = [...(props.taskEvents ?? [])].reverse().find(event => {
     const ref = event.args?.modelRef as { providerId?: unknown; modelId?: unknown } | undefined;
     return event.name === "turn.started" && ref?.providerId === "openpond" && ref.modelId === modelId && typeof event.args?.prompt === "string";
@@ -102,8 +104,9 @@ export function DecisionChatComposer(props: Props) {
       </div>
       <div className="decision-chat-controls">
         <ComposerModelMenu disabled={Boolean(props.modelSelectionDisabled) || submitting || Boolean(props.running)} model={modelId} modelGroups={groups}
-          placement={props.mode === "start" ? "bottom" : "top"} provider={props.provider} providerSettings={props.providerSettings}
+          placement={props.mode === "start" ? "bottom" : "top"} provider={props.provider} providerSettings={pickerSettings}
           reasoningEffort={props.codexReasoningEffort} showReasoning={false}
+          onOpen={recheckCodexCatalog}
           onReasoningEffortChange={props.onCodexReasoningEffortChange}
           onModelSelectionChange={(provider, model) => { if (provider === props.provider) props.onModelChange(model); else props.onProviderChange(provider, model); }} />
         <ComposerSubmissionControls running={Boolean(props.running)} sendDisabled={disabled} hasComposerInput={!props.running}
