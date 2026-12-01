@@ -1,3 +1,4 @@
+import { BenchmarkHarnessVersion } from "./BenchmarkHarnessVersion";
 import { ErrorToast } from "../../common/ErrorToast";
 import { BenchmarkCaseConversation } from "./BenchmarkCaseConversation";
 import {LocalPublishedHumanResults} from "../../human-review/LocalPublishedHumanResults";
@@ -128,6 +129,10 @@ export function LocalExperimentCases({
         >
           <header>
             <h2>{member.taskId}</h2>
+            <small>Harness <BenchmarkHarnessVersion
+              source={member.profileNative?.source ?? member.native?.source}
+              policy={"configuration" in result.execution ? result.execution.configuration.request.policy : undefined}
+            /></small>
           {humanContext && projectId?<HumanReviewLaunch context={humanContext} projectId={projectId} selections={[{executionId:result.execution.id,receiptId:member.receiptId}]} graders={humanGraders} onOpenReview={setHumanReview}/>:null}
           </header>
           <BenchmarkCaseConversation messages={member.messages} />
