@@ -1,3 +1,4 @@
+import { BenchmarkHarnessVersion } from "./BenchmarkHarnessVersion";
 import { ErrorToast } from "../../common/ErrorToast";
 import {useHumanGraderChoices} from "../../human-review/useHumanGraderChoices";
 import {HumanReviewLaunch} from "../../human-review/HumanReviewLaunch";
@@ -238,6 +239,7 @@ export function ExperimentCases({
         >
           <header>
             <h2>{item.identity.caseId}</h2>
+            <small>Harness <BenchmarkHarnessVersion policy={execution?.request.policy ?? saved.request.policy} /></small>
           {humanContext && projectId && execution && population?<HumanReviewLaunch context={humanContext} projectId={projectId} selections={[{executionId:execution.summary.id,receiptId:population.receiptId}]} graders={humanGraders} onOpenReview={setHumanReview}/>:null}
           </header>
           <p>
