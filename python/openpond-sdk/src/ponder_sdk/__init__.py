@@ -1,4 +1,6 @@
 """Ponder Python SDK. Training execution remains capability-gated by the host."""
+from importlib.metadata import version as _distribution_version
+
 from .client import Client,AsyncClient
 from .errors import PonderError,ProtocolError
 from .wire import canonical_json,canonical_sha256
@@ -17,7 +19,7 @@ from .decision_serving_identity import (
     parse_decision_model_score_request, resolved_decision_selection, verify_resolved_decision_selection,
     verify_decision_model_score_receipt, verify_decision_model_serving, verify_decision_serving_control,
 )
-__version__='0.1.10'
+__version__ = _distribution_version("ponder-sdk")
 __all__ = [
     'Client', 'AsyncClient', 'PonderError', 'ProtocolError', 'canonical_json', 'canonical_sha256', 'models', 'inputs',
     'DecisionOperationExpectation', 'DecisionScoreAdmissionExpectation',
