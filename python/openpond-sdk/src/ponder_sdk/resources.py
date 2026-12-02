@@ -24,8 +24,9 @@ def limits(operation: dict[str,Any]) -> dict[str,Any]:
     return {'media':media,'request_limit':67108864 if large or path.startswith('/v1/dataset-workspaces') else 1048576,'response_limit':67108864 if large else 138412032 if '/operations/' in path and path.startswith('/v1/dataset-workspaces') else 8388608}
 
 class Resource:
-    def __init__(self,transport: Transport,team_id: str):self._transport=transport;self.team_id=team_id
+    def __init__(self,transport: Transport,team_id: str | None):self._transport=transport;self.team_id=team_id
     def _execute(self,key: str,parameters:dict[str,Any],input:Any,query:dict[str,Any]|None,expected:Any) -> Any:
+        self.team_id=self._transport.resolve_team()
         operation,path,body,normalized_input,effective_query=prepare(key,self.team_id,parameters,input,query,expected)
         response=self._transport.request(operation['httpMethod'],path,body,**limits(operation))
         try:return finish(operation,self.team_id,parameters,normalized_input,effective_query,response,expected)
@@ -34,8 +35,9 @@ class Resource:
             raise
 
 class AsyncResource:
-    def __init__(self,transport: AsyncTransport,team_id: str):self._transport=transport;self.team_id=team_id
+    def __init__(self,transport: AsyncTransport,team_id: str | None):self._transport=transport;self.team_id=team_id
     async def _execute(self,key: str,parameters:dict[str,Any],input:Any,query:dict[str,Any]|None,expected:Any) -> Any:
+        self.team_id=await self._transport.resolve_team()
         operation,path,body,normalized_input,effective_query=prepare(key,self.team_id,parameters,input,query,expected)
         response=await self._transport.request(operation['httpMethod'],path,body,**limits(operation))
         try:return finish(operation,self.team_id,parameters,normalized_input,effective_query,response,expected)

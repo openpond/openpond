@@ -36,6 +36,7 @@ export type ProductModelUsage = {
 export type ProductModelResult = {
   text: string;
   requestId: string;
+  attemptId?: string;
   modelId: string;
   resolvedModelId: string;
   finishReason: string | null;
@@ -211,8 +212,11 @@ export class ProductModel {
     finishReason: string | null,
     response: Response,
   ): ProductModelResult {
+    const candidate = response.headers.get("x-openpond-attempt-id") ?? chunk.openpond?.attemptId;
+    const attemptId = typeof candidate === "string" && /^attempt:pinf_[A-Za-z0-9-]{8,191}$/.test(candidate) ? candidate : undefined;
     return {
       text,
+      ...(attemptId ? { attemptId } : {}),
       requestId:
         response.headers.get("x-openpond-request-id") ??
         response.headers.get("x-request-id") ??

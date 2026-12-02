@@ -1,56 +1,143 @@
-# Use OpenPond in your product
+# Ponder SDK for Model setup and serving
 
+Install `ponder-sdk` in your application backend. Use `createPonder({ apiKey, teamId })` to choose a workspace explicitly. Omit `teamId` to resolve and retain the first active workspace authorized by the credential for Model setup, grader operations, and task writes. Workspace-bound keys resolve to their own workspace.
 
-Configure one application-owned server client. Bind aliases to exact callable
-Model IDs from your OpenPond workspace:
+## Configure a ticket-routing Model
+
+Publish the training Dataset and holdout release. Select an exact managed base and published grader binding. Use the compact setup input to preview the effective settings, then save the reviewed envelope.
 
 ```ts
-import { createOpenPondClient } from "openpond-sdk";
+import { createPonder } from "ponder-sdk";
 
-export const openpond = createOpenPondClient({
-  apiKey: process.env.OPENPOND_API_KEY!,
-  teamId: process.env.OPENPOND_TEAM_ID!,
-  datasetId: process.env.OPENPOND_DATASET_ID!,
-  models: { support: process.env.OPENPOND_MODEL_ID! },
+const pond = createPonder({ apiKey: process.env.OPENPOND_API_KEY! });
+const reviewed = await pond.training.previewModel({
+  id: "ticket-router",
+  name: "Ticket router",
+  baseModel: managedBase,
+  dataset: trainingRelease,
+  evaluation: { release: holdoutRelease, split: "frozen_eval" },
+  graderBinding: checkedBinding,
+  training: {
+    method: "grpo",
+    adapter: "lora",
+    overrides: { optimizer: { maxSteps: 8 } },
+  },
+  learning: {
+    schedule: "nightly",
+    localTime: "20:00",
+    timeZone: "UTC",
+    minApprovedExamples: 100,
+    maxSpendPerUpdateUsd: 10,
+    maxSpendPerDayUsd: 20,
+  },
 });
 
-const answer = await openpond.models.support.generate({ prompt: "How do I rotate a token?" });
-console.log(answer.text, answer.requestId, answer.usage);
+if (!reviewed.preview.check.canSave)
+  throw new Error(reviewed.preview.check.findings.map(finding => finding.message).join("\n"));
+
+const saved = await pond.training.applyModel(reviewed);
+console.log(saved.project.revision, saved.policy);
 ```
 
-The SDK connects to OpenPond with your API key for task submission and personalized
-inference. Use a key authorized for the selected Dataset and Model. A Dataset-only
-producer key cannot invoke inference. Bind the exact callable Model ID; no
-catalogue default or substitute Model is selected. Naming a Model never activates serving, approves a
-candidate, starts training, or automatically captures inference as a task.
-Decision scorers use their separate typed scoring APIs.
+When setup is already reviewed by the application, `await pond.training.createModel(setup)` previews and applies it in one call. Keep the exact reviewed envelope for replay across timeouts and restarts. It contains the effective training configuration and immutable resource references. Omit `learning` to save a configuration for a manual run. Launch training and activate serving as separate operations.
 
-`generate` accepts either `prompt` or text `messages`, plus optional `temperature`,
-`maxTokens` and `signal`. Results include `text`, `requestId`, requested `modelId`,
-server-reported `resolvedModelId`, `finishReason`, nullable `usage`, and nullable
-`systemFingerprint`, plus retained server `evidence` when supplied. Evidence
-presence is not client-side verification. Core handles are text APIs; tools need
-the supported integration and explicit capabilities. The current personalized API
-rejects multimodal and structured-output modes. Aliases are typed TypeScript
-properties; multiple clients remain independent.
+The CLI uses the same envelope.
+
+```sh
+openpond training preview-model setup.json --json > reviewed.json
+openpond training create-model reviewed.json --json
+```
+
+## Check and attach a rubric grader
+
+Define the rubric anywhere in your source tree, including a separate file or a string loaded by the application. Check examples with labeled pass and fail outcomes under an explicit spend cap.
 
 ```ts
-for await (const event of openpond.models.support.stream({ prompt: "Explain token rotation" })) {
-  if (event.type === "text") process.stdout.write(event.text);
-  else console.log(event.result.usage);
+const judge = pond.graders.judge({
+  id: "routing-handoff",
+  model: judgeModelId,
+  rubric: "Pass if the handoff identifies the next step and makes only promises supported by the ticket.",
+});
+
+const input = { ticket: "Sent to Billing for review. No refund issued." };
+const checked = await judge.check({
+  examples: [
+    { input, output: "Billing will review your charge.", pass: true },
+    { input, output: "We refunded your charge.", pass: false },
+  ],
+  maxSpendUsd: 1,
+});
+
+await pond.model("ticket-router").learning.addGrader(checked);
+```
+
+`judge()` constructs a local definition. `check()` runs the hosted calibration and publishes the checked revision on success. Use `await pond.graders.bind(checked)` to create the pinned `graderBinding` for a new Model setup. On an existing Model, attachment uses the portable Model project ID, preserves the other graders, and applies to future eligible cycles.
+
+## Serve a prediction and record its outcome
+
+After serving is active, call the exact callable Model ID in your server handler. Publish a React route or an MCP tool that calls this same server code.
+
+```ts
+const router = pond.model(callableModelId);
+const answer = await router.generate({ prompt: ticket.routingPrompt });
+await saveSuggestion(ticket.id, answer.text, answer.attemptId);
+
+// Later, in your ticket-resolution handler
+if (ticket.attemptId) {
+  await pond.feedback({
+    attemptId: ticket.attemptId,
+    eventId: event.id,
+    expectedOutput: { queue: ticket.resolvedQueue },
+  });
 }
 ```
 
-Breaking the iteration cancels the response. An interrupted stream raises
-`ProductModelError` and never emits a successful `finish`. It may already have
-incurred usage; inference is never automatically replayed. `serving.timeoutMs`
-defaults to 630 seconds and accepts at most 630 seconds, bounded by the signed request deadline and response allowance. Queued requests return HTTP 202; the SDK observes the original retained request by GET and never repeats the paid POST. Unknown outcomes retain `requestId` and `clientRequestId`; use `inspectRequest` or `recover` on the same Model handle. Supply a caller abort
-signal to cancel an individual request. Text requests are bounded to 1 MiB and
-results to 8 MiB; individual stream frames to 1 MiB.
+Each eligible completed request collects one draft task in its linked Dataset. A stream exposes the completed attempt through its final result. `requestId` identifies the serving operation for recovery. `attemptId` identifies the observation for feedback. Save the attempt and event IDs with your application data. `inspectAttempt(attemptId, { eventId })` reads the current collection state and the retained feedback. A correction can enter learning review while the original prediction remains available.
 
-Await task delivery separately with `openpond.addTask(...)`. If inference succeeds
-and optional task delivery fails, preserve both outcomes rather than discarding
-the delivery error or pretending the answer failed. See [task ingestion](TASK_INGESTION.md).
+Call `pond.dataset(datasetId).addTask(task)` for independently authored tasks and labeled examples. For an external provider or a larger application run, retain the observed output and optional ordered tool steps under a run identity.
+
+```ts
+const attempt = await pond.model("ticket-router").recordAttempt({
+  id: run.id,
+  task: { id: ticket.id, input: { text: ticket.body } },
+  output: { queue: run.selectedQueue },
+  trace: [{ kind: "tool", tool: "lookupTicket", input: { id: ticket.id }, output: { status: "open" } }],
+});
+```
+
+The task ID groups runs on the same ticket while the run ID identifies each attempt. A `{ kind: "hosted", attemptId }` step references a hosted observation that was already collected. Use a stable ID for each task submission or feedback event.
+
+## Use the same Model over HTTP or MCP
+
+The raw serving request uses the OpenAI-compatible Chat Completions endpoint. The host returns the attempt ID in the response's `openpond` object when it has reserved Dataset collection.
+
+```ts
+const response = await fetch("https://api.openpond.ai/v1/chat/completions", {
+  method: "POST",
+  headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
+  body: JSON.stringify({
+    model: callableModelId,
+    messages: [{ role: "user", content: ticket.routingPrompt }],
+  }),
+});
+if (!response.ok) throw new Error(`Serving returned HTTP ${response.status}`);
+const completion = await response.json();
+const attemptId = completion.openpond?.attemptId;
+```
+
+Send a later outcome to `POST /v1/model-projects/configuration/attempt-feedback` with the same `attemptId`, a stable `eventId`, and an `expectedOutput` object. Use the selected workspace in `X-OpenPond-Team-Id` for Model configuration and feedback calls over raw HTTP.
+
+An application-owned MCP tool delegates to that same deployment and returns the observation identity alongside the text.
+
+```ts
+async function routeTicket({ text }: { text: string }) {
+  const result = await router.generate({ prompt: text });
+  return {
+    content: [{ type: "text" as const, text: result.text }],
+    structuredContent: { queue: result.text, attemptId: result.attemptId ?? null },
+  };
+}
+```
 
 ## Python sync and async
 
@@ -60,19 +147,19 @@ from ponder_sdk import AsyncClient
 async with AsyncClient(
     api_key=api_key, team_id=team_id,
     dataset_id=dataset_id,
-    model_aliases={"support": model_id},
+    model_aliases={"router": callable_model_id},
 ) as openpond:
-    answer = await openpond.models.support.generate(prompt="How do I rotate a token?")
-    print(answer.text, answer.request_id, answer.usage)
-    await openpond.add_task({"id": event_id, "name": "Token rotation", "input": {"question": question}})
-    async for event in openpond.models.support.stream(prompt="Explain the steps"):
+    answer = await openpond.models.router.generate(prompt="Route a ticket about a charge")
+    print(answer.text, answer.request_id, answer.attempt_id)
+    await openpond.add_task({"id": event_id, "name": "Resolved routing example", "input": {"text": ticket.body}, "expectedOutput": {"queue": ticket.resolved_queue}})
+    async for event in openpond.models.router.stream(prompt="Route a ticket about a failed payment"):
         if event.type == "text":
             print(event.text, end="")
 ```
 
 `Client` has the same configuration and synchronous calls/iteration. Named aliases
 augment existing Model administration methods; choose aliases that don't collide
-with those methods. Bracket access (`openpond.models["support"]`) is also available.
+with those methods. Bracket access (`openpond.models["router"]`) is also available.
 Inference shares the existing client's HTTP pool and timeout. Close partially
 consumed iterators (or use `contextlib.closing`/`aclosing`) to release streams
 promptly. Native async cancellation propagates. No SDK queues or flush calls exist.
@@ -80,17 +167,16 @@ promptly. Native async cancellation propagates. No SDK queues or flush calls exi
 ## Optional Vercel AI SDK 7 integration
 
 Install `ai@^7.0.165` and `@ai-sdk/openai-compatible@^3.0.87` alongside OpenPond.
-Only the `openpond-sdk/ai-sdk` entry point imports the optional provider; task
-submission has no Vercel dependency. This adapter targets LanguageModelV4 and is
-not an upgrade of an application's existing AI SDK 4/5/6 installation.
+Use `ponder-sdk/ai-sdk` with LanguageModelV4. The provider metadata carries the same attempt ID as direct serving.
 
 ```ts
 import { generateText, streamText } from "ai";
-import { toAIModel } from "openpond-sdk/ai-sdk";
-import { openpond } from "./openpond.server.js";
+import { toAIModel } from "ponder-sdk/ai-sdk";
+import { router } from "./router.server.js";
 
-const model = toAIModel(openpond.models.support);
-const answer = await generateText({ model, prompt: "Explain token rotation", maxRetries: 0 });
+const model = toAIModel(router);
+const answer = await generateText({ model, prompt: "Route a ticket about a charge", maxRetries: 0 });
+const attemptId = answer.providerMetadata?.openpond?.attemptId;
 
 // Inside an authenticated product backend route:
 export async function POST(request: Request) {
@@ -122,7 +208,7 @@ stream cancellation. OpenPond gates features against the selected binding:
 
 ```ts
 models: {
-  support: {
+  router: {
     id: process.env.OPENPOND_MODEL_ID!,
     capabilities: { streaming: true, tools: true },
   },

@@ -4,6 +4,8 @@ export const TRAINING_COMMAND_DEFINITION: CliCommandDefinition = {
   name: "training",
   usage: "openpond training <projects|inspect-project|create-project|prepare-project|pull-project|estimate|start|status|watch|logs|cancel|resume|artifacts|benchmark> [identifier]",
   usages: [
+    "openpond training preview-model <setup.json> [--team-id <id>] [--api-base-url <url>] [--json]",
+    "openpond training create-model <reviewed.json> [--team-id <id>] [--api-base-url <url>] [--json]",
     "openpond training hosted-resolve-experiment <input.json> --team-id <id> [--json]",
     "openpond training hosted-review-placement <input.json> --team-id <id> [--deadline-at <ISO-time>] [--json]",
     "openpond training hosted-queue|hosted-approve-operation-review <reviewed-input.json> --team-id <id> --yes [--json]",

@@ -5,6 +5,7 @@ import json
 import math
 import re
 import time
+from threading import Lock
 from urllib.parse import urlsplit
 from typing import Any
 import httpx
@@ -15,15 +16,27 @@ TRAINING_MEDIA = 'application/vnd.openpond.training+json;version=2'
 MODEL_MEDIA = 'application/vnd.openpond.model-project+json;version=2'
 
 
-def configuration(base_url: str, api_key: str, team_id: str) -> tuple[str, dict[str,str]]:
+def configuration(base_url: str, api_key: str, team_id: str | None) -> tuple[str, dict[str,str]]:
     try:
         url=urlsplit(base_url);url.port
     except (ValueError,TypeError):raise ProtocolError('invalid_base_url') from None
     if url.scheme not in ('http','https') or not url.netloc or url.username or url.password or url.query or url.fragment:
         raise ProtocolError('invalid_base_url')
-    if not isinstance(api_key,str) or not isinstance(team_id,str) or not api_key or not team_id or any(not 33<=ord(c)<=126 for c in api_key+team_id):
+    if not isinstance(api_key, str) or not api_key or any(not 33 <= ord(c) <= 126 for c in api_key):
         raise ProtocolError('invalid_credentials_or_scope')
-    return base_url.rstrip('/'), {'Authorization':'Bearer '+api_key, 'X-OpenPond-Team-Id':team_id}
+    headers = {'Authorization': 'Bearer ' + api_key}
+    if team_id is not None:
+        if not isinstance(team_id, str) or not team_id or any(not 33 <= ord(c) <= 126 for c in team_id):
+            raise ProtocolError('invalid_credentials_or_scope')
+        headers['X-OpenPond-Team-Id'] = team_id
+    return base_url.rstrip('/'), headers
+
+
+def selected_team(value: Any) -> str:
+    team = value.get('teamId') if isinstance(value, dict) else None
+    if not isinstance(team, str) or not re.fullmatch(r'[A-Za-z0-9_-]{3,191}', team):
+        raise ProtocolError('invalid_workspace_selection')
+    return team
 
 
 def finite_int(value: str) -> int:
@@ -45,18 +58,28 @@ def parse_body(body: bytes, status: int) -> Any:
     try: value=json.loads(body.decode('utf-8'), parse_float=finite_float, parse_int=finite_int, parse_constant=lambda _: (_ for _ in ()).throw(ValueError()))
     except (ValueError, UnicodeError): raise ProtocolError('invalid_json', status=status) from None
     if not 200<=status<300:
-        code=value.get('code') if isinstance(value,dict) else None
+        code=value.get('code', value.get('error')) if isinstance(value,dict) else None
         if not isinstance(code,str) or re.fullmatch(r'[a-z][a-z0-9_]{0,127}',code) is None: code='request_failed'
         raise PonderError(code,status=status)
     return value
 
 class Transport:
-    def __init__(self, base_url: str, api_key: str, team_id: str, *, timeout: float = 30, read_attempts: int = 3):
+    def __init__(self, base_url: str, api_key: str, team_id: str | None, *, timeout: float = 30, read_attempts: int = 3):
         self.base_url,self.headers=configuration(base_url,api_key,team_id)
         if not 0<timeout<=300 or not 1<=read_attempts<=3: raise ProtocolError('invalid_transport_limits')
         self.timeout=timeout; self.read_attempts=read_attempts
+        self._team_lock = Lock()
         try:self.client=httpx.Client(timeout=httpx.Timeout(timeout),follow_redirects=False,trust_env=False)
         except (httpx.InvalidURL,ValueError,RuntimeError):raise ProtocolError('native_client_initialization_failed') from None
+    def resolve_team(self, reviewed: str | None = None) -> str:
+        with self._team_lock:
+            current = self.headers.get('X-OpenPond-Team-Id')
+            if reviewed is not None and current is not None and reviewed != current:
+                raise ProtocolError('model_preview_scope_mismatch')
+            team = current or reviewed or selected_team(self.request('GET', '/v1/teams?select=first', media='application/json'))
+            self.headers['X-OpenPond-Team-Id'] = team
+            return team
+
     def close(self) -> None:
         try:self.client.close()
         except (httpx.HTTPError,httpx.StreamError,OSError,RuntimeError):raise PonderError('native_client_close_failed') from None
@@ -87,12 +110,22 @@ class Transport:
         raise ProtocolError('read_retry_exhausted')
 
 class AsyncTransport:
-    def __init__(self, base_url: str, api_key: str, team_id: str, *, timeout: float = 30, read_attempts: int = 3):
+    def __init__(self, base_url: str, api_key: str, team_id: str | None, *, timeout: float = 30, read_attempts: int = 3):
         self.base_url,self.headers=configuration(base_url,api_key,team_id)
         if not 0<timeout<=300 or not 1<=read_attempts<=3: raise ProtocolError('invalid_transport_limits')
         self.timeout=timeout;self.read_attempts=read_attempts
+        self._team_lock = asyncio.Lock()
         try:self.client=httpx.AsyncClient(timeout=httpx.Timeout(timeout),follow_redirects=False,trust_env=False)
         except (httpx.InvalidURL,ValueError,RuntimeError):raise ProtocolError('native_client_initialization_failed') from None
+    async def resolve_team(self, reviewed: str | None = None) -> str:
+        async with self._team_lock:
+            current = self.headers.get('X-OpenPond-Team-Id')
+            if reviewed is not None and current is not None and reviewed != current:
+                raise ProtocolError('model_preview_scope_mismatch')
+            team = current or reviewed or selected_team(await self.request('GET', '/v1/teams?select=first', media='application/json'))
+            self.headers['X-OpenPond-Team-Id'] = team
+            return team
+
     async def close(self) -> None:
         try:await self.client.aclose()
         except (httpx.HTTPError,httpx.StreamError,OSError,RuntimeError):raise PonderError('native_client_close_failed') from None

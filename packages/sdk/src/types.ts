@@ -14,7 +14,7 @@ export type OpenPondClientOptions<
   models?: Models;
   /** Custom HTTP transport, useful for application instrumentation. */
   fetch?: typeof fetch;
-  /** Workspace used by flat task ingestion methods. */
+  /** Workspace for training setup and task ingestion. Omit to pin the first authorized active workspace. */
   teamId?: string;
   /** OpenPond server API key. Keep this value on the server. */
   apiKey?: string;
