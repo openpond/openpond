@@ -4,18 +4,19 @@ Install `ponder-sdk` in your application backend. Use `createPonder({ apiKey, te
 
 ## Configure a ticket-routing Model
 
-Publish the training Dataset and holdout release. Select an exact managed base and published grader binding. Use the compact setup input to preview the effective settings, then save the reviewed envelope.
+Create an editable Dataset with `await pond.createDataset({ id: "support-tickets", name: "Support tickets" })`. Add labeled examples with `pond.dataset("support-tickets").addTask(task)`. Use a separate Dataset for `frozen_eval` examples, then publish both Datasets. Pass the managed base name, the two Dataset IDs and a checked grader binding. Ponder pins the managed base and the published Dataset versions during setup.
 
 ```ts
 import { createPonder } from "ponder-sdk";
 
 const pond = createPonder({ apiKey: process.env.OPENPOND_API_KEY! });
-const reviewed = await pond.training.previewModel({
+const saved = await pond.createModel({
   id: "ticket-router",
   name: "Ticket router",
-  baseModel: managedBase,
-  dataset: trainingRelease,
-  evaluation: { release: holdoutRelease, split: "frozen_eval" },
+  baseModel: "Qwen/Qwen3-8B",
+  systemPrompt: "Route the ticket to billing, technical, or sales. Reply with just the queue.",
+  dataset: "support-tickets",
+  evaluation: { dataset: "support-tickets-holdout" },
   graderBinding: checkedBinding,
   training: {
     method: "grpo",
@@ -32,16 +33,14 @@ const reviewed = await pond.training.previewModel({
   },
 });
 
-if (!reviewed.preview.check.canSave)
-  throw new Error(reviewed.preview.check.findings.map(finding => finding.message).join("\n"));
-
-const saved = await pond.training.applyModel(reviewed);
 console.log(saved.project.revision, saved.policy);
 ```
 
-When setup is already reviewed by the application, `await pond.training.createModel(setup)` previews and applies it in one call. Keep the exact reviewed envelope for replay across timeouts and restarts. It contains the effective training configuration and immutable resource references. Omit `learning` to save a configuration for a manual run. Launch training and activate serving as separate operations.
+When you set a Model system prompt, put the starting text under `input.prompt` in each task. Serving uses the prompt from the deployed checkpoint's producing run when the request leaves out a system message.
 
-The CLI uses the same envelope.
+`pond.training.createModel(setup)` accepts the same setup as `pond.createModel(setup)`. A Dataset ID selects its latest published version. Pass `{ id, version }` for a specific version. Evaluation defaults to `frozen_eval`. For explicit review and exact replay, save the envelope from `pond.training.previewModel(setup)` and pass it to `pond.training.applyModel(reviewed)`. Omit `learning` to save a configuration for a manual run. Launch training and activate serving as separate operations.
+
+The CLI accepts the same setup as JSON and saves the exact result of preview.
 
 ```sh
 openpond training preview-model setup.json --json > reviewed.json

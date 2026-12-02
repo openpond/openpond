@@ -33,16 +33,36 @@ class LearningSettings(TypedDict):
     timeZone: NotRequired[str]
 
 
-class ModelSetup(TypedDict):
+class _ModelSetupFields(TypedDict):
     id: str
     name: str
     objective: NotRequired[str]
-    baseModel: inputs.ModelProjectBaseModel
-    dataset: inputs.ModelProjectVersionedRef
-    evaluation: Holdout
+    systemPrompt: NotRequired[str]
     graderBinding: inputs.ModelProjectVersionedRef
     training: TrainingSettings
     learning: NotRequired[LearningSettings]
+
+
+class ModelSetup(_ModelSetupFields):
+    baseModel: inputs.ModelProjectBaseModel
+    dataset: inputs.ModelProjectVersionedRef
+    evaluation: Holdout
+
+
+class DatasetVersion(TypedDict):
+    id: str
+    version: int
+
+
+class HoldoutDataset(TypedDict):
+    dataset: str | DatasetVersion
+    split: NotRequired[Literal["validation", "frozen_eval"]]
+
+
+class ModelSetupInput(_ModelSetupFields):
+    baseModel: str | inputs.ModelProjectBaseModel
+    dataset: str | DatasetVersion | inputs.ModelProjectVersionedRef
+    evaluation: Holdout | HoldoutDataset
 
 
 class SetupPreview(TypedDict):
@@ -67,6 +87,7 @@ class ModelSetupReceipt(TypedDict):
 
 
 _CHECK = "/v1/model-projects/configuration/check?preview=true"
+_RESOLVE = "/v1/model-projects/configuration/resolve"
 _SAVE = "/v1/model-projects/configuration/save?receipt=true&effectiveHash="
 _LIMITS = {"media": "application/json", "request_limit": 2 * 1024**2}
 _CONTINUATION = {"shared": "shared", "stacked": "residual_append", "merged": "sequential_merge"}
@@ -121,6 +142,8 @@ def compile_model_setup(setup: ModelSetup, team_id: str) -> inputs.ModelProjectS
                 "rewardBindingRef": setup["graderBinding"], "recipe": recipe,
             },
         }
+        if "systemPrompt" in setup:
+            project["trainingSetup"]["systemPrompt"] = setup["systemPrompt"]
         if "continuation" in training:
             project["trainingSetup"]["continuationAdapterMode"] = _CONTINUATION[training["continuation"]]
         request: dict[str, Any] = {"schemaVersion": "openpond.modelProjectSave.v1", "operationId": "pending", "expectedRevision": 0, "project": project}
@@ -140,6 +163,50 @@ def compile_model_setup(setup: ModelSetup, team_id: str) -> inputs.ModelProjectS
         return cast(inputs.ModelProjectSaveRequest, request)
     except (KeyError, TypeError, ValueError, AttributeError):
         raise ProtocolError("invalid_model_setup") from None
+
+
+def _setup_selections(setup: ModelSetup | ModelSetupInput) -> dict[str, Any]:
+    try:
+        base, dataset, evaluation = setup["baseModel"], setup["dataset"], setup["evaluation"]
+        selections: dict[str, Any] = {}
+        if isinstance(base, str):
+            selections["baseModel"] = base.strip()
+        if isinstance(dataset, str) or "version" in dataset:
+            selections["dataset"] = dataset
+        if "dataset" in evaluation:
+            if set(evaluation) - {"dataset", "split"}:
+                raise ValueError
+            selections["evaluationDataset"] = evaluation["dataset"]
+        return selections
+    except (KeyError, TypeError, ValueError):
+        raise ProtocolError("invalid_model_setup") from None
+
+
+def _compile_resolved_setup(
+    setup: ModelSetup | ModelSetupInput, team_id: str,
+    selections: dict[str, Any], resolved: Any,
+) -> inputs.ModelProjectSaveRequest:
+    if not selections:
+        return compile_model_setup(cast(ModelSetup, setup), team_id)
+    try:
+        if resolved["teamId"] != team_id:
+            raise ValueError
+        pinned = dict(setup)
+        if "baseModel" in selections:
+            base = resolved["baseModel"]
+            if base["modelId"] != selections["baseModel"]:
+                raise ValueError
+            pinned["baseModel"] = base
+        if "dataset" in selections:
+            pinned["dataset"] = resolved["dataset"]
+        if "evaluationDataset" in selections:
+            pinned["evaluation"] = {
+                "release": resolved["evaluationDataset"],
+                "split": setup["evaluation"].get("split", "frozen_eval"),
+            }
+    except (KeyError, TypeError, ValueError):
+        raise ProtocolError("model_setup_resolution_mismatch") from None
+    return compile_model_setup(cast(ModelSetup, pinned), team_id)
 
 
 def _origin(base_url: str) -> str:
@@ -207,10 +274,12 @@ def _receipt(value: Any, reviewed: ReviewedModelSetup) -> ModelSetupReceipt:
 
 
 class HostedTraining(Training):
-    def preview_model(self, setup: ModelSetup) -> ReviewedModelSetup:
+    def preview_model(self, setup: ModelSetup | ModelSetupInput) -> ReviewedModelSetup:
         origin = _origin(self._transport.base_url)
         team_id = self._transport.resolve_team()
-        request = compile_model_setup(setup, team_id)
+        selections = _setup_selections(setup)
+        resolved = self._transport.request("POST", _RESOLVE, selections, **_LIMITS) if selections else None
+        request = _compile_resolved_setup(setup, team_id, selections, resolved)
         return _preview(self._transport.request("POST", _CHECK, request, **_LIMITS), request, team_id, origin)
 
     def apply_model(self, reviewed: ReviewedModelSetup) -> ModelSetupReceipt:
@@ -219,15 +288,17 @@ class HostedTraining(Training):
         receipt = self._transport.request("POST", _SAVE + value["preview"]["effectiveHash"], value["request"], **_LIMITS)
         return _receipt(receipt, value)
 
-    def create_model(self, setup: ModelSetup) -> ModelSetupReceipt:
+    def create_model(self, setup: ModelSetup | ModelSetupInput) -> ModelSetupReceipt:
         return self.apply_model(self.preview_model(setup))
 
 
 class AsyncHostedTraining(AsyncTraining):
-    async def preview_model(self, setup: ModelSetup) -> ReviewedModelSetup:
+    async def preview_model(self, setup: ModelSetup | ModelSetupInput) -> ReviewedModelSetup:
         origin = _origin(self._transport.base_url)
         team_id = await self._transport.resolve_team()
-        request = compile_model_setup(setup, team_id)
+        selections = _setup_selections(setup)
+        resolved = await self._transport.request("POST", _RESOLVE, selections, **_LIMITS) if selections else None
+        request = _compile_resolved_setup(setup, team_id, selections, resolved)
         return _preview(await self._transport.request("POST", _CHECK, request, **_LIMITS), request, team_id, origin)
 
     async def apply_model(self, reviewed: ReviewedModelSetup) -> ModelSetupReceipt:
@@ -236,5 +307,5 @@ class AsyncHostedTraining(AsyncTraining):
         receipt = await self._transport.request("POST", _SAVE + value["preview"]["effectiveHash"], value["request"], **_LIMITS)
         return _receipt(receipt, value)
 
-    async def create_model(self, setup: ModelSetup) -> ModelSetupReceipt:
+    async def create_model(self, setup: ModelSetup | ModelSetupInput) -> ModelSetupReceipt:
         return await self.apply_model(await self.preview_model(setup))

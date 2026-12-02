@@ -16,6 +16,7 @@ from .datasets import Datasets,AsyncDatasets
 from .dataset_imports import DatasetImports,AsyncDatasetImports
 from .tool_learning import ToolLearning,AsyncToolLearning
 from .dataset_preparations import DatasetPreparations,AsyncDatasetPreparations
+from .dataset_creation import DATASET_CREATE_PATH, created_dataset
 
 DEFAULT_API_BASE_URL = "https://api.openpond.ai"
 
@@ -25,6 +26,7 @@ class Client:
         self.dataset_id=dataset_id
         self._transport=Transport(base_url,api_key,team_id,timeout=timeout,read_attempts=read_attempts)
         self.training=HostedTraining(self._transport,team_id)
+        self.create_model=self.training.create_model
         self.graders=Graders(self._transport)
         attempts = Attempts(self._transport)
         self.feedback = attempts.feedback
@@ -45,6 +47,12 @@ class Client:
 
     def dataset(self, dataset_id: str) -> DatasetBinding:
         return DatasetBinding(self.datasets, dataset_id)
+    def create_dataset(self, *, id: str, name: str) -> models.DatasetWorkspaceReceipt:
+        team_id = self._transport.resolve_team()
+        id, name = id.strip(), name.strip()
+        receipt = self._transport.request("POST", DATASET_CREATE_PATH, {"id": id, "name": name},
+                                          media="application/json", request_limit=8192, response_limit=131072)
+        return created_dataset(receipt, team_id=team_id, dataset_id=id, name=name)
     def add_task(self, task_or_dataset: TaskInput | str, task: TaskInput | None = None, *, idempotency_key: str | None = None) -> models.DatasetTaskAppendReceipt:
         """Awaiting is unnecessary in sync code: this blocks until durable receipt."""
         destination = task_or_dataset if isinstance(task_or_dataset,str) else self.dataset_id
@@ -68,6 +76,7 @@ class AsyncClient:
         self.dataset_id=dataset_id
         self._transport=AsyncTransport(base_url,api_key,team_id,timeout=timeout,read_attempts=read_attempts)
         self.training=AsyncHostedTraining(self._transport,team_id)
+        self.create_model=self.training.create_model
         self.graders=AsyncGraders(self._transport)
         attempts = AsyncAttempts(self._transport)
         self.feedback = attempts.feedback
@@ -88,6 +97,12 @@ class AsyncClient:
 
     def dataset(self, dataset_id: str) -> AsyncDatasetBinding:
         return AsyncDatasetBinding(self.datasets, dataset_id)
+    async def create_dataset(self, *, id: str, name: str) -> models.DatasetWorkspaceReceipt:
+        team_id = await self._transport.resolve_team()
+        id, name = id.strip(), name.strip()
+        receipt = await self._transport.request("POST", DATASET_CREATE_PATH, {"id": id, "name": name},
+                                                media="application/json", request_limit=8192, response_limit=131072)
+        return created_dataset(receipt, team_id=team_id, dataset_id=id, name=name)
     async def add_task(self, task_or_dataset: TaskInput | str, task: TaskInput | None = None, *, idempotency_key: str | None = None) -> models.DatasetTaskAppendReceipt:
         """Await the durable receipt using the existing async HTTP pool."""
         destination = task_or_dataset if isinstance(task_or_dataset,str) else self.dataset_id

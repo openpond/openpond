@@ -30,6 +30,7 @@ import { createHostedModelSetupClient } from "./hosted-model-setup-client.js";
 import { createHostedGraders, type CheckedGrader } from "./hosted-graders.js";
 import { createHostedModelAttempts, type ExternalModelAttempt } from "./hosted-model-attempts.js";
 import { configuredEndpoint, configuredKey } from "./work-sandbox.js";
+import type { DatasetCreateInput, DatasetWorkspaceReceipt } from "./dataset-workspace-contracts.js";
 
 export class OpenPondClient<
   Models extends Record<string, string | ProductModelBinding> = Record<string, never>,
@@ -43,6 +44,8 @@ export class OpenPondClient<
   readonly inspectAttempt: ReturnType<typeof createHostedModelAttempts>["inspectAttempt"];
   readonly graders: Pick<ReturnType<typeof createHostedGraders>, "judge" | "bind">;
   readonly training: ReturnType<typeof createHostedModelSetupClient>;
+  readonly createModel: OpenPondClient<Models>["training"]["createModel"];
+  readonly createDataset: (input: DatasetCreateInput) => Promise<DatasetWorkspaceReceipt>;
   readonly dataset: (datasetId: string) => {
     addTask: (
       task: DatasetTaskInput,
@@ -90,7 +93,14 @@ export class OpenPondClient<
     const taskTeamId = options.teamId ?? "";
     const defaultDatasetId = options.datasetId;
     this.training = createHostedModelSetupClient({ apiKey, baseUrl: apiBaseUrl, teamId: options.teamId, fetch: options.fetch });
+    this.createModel = this.training.createModel;
     const connection = { apiKey, baseUrl: apiBaseUrl, fetch: options.fetch };
+    this.createDataset = async (input) => {
+      const { OpenPondDatasetWorkspaceClient } = await import("./dataset-workspace-client.js");
+      return new OpenPondDatasetWorkspaceClient({
+        ...connection, teamId: await this.training.resolveTeam(),
+      }).create(input);
+    };
     this.dataset = (datasetId) => ({
       addTask: async (task, taskOptions) => addDatasetTask({
         ...connection, teamId: await this.training.resolveTeam(),
@@ -171,6 +181,7 @@ export function createOpenPondClient<
 }
 
 export type { OpenPondClientOptions } from "./types.js";
+export type { DatasetCreateInput } from "./dataset-workspace-contracts.js";
 export { OpenPondWorkClient } from "./work.js";
 export { OpenPondWorkflowsClient } from "./workflows.js";
 export { OpenPondProjectActionsClient } from "./project-actions.js";
@@ -261,8 +272,8 @@ export * from "./product-models.js";
 /** Ponder's short constructor for hosted SDK integrations. */
 export const createPonder = createOpenPondClient;
 export {
-  compileHostedModelSetup, HostedModelSetupSchema, ReviewedHostedModelSetupSchema,
-  type HostedModelSetup, type ReviewedHostedModelSetup, type HostedModelSetupReceipt,
+  compileHostedModelSetup, HostedModelSetupSchema, HostedModelSetupInputSchema, ReviewedHostedModelSetupSchema,
+  type HostedModelSetup, type HostedModelSetupInput, type ReviewedHostedModelSetup, type HostedModelSetupReceipt,
 } from "./hosted-model-setup.js";
 export { createHostedModelSetupClient, HostedModelSetupError } from "./hosted-model-setup-client.js";
 export { JudgeCheckError, type CheckedGrader, type JudgeGrader, type JudgeCheckInput } from "./hosted-graders.js";

@@ -3,10 +3,10 @@
 Native synchronous and asynchronous access to existing OpenPond training,
 evaluation, dataset and continual-learning APIs. Python3.10+; no Node subprocess,
 Desktop application, or uv installation is required to use the installed wheel.
-Distribution `ponder-sdk`, import `ponder_sdk`. The setup and attempts examples use the 1.0 API.
+Distribution `ponder-sdk`, import `ponder_sdk`. The Model setup example uses the 1.1 API.
 
 ```sh
-python -m pip install "ponder-sdk>=1.0,<2"
+python -m pip install "ponder-sdk>=1.1,<2"
 ```
 
 Use an existing workspace API key. The SDK connects to OpenPond automatically. Do not put
@@ -19,28 +19,32 @@ in the repository configuration guide; the SDK accepts the credential explicitly
 Use `team_id` to select a workspace explicitly. With an omitted selector, the client resolves the first authorized active workspace and retains it for setup, Dataset writes, `pond.model(id)` with default serving settings, and feedback. A workspace-bound key selects its own workspace.
 
 ```python
-from ponder_sdk import Client, ModelSetup
+from ponder_sdk import Client, ModelSetupInput
 
-setup: ModelSetup = {
+setup: ModelSetupInput = {
     "id": "ticket-router",
     "name": "Ticket router",
-    "baseModel": managed_base,
-    "dataset": training_release,
-    "evaluation": {"release": holdout_release, "split": "frozen_eval"},
+    "baseModel": "Qwen/Qwen3-8B",
+    "systemPrompt": "Route the ticket to billing, technical, or sales. Reply with just the queue.",
+    "dataset": "support-tickets",
+    "evaluation": {"dataset": "support-tickets-holdout"},
     "graderBinding": checked_binding,
-    "training": {"method": "sft", "adapter": "lora", "overrides": {"optimizer": {"maxSteps": 8}}},
+    "training": {"method": "grpo", "adapter": "lora"},
+    "learning": {
+        "schedule": "nightly", "localTime": "20:00", "timeZone": "UTC",
+        "minApprovedExamples": 100, "maxSpendPerUpdateUsd": 5, "maxSpendPerDayUsd": 20,
+    },
 }
 
 with Client(api_key=api_key) as pond:
-    reviewed = pond.training.preview_model(setup)
-    if reviewed["preview"]["check"]["canSave"]:
-        saved = pond.training.apply_model(reviewed)
+    saved = pond.create_model(setup)
 
+    # Call the deployment once serving is active.
     answer = pond.model(callable_model_id).generate(prompt=ticket.routing_prompt)
     save_suggestion(ticket.id, answer.text, answer.attempt_id)
 ```
 
-The base, Dataset, holdout, and grader binding identify published resources. Keep the reviewed envelope for exact replay. Add an explicit learning policy to the setup when you want scheduled updates under configured spend limits. Call the active deployment using its callable Model ID.
+Use your published Dataset IDs and checked grader binding. Ponder pins the managed base and the latest published Dataset versions. Pass `{"id": dataset_id, "version": 3}` to select a specific version. Evaluation defaults to `frozen_eval`. `pond.training.create_model(setup)` accepts the same inputs. For explicit review and exact replay, keep the envelope from `pond.training.preview_model(setup)` and pass it to `pond.training.apply_model(reviewed)`.
 
 ```python
 with Client(api_key=api_key) as pond:
@@ -121,7 +125,7 @@ request bodies, transport URLs or credentials.
 
 ## Add production tasks
 
-Use a Dataset ID from your workspace. A successful receipt confirms durable task/processing storage; the Tasks view may
+Create an editable Dataset with `pond.create_dataset(id="support-tickets", name="Support tickets")` or use an existing Dataset ID. A successful receipt confirms durable task/processing storage; the Tasks view may
 lag acknowledgement. It does not authorize training or create a Model.
 
 ```python

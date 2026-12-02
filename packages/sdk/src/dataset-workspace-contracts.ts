@@ -5,6 +5,8 @@ export { compileTasksetDraftWorkspace } from "./taskset-draft-package-compiler.j
 
 const Id = z.string().trim().min(1).max(240);
 const Hash = z.string().regex(/^[a-f0-9]{64}$/);
+export const DatasetCreateSchema = z.strictObject({ id: Id, name: z.string().trim().min(1).max(500) });
+export type DatasetCreateInput = z.input<typeof DatasetCreateSchema>;
 export const DatasetWorkspaceListQuerySchema = z.object({ cursor: z.string().trim().min(1).max(2_000).optional(), projectId: Id.optional(), search: z.string().trim().max(100).optional(), sort: z.enum(["id", "name", "updated"]).default("id"), limit: z.number().int().min(1).max(100).default(100) }).strict();
 export const DatasetWorkspaceWriteSchema = z.object({
   operationId: Id, expectedRevision: z.number().int().nonnegative(), originProjectId: Id.optional(), workspace: TasksetDraftWorkspaceSchema,

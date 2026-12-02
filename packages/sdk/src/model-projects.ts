@@ -99,8 +99,11 @@ export const ModelProfileEvaluationSelectionSchema = z.object({
   tasksetRelease: ModelProjectImmutableRefSchema,
 }).strict();
 
+export const ModelSystemPromptSchema = z.string().trim().min(1).max(4_000);
+
 export const ModelProjectTrainingSetupSchema = z
   .object({
+    systemPrompt: ModelSystemPromptSchema.optional(),
     tasksetRef: ModelProjectVersionedRefSchema.nullable().default(null),
     evaluationTasksetRef: ModelProjectVersionedRefSchema.nullable().optional(),
     profileSource: ModelProfileSourceSelectionSchema.nullable().optional(),

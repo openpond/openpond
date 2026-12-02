@@ -36,6 +36,6 @@ from .product_models import ModelBinding, ModelResult, ModelEvent, ModelUsage, P
 
 __all__ += ["TaskInput", "ModelBinding", "ModelResult", "ModelEvent", "ModelUsage", "ProductModel", "AsyncProductModel"]
 
-from .model_setup import ModelSetup, ReviewedModelSetup, ModelSetupReceipt
+from .model_setup import ModelSetup, ModelSetupInput, ReviewedModelSetup, ModelSetupReceipt
 from .model_graders import CheckedGrader, JudgeCheckError, JudgeExample
 from .model_attempts import AttemptReceipt, AttemptFeedback, AttemptFeedbackReceipt, ExternalModelAttempt

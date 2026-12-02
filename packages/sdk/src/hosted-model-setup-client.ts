@@ -2,7 +2,8 @@ import { z } from "zod";
 import { DEFAULT_API_BASE_URL } from "./endpoints.js";
 import {
   compileHostedModelSetup, HostedModelSetupPreviewSchema, HostedModelSetupReceiptSchema, ReviewedHostedModelSetupSchema,
-  type HostedModelSetup, type ReviewedHostedModelSetup,
+  HostedModelSetupInputSchema, HostedModelSetupResolutionSchema, HostedModelSetupSchema,
+  type HostedModelSetupInput, type ReviewedHostedModelSetup,
 } from "./hosted-model-setup.js";
 import { modelProjectConfigurationHash } from "./model-projects.js";
 import { canonicalSha256, MODEL_PROJECT_API_RESPONSE_MAX_BYTES, OpenPondProtocolError, readBoundedJsonResponse } from "./protocol.js";
@@ -54,9 +55,35 @@ export function createHostedModelSetupClient(options: Options) {
       .finally(() => { selecting = undefined; });
   }
 
-  async function previewModel(setup: HostedModelSetup): Promise<ReviewedHostedModelSetup> {
+  async function previewModel(setup: HostedModelSetupInput): Promise<ReviewedHostedModelSetup> {
+    const input = HostedModelSetupInputSchema.parse(setup);
     const teamId = await resolveTeam();
-    const request = await compileHostedModelSetup(setup, teamId);
+    const { baseModel, dataset, evaluation } = input;
+    const selections = {
+      baseModel: typeof baseModel === "string" ? baseModel : undefined,
+      dataset: typeof dataset === "string" || "version" in dataset ? dataset : undefined,
+      evaluationDataset: "dataset" in evaluation ? evaluation.dataset : undefined,
+    };
+    const resolved = selections.baseModel || selections.dataset || selections.evaluationDataset
+      ? HostedModelSetupResolutionSchema.parse(
+          await call("/v1/model-projects/configuration/resolve", selections, teamId),
+        )
+      : undefined;
+    if (resolved && (resolved.teamId !== teamId ||
+        (selections.baseModel && resolved.baseModel?.modelId !== selections.baseModel) ||
+        (selections.dataset && !resolved.dataset) ||
+        (selections.evaluationDataset && !resolved.evaluationDataset))) {
+      throw new OpenPondProtocolError("model_setup_resolution_mismatch", "The resolved inputs did not match the Model setup request.");
+    }
+    const pinned = HostedModelSetupSchema.parse({
+      ...input,
+      baseModel: typeof baseModel === "string" ? resolved?.baseModel : baseModel,
+      dataset: selections.dataset ? resolved?.dataset : dataset,
+      evaluation: "dataset" in evaluation
+        ? { release: resolved?.evaluationDataset, split: evaluation.split ?? "frozen_eval" }
+        : evaluation,
+    });
+    const request = await compileHostedModelSetup(pinned, teamId);
     const preview = HostedModelSetupPreviewSchema.parse(
       await call("/v1/model-projects/configuration/check?preview=true", request, teamId),
     );
@@ -109,6 +136,6 @@ export function createHostedModelSetupClient(options: Options) {
     resolveTeam,
     previewModel,
     applyModel,
-    async createModel(setup: HostedModelSetup) { return applyModel(await previewModel(setup)); },
+    async createModel(setup: HostedModelSetupInput) { return applyModel(await previewModel(setup)); },
   };
 }
