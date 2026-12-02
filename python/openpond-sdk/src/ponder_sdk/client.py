@@ -32,6 +32,7 @@ class Client:
         self.models=Models(self._transport,team_id)
         self._serving_base_url = serving_base_url if serving_base_url is not None else base_url.rstrip("/") + "/v1"
         self._serving_api_key = serving_api_key or api_key
+        self._scope_serving = serving_base_url is None and serving_api_key is None
         self.models.configure_aliases(model_aliases or {}, self._serving_base_url, self._serving_api_key)
         self.learning=Learning(self._transport,team_id)
         self.post_training=PostTraining(self._transport,team_id)
@@ -40,7 +41,7 @@ class Client:
         self.dataset_imports=DatasetImports(self._transport)
         self.dataset_preparations=DatasetPreparations(self._transport,team_id)
     def model(self, binding: str | ModelBinding) -> CapturingModel:
-        return CapturingModel(self._transport, binding, self._serving_base_url, self._serving_api_key)
+        return CapturingModel(self._transport, binding, self._serving_base_url, self._serving_api_key, scope_serving=self._scope_serving)
 
     def dataset(self, dataset_id: str) -> DatasetBinding:
         return DatasetBinding(self.datasets, dataset_id)
@@ -74,6 +75,7 @@ class AsyncClient:
         self.models=AsyncModels(self._transport,team_id)
         self._serving_base_url = serving_base_url if serving_base_url is not None else base_url.rstrip("/") + "/v1"
         self._serving_api_key = serving_api_key or api_key
+        self._scope_serving = serving_base_url is None and serving_api_key is None
         self.models.configure_aliases(model_aliases or {}, self._serving_base_url, self._serving_api_key)
         self.learning=AsyncLearning(self._transport,team_id)
         self.post_training=AsyncPostTraining(self._transport,team_id)
@@ -82,7 +84,7 @@ class AsyncClient:
         self.dataset_imports=AsyncDatasetImports(self._transport)
         self.dataset_preparations=AsyncDatasetPreparations(self._transport,team_id)
     def model(self, binding: str | ModelBinding) -> AsyncCapturingModel:
-        return AsyncCapturingModel(self._transport, binding, self._serving_base_url, self._serving_api_key)
+        return AsyncCapturingModel(self._transport, binding, self._serving_base_url, self._serving_api_key, scope_serving=self._scope_serving)
 
     def dataset(self, dataset_id: str) -> AsyncDatasetBinding:
         return AsyncDatasetBinding(self.datasets, dataset_id)

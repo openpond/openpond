@@ -13,15 +13,23 @@ from ponder_sdk import Client, AsyncClient, PonderError
 @pytest.fixture
 def serving():
     validator=Draft202012Validator(json.loads(files("ponder_sdk").joinpath("fixtures/personalized-inference-request.schema.json").read_text()))
-    state={'calls':0,'mode':'normal'}
+    state={'calls':0,'mode':'normal','workspace_reads':0}
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*args): pass
+        def do_GET(self):
+            assert self.path=='/v1/teams?select=first'
+            assert self.headers['Authorization']=='Bearer serving-key'
+            state['workspace_reads']+=1
+            self.send_response(200)
+            self.send_header('Content-Type','application/json')
+            self.end_headers()
+            self.wfile.write(b'{"teamId":"team-one"}')
         def do_POST(self):
             state['calls']+=1
             body=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
             validator.validate(body)
             assert self.headers['X-OpenPond-Team-Id']=='team-one'
-            assert self.path=='/personalized/v1/chat/completions'
+            assert self.path in ('/personalized/v1/chat/completions','/v1/chat/completions')
             assert self.headers['Authorization']=='Bearer serving-key'
             assert body['model']=='saved-model-one'
             if state['mode']=='reject':
@@ -68,6 +76,10 @@ def test_sync_async_model_routing_receipts_and_stream_failure(serving):
     with Client(api_key='serving-key',team_id='team-one',model_aliases={'support':'saved-model-one'}) as default_client:
         default_client._transport.client.event_hooks['request'].append(forward_production)
         assert default_client.models.support.generate(prompt='hello')==answer
+    with Client(base_url=origin,api_key='serving-key') as scoped_client:
+        router=scoped_client.model('saved-model-one')
+        assert router.generate(prompt='hello')==answer
+        assert list(router.stream(prompt='hello'))[-1].result==answer
     async def run():
         state['mode']='normal'
         async with AsyncClient(**config) as client:
@@ -78,4 +90,9 @@ def test_sync_async_model_routing_receipts_and_stream_failure(serving):
         async with AsyncClient(api_key='serving-key',team_id='team-one',model_aliases={'support':'saved-model-one'}) as default_client:
             default_client._transport.client.event_hooks['request'].append(forward_production_async)
             assert await default_client.models.support.generate(prompt='hello')==answer
+        async with AsyncClient(base_url=origin,api_key='serving-key') as scoped_client:
+            router=scoped_client.model('saved-model-one')
+            assert await router.generate(prompt='hello')==answer
+            assert [event async for event in router.stream(prompt='hello')][-1].result==answer
     asyncio.run(run())
+    assert state['workspace_reads']==2

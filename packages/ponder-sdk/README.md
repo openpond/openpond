@@ -11,7 +11,7 @@ const result = await router.generate({ prompt: "Route a ticket about a charge." 
 console.log(result.text, result.attemptId);
 ```
 
-The product guide uses one ticket-routing Model for setup, rubric checks, Dataset tasks, serving and feedback. Use `teamId` to select a workspace explicitly, or omit it to select the first authorized active workspace for setup and Dataset operations. [Product integration guide](../sdk/PRODUCT_INTEGRATION.md) · [Native Python SDK](../../python/openpond-sdk/README.md)
+The product guide uses one ticket-routing Model for setup, rubric checks, Dataset tasks, serving and feedback. Use `teamId` to select a workspace explicitly, or omit it to select the first authorized active workspace. Model setup, task writes, `pond.model(id)` with default serving settings, and feedback share that selection. [Product integration guide](../sdk/PRODUCT_INTEGRATION.md) · [Native Python SDK](../../python/openpond-sdk/README.md)
 
 TypeScript publishes the same public surface under `ponder-sdk` and `openpond-sdk` at the same version. Ponder depends on the exact OpenPond release. The optional `ponder-sdk/ai-sdk` adapter uses the same callable Model ID.
 
