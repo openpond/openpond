@@ -28,6 +28,7 @@ import { VoiceInputButton } from "../voice/VoiceInputButton";
 import { ComposerModelMenu } from "./ComposerControls";
 import { composerModelGroups } from "./composer-model-options";
 import { cachedNativeAgentCatalog, nativeAgentCatalogKey } from "./native-agent-catalog";
+import { useCodexPickerCatalog } from "./useCodexPickerCatalog";
 import { ComposerProfileTargetControl, type ComposerProfileTargetState } from "./ComposerControls";
 
 const TEAM_CHAT_LOCAL_PROVIDER_IDS = new Set([
@@ -193,7 +194,7 @@ export function ComposerPrimaryControls({
     (discoveredSettings.modelCaches[provider]?.fetchedAt ?? "") >=
       (initialProviderSettings?.modelCaches[provider]?.fetchedAt ?? "")
       ? discoveredSettings : null;
-  const providerSettings = useMemo(() => {
+  const nativeProviderSettings = useMemo(() => {
     if (!refreshedSettings) return initialProviderSettings;
     if (!initialProviderSettings) return refreshedSettings;
     return {
@@ -212,6 +213,8 @@ export function ComposerPrimaryControls({
       },
     };
   }, [initialProviderSettings, refreshedSettings, provider]);
+  const { pickerSettings: providerSettings, recheckCodexCatalog } = useCodexPickerCatalog(connection, nativeProviderSettings);
+  const hasRefreshedCodexOptions = provider === "codex" && providerSettings !== nativeProviderSettings;
   const receiveNativeSettings = useCallback(
     (value: { provider: string; settings: ProviderSettings }) => {
       if (connection)
@@ -244,7 +247,7 @@ export function ComposerPrimaryControls({
   const modelGroups = useMemo(
     () =>
       composerModelGroups({
-        currentModelOptions: refreshedSettings
+        currentModelOptions: refreshedSettings || hasRefreshedCodexOptions
           ? modelOptionsForProvider(provider, providerSettings)
           : modelOptions,
         currentProvider: provider,
@@ -255,7 +258,7 @@ export function ComposerPrimaryControls({
         const options = group.options.filter(option => allowedModelRefs.some(ref => ref.providerId === group.provider && ref.modelId === option.value));
         return options.length ? [{...group, options, defaultModel:options.some(option => option.value === group.defaultModel) ? group.defaultModel : options[0].value}] : [];
       }),
-    [modelOptions, provider, providerOptions, providerSettings, refreshedSettings, allowedModelRefs],
+    [modelOptions, provider, providerOptions, providerSettings, refreshedSettings, hasRefreshedCodexOptions, allowedModelRefs],
   );
   const teamModelGroups = useMemo(
     () => modelGroups.filter((group) => TEAM_CHAT_LOCAL_PROVIDER_IDS.has(group.provider)),
@@ -318,6 +321,7 @@ export function ComposerPrimaryControls({
             providerSettings={providerSettings}
             reasoningEffort={codexReasoningEffort}
             showReasoning={showModelReasoningMenu}
+            onOpen={recheckCodexCatalog}
             onModelSelectionChange={changeModelSelection}
             onReasoningEffortChange={onCodexReasoningEffortChange}
           />
@@ -481,6 +485,7 @@ export function ComposerPrimaryControls({
           providerSettings={providerSettings}
           reasoningEffort={codexReasoningEffort}
           showReasoning={showModelReasoningMenu}
+          onOpen={recheckCodexCatalog}
           onModelSelectionChange={changeModelSelection}
           onReasoningEffortChange={onCodexReasoningEffortChange}
         />

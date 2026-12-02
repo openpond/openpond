@@ -12,7 +12,7 @@ const ModelPage = z.object({
   nextCursor: z.string().nullable().optional(),
 });
 type Catalog = { models: ProviderSettings["modelCaches"][string]["models"]; defaultModel: string | null; error: string | null; fetchedAt: string };
-const cache = new Map<string, { expires: number; value: Promise<Catalog> }>();
+const cache = new Map<string, { version: string | null; expires: number; value: Promise<Catalog> }>();
 
 async function discover(binaryPath: string): Promise<Catalog> {
   const client = new CodexAppServerClient({ binaryPath });
@@ -54,8 +54,8 @@ export async function withCodexModelCatalog(settings: ProviderSettings, codex: C
   if (!status?.enabled || !codex.available || codex.authHealth !== "signed_in") return settings;
   const binaryPath = settings.providers.codex?.binaryPath ?? codex.binaryPath ?? "codex";
   let entry = cache.get(binaryPath);
-  if (!entry || (force || entry.expires <= Date.now()) && entry.expires !== Infinity) {
-    entry = { expires: Infinity, value: discover(binaryPath) };
+  if (!entry || entry.version !== codex.version || ((force || entry.expires <= Date.now()) && entry.expires !== Infinity)) {
+    entry = { version: codex.version, expires: Infinity, value: discover(binaryPath) };
     cache.set(binaryPath, entry);
     const current = entry;
     void entry.value.then(value => { current.expires = Date.now() + (value.error ? 30_000 : 300_000); });

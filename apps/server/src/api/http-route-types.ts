@@ -200,6 +200,7 @@ export type HttpRouteDeps = {
   updateAppPreferencesPayload: (payload: unknown) => Promise<unknown>;
   providerSettingsPayload: () => Promise<unknown>;
   desktopProviderSnapshotPayload?: () => Promise<unknown>;
+  codexModelCatalogPayload?: () => Promise<unknown>;
   providerPlanUsagePayload?: (provider: string) => Promise<unknown>;
   updateProviderSettingsPayload: (payload: unknown) => Promise<unknown>;
   listProviderModelsPayload: (

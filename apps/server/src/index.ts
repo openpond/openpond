@@ -40,7 +40,6 @@ import {
   type Approval,
   type ChatProvider,
   type RuntimeEvent,
-  type ServerStatus,
 } from "@openpond/contracts";
 import { detectCodexStatus } from "@openpond/codex-provider"; import { runAgentCompaction } from "@openpond/agent-runtime"; import { createAppServer } from "@openpond/app-server";
 import {
@@ -370,6 +369,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
     enclavePayload,
     providerSettingsPayload,
     desktopProviderSnapshotPayload,
+    codexModelCatalogPayload,
     providerPlanUsagePayload,
     acpRegistryPayload,
     antigravityPayload,
@@ -1788,6 +1788,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
       enclavePayload,
       providerSettingsPayload,
       desktopProviderSnapshotPayload,
+      codexModelCatalogPayload,
       providerPlanUsagePayload,
       acpRegistryPayload,
       antigravityPayload,
@@ -1969,24 +1970,21 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
     harnessEvaluationReviewScheduler.start();
   }
 
-  const status: ServerStatus = {
-    id: serverId,
-    host,
-    port: actualPort,
-    startedAt,
-    storePath: store.storePath,
-    version,
-    runtimeVersion,
-  };
-
-
   return {
     agentRuntime,
     url: `http://${host}:${actualPort}`,
     token,
     tokenFile,
     storePath: store.storePath,
-    status,
+    status: {
+      id: serverId,
+      host,
+      port: actualPort,
+      startedAt,
+      storePath: store.storePath,
+      version,
+      runtimeVersion,
+    },
     close: closeServer,
     testHooks: {
       drainWorkQueues: workQueues.drain,
