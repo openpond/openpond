@@ -180,6 +180,7 @@ export async function* streamOpenPondHostedChatTurn(
   yield* streamOpChatChatCompletion({
     apiBaseUrl: context.chatApiBaseUrl,
     token: context.token,
+    teamId: input.teamId,
     model: input.model || DEFAULT_OPENPOND_CHAT_MODEL,
     messages: input.messages,
     tools: input.tools,
@@ -270,7 +271,8 @@ export async function* streamOpChatChatCompletion(
     headers: opChatHeaders(
       options.token,
       "text/event-stream",
-      options.requestId
+      options.requestId,
+      options.teamId
     ),
     body: JSON.stringify(buildOpChatBody(options, true)),
     signal: options.signal,
@@ -603,7 +605,8 @@ function opChatEndpointUrl(
 function opChatHeaders(
   token: string,
   accept: string,
-  requestId?: string
+  requestId?: string,
+  teamId?: string | null
 ): Headers {
   const trimmed = token.trim();
   if (!trimmed) throw new Error("OpenPond API key is required for OpChat.");
@@ -612,6 +615,7 @@ function opChatHeaders(
   headers.set("Content-Type", "application/json");
   headers.set("Accept", accept);
   headers.set("x-openpond-client", "openpond-app");
+  if (teamId) headers.set("x-openpond-team-id", teamId);
   const operationRequestId = requestId || randomUUID();
   headers.set("x-openpond-request-id", operationRequestId);
   headers.set("x-request-id", operationRequestId);

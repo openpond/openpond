@@ -69,7 +69,11 @@ export function createManagedTrainingComposition(deps: CompositionDependencies) 
   deps.onStartupFailure(() => trainingService.close());
   const managedAdapterChatRuntime = createManagedAdapterChatRuntime({store, client: registry, resolveSelectedTeamId: async () => await deps.defaultTeam() ?? null});
   const streamSelectedOpenPondChatTurn = createManagedAdapterHostedChatStream({
-    managed: managedAdapterChatRuntime, hosted: deps.streamHosted,
+    managed: managedAdapterChatRuntime,
+    hosted: async function* (input) {
+      const teamId = input.teamId ?? await deps.defaultTeam();
+      yield* deps.streamHosted({ ...input, teamId });
+    },
   });
   const conversationServingOwner = createConversationServingOwner({
     store, training: trainingService, hosting: modelProjectHosting, synchronization: managedAdapterSyncService, registry,

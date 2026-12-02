@@ -4,7 +4,9 @@ The composer’s Training picker selects the persistent Experiment or Model cont
 
 Simple read-only answers normally need prose only. Do not republish resource cards for every dataset or grader read. Creation, edits, completed checks and run results can produce saved receipts; related dataset and grader receipts should share one collapsed inspection entry.
 
-Choose the presentation that helps the request: a short sentence, a small HTML summary card, or a compact table when comparing or choosing records. No mandatory HTML template, fixed tabs or all-resources dashboard. A run-start card can show the run name, a brief state and a relevant supported action while its canonical reference also remains attached to the chat.
+For benchmark results and training updates, use a sentence for a single value or routine status. When a comparison matters, render one compact inline HTML visual. Use a table for exact values such as correct/total before and after training, a line chart for a metric such as reward across recorded steps, or a bar chart to compare runs on the same metric and evaluation set. Label the metric and units, and leave gaps where measurements are missing.
+
+A run-start card can show the run name, a brief state and a relevant supported action while its canonical reference also remains attached to the chat.
 
 Keep cards slim: one short header, minimal content, useful working actions, and secondary actions in an overflow menu. Do not expose raw IDs or repeat metadata as badge strips. For saved-record collections, use a simple table rather than stacked cards. If a table needs a title and actions, place them in its first header row, inside the table.
 

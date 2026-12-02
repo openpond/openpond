@@ -65,6 +65,7 @@ export function createManualCompactionRecorder({ home, safeUpsertModelUsageRecor
           try {
             if (input.route === "openpond_hosted") {
               for await (const delta of streamOpenPondHostedChatTurn({
+                teamId: input.session.cloudTeamId,
                 model: streamInput.model,
                 messages: streamInput.messages,
                 requestId: streamInput.requestId,

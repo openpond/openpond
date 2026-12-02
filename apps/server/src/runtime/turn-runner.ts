@@ -470,7 +470,7 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
     streamPonderHistorySummary:async function*(input){
       if(input.provider==="openpond"){
         const stream=await deps.resolveSessionModelStream?.(input.session,input.turn)??streamOpenPondHostedChatTurn;
-        for await(const delta of stream({model:input.model,messages:input.messages,requestId:input.requestId,maxTokens:700,reasoningEffort:managedModelReasoningEffort({provider:input.provider,model:input.model,selected:undefined,settings:await (deps.localPonderProviderSettings ?? loadProviderSettings)?.()}),signal:input.signal})){
+        for await(const delta of stream({teamId:input.session.cloudTeamId,model:input.model,messages:input.messages,requestId:input.requestId,maxTokens:700,reasoningEffort:managedModelReasoningEffort({provider:input.provider,model:input.model,selected:undefined,settings:await (deps.localPonderProviderSettings ?? loadProviderSettings)?.()}),signal:input.signal})){
           if(delta.type==="text_delta")yield {text:delta.text,raw:delta.raw};
           if(delta.type==="usage")yield {usage:delta.usage,raw:delta.raw};
           if(delta.type==="finish")yield {finishReason:delta.finishReason,raw:delta.raw};
@@ -1528,6 +1528,7 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
               ?? streamOpenPondHostedChatTurn;
             for await (const delta of stream({
               model,
+              teamId: session.cloudTeamId ?? appPreferences.defaultTeamId,
               messages: loopMessages,
               tools: options?.tools,
               toolChoice: options?.toolChoice,
