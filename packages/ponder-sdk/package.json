@@ -1,6 +1,6 @@
 {
   "name": "ponder-sdk",
-  "version": "0.13.4",
+  "version": "1.0.0",
   "description": "Ponder distribution of the complete OpenPond TypeScript SDK",
   "license": "MIT",
   "type": "module",
@@ -168,7 +168,7 @@
     }
   },
   "dependencies": {
-    "openpond-sdk": "0.13.4"
+    "openpond-sdk": "1.0.0"
   },
   "engines": {
     "node": ">=22.14.0 <25"
