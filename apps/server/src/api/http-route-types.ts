@@ -88,6 +88,7 @@ export type HttpRouteDeps = {
     receiptId: string,
     payload: unknown
   ) => Promise<unknown>;
+  trainingHarnessReleases: () => Promise<Array<{ id: string; contentHash: string; workspaceName: string }>>;
   harnessHistoryPayload: () => Promise<unknown>;
   updateHarnessBackgroundReviewPayload: (payload: unknown) => Promise<unknown>;
   reviewHarnessEvaluationPayload: (payload: unknown) => Promise<unknown>;

@@ -248,6 +248,19 @@ export class SqliteHarnessWorkspaceStore extends SqliteStoreDomain {
     return this.readHarnessReleaseRecord(contentHash);
   }
 
+  async listPersonalTrainingHarnessReleases(ownerId: string) {
+    await this.ready;
+    await this.writeQueue;
+    return this.all<{ id: string; contentHash: string; workspaceName: string }>(
+      `SELECT r.id, r.content_hash AS contentHash, json_extract(w.payload, '$.name') AS workspaceName
+       FROM harness_release_records r JOIN harness_workspaces w ON w.id = r.workspace_id
+       WHERE w.owner_kind = 'personal' AND w.owner_id = ?
+         AND w.location = 'local'
+       ORDER BY r.created_at DESC, r.content_hash ASC`,
+      [ownerId],
+    );
+  }
+
   async listHarnessReleaseRecords(workspaceId: string): Promise<LocalHarnessReleaseRecord[]> {
     await this.ready;
     await this.writeQueue;
