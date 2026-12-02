@@ -102,6 +102,7 @@ export type HostedProviderCatalogResult = {
 };
 
 export type HostedChatTurnInput = {
+  teamId?: string | null;
   model?: string | null;
   messages: HostedChatMessage[];
   tools?: HostedChatTool[];

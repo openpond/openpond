@@ -391,7 +391,12 @@ export async function runHostedTrainingCommand(options: Options, rest: string[])
     const result = await client.prepareExperiment(input);
     print(result); await attachModel(result.preparation.plan.source.modelProject.id); return;
   }
-  if (action === "hosted-jobs") { print(await client.listJobs({ limit: 100 })); return; }
+  if (action === "hosted-jobs") {
+    print(await client.listJobs({
+      limit: parseIntegerOption(options.limit, "--limit") ?? 100,
+      ...(optionString(options, "cursor") ? { cursor: optionString(options, "cursor")! } : {}),
+    })); return;
+  }
   if (action === "hosted-prepare") {
     const input = TrainingPreparationRequestSchema.parse(await readInput());
     if (input.teamId !== teamId) throw new Error("Preparation input belongs to a different workspace.");

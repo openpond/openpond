@@ -227,7 +227,7 @@ export function createHostedCompactionRuntime(deps: {
               for await(const delta of stream({provider:params.provider,model:params.model,messages:summaryMessages,requestId,signal:params.signal})){text+=delta.text??"";recorder.observeDelta(delta);if(delta.finishReason==="length"||delta.finishReason==="max_tokens")throw new Error("ponder_history_summary_truncated");}
             } else {
               const run=await deps.resolveSessionModelStream?.(params.session,params.turn)??streamOpenPondHostedChatTurn;
-              for await(const delta of run({model:params.model,messages:summaryMessages,requestId,maxTokens:700,signal:params.signal})){
+              for await(const delta of run({teamId:params.session.cloudTeamId,model:params.model,messages:summaryMessages,requestId,maxTokens:700,signal:params.signal})){
                 if(delta.type==="text_delta"){text+=delta.text??"";recorder.observeDelta({text:delta.text});}
                 if(delta.type==="usage")recorder.observeDelta({usage:delta.usage});
                 if(delta.type==="finish"&&delta.finishReason==="length")throw new Error("ponder_history_summary_truncated");
@@ -415,6 +415,7 @@ export function createHostedCompactionRuntime(deps: {
           const stream = await deps.resolveSessionModelStream?.(input.session, input.turn)
             ?? streamOpenPondHostedChatTurn;
           for await (const delta of stream({
+            teamId: input.session.cloudTeamId,
             model: streamInput.model,
             messages: streamInput.messages,
             requestId: streamInput.requestId,
