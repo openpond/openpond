@@ -36,7 +36,7 @@ test("named models and AI SDK consumer preserve exact routing, usage and no-repl
   let observationAbort: AbortController | undefined;
   const retainedCompletion = (operation: Operation) => ({
     id: operation.id, model: operation.model, system_fingerprint: "version-evidence",
-    openpond: { weightReceipt: { versionHash: "exact-version" } },
+    openpond: { attemptId: `attempt:${operation.id}`, weightReceipt: { versionHash: "exact-version" } },
     choices: [{ index: 0, message: ["pending-tools", "lost-tools"].includes(operation.mode)
       ? { role: "assistant", content: null, tool_calls: [{ id: "call-fixture", type: "function",
         function: { name: "lookup", arguments: '{"value":"ok"}' } }] }
@@ -120,7 +120,7 @@ test("named models and AI SDK consumer preserve exact routing, usage and no-repl
       id: "request-one",
       model: "resolved-version-one",
       system_fingerprint: "version-evidence",
-      openpond: { weightReceipt: { versionHash: "exact-version" } },
+      openpond: { attemptId: "attempt:pinf_fixture-001", weightReceipt: { versionHash: "exact-version" } },
     };
     const usage = { prompt_tokens: 2, completion_tokens: 3, total_tokens: 5 };
     if (!body.stream) {
@@ -181,6 +181,7 @@ test("named models and AI SDK consumer preserve exact routing, usage and no-repl
     expect(answer).toMatchObject({
       text: "hello",
       requestId: "header-request-one",
+      attemptId: "attempt:pinf_fixture-001",
       evidence: { weightReceipt: { versionHash: "exact-version" } },
       modelId: "saved-model-one",
       resolvedModelId: "resolved-version-one",
@@ -197,6 +198,7 @@ test("named models and AI SDK consumer preserve exact routing, usage and no-repl
     expect(aiAnswer.text).toBe("hello");
     expect(aiAnswer.providerMetadata?.openpond).toEqual({
       weightReceipt: { versionHash: "exact-version" },
+      attemptId: answer.attemptId,
     });
     const beforeOverride = calls;
     await expect(
@@ -218,6 +220,7 @@ test("named models and AI SDK consumer preserve exact routing, usage and no-repl
     const stream = streamText({ model: aiModel, prompt: "hi" });
     expect(await stream.text).toBe("hello");
     expect(await stream.usage).toMatchObject({ inputTokens: 2, outputTokens: 3 });
+    expect((await stream.providerMetadata)?.openpond?.attemptId).toBe(answer.attemptId);
     expect(cancelled).toBe(true);
     const other = createOpenPondClient({
       apiKey: "other-workspace-key",
@@ -279,10 +282,13 @@ test("named models and AI SDK consumer preserve exact routing, usage and no-repl
     });
     const pendingAnswer = await generateText({ model: aiModel, prompt: "pending" });
     expect(pendingAnswer.text).toBe("retained hello");
-    expect(pendingAnswer.providerMetadata?.openpond).toEqual({ weightReceipt: { versionHash: "exact-version" } });
+    expect(pendingAnswer.providerMetadata?.openpond).toMatchObject({
+      weightReceipt: { versionHash: "exact-version" }, attemptId: expect.stringMatching(/^attempt:pinf_/),
+    });
     const pendingStream = streamText({ model: aiModel, prompt: "pending" });
     expect(await pendingStream.text).toBe("retained hello");
     expect(await pendingStream.usage).toMatchObject({ inputTokens: 2, outputTokens: 3 });
+    expect((await pendingStream.providerMetadata)?.openpond?.attemptId).toMatch(/^attempt:pinf_/);
     expect(paidPosts).toBe(beforePending + 4);
     expect(statusReads).toBe(beforeReads + 8);
 

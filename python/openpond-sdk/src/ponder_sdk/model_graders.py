@@ -151,6 +151,67 @@ def _verify_attachment(result: Any, project: str, grader: CheckedGrader) -> Any:
         raise ProtocolError("grader_attachment_mismatch", outcome_unknown=True) from None
 
 
+def _binding_commands(grader: CheckedGrader, team: str, origin: str):
+    if grader["teamId"] != team or grader["origin"] != origin:
+        raise ProtocolError("grader_scope_mismatch")
+    reward_ref = validate("ModelProjectVersionedRefSchema", _tag(grader))
+    reward = yield (_LEARNING + "read", {
+        "scope": team, "action": "get", "kind": "reward", "id": grader["id"], "revision": grader["revision"],
+    })
+    published = validate("LearningResource_rewardSchema", reward)
+    if (_tag(published) != reward_ref or published["implementation"]["kind"] != "model_judge" or
+        published["implementation"]["calibrationStatus"] != "passed"):
+        raise ProtocolError("grader_binding_unchecked")
+    key = canonical_sha256(reward_ref)
+    binding_id = "sdk-binding-" + key
+    operation_id = "sdk-binding:" + key
+    result = yield (_LEARNING + "commands", {"scope": team, "command": {
+        "action": "publish", "operationId": operation_id, "kind": "binding", "expectedRevision": 0,
+        "content": {
+            "schemaVersion": "openpond.rewardBinding.v1", "id": binding_id, "revision": 1,
+            "sources": [{
+                "graderId": "sdk-grader-" + key, "reward": reward_ref, "role": "training", "normalization": {"kind": "identity"},
+                "weight": 1, "required": True, "hardGate": False, "privileged": True, "fixtureRefs": [],
+            }],
+            "aggregation": "weighted_mean", "unscorable": "exclude_optional_require_all_required",
+        },
+    }})
+    response = validate("LearningOperationResultSchema", result)
+    binding = validate("LearningResource_bindingSchema", response["resources"][0])
+    if (response["operationId"] != operation_id or binding["id"] != binding_id or binding["revision"] != 1 or
+        len(binding["sources"]) != 1 or binding["sources"][0]["reward"] != reward_ref):
+        raise ProtocolError("grader_binding_mismatch")
+    return _tag(binding)
+
+
+def _run(transport: Transport, steps):
+    result = None
+    try:
+        while True:
+            step = steps.send(result)
+            if step is None:
+                time.sleep(1)
+                result = None
+            else:
+                result = transport.request("POST", *step, **_WIRE)
+    except StopIteration as completed:
+        return completed.value
+
+
+async def _run_async(transport: AsyncTransport, steps):
+    result = None
+    try:
+        while True:
+            step = steps.send(result)
+            if step is None:
+                await asyncio.sleep(1)
+                result = None
+            else:
+                result = await transport.request("POST", *step, **_WIRE)
+    except StopIteration as completed:
+        return completed.value
+
+
 class Judge:
     def __init__(self, transport: Transport, id: str, model: str, rubric: str):
         self._transport = transport
@@ -159,17 +220,7 @@ class Judge:
     def check(self, *, examples: list[JudgeExample], max_spend_usd: float) -> CheckedGrader:
         team = self._transport.resolve_team()
         steps = _judge_check(*self._definition, examples, max_spend_usd, team, _origin(self._transport.base_url))
-        result = None
-        try:
-            while True:
-                step = steps.send(result)
-                if step is None:
-                    time.sleep(1)
-                    result = None
-                else:
-                    result = self._transport.request("POST", *step, **_WIRE)
-        except StopIteration as completed:
-            return completed.value
+        return _run(self._transport, steps)
 
 
 class AsyncJudge:
@@ -180,17 +231,7 @@ class AsyncJudge:
     async def check(self, *, examples: list[JudgeExample], max_spend_usd: float) -> CheckedGrader:
         team = await self._transport.resolve_team()
         steps = _judge_check(*self._definition, examples, max_spend_usd, team, _origin(self._transport.base_url))
-        result = None
-        try:
-            while True:
-                step = steps.send(result)
-                if step is None:
-                    await asyncio.sleep(1)
-                    result = None
-                else:
-                    result = await self._transport.request("POST", *step, **_WIRE)
-        except StopIteration as completed:
-            return completed.value
+        return await _run_async(self._transport, steps)
 
 
 class Graders:
@@ -199,6 +240,9 @@ class Graders:
 
     def judge(self, *, id: str, model: str, rubric: str) -> Judge:
         return Judge(self._transport, id, model, rubric)
+
+    def bind(self, grader: CheckedGrader):
+        return _run(self._transport, _binding_commands(grader, self._transport.resolve_team(), _origin(self._transport.base_url)))
 
     def add_grader(self, model_project_id: str, grader: CheckedGrader):
         request = _attachment(model_project_id, grader, self._transport.resolve_team(), _origin(self._transport.base_url))
@@ -211,6 +255,10 @@ class AsyncGraders:
 
     def judge(self, *, id: str, model: str, rubric: str) -> AsyncJudge:
         return AsyncJudge(self._transport, id, model, rubric)
+
+    async def bind(self, grader: CheckedGrader):
+        team = await self._transport.resolve_team()
+        return await _run_async(self._transport, _binding_commands(grader, team, _origin(self._transport.base_url)))
 
     async def add_grader(self, model_project_id: str, grader: CheckedGrader):
         request = _attachment(model_project_id, grader, await self._transport.resolve_team(), _origin(self._transport.base_url))

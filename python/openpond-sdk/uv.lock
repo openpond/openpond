@@ -257,7 +257,7 @@ wheels = [
 
 [[package]]
 name = "ponder-sdk"
-version = "0.1.10"
+version = "1.0.0"
 source = { editable = "." }
 dependencies = [
     { name = "httpx" },

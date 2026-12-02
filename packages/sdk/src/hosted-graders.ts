@@ -126,6 +126,40 @@ export function createHostedGraders(options: {
     };
   }
 
+  /** Publish a stable single-grader binding for a new Model setup. */
+  async function bind(grader: CheckedGrader) {
+    const { origin: checkedOrigin, teamId, ...reward } = checkedGrader.parse(grader);
+    if (checkedOrigin !== origin || await options.resolveTeam() !== teamId)
+      throw new OpenPondProtocolError("grader_scope_mismatch", "The checked grader belongs to a different origin or workspace.");
+    const learning = new OpenPondLearningClient({ ...options, scope: teamId, baseUrl: origin });
+    const published = await learning.get("reward", reward.id, reward.revision);
+    assertLearningContentHash(published);
+    if (!sameLearningRef(learningRef(published), reward) ||
+        published.implementation.kind !== "model_judge" || published.implementation.calibrationStatus !== "passed") {
+      throw new OpenPondProtocolError("grader_binding_unchecked", "Publish a checked grader before creating its binding.");
+    }
+    const bindingKey = await canonicalSha256(reward);
+    const bindingId = `sdk-binding-${bindingKey}`;
+    const response = await learning.command({
+      action: "publish", operationId: `sdk-binding:${bindingKey}`, kind: "binding", expectedRevision: 0,
+      content: {
+        schemaVersion: "openpond.rewardBinding.v1", id: bindingId, revision: 1,
+        sources: [{
+          graderId: `sdk-grader-${bindingKey}`, reward, role: "training",
+          normalization: { kind: "identity" }, weight: 1, required: true, hardGate: false, privileged: true, fixtureRefs: [],
+        }],
+        aggregation: "weighted_mean", unscorable: "exclude_optional_require_all_required",
+      },
+    });
+    const binding = RewardBindingSchema.parse(response.resources[0]);
+    assertLearningContentHash(binding);
+    if (binding.id !== bindingId || binding.revision !== 1 || binding.sources.length !== 1 ||
+        !sameLearningRef(binding.sources[0]!.reward, reward)) {
+      throw new OpenPondProtocolError("grader_binding_mismatch", "The binding returned a different grader.");
+    }
+    return learningRef(binding);
+  }
+
   async function addGrader(modelProjectId: string, grader: CheckedGrader) {
     const { origin: checkedOrigin, teamId, ...candidateReward } = checkedGrader.parse(grader);
     if (checkedOrigin !== origin || await options.resolveTeam() !== teamId)
@@ -151,5 +185,5 @@ export function createHostedGraders(options: {
     return result;
   }
 
-  return { judge, addGrader };
+  return { judge, bind, addGrader };
 }

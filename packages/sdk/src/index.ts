@@ -41,7 +41,7 @@ export class OpenPondClient<
   };
   readonly feedback: ReturnType<typeof createHostedModelAttempts>["feedback"];
   readonly inspectAttempt: ReturnType<typeof createHostedModelAttempts>["inspectAttempt"];
-  readonly graders: Pick<ReturnType<typeof createHostedGraders>, "judge">;
+  readonly graders: Pick<ReturnType<typeof createHostedGraders>, "judge" | "bind">;
   readonly training: ReturnType<typeof createHostedModelSetupClient>;
   readonly dataset: (datasetId: string) => {
     addTask: (
@@ -122,7 +122,7 @@ export class OpenPondClient<
     const attempts = createHostedModelAttempts({ apiKey, baseUrl: apiBaseUrl, fetch: options.fetch, resolveTeam: this.training.resolveTeam });
     this.feedback = attempts.feedback;
     this.inspectAttempt = attempts.inspectAttempt;
-    this.graders = { judge: graders.judge };
+    this.graders = { judge: graders.judge, bind: graders.bind };
     this.model = binding => {
       const id = typeof binding === "string" ? binding : binding.id;
       return Object.assign(new ProductModel(binding, serving), {

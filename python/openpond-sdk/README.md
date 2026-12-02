@@ -3,16 +3,78 @@
 Native synchronous and asynchronous access to existing OpenPond training,
 evaluation, dataset and continual-learning APIs. Python3.10+; no Node subprocess,
 Desktop application, or uv installation is required to use the installed wheel.
-Distribution `ponder-sdk`, import `ponder_sdk`. The examples below use the 0.1.6 API.
+Distribution `ponder-sdk`, import `ponder_sdk`. The setup and attempts examples use the 1.0 API.
 
 ```sh
-python -m pip install "ponder-sdk>=0.1.6"
+python -m pip install "ponder-sdk>=1.0,<2"
 ```
 
 Use an existing workspace API key. The SDK connects to OpenPond automatically. Do not put
 credentials in source or request URLs. The SDK does not perform a second login.
 For the official CLI use the running app's configured OpenPond home as described
 in the repository configuration guide; the SDK accepts the credential explicitly.
+
+## Configure and call a ticket-routing Model
+
+Use `team_id` to select a workspace explicitly. With an omitted selector, the first authorized active workspace is resolved on the first control or Dataset call and retained for that client. A workspace-bound key selects its own workspace.
+
+```python
+from ponder_sdk import Client, ModelSetup
+
+setup: ModelSetup = {
+    "id": "ticket-router",
+    "name": "Ticket router",
+    "baseModel": managed_base,
+    "dataset": training_release,
+    "evaluation": {"release": holdout_release, "split": "frozen_eval"},
+    "graderBinding": checked_binding,
+    "training": {"method": "sft", "adapter": "lora", "overrides": {"optimizer": {"maxSteps": 8}}},
+}
+
+with Client(api_key=api_key) as pond:
+    reviewed = pond.training.preview_model(setup)
+    if reviewed["preview"]["check"]["canSave"]:
+        saved = pond.training.apply_model(reviewed)
+
+    answer = pond.model(callable_model_id).generate(prompt=ticket.routing_prompt)
+    save_suggestion(ticket.id, answer.text, answer.attempt_id)
+```
+
+The base, Dataset, holdout, and grader binding identify published resources. Keep the reviewed envelope for exact replay. Add an explicit learning policy to the setup when you want scheduled updates under configured spend limits. Call the active deployment using its callable Model ID.
+
+```python
+with Client(api_key=api_key) as pond:
+    judge = pond.graders.judge(
+        id="routing-handoff",
+        model=judge_model_id,
+        rubric="Pass if the reply tells the customer which queue will review the ticket.",
+    )
+    checked = judge.check(examples=[
+        {"input": {"queue": "Billing"}, "output": "Billing will review your ticket.", "passed": True},
+        {"input": {"queue": "Billing"}, "output": "Someone will get back to you.", "passed": False},
+    ], max_spend_usd=1)
+    pond.graders.add_grader("ticket-router", checked)
+```
+
+Use `pond.graders.bind(checked)` to obtain the pinned grader binding for a new Model. Use the portable Model project ID for grader attachment and external capture. The application can explicitly record an external run and submit later outcomes for either a hosted or external attempt.
+
+```python
+with Client(api_key=api_key) as pond:
+    attempt = pond.model("ticket-router").record_attempt({
+        "id": run.id,
+        "task": {"id": ticket.id, "input": {"text": ticket.body}},
+        "output": {"queue": run.selected_queue},
+    })
+    feedback = pond.feedback({
+        "attemptId": attempt["attemptId"],
+        "eventId": event.id,
+        "expectedOutput": {"queue": ticket.resolved_queue},
+    })
+```
+
+A completed eligible hosted request collects its own draft task. Use `add_task` for a separately authored example. Feedback can arrive while collection is pending and uses a stable event ID for replay. `inspect_attempt` shows the current collection state and the selected feedback event. The original prediction remains available for review. Every method shown has an asynchronous equivalent on `AsyncClient`.
+
+## Review and start a training run
 
 ```python
 from ponder_sdk import Client, inputs
