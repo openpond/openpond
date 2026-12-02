@@ -84,7 +84,7 @@ class ModelBase:
         self.streaming = True if isinstance(binding, str) else binding.get('streaming', True)
         if not isinstance(self.id, str) or re.fullmatch(r'[a-z0-9][a-z0-9._:-]{2,127}',self.id) is None:
             raise ProtocolError('invalid_model_id')
-        self.base_url, self.headers = configuration(base_url, api_key, transport.headers['X-OpenPond-Team-Id'])
+        self.base_url, self.headers = configuration(base_url, api_key, transport.headers.get('X-OpenPond-Team-Id'))
         self.headers = {**self.headers, 'Content-Type': 'application/json', 'Accept-Encoding': 'identity'}
     def _recovery_path(self, request_id: str | None = None, client_request_id: str | None = None) -> str:
         if request_id is not None:

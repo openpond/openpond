@@ -33,3 +33,5 @@ from .task_submission import TaskInput
 from .product_models import ModelBinding, ModelResult, ModelEvent, ModelUsage, ProductModel, AsyncProductModel
 
 __all__ += ["TaskInput", "ModelBinding", "ModelResult", "ModelEvent", "ModelUsage", "ProductModel", "AsyncProductModel"]
+
+from .model_setup import ModelSetup, ReviewedModelSetup, ModelSetupReceipt

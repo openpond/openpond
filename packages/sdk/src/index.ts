@@ -1,6 +1,7 @@
 import { DEFAULT_API_BASE_URL } from "./endpoints.js";
 import {
   createProductModels,
+  ProductModel,
   type ProductModelBinding,
   type ProductModels,
 } from "./product-models.js";
@@ -25,12 +26,15 @@ import { OpenPondLearningClient } from "./learning-client.js";
 import { OpenPondExperimentsClient } from "./experiment-client.js";
 import { ConnectedEvidenceClient } from "./connected-evidence.js";
 import { OpenPondHumanReviewClient } from "./human-review-client.js";
+import { createHostedModelSetupClient } from "./hosted-model-setup-client.js";
 import { configuredEndpoint, configuredKey } from "./work-sandbox.js";
 
 export class OpenPondClient<
   Models extends Record<string, string | ProductModelBinding> = Record<string, never>,
 > {
   readonly models: ProductModels<Models>;
+  readonly model: (binding: string | ProductModelBinding) => ProductModel;
+  readonly training: ReturnType<typeof createHostedModelSetupClient>;
   readonly dataset: (datasetId: string) => {
     addTask: (
       task: DatasetTaskInput,
@@ -77,9 +81,12 @@ export class OpenPondClient<
     const apiBaseUrl = options.baseUrl?.trim() || DEFAULT_API_BASE_URL;
     const taskTeamId = options.teamId ?? "";
     const defaultDatasetId = options.datasetId;
-    const connection = { apiKey, baseUrl: apiBaseUrl, teamId: taskTeamId, fetch: options.fetch };
+    this.training = createHostedModelSetupClient({ apiKey, baseUrl: apiBaseUrl, teamId: options.teamId, fetch: options.fetch });
+    const connection = { apiKey, baseUrl: apiBaseUrl, fetch: options.fetch };
     this.dataset = (datasetId) => ({
-      addTask: (task, taskOptions) => addDatasetTask(connection, datasetId, task, taskOptions),
+      addTask: async (task, taskOptions) => addDatasetTask({
+        ...connection, teamId: await this.training.resolveTeam(),
+      }, datasetId, task, taskOptions),
     });
     this.addTask = ((
       destination: string | DatasetTaskInput,
@@ -95,13 +102,15 @@ export class OpenPondClient<
         taskOrOptions as AddTaskOptions | undefined,
       );
     }) as OpenPondClient<Models>["addTask"];
-    this.models = createProductModels(options.models ?? ({} as Models), {
+    const serving = {
       baseUrl: `${apiBaseUrl.replace(/\/+$/, "")}/v1`,
       ...options.serving,
       apiKey: options.serving?.apiKey ?? apiKey,
       teamId: taskTeamId,
       fetch: options.fetch,
-    });
+    };
+    this.models = createProductModels(options.models ?? ({} as Models), serving);
+    this.model = binding => new ProductModel(binding, serving);
     this.learning = (scope) => new OpenPondLearningClient({ apiKey, baseUrl: apiBaseUrl, scope });
     this.experiments = (teamId) =>
       new OpenPondExperimentsClient({ apiKey, baseUrl: apiBaseUrl, teamId });
@@ -226,3 +235,11 @@ export type {
 } from "./dataset-task-ingestion.js";
 
 export * from "./product-models.js";
+
+/** Ponder's short constructor for hosted SDK integrations. */
+export const createPonder = createOpenPondClient;
+export {
+  compileHostedModelSetup, HostedModelSetupSchema, ReviewedHostedModelSetupSchema,
+  type HostedModelSetup, type ReviewedHostedModelSetup, type HostedModelSetupReceipt,
+} from "./hosted-model-setup.js";
+export { createHostedModelSetupClient, HostedModelSetupError } from "./hosted-model-setup-client.js";

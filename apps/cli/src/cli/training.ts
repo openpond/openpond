@@ -35,6 +35,9 @@ export async function runTrainingCommand(
   dependencies: TrainingCommandDependencies = {},
 ): Promise<void> {
   const subcommand = rest[0];
+  if (subcommand === "preview-model" || subcommand === "create-model") {
+    return (await import("./training-model-setup")).runTrainingModelSetup(options, rest);
+  }
   if (subcommand === "schema") {
     if (rest.length > 2) throw new Error("Use training schema [public-schema-name].");
     return (await import("./request-schemas")).runRequestSchemaCommand("training", rest[1]);

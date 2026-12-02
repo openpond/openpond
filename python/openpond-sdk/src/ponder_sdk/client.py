@@ -4,8 +4,8 @@ from .transport import Transport,AsyncTransport
 from .errors import PonderError, ProtocolError
 from . import models
 from .task_submission import TaskInput, DatasetBinding, AsyncDatasetBinding
-from .product_models import ModelBinding
-from .training import Training,AsyncTraining
+from .product_models import ModelBinding, ProductModel, AsyncProductModel
+from .model_setup import HostedTraining, AsyncHostedTraining
 from .models_client import Models,AsyncModels
 from .learning import Learning,AsyncLearning
 from .post_training import PostTraining,AsyncPostTraining
@@ -18,19 +18,24 @@ from .dataset_preparations import DatasetPreparations,AsyncDatasetPreparations
 DEFAULT_API_BASE_URL = "https://api.openpond.ai"
 
 class Client:
-    def __init__(self,*,base_url:str=DEFAULT_API_BASE_URL,api_key:str,team_id:str,timeout:float=30,read_attempts:int=3,dataset_id:str|None=None,serving_base_url:str|None=None,serving_api_key:str|None=None,model_aliases:dict[str,str|ModelBinding]|None=None):
+    def __init__(self,*,base_url:str=DEFAULT_API_BASE_URL,api_key:str,team_id:str|None=None,timeout:float=30,read_attempts:int=3,dataset_id:str|None=None,serving_base_url:str|None=None,serving_api_key:str|None=None,model_aliases:dict[str,str|ModelBinding]|None=None):
         self.team_id=team_id
         self.dataset_id=dataset_id
         self._transport=Transport(base_url,api_key,team_id,timeout=timeout,read_attempts=read_attempts)
-        self.training=Training(self._transport,team_id)
+        self.training=HostedTraining(self._transport,team_id)
         self.models=Models(self._transport,team_id)
-        self.models.configure_aliases(model_aliases or {}, serving_base_url if serving_base_url is not None else base_url.rstrip("/")+"/v1", serving_api_key or api_key)
+        self._serving_base_url = serving_base_url if serving_base_url is not None else base_url.rstrip("/") + "/v1"
+        self._serving_api_key = serving_api_key or api_key
+        self.models.configure_aliases(model_aliases or {}, self._serving_base_url, self._serving_api_key)
         self.learning=Learning(self._transport,team_id)
         self.post_training=PostTraining(self._transport,team_id)
         self.evaluation_runs=EvaluationRuns(self._transport,team_id)
         self.datasets=Datasets(self._transport,team_id)
         self.dataset_imports=DatasetImports(self._transport)
         self.dataset_preparations=DatasetPreparations(self._transport,team_id)
+    def model(self, binding: str | ModelBinding) -> ProductModel:
+        return ProductModel(self._transport, binding, self._serving_base_url, self._serving_api_key)
+
     def dataset(self, dataset_id: str) -> DatasetBinding:
         return DatasetBinding(self.datasets, dataset_id)
     def add_task(self, task_or_dataset: TaskInput | str, task: TaskInput | None = None, *, idempotency_key: str | None = None) -> models.DatasetTaskAppendReceipt:
@@ -51,19 +56,24 @@ class Client:
             if exception[0] is None:raise
 
 class AsyncClient:
-    def __init__(self,*,base_url:str=DEFAULT_API_BASE_URL,api_key:str,team_id:str,timeout:float=30,read_attempts:int=3,dataset_id:str|None=None,serving_base_url:str|None=None,serving_api_key:str|None=None,model_aliases:dict[str,str|ModelBinding]|None=None):
+    def __init__(self,*,base_url:str=DEFAULT_API_BASE_URL,api_key:str,team_id:str|None=None,timeout:float=30,read_attempts:int=3,dataset_id:str|None=None,serving_base_url:str|None=None,serving_api_key:str|None=None,model_aliases:dict[str,str|ModelBinding]|None=None):
         self.team_id=team_id
         self.dataset_id=dataset_id
         self._transport=AsyncTransport(base_url,api_key,team_id,timeout=timeout,read_attempts=read_attempts)
-        self.training=AsyncTraining(self._transport,team_id)
+        self.training=AsyncHostedTraining(self._transport,team_id)
         self.models=AsyncModels(self._transport,team_id)
-        self.models.configure_aliases(model_aliases or {}, serving_base_url if serving_base_url is not None else base_url.rstrip("/")+"/v1", serving_api_key or api_key)
+        self._serving_base_url = serving_base_url if serving_base_url is not None else base_url.rstrip("/") + "/v1"
+        self._serving_api_key = serving_api_key or api_key
+        self.models.configure_aliases(model_aliases or {}, self._serving_base_url, self._serving_api_key)
         self.learning=AsyncLearning(self._transport,team_id)
         self.post_training=AsyncPostTraining(self._transport,team_id)
         self.evaluation_runs=AsyncEvaluationRuns(self._transport,team_id)
         self.datasets=AsyncDatasets(self._transport,team_id)
         self.dataset_imports=AsyncDatasetImports(self._transport)
         self.dataset_preparations=AsyncDatasetPreparations(self._transport,team_id)
+    def model(self, binding: str | ModelBinding) -> AsyncProductModel:
+        return AsyncProductModel(self._transport, binding, self._serving_base_url, self._serving_api_key)
+
     def dataset(self, dataset_id: str) -> AsyncDatasetBinding:
         return AsyncDatasetBinding(self.datasets, dataset_id)
     async def add_task(self, task_or_dataset: TaskInput | str, task: TaskInput | None = None, *, idempotency_key: str | None = None) -> models.DatasetTaskAppendReceipt:
