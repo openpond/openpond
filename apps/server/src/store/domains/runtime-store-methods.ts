@@ -123,6 +123,7 @@ export function runtimeStoreMethods(context: SqliteDomainContext, lifecycle: Sto
       "saveHarnessReleaseRecord",
       "getHarnessReleaseRecord",
       "listHarnessReleaseRecords",
+      "listPersonalTrainingHarnessReleases",
       "saveHarnessImprovementArtifact",
       "listHarnessImprovementArtifacts",
       "listPendingHarnessRefinerTriggers",

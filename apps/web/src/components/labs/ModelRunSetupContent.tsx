@@ -13,6 +13,7 @@ import type {
 import { RftRecipeSchema } from "@openpond/contracts";
 import type { ClientConnection } from "../../api";
 import { DropdownSelect } from "../DropdownSelect";
+import { ModelRunHarnessRelease } from "./ModelRunHarnessRelease";
 import { ModelRunEvaluationSource } from "./ModelRunEvaluationSource";
 import type { TrainingWorkspaceProps } from "../training/training-workspace-types";
 import {
@@ -158,6 +159,11 @@ export function ModelRunSetupContent({
                   : "Build a Taskset"}
               </button>
             </div>
+            <ModelRunHarnessRelease connection={connection} value={setup.harnessRelease}
+              disabled={Boolean(setup.profileEvaluation)}
+              onChange={harnessRelease => setSetup(current => ({
+                ...current, harnessRelease, profileSource: null, updatedAt: new Date().toISOString(),
+              }))} />
             <ModelRunEvaluationSource tasksets={evaluationTasksets} trainingTaskset={selectedTaskset}
               value={setup.evaluationTasksetRef} onChange={evaluationTasksetRef => setSetup(current => ({
                 ...current, evaluationTasksetRef, updatedAt: new Date().toISOString(),

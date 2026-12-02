@@ -650,6 +650,8 @@ export const api = {
     apiFetch<SessionFilesResponse>(connection, `/v1/sessions/${encodeURIComponent(sessionId)}/files`),
   workOutputs: (connection: ClientConnection) =>
     apiFetch<WorkOutputsResponse>(connection, "/v1/work/outputs"),
+  trainingHarnessReleases: (connection: ClientConnection, signal?: AbortSignal) =>
+    apiFetch<Array<{ id: string; contentHash: string; workspaceName: string }>>(connection, "/v1/harness/training-releases", { signal }),
   harnessHistory: (connection: ClientConnection) =>
     apiFetch<HarnessHistoryPayload>(connection, "/v1/harness"),
   refinerHistory: (connection: ClientConnection) =>
@@ -1291,6 +1293,7 @@ export const api = {
     connection: ClientConnection,
     input: {
       teamId: string;
+      trainingSourceRevision?: string;
       ensureHosted?: boolean;
       force?: boolean;
       message?: string | null;
@@ -1310,6 +1313,7 @@ export const api = {
     apiFetch<{
       profile: unknown;
       localProfile: BootstrapPayload["profile"];
+      trainingRelease?: { harnessRelease: ImmutableReleaseRef };
       uploaded?: unknown;
     }>(connection, "/v1/profile/push", {
       method: "POST",

@@ -1,3 +1,6 @@
+import { createTrainingClient } from "openpond-sdk/training";
+import type { HarnessPolicySourcePackage } from "@openpond/harness";
+import { apiBaseUrlFromSandboxApiUrl, hostedApiAuthHeaders } from "./hosted-api-access.js";
 import {
   createOpenPondSandboxClient,
   normalizeSandboxApiUrl,
@@ -84,7 +87,7 @@ export type SandboxRequestAction =
   | { type: "project_list"; payload: unknown }
   | { type: "profile_get"; payload: unknown }
   | { type: "profile_ensure"; payload: unknown }
-  | { type: "profile_push"; payload: unknown }
+  | { type: "profile_push"; payload: unknown; trainingSource?: HarnessPolicySourcePackage }
   | { type: "project_upsert"; payload: unknown }
   | { type: "project_get"; projectId: string; payload: unknown }
   | { type: "project_workspace"; projectId: string; payload: unknown }
@@ -427,19 +430,23 @@ export async function sandboxRequestPayload(
   if (action.type === "profile_push") {
     const payload = asRecord(action.payload);
     const { teamId: _teamId, ...body } = payload;
-    return {
-      ...(await requestSandboxPublicApiRoot({
-        apiKey,
-        sandboxApiUrl,
-        path: sandboxScopedCollectionPath(
-          "/profile/push",
-          normalizeSandboxListInput(payload)
-        ),
-        method: "POST",
-        body,
-      })),
-      account,
-    };
+    const pushed = await requestSandboxPublicApiRoot({
+      apiKey, sandboxApiUrl,
+      path: sandboxScopedCollectionPath("/profile/push", normalizeSandboxListInput(payload)),
+      method: "POST", body,
+    });
+    if (!action.trainingSource) return { ...pushed, account };
+    // Both publications use the account and destination captured for this Sync.
+    const headers = hostedApiAuthHeaders(apiKey);
+    headers.set("x-openpond-team-id", String(_teamId));
+    try {
+      const client = createTrainingClient({ baseUrl: apiBaseUrlFromSandboxApiUrl(sandboxApiUrl)!, headers });
+      const trainingRelease = await client.publishHarnessSource(action.trainingSource);
+      return { ...pushed, account, trainingRelease };
+    } catch (error) {
+      // Return the Git receipt so Desktop can record its new head before reporting the training failure.
+      return { ...pushed, account, trainingReleaseError: error instanceof Error ? error.message : "Training release publication failed." };
+    }
   }
   if (action.type === "project_upsert") {
     return {

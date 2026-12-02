@@ -32,6 +32,7 @@ import {
 import type { ModelImprovementQualificationReceipt } from "@openpond/evals";
 import { contentHash } from "@openpond/harness";
 
+import type { SqliteStore } from "../store/store.js";
 import type { HarnessStateStore } from "../store/harness-state-store.js";
 import type { LocalHarnessReleaseRecord } from "../store/store-harness-release-record.js";
 import { truncatePatch } from "../workspace-tools/workspace-tool-common.js";
@@ -47,11 +48,12 @@ import { reviewSelectedLocalHarnessEvaluationFromHost } from "./local-harness-ev
 import { nextHarnessEvaluationReviewRunAt } from "./local-harness-evaluation-review-scheduler.js";
 
 export function createLocalHarnessSettingsRoutePayloads(input: {
-  store: HarnessStateStore;
+  store: HarnessStateStore & Pick<SqliteStore, "listPersonalTrainingHarnessReleases">;
   storeDir: string;
   evaluationReviewStream?: import("@openpond/harness").HarnessEvaluationReviewModelStream;
 }) {
   return {
+    trainingHarnessReleases: () => input.store.listPersonalTrainingHarnessReleases(DESKTOP_PERSONAL_HARNESS_OWNER_ID),
     harnessHistoryPayload: () => localHarnessHistoryPayload(input.store),
     updateHarnessBackgroundReviewPayload: (payload: unknown) =>
       updateLocalHarnessBackgroundReviewFromSettings({

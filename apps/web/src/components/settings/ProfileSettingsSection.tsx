@@ -111,18 +111,21 @@ export function ProfileSettingsSection({
     });
   }
 
-  function submitProfilePush() {
+  function submitProfilePush(trainingSourceRevision?: string) {
     void runProfileControl("push", async () => {
       if (!selectedDefaultTeamId) {
         throw new Error("Select a default team before syncing a hosted profile.");
       }
       await api.profileCheck(connection!, { kind: "all" });
-      await api.profilePush(connection!, {
+      const result = await api.profilePush(connection!, {
         teamId: selectedDefaultTeamId,
         ensureHosted: true,
+        trainingSourceRevision,
         message: null,
       });
-      await refreshBootstrapAfterProfileChange("Profile synced to hosted profile repo");
+      await refreshBootstrapAfterProfileChange(result.trainingRelease
+        ? `Profile synced and training release ${result.trainingRelease.harnessRelease.contentHash.slice(0, 12)} published`
+        : "Profile synced to hosted profile repo");
     });
   }
 
@@ -590,7 +593,7 @@ type ProfileControlsProps = {
   syncDisabledReason: string | null;
   setProfileCommitMessage: (value: string) => void;
   submitProfileCommit: () => void;
-  submitProfilePush: () => void;
+  submitProfilePush: (trainingSourceRevision?: string) => void;
 };
 
 function ProfileControls({
@@ -792,9 +795,10 @@ function ProfileSyncDialog({
   profileBusy: string | null;
   selectedDefaultTeamId: string;
   syncDisabledReason: string | null;
-  submitProfilePush: () => void;
+  submitProfilePush: (trainingSourceRevision?: string) => void;
   onClose: () => void;
 }) {
+  const [publishTraining, setPublishTraining] = useState(false);
   const differences = profileSyncDifferences(profile, selectedDefaultTeamId);
   const outOfSyncCount = differences.reduce((count, difference) => count + difference.count, 0);
   const canSync = !disabled && !syncDisabledReason;
@@ -802,7 +806,7 @@ function ProfileSyncDialog({
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canSync) return;
-    submitProfilePush();
+    submitProfilePush(publishTraining ? profile.git?.head ?? undefined : undefined);
     onClose();
   }
 
@@ -850,6 +854,11 @@ function ProfileSyncDialog({
             </div>
           </div>
         )}
+        <label className="profile-sync-training">
+          <input type="checkbox" checked={publishTraining} disabled={!canSync}
+            onChange={event => setPublishTraining(event.target.checked)} />
+          Publish this commit as a training Harness release
+        </label>
         {syncDisabledReason ? <div className="profile-dialog-warning">{syncDisabledReason}</div> : null}
         <div className="git-dialog-footer">
           <button className="git-dialog-secondary" disabled={Boolean(profileBusy)} type="button" onClick={onClose}>
