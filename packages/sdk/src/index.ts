@@ -28,6 +28,7 @@ import { ConnectedEvidenceClient } from "./connected-evidence.js";
 import { OpenPondHumanReviewClient } from "./human-review-client.js";
 import { createHostedModelSetupClient } from "./hosted-model-setup-client.js";
 import { createHostedGraders, type CheckedGrader } from "./hosted-graders.js";
+import { createHostedModelAttempts, type ExternalModelAttempt } from "./hosted-model-attempts.js";
 import { configuredEndpoint, configuredKey } from "./work-sandbox.js";
 
 export class OpenPondClient<
@@ -35,8 +36,11 @@ export class OpenPondClient<
 > {
   readonly models: ProductModels<Models>;
   readonly model: (binding: string | ProductModelBinding) => ProductModel & {
+    recordAttempt: (attempt: ExternalModelAttempt) => Promise<import("./hosted-model-attempts.js").ModelAttemptReceipt>;
     learning: { addGrader: (grader: CheckedGrader) => ReturnType<ReturnType<typeof createHostedGraders>["addGrader"]> };
   };
+  readonly feedback: ReturnType<typeof createHostedModelAttempts>["feedback"];
+  readonly inspectAttempt: ReturnType<typeof createHostedModelAttempts>["inspectAttempt"];
   readonly graders: Pick<ReturnType<typeof createHostedGraders>, "judge">;
   readonly training: ReturnType<typeof createHostedModelSetupClient>;
   readonly dataset: (datasetId: string) => {
@@ -115,10 +119,17 @@ export class OpenPondClient<
     };
     this.models = createProductModels(options.models ?? ({} as Models), serving);
     const graders = createHostedGraders({ apiKey, baseUrl: apiBaseUrl, fetch: options.fetch, resolveTeam: this.training.resolveTeam });
+    const attempts = createHostedModelAttempts({ apiKey, baseUrl: apiBaseUrl, fetch: options.fetch, resolveTeam: this.training.resolveTeam });
+    this.feedback = attempts.feedback;
+    this.inspectAttempt = attempts.inspectAttempt;
     this.graders = { judge: graders.judge };
-    this.model = binding => Object.assign(new ProductModel(binding, serving), {
-      learning: { addGrader: (grader: CheckedGrader) => graders.addGrader(typeof binding === "string" ? binding : binding.id, grader) },
-    });
+    this.model = binding => {
+      const id = typeof binding === "string" ? binding : binding.id;
+      return Object.assign(new ProductModel(binding, serving), {
+        learning: { addGrader: (grader: CheckedGrader) => graders.addGrader(id, grader) },
+        recordAttempt: (attempt: ExternalModelAttempt) => attempts.recordAttempt(id, attempt),
+      });
+    };
     this.learning = (scope) => new OpenPondLearningClient({ apiKey, baseUrl: apiBaseUrl, scope });
     this.experiments = (teamId) =>
       new OpenPondExperimentsClient({ apiKey, baseUrl: apiBaseUrl, teamId });
@@ -252,3 +263,4 @@ export {
 } from "./hosted-model-setup.js";
 export { createHostedModelSetupClient, HostedModelSetupError } from "./hosted-model-setup-client.js";
 export { JudgeCheckError, type CheckedGrader, type JudgeGrader, type JudgeCheckInput } from "./hosted-graders.js";
+export type { ExternalModelAttempt, ModelAttemptReceipt, ModelAttemptFeedback, ModelAttemptFeedbackReceipt } from "./hosted-model-attempts.js";

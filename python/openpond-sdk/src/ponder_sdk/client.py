@@ -4,7 +4,8 @@ from .transport import Transport,AsyncTransport
 from .errors import PonderError, ProtocolError
 from . import models
 from .task_submission import TaskInput, DatasetBinding, AsyncDatasetBinding
-from .product_models import ModelBinding, ProductModel, AsyncProductModel
+from .product_models import ModelBinding
+from .model_attempts import Attempts, AsyncAttempts, CapturingModel, AsyncCapturingModel
 from .model_setup import HostedTraining, AsyncHostedTraining
 from .model_graders import Graders, AsyncGraders
 from .models_client import Models,AsyncModels
@@ -25,6 +26,9 @@ class Client:
         self._transport=Transport(base_url,api_key,team_id,timeout=timeout,read_attempts=read_attempts)
         self.training=HostedTraining(self._transport,team_id)
         self.graders=Graders(self._transport)
+        attempts = Attempts(self._transport)
+        self.feedback = attempts.feedback
+        self.inspect_attempt = attempts.inspect
         self.models=Models(self._transport,team_id)
         self._serving_base_url = serving_base_url if serving_base_url is not None else base_url.rstrip("/") + "/v1"
         self._serving_api_key = serving_api_key or api_key
@@ -35,8 +39,8 @@ class Client:
         self.datasets=Datasets(self._transport,team_id)
         self.dataset_imports=DatasetImports(self._transport)
         self.dataset_preparations=DatasetPreparations(self._transport,team_id)
-    def model(self, binding: str | ModelBinding) -> ProductModel:
-        return ProductModel(self._transport, binding, self._serving_base_url, self._serving_api_key)
+    def model(self, binding: str | ModelBinding) -> CapturingModel:
+        return CapturingModel(self._transport, binding, self._serving_base_url, self._serving_api_key)
 
     def dataset(self, dataset_id: str) -> DatasetBinding:
         return DatasetBinding(self.datasets, dataset_id)
@@ -64,6 +68,9 @@ class AsyncClient:
         self._transport=AsyncTransport(base_url,api_key,team_id,timeout=timeout,read_attempts=read_attempts)
         self.training=AsyncHostedTraining(self._transport,team_id)
         self.graders=AsyncGraders(self._transport)
+        attempts = AsyncAttempts(self._transport)
+        self.feedback = attempts.feedback
+        self.inspect_attempt = attempts.inspect
         self.models=AsyncModels(self._transport,team_id)
         self._serving_base_url = serving_base_url if serving_base_url is not None else base_url.rstrip("/") + "/v1"
         self._serving_api_key = serving_api_key or api_key
@@ -74,8 +81,8 @@ class AsyncClient:
         self.datasets=AsyncDatasets(self._transport,team_id)
         self.dataset_imports=AsyncDatasetImports(self._transport)
         self.dataset_preparations=AsyncDatasetPreparations(self._transport,team_id)
-    def model(self, binding: str | ModelBinding) -> AsyncProductModel:
-        return AsyncProductModel(self._transport, binding, self._serving_base_url, self._serving_api_key)
+    def model(self, binding: str | ModelBinding) -> AsyncCapturingModel:
+        return AsyncCapturingModel(self._transport, binding, self._serving_base_url, self._serving_api_key)
 
     def dataset(self, dataset_id: str) -> AsyncDatasetBinding:
         return AsyncDatasetBinding(self.datasets, dataset_id)

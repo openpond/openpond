@@ -38,6 +38,7 @@ class ModelResult:
     usage: ModelUsage | None
     system_fingerprint: str | None
     evidence: dict[str, Any] | None = None
+    attempt_id: str | None = None
 
 @dataclass(frozen=True)
 class ModelEvent:
@@ -113,7 +114,7 @@ class ModelBase:
         result=self.result(raw['result'],response) if raw['result'] is not None else None
         if result is not None:
             result=ModelResult(result.text,raw['requestId'],result.model_id,result.resolved_model_id,
-                result.finish_reason,result.usage,result.system_fingerprint,result.evidence)
+                result.finish_reason,result.usage,result.system_fingerprint,result.evidence,result.attempt_id)
         return {**raw,'result':result}
     def body(self, *, prompt: str | None = None, messages: list[Message] | None = None, temperature: float | None = None, max_tokens: int | None = None, stream: bool = False) -> bytes:
         if (prompt is None) == (messages is None): raise ProtocolError('supply_prompt_or_messages')
@@ -148,7 +149,9 @@ class ModelBase:
                 counts = [raw[k] for k in ('prompt_tokens','completion_tokens','total_tokens')]
                 if any(type(v) is not int or v<0 for v in counts): raise ValueError()
                 usage = ModelUsage(*counts)
-            return ModelResult(text, response.headers.get('x-openpond-request-id') or response.headers.get('x-request-id') or chunk['id'], self.id, chunk['model'], finish, usage, chunk.get('system_fingerprint'), chunk.get('openpond'))
+            attempt = response.headers.get('x-openpond-attempt-id') or (chunk.get('openpond') or {}).get('attemptId')
+            attempt = attempt if isinstance(attempt, str) and re.fullmatch(r'attempt:pinf_[A-Za-z0-9-]{8,191}', attempt) else None
+            return ModelResult(text, response.headers.get('x-openpond-request-id') or response.headers.get('x-request-id') or chunk['id'], self.id, chunk['model'], finish, usage, chunk.get('system_fingerprint'), chunk.get('openpond'), attempt)
         except (KeyError, TypeError, ValueError, IndexError): raise ProtocolError('model_response_invalid', outcome_unknown=True) from None
     def check(self, response, stream: bool):
         if response.headers.get('content-encoding','identity') != 'identity': raise ProtocolError('unsupported_content_encoding',outcome_unknown=True)

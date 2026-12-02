@@ -36,3 +36,4 @@ __all__ += ["TaskInput", "ModelBinding", "ModelResult", "ModelEvent", "ModelUsag
 
 from .model_setup import ModelSetup, ReviewedModelSetup, ModelSetupReceipt
 from .model_graders import CheckedGrader, JudgeCheckError, JudgeExample
+from .model_attempts import AttemptReceipt, AttemptFeedback, AttemptFeedbackReceipt, ExternalModelAttempt
