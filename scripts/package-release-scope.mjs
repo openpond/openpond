@@ -50,10 +50,15 @@ export function readPackageRelease(base, head, cwd = process.cwd(), staged = fal
   }
 }
 
-export function isTrustedCiProof(run, jobs, sha, repository) {
-  return run?.head_sha === sha && run?.event === "push" && run?.head_branch === "master"
+function isExactMasterCiRun(run, sha, repository) {
+  // CI on a manual master dispatch runs the full suite for that exact SHA.
+  return run?.head_sha === sha && (run.event === "push" || run.event === "workflow_dispatch") && run.head_branch === "master"
     && run?.repository?.full_name === repository && run?.head_repository?.full_name === repository
-    && run?.path === ".github/workflows/ci.yml" && run?.status === "completed" && run?.conclusion === "success"
+    && run.path === ".github/workflows/ci.yml";
+}
+
+export function isTrustedCiProof(run, jobs, sha, repository) {
+  return isExactMasterCiRun(run, sha, repository) && run.status === "completed" && run.conclusion === "success"
     && jobs.filter((job) => job.name === "Checks").length === 1
     && jobs.some((job) => job.name === "Checks" && job.conclusion === "success" && job.status === "completed"
       && job.head_sha === sha && job.run_attempt === run.run_attempt);
@@ -72,7 +77,7 @@ export async function hasTrustedCiProof(sha, repository = process.env.GITHUB_REP
   try {
     const { workflow_runs: runs } = await api("actions/workflows/ci.yml/runs?per_page=100");
     // Use the latest run and latest attempt, including pending/failed reruns.
-    const run = runs?.filter((item) => item.head_sha === sha && item.event === "push" && item.head_branch === "master")
+    const run = runs?.filter((item) => isExactMasterCiRun(item, sha, repository))
       .sort((a, b) => b.id - a.id)[0];
     if (!run || run.status !== "completed" || run.conclusion !== "success") return false;
     const { jobs, total_count: count } = await api(`actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`);
