@@ -70,9 +70,10 @@ export async function hasTrustedCiProof(sha, repository = process.env.GITHUB_REP
     return response.json();
   };
   try {
-    const { workflow_runs: runs } = await api(`actions/workflows/ci.yml/runs?head_sha=${sha}&event=push&branch=master&per_page=10`);
+    const { workflow_runs: runs } = await api("actions/workflows/ci.yml/runs?per_page=100");
     // Use the latest run and latest attempt, including pending/failed reruns.
-    const run = runs?.sort((a, b) => b.id - a.id)[0];
+    const run = runs?.filter((item) => item.head_sha === sha && item.event === "push" && item.head_branch === "master")
+      .sort((a, b) => b.id - a.id)[0];
     if (!run || run.status !== "completed" || run.conclusion !== "success") return false;
     const { jobs, total_count: count } = await api(`actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`);
     return count <= 100 && isTrustedCiProof(run, jobs, sha, repository);

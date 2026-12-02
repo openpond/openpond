@@ -48,7 +48,13 @@ jobs:
           SOURCE_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          timeout 120 gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?head_sha=${SOURCE_SHA}&per_page=10" --jq '.workflow_runs | any(.conclusion == "success")' | grep -qx true
+          timeout 120 gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?per_page=100" |
+            jq -e --arg sha "$SOURCE_SHA" --arg branch "$GITHUB_REF_NAME" --arg repo "$GITHUB_REPOSITORY" '
+              [.workflow_runs[] | select(.head_sha == $sha and .head_branch == $branch
+                and .repository.full_name == $repo and .head_repository.full_name == $repo
+                and .path == ".github/workflows/ci.yml")]
+              | max_by(.id) | .status == "completed" and .conclusion == "success"
+            ' >/dev/null
       - name: Build and verify reviewed distributions
         env:
           VERSION: ${{ inputs.version }}
