@@ -3,6 +3,7 @@ import { z } from "zod";
 export type ProductModelConnection = {
   baseUrl?: string;
   teamId?: string;
+  resolveTeam?: () => Promise<string>;
   apiKey: string;
   timeoutMs?: number;
   fetch?: typeof fetch;

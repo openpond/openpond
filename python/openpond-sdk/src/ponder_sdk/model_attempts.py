@@ -133,8 +133,8 @@ class AsyncAttempts:
 
 
 class CapturingModel(ProductModel):
-    def __init__(self, transport: Transport, binding: str | ModelBinding, base_url: str, api_key: str):
-        super().__init__(transport, binding, base_url, api_key)
+    def __init__(self, transport: Transport, binding: str | ModelBinding, base_url: str, api_key: str, *, scope_serving: bool):
+        super().__init__(transport, binding, base_url, api_key, scope_serving=scope_serving)
         self._attempts = Attempts(transport)
 
     def record_attempt(self, attempt: ExternalModelAttempt) -> AttemptReceipt:
@@ -142,8 +142,8 @@ class CapturingModel(ProductModel):
 
 
 class AsyncCapturingModel(AsyncProductModel):
-    def __init__(self, transport: AsyncTransport, binding: str | ModelBinding, base_url: str, api_key: str):
-        super().__init__(transport, binding, base_url, api_key)
+    def __init__(self, transport: AsyncTransport, binding: str | ModelBinding, base_url: str, api_key: str, *, scope_serving: bool):
+        super().__init__(transport, binding, base_url, api_key, scope_serving=scope_serving)
         self._attempts = AsyncAttempts(transport)
 
     async def record_attempt(self, attempt: ExternalModelAttempt) -> AttemptReceipt:

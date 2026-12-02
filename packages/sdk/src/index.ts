@@ -123,9 +123,12 @@ export class OpenPondClient<
     this.feedback = attempts.feedback;
     this.inspectAttempt = attempts.inspectAttempt;
     this.graders = { judge: graders.judge, bind: graders.bind };
+    const scopedServing = options.serving?.baseUrl || options.serving?.apiKey
+      ? serving
+      : { ...serving, resolveTeam: this.training.resolveTeam };
     this.model = binding => {
       const id = typeof binding === "string" ? binding : binding.id;
-      return Object.assign(new ProductModel(binding, serving), {
+      return Object.assign(new ProductModel(binding, scopedServing), {
         learning: { addGrader: (grader: CheckedGrader) => graders.addGrader(id, grader) },
         recordAttempt: (attempt: ExternalModelAttempt) => attempts.recordAttempt(id, attempt),
       });

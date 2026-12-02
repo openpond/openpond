@@ -29,13 +29,14 @@ export class ProductModelTransport {
     const timeout = AbortSignal.timeout(timeoutMs);
     return { until: Date.now() + timeoutMs, signal: signal ? AbortSignal.any([signal, timeout]) : timeout };
   }
-  private headers(extra?: HeadersInit) {
+  private async headers(extra?: HeadersInit) {
     const headers = new Headers(extra);
     headers.delete("openpond-api-key");
     headers.set("Authorization", `Bearer ${this.connection.apiKey}`);
     // An optional provider's per-call headers cannot change its workspace.
     headers.delete("X-OpenPond-Team-Id");
-    if (this.connection.teamId) headers.set("X-OpenPond-Team-Id", this.connection.teamId);
+    const teamId = this.connection.teamId || await this.connection.resolveTeam?.();
+    if (teamId) headers.set("X-OpenPond-Team-Id", teamId);
     return headers;
   }
   private async fetchResponse(url: string, init: RequestInit, budget: Budget, identity: ProductModelRequestIdentity) {
@@ -86,7 +87,7 @@ export class ProductModelTransport {
   }): Promise<Response> {
     if (new TextEncoder().encode(body).length > 1024 * 1024)
       throw new ProductModelError("payload_too_large", 0, false);
-    const headers = this.headers(options.headers);
+    const headers = await this.headers(options.headers);
     const parsedId = z.uuid().safeParse(options.clientRequestId ?? headers.get("X-OpenPond-Client-Request-Id") ?? crypto.randomUUID());
     if (!parsedId.success) throw new ProductModelError("client_request_id_invalid", 0, false);
     const identity: ProductModelRequestIdentity = { clientRequestId: parsedId.data };
@@ -126,7 +127,7 @@ export class ProductModelTransport {
     return status;
   }
   private async readStatus(suffix: string, expected: ProductModelRequestIdentity, budget: Budget, deadlineAt?: string) {
-    const headers = this.headers();
+    const headers = await this.headers();
     headers.set("Accept", "application/json");
     const response = await this.fetchResponse(`${this.endpoint}${suffix}`, { method: "GET", headers }, budget, expected);
     return this.parseStatus(response, expected, deadlineAt);
@@ -170,7 +171,7 @@ export class ProductModelTransport {
     const id = RequestId.parse(requestId);
     try {
       const response = await this.fetchResponse(`${this.endpoint}/${encodeURIComponent(id)}/cancel`,
-        { method: "POST", headers: this.headers() }, this.budget(30_000), { requestId: id });
+        { method: "POST", headers: await this.headers() }, this.budget(30_000), { requestId: id });
       await response.body?.cancel();
     } catch {
       throw new ProductModelError("model_cancel_pending", 0, true, id);

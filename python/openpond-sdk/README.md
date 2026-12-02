@@ -16,7 +16,7 @@ in the repository configuration guide; the SDK accepts the credential explicitly
 
 ## Configure and call a ticket-routing Model
 
-Use `team_id` to select a workspace explicitly. With an omitted selector, the first authorized active workspace is resolved on the first control or Dataset call and retained for that client. A workspace-bound key selects its own workspace.
+Use `team_id` to select a workspace explicitly. With an omitted selector, the client resolves the first authorized active workspace and retains it for setup, Dataset writes, `pond.model(id)` with default serving settings, and feedback. A workspace-bound key selects its own workspace.
 
 ```python
 from ponder_sdk import Client, ModelSetup

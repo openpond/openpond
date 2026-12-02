@@ -79,7 +79,7 @@ def _status_timestamp(value: Any) -> bool:
     except (ValueError, TypeError): return False
 
 class ModelBase:
-    def __init__(self, transport: Transport | AsyncTransport, binding: str | ModelBinding, base_url: str, api_key: str):
+    def __init__(self, transport: Transport | AsyncTransport, binding: str | ModelBinding, base_url: str, api_key: str, *, scope_serving: bool = False):
         self._transport = transport
         self.id = binding if isinstance(binding, str) else binding['id']
         self.streaming = True if isinstance(binding, str) else binding.get('streaming', True)
@@ -87,6 +87,7 @@ class ModelBase:
             raise ProtocolError('invalid_model_id')
         self.base_url, self.headers = configuration(base_url, api_key, transport.headers.get('X-OpenPond-Team-Id'))
         self.headers = {**self.headers, 'Content-Type': 'application/json', 'Accept-Encoding': 'identity'}
+        self._scope_serving = scope_serving
     def _recovery_path(self, request_id: str | None = None, client_request_id: str | None = None) -> str:
         if request_id is not None:
             if re.fullmatch(r'pinf_[A-Za-z0-9-]{8,191}', request_id) is None: raise ProtocolError('invalid_request_id')
@@ -191,12 +192,17 @@ class StreamState:
         except (ValueError,KeyError,TypeError): raise ProtocolError('model_stream_invalid',outcome_unknown=True) from None
 
 class ProductModel(ModelBase):
+    def _serving_headers(self) -> dict[str, str]:
+        if self._scope_serving:
+            return {**self.headers, 'X-OpenPond-Team-Id': self._transport.resolve_team()}
+        return self.headers
+
     def inspect_request(self, request_id: str) -> dict[str, Any]:
         return self._read_status(self._recovery_path(request_id=request_id), request_id=request_id)
     def recover(self, client_request_id: str) -> dict[str, Any]:
         return self._read_status(self._recovery_path(client_request_id=client_request_id), client_request_id=client_request_id)
     def _read_status(self, path: str, timeout: float = 30.0, *, request_id: str | None = None, client_request_id: str | None = None) -> dict[str, Any]:
-        with self._transport.client.stream('GET',self.base_url+path,headers=self.headers,timeout=timeout) as response:
+        with self._transport.client.stream('GET',self.base_url+path,headers=self._serving_headers(),timeout=timeout) as response:
             self.check(response,False)
             data=bytearray()
             for chunk in response.iter_bytes():
@@ -219,14 +225,14 @@ class ProductModel(ModelBase):
             try: status=self._read_status(self._recovery_path(request_id=status['requestId']),timeout=min(30.0,max(.001,deadline-time.monotonic())),request_id=status['requestId'],client_request_id=client_request_id)
             except Exception: raise ModelRequestError('model_outcome_unknown',client_request_id=client_request_id,request_id=status['requestId']) from None
     def cancel_request(self, request_id: str) -> None:
-        with self._transport.client.stream('POST',self.base_url+self._recovery_path(request_id=request_id)+'/cancel',headers=self.headers,timeout=30) as response:
+        with self._transport.client.stream('POST',self.base_url+self._recovery_path(request_id=request_id)+'/cancel',headers=self._serving_headers(),timeout=30) as response:
             self.check(response,False)
     def generate(self, *, prompt: str | None = None, messages: list[Message] | None = None, temperature: float | None = None, max_tokens: int | None = None, client_request_id: str | None = None, timeout: float = SERVING_OBSERVER_SECONDS) -> ModelResult:
         client_request_id=_client_request_id(client_request_id); timeout=_observer_timeout(timeout)
         body=self.body(prompt=prompt,messages=messages,temperature=temperature,max_tokens=max_tokens)
         deadline=time.monotonic()+timeout
         try:
-            with self._transport.client.stream('POST',self.base_url+'/chat/completions',headers={**self.headers,'X-OpenPond-Client-Request-Id':client_request_id},content=body,timeout=timeout) as response:
+            with self._transport.client.stream('POST',self.base_url+'/chat/completions',headers={**self._serving_headers(),'X-OpenPond-Client-Request-Id':client_request_id},content=body,timeout=timeout) as response:
                 self.check(response,False)
                 data=bytearray()
                 for chunk in response.iter_bytes():
@@ -247,7 +253,7 @@ class ProductModel(ModelBase):
         body=self.body(prompt=prompt,messages=messages,temperature=temperature,max_tokens=max_tokens,stream=True)
         deadline=time.monotonic()+timeout
         try:
-            with self._transport.client.stream('POST',self.base_url+'/chat/completions',headers={**self.headers,'X-OpenPond-Client-Request-Id':client_request_id},content=body,timeout=timeout) as response:
+            with self._transport.client.stream('POST',self.base_url+'/chat/completions',headers={**self._serving_headers(),'X-OpenPond-Client-Request-Id':client_request_id},content=body,timeout=timeout) as response:
                 if response.status_code==202:
                     self.check(response,False); data=bytearray()
                     for chunk in response.iter_bytes():
@@ -277,12 +283,17 @@ class ProductModel(ModelBase):
         except Exception: raise ModelRequestError('model_outcome_unknown',client_request_id=client_request_id) from None
 
 class AsyncProductModel(ModelBase):
+    async def _serving_headers(self) -> dict[str, str]:
+        if self._scope_serving:
+            return {**self.headers, 'X-OpenPond-Team-Id': await self._transport.resolve_team()}
+        return self.headers
+
     async def inspect_request(self, request_id: str) -> dict[str, Any]:
         return await self._read_status(self._recovery_path(request_id=request_id),request_id=request_id)
     async def recover(self, client_request_id: str) -> dict[str, Any]:
         return await self._read_status(self._recovery_path(client_request_id=client_request_id),client_request_id=client_request_id)
     async def _read_status(self, path: str, timeout: float = 30.0, *, request_id: str | None = None, client_request_id: str | None = None) -> dict[str, Any]:
-        async with self._transport.client.stream('GET',self.base_url+path,headers=self.headers,timeout=timeout) as response:
+        async with self._transport.client.stream('GET',self.base_url+path,headers=await self._serving_headers(),timeout=timeout) as response:
             self.check(response,False)
             data=bytearray()
             async for chunk in response.aiter_bytes():
@@ -305,7 +316,7 @@ class AsyncProductModel(ModelBase):
             try: status=await self._read_status(self._recovery_path(request_id=status['requestId']),timeout=min(30.0,max(.001,deadline-time.monotonic())),request_id=status['requestId'],client_request_id=client_request_id)
             except Exception: raise ModelRequestError('model_outcome_unknown',client_request_id=client_request_id,request_id=status['requestId']) from None
     async def cancel_request(self, request_id: str) -> None:
-        async with self._transport.client.stream('POST',self.base_url+self._recovery_path(request_id=request_id)+'/cancel',headers=self.headers,timeout=30) as response:
+        async with self._transport.client.stream('POST',self.base_url+self._recovery_path(request_id=request_id)+'/cancel',headers=await self._serving_headers(),timeout=30) as response:
             self.check(response,False)
     async def generate(self, *, prompt: str | None = None, messages: list[Message] | None = None, temperature: float | None = None, max_tokens: int | None = None, client_request_id: str | None = None, timeout: float = SERVING_OBSERVER_SECONDS) -> ModelResult:
         client_request_id=_client_request_id(client_request_id); timeout=_observer_timeout(timeout)
@@ -318,7 +329,7 @@ class AsyncProductModel(ModelBase):
         deadline=time.monotonic()+timeout
         body=self.body(prompt=prompt,messages=messages,temperature=temperature,max_tokens=max_tokens)
         try:
-            async with self._transport.client.stream('POST',self.base_url+'/chat/completions',headers={**self.headers,'X-OpenPond-Client-Request-Id':client_request_id},content=body,timeout=timeout) as response:
+            async with self._transport.client.stream('POST',self.base_url+'/chat/completions',headers={**(await self._serving_headers()),'X-OpenPond-Client-Request-Id':client_request_id},content=body,timeout=timeout) as response:
                 self.check(response,False)
                 data=bytearray()
                 async for chunk in response.aiter_bytes():
@@ -339,7 +350,7 @@ class AsyncProductModel(ModelBase):
         body=self.body(prompt=prompt,messages=messages,temperature=temperature,max_tokens=max_tokens,stream=True)
         deadline=time.monotonic()+timeout
         try:
-            async with self._transport.client.stream('POST',self.base_url+'/chat/completions',headers={**self.headers,'X-OpenPond-Client-Request-Id':client_request_id},content=body,timeout=timeout) as response:
+            async with self._transport.client.stream('POST',self.base_url+'/chat/completions',headers={**(await self._serving_headers()),'X-OpenPond-Client-Request-Id':client_request_id},content=body,timeout=timeout) as response:
                 if response.status_code==202:
                     self.check(response,False); data=bytearray()
                     async for chunk in response.aiter_bytes():

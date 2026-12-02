@@ -53,8 +53,16 @@ test("named models and AI SDK consumer preserve exact routing, usage and no-repl
   });
   let calls = 0;
   let cancelled = false;
+  let workspaceReads = 0;
   const server = createServer(async (req, res) => {
     calls++;
+    if (req.method === "GET" && req.url === "/v1/teams?select=first") {
+      expect(req.headers.authorization).toBe("Bearer serving-key");
+      workspaceReads++;
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify({ teamId: "team-one" }));
+      return;
+    }
     if (req.method === "GET") {
       statusReads++;
       const url = new URL(req.url!, "http://fixture.invalid");
@@ -93,7 +101,7 @@ test("named models and AI SDK consumer preserve exact routing, usage and no-repl
       body.model === "saved-model-two" ? "team-two" : "team-one",
     );
     res.setHeader("x-openpond-request-id", "header-request-one");
-    expect(req.url).toBe("/personalized/v1/chat/completions");
+    expect(["/personalized/v1/chat/completions", "/v1/chat/completions"]).toContain(req.url);
     expect(req.headers.authorization).toBe(
       body.model === "saved-model-two" ? "Bearer other-key" : "Bearer serving-key",
     );
@@ -187,6 +195,13 @@ test("named models and AI SDK consumer preserve exact routing, usage and no-repl
       resolvedModelId: "resolved-version-one",
       usage: { inputTokens: 2, outputTokens: 3, totalTokens: 5 },
     });
+    const scoped = createOpenPondClient({
+      apiKey: "serving-key",
+      baseUrl: `http://127.0.0.1:${address.port}`,
+    }).model("saved-model-one");
+    expect(await scoped.generate({ prompt: "hi" })).toEqual(answer);
+    expect((await generateText({ model: toAIModel(scoped), prompt: "hi" })).providerMetadata?.openpond?.attemptId).toBe(answer.attemptId);
+    expect(workspaceReads).toBe(1);
     const events = await collect(client.models.support.stream({ prompt: "hi" }));
     expect(events.at(-1)).toMatchObject({ type: "finish", result: answer });
     const aiModel = toAIModel(client.models.support);

@@ -1,6 +1,6 @@
 # Ponder SDK for Model setup and serving
 
-Install `ponder-sdk` in your application backend. Use `createPonder({ apiKey, teamId })` to choose a workspace explicitly. Omit `teamId` to resolve and retain the first active workspace authorized by the credential for Model setup, grader operations, and task writes. Workspace-bound keys resolve to their own workspace.
+Install `ponder-sdk` in your application backend. Use `createPonder({ apiKey, teamId })` to choose a workspace explicitly. Omit `teamId` to resolve and retain the first active workspace authorized by the credential. Model setup, task writes, `pond.model(id)` with default serving settings, and feedback share that selection. Workspace-bound keys use their own workspace.
 
 ## Configure a ticket-routing Model
 
