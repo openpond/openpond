@@ -6,6 +6,7 @@ from . import models
 from .task_submission import TaskInput, DatasetBinding, AsyncDatasetBinding
 from .product_models import ModelBinding, ProductModel, AsyncProductModel
 from .model_setup import HostedTraining, AsyncHostedTraining
+from .model_graders import Graders, AsyncGraders
 from .models_client import Models,AsyncModels
 from .learning import Learning,AsyncLearning
 from .post_training import PostTraining,AsyncPostTraining
@@ -23,6 +24,7 @@ class Client:
         self.dataset_id=dataset_id
         self._transport=Transport(base_url,api_key,team_id,timeout=timeout,read_attempts=read_attempts)
         self.training=HostedTraining(self._transport,team_id)
+        self.graders=Graders(self._transport)
         self.models=Models(self._transport,team_id)
         self._serving_base_url = serving_base_url if serving_base_url is not None else base_url.rstrip("/") + "/v1"
         self._serving_api_key = serving_api_key or api_key
@@ -61,6 +63,7 @@ class AsyncClient:
         self.dataset_id=dataset_id
         self._transport=AsyncTransport(base_url,api_key,team_id,timeout=timeout,read_attempts=read_attempts)
         self.training=AsyncHostedTraining(self._transport,team_id)
+        self.graders=AsyncGraders(self._transport)
         self.models=AsyncModels(self._transport,team_id)
         self._serving_base_url = serving_base_url if serving_base_url is not None else base_url.rstrip("/") + "/v1"
         self._serving_api_key = serving_api_key or api_key

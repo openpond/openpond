@@ -27,13 +27,17 @@ import { OpenPondExperimentsClient } from "./experiment-client.js";
 import { ConnectedEvidenceClient } from "./connected-evidence.js";
 import { OpenPondHumanReviewClient } from "./human-review-client.js";
 import { createHostedModelSetupClient } from "./hosted-model-setup-client.js";
+import { createHostedGraders, type CheckedGrader } from "./hosted-graders.js";
 import { configuredEndpoint, configuredKey } from "./work-sandbox.js";
 
 export class OpenPondClient<
   Models extends Record<string, string | ProductModelBinding> = Record<string, never>,
 > {
   readonly models: ProductModels<Models>;
-  readonly model: (binding: string | ProductModelBinding) => ProductModel;
+  readonly model: (binding: string | ProductModelBinding) => ProductModel & {
+    learning: { addGrader: (grader: CheckedGrader) => ReturnType<ReturnType<typeof createHostedGraders>["addGrader"]> };
+  };
+  readonly graders: Pick<ReturnType<typeof createHostedGraders>, "judge">;
   readonly training: ReturnType<typeof createHostedModelSetupClient>;
   readonly dataset: (datasetId: string) => {
     addTask: (
@@ -110,7 +114,11 @@ export class OpenPondClient<
       fetch: options.fetch,
     };
     this.models = createProductModels(options.models ?? ({} as Models), serving);
-    this.model = binding => new ProductModel(binding, serving);
+    const graders = createHostedGraders({ apiKey, baseUrl: apiBaseUrl, fetch: options.fetch, resolveTeam: this.training.resolveTeam });
+    this.graders = { judge: graders.judge };
+    this.model = binding => Object.assign(new ProductModel(binding, serving), {
+      learning: { addGrader: (grader: CheckedGrader) => graders.addGrader(typeof binding === "string" ? binding : binding.id, grader) },
+    });
     this.learning = (scope) => new OpenPondLearningClient({ apiKey, baseUrl: apiBaseUrl, scope });
     this.experiments = (teamId) =>
       new OpenPondExperimentsClient({ apiKey, baseUrl: apiBaseUrl, teamId });
@@ -243,3 +251,4 @@ export {
   type HostedModelSetup, type ReviewedHostedModelSetup, type HostedModelSetupReceipt,
 } from "./hosted-model-setup.js";
 export { createHostedModelSetupClient, HostedModelSetupError } from "./hosted-model-setup-client.js";
+export { JudgeCheckError, type CheckedGrader, type JudgeGrader, type JudgeCheckInput } from "./hosted-graders.js";
