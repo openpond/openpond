@@ -130,7 +130,7 @@ import {
   writeProviderCredential,
 } from "../openpond/provider-secrets.js";
 import { providerSecretsConfigPath, providerSecretsKeyPath } from "../paths.js";
-import type { SqliteStore } from "../store/store.js";
+import type { ServerPayloadDependencies } from "./server-payload-dependencies.js";
 import type { ProvidersFile } from "../types.js";
 import { event, now } from "../utils.js";
 import { loadCodexHistorySessions } from "../codex-history.js";
@@ -174,23 +174,7 @@ const BOOTSTRAP_EVENT_WINDOW_LIMIT = 500;
 const BOOTSTRAP_DIAGNOSTIC_LIMIT = 50;
 const BOOTSTRAP_CODEX_HISTORY_LIMIT = 50;
 
-export function createServerPayloads(deps: {
-  attachmentRootDir?: string;
-  store: SqliteStore;
-  storeDir: string;
-  providersFilePath: string;
-  serverId: string;
-  host: string;
-  getActualPort: () => number;
-  startedAt: string;
-  version: string;
-  runtimeVersion: string;
-  getCodexStatus: () => CodexStatus;
-  refreshCodexStatus?: (force?: boolean) => Promise<CodexStatus>;
-  appendRuntimeEvent: (runtimeEvent: RuntimeEvent) => Promise<void>;
-  isClosing: () => boolean;
-  changeAccountAuthority?: import("../runtime/account-authority-change.js").AccountAuthorityChange;
-}) {
+export function createServerPayloads(deps: ServerPayloadDependencies) {
   const changeAccountAuthority = deps.changeAccountAuthority ?? (async <T>(mutation: () => Promise<T>) => mutation());
   const {
     store,
