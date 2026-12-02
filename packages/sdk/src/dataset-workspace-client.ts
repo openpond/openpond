@@ -13,6 +13,8 @@ import {
   DatasetWorkspaceReceiptSchema,
   DatasetWorkspaceValidationSchema,
   DatasetWorkspaceWriteSchema,
+  DatasetCreateSchema,
+  type DatasetCreateInput,
 } from "./dataset-workspace-contracts.js";
 import { validateTasksetDraftWorkspace } from "./taskset-draft-workspace.js";
 import { z } from "zod";
@@ -59,6 +61,14 @@ export class OpenPondDatasetWorkspaceClient {
   }
   async addTask(id: string, task: DatasetTaskInput, options?: AddTaskOptions) {
     return addDatasetTask(this.options, id, task, options);
+  }
+  async create(input: DatasetCreateInput, signal?: AbortSignal) {
+    const request = DatasetCreateSchema.parse(input);
+    const result = this.readback(await this.request("", "POST", request, signal, 128 * 1024), request.id);
+    if (result.revision !== 1 || result.workspace.draft.status !== "draft" ||
+        result.workspace.draft.name !== request.name || result.publication !== null)
+      throw new Error("Dataset creation receipt mismatch.");
+    return result;
   }
   async list(
     options: z.input<typeof DatasetWorkspaceListQuerySchema> & { signal?: AbortSignal } = {},

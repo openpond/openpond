@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { createHostedModelSetupClient, HostedModelSetupSchema, ReviewedHostedModelSetupSchema } from "openpond-sdk";
+import { createHostedModelSetupClient, HostedModelSetupInputSchema, ReviewedHostedModelSetupSchema } from "openpond-sdk";
 import { hostedTrainingConnection } from "./hosted-training-account";
 import { hostedCliFetch } from "./common/hosted-cli-fetch";
 import { optionString } from "./common/options";
@@ -16,7 +16,7 @@ export async function runTrainingModelSetup(options: Record<string, string | boo
     fetch: (url, init) => hostedCliFetch(url, { ...init, signal: AbortSignal.timeout(60_000) }),
   });
   if (action === "preview-model") {
-    const result = await client.previewModel(HostedModelSetupSchema.parse(input));
+    const result = await client.previewModel(HostedModelSetupInputSchema.parse(input));
     console.log(JSON.stringify(result, null, 2));
     if (!result.preview.check.canSave) process.exitCode = 1;
     return;

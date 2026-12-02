@@ -194,7 +194,14 @@ export function buildTasksetTrainingBundle(input: {
     // binds this value; training must not silently fall back to a generic prompt.
     // The objective owns this field, while selected Harness source remains a
     // separate immutable input composed by the runtime.
-    environment: { ...taskset.environment, metadata: { ...taskset.environment.metadata, policySystemPrompt: taskset.objective } },
+    environment: {
+      ...taskset.environment,
+      metadata: {
+        ...taskset.environment.metadata,
+        ...(!qualification && setup.systemPrompt ? { modelPromptFraming: "model_prompt_v1" } : {}),
+        policySystemPrompt: (!qualification && setup.systemPrompt) || taskset.objective,
+      },
+    },
     capabilities: taskset.capabilities,
     policy: taskset.policy,
     outputContract:

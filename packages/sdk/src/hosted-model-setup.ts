@@ -9,6 +9,7 @@ import {
   ModelProjectSaveRequestSchema,
   ModelProjectTrainingSetupSchema,
   ModelProjectVersionedRefSchema,
+  ModelSystemPromptSchema,
 } from "./model-projects.js";
 import { SftRecipeSchema } from "./training-supervised.js";
 
@@ -71,16 +72,14 @@ const modelSetupLearning = z.discriminatedUnion("schedule", [
   z.strictObject({ ...learningLimits, schedule: z.literal("approved_count") }),
 ]);
 
-export const HostedModelSetupSchema = z.strictObject({
-  id,
-  name: z.string().trim().min(1).max(200),
-  objective: z.string().trim().max(5_000).optional(),
-  baseModel: ModelProjectBaseModelSchema.extend({
-    revision: z.string().min(1).max(256), tokenizerRevision: z.string().min(1).max(256),
-    chatTemplateHash: z.string().min(8).max(256), source: z.literal("managed"),
-  }).strict(),
-  dataset: ModelProjectVersionedRefSchema,
-  evaluation: z.strictObject({ release: ModelProjectVersionedRefSchema, split }),
+const managedBase = ModelProjectBaseModelSchema.extend({
+  revision: z.string().min(1).max(256), tokenizerRevision: z.string().min(1).max(256),
+  chatTemplateHash: z.string().min(8).max(256), source: z.literal("managed"),
+}).strict();
+const holdout = z.strictObject({ release: ModelProjectVersionedRefSchema, split });
+const fields = {
+  id, name: z.string().trim().min(1).max(200), objective: z.string().trim().max(5_000).optional(),
+  systemPrompt: ModelSystemPromptSchema.optional(),
   graderBinding: ModelProjectVersionedRefSchema,
   training: z.discriminatedUnion("method", [
     z.strictObject({ ...settings, method: z.literal("grpo"), overrides: grpoOverrides.optional(),
@@ -88,6 +87,9 @@ export const HostedModelSetupSchema = z.strictObject({
     z.strictObject({ ...settings, method: z.literal("sft"), overrides: sftOverrides.optional() }),
   ]),
   learning: modelSetupLearning.optional(),
+};
+export const HostedModelSetupSchema = z.strictObject({
+  ...fields, baseModel: managedBase, dataset: ModelProjectVersionedRefSchema, evaluation: holdout,
 }).superRefine(({ training, evaluation, baseModel }, context) => {
   const recipe = training.recipe;
   if (!recipe) return;
@@ -105,6 +107,23 @@ export const HostedModelSetupSchema = z.strictObject({
   }
 });
 export type HostedModelSetup = z.input<typeof HostedModelSetupSchema>;
+
+const datasetId = z.string().trim().min(1).max(240);
+const datasetSelector = z.union([datasetId, z.strictObject({ id: datasetId, version: count })]);
+export const HostedModelSetupInputSchema = z.strictObject({
+  ...fields,
+  baseModel: z.union([managedBase, id]),
+  dataset: z.union([ModelProjectVersionedRefSchema, datasetSelector]),
+  evaluation: z.union([holdout, z.strictObject({ dataset: datasetSelector, split: split.optional() })]),
+});
+export type HostedModelSetupInput = z.input<typeof HostedModelSetupInputSchema>;
+
+export const HostedModelSetupResolutionSchema = z.strictObject({
+  teamId: workspaceId,
+  baseModel: managedBase.optional(),
+  dataset: ModelProjectVersionedRefSchema.optional(),
+  evaluationDataset: ModelProjectVersionedRefSchema.optional(),
+});
 
 const mode = { shared: "shared", stacked: "residual_append", merged: "sequential_merge" } as const;
 
@@ -128,6 +147,7 @@ export function compileHostedModelSetup(value: HostedModelSetup, teamId: string)
     defaultBaseModel: baseModel,
     defaultDestinationId: null,
     trainingSetup: {
+      ...(setup.systemPrompt !== undefined ? { systemPrompt: setup.systemPrompt } : {}),
       baseModel,
       method: training.method,
       tasksetRef: setup.dataset,
