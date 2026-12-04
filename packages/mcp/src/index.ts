@@ -2,7 +2,9 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import {
   CallToolRequestSchema,
+  ListResourcesRequestSchema,
   ListToolsRequestSchema,
+  ReadResourceRequestSchema,
   McpError,
   ErrorCode,
   type Tool,
@@ -34,6 +36,8 @@ export {
 } from "./training-learning-policy.js";
 export type {
   OpenPondMcpContext,
+  OpenPondMcpHostedResource,
+  OpenPondMcpHostedTool,
   OpenPondMcpOptions,
   OpenPondMcpScope,
   OpenPondMcpStructuredResult,
@@ -47,6 +51,29 @@ function jsonSchema(schema: z.ZodType): Tool["inputSchema"] {
   }) as Tool["inputSchema"];
 }
 const MAXIMUM_DISCOVERY_BYTES = 1_048_576;
+
+function describeTool(tool: ToolDefinition): Tool {
+  return {
+    name: tool.name,
+    title: tool.name.replaceAll("_", " ").replace(/^\w/, letter => letter.toUpperCase()),
+    description: tool.description,
+    inputSchema: jsonSchema(tool.input),
+    outputSchema: tool.wireOutput ?? tool.output
+      ? jsonSchema(z.object({ result: (tool.wireOutput ?? tool.output)! }))
+      : { type: "object", properties: { result: {} }, required: ["result"] },
+    annotations: {
+      readOnlyHint: tool.effect === "read",
+      destructiveHint: tool.destructive,
+      idempotentHint: tool.idempotent,
+      openWorldHint: false,
+    },
+    _meta: {
+      securitySchemes: [{ type: "oauth2", scopes: tool.scopes }],
+      "openpond/effect": tool.effect,
+    },
+  };
+}
+
 export function createOpenPondMcpServer(options: OpenPondMcpOptions) {
   const clients = createClients(options);
   const definitions: ToolDefinition[] = [];
@@ -86,20 +113,54 @@ export function createOpenPondMcpServer(options: OpenPondMcpOptions) {
   addTrainingWorkflows(add, clients, options.context);
   addAccount(add, clients);
   addAdapterTraining(add, clients, options.context);
-  const names = new Set(definitions.map((v) => v.name));
-  if (names.size !== definitions.length) throw new Error("Duplicate OpenPond MCP tool name.");
+  const entries = [
+    ...definitions.map(tool => ({
+      name: tool.name,
+      scopes: tool.scopes,
+      describe: () => describeTool(tool),
+      async call(args: Record<string, unknown>) {
+        const input = tool.input.parse(normalizeOptionalNulls(tool.input, args));
+        const result = await tool.run(input as never);
+        if (tool.output) tool.output.parse(result);
+        const structuredContent = JSON.parse(JSON.stringify({ result })) as Record<string, unknown>;
+        return { structuredContent, content: [{ type: "text" as const, text: JSON.stringify(structuredContent) }] };
+      },
+    })),
+    ...(options.hostedTools ?? []).map(tool => ({
+      name: tool.definition.name,
+      scopes: tool.scopes,
+      describe: () => tool.definition,
+      call: tool.call,
+    })),
+  ];
+  const names = new Set(entries.map(tool => tool.name));
+  if (names.size !== entries.length) throw new Error("Duplicate OpenPond MCP tool name.");
+  const resources = options.hostedResources ?? [];
+  const hasScopes = (scopes: readonly OpenPondMcpScope[]) => scopes.every(scope => options.context.scopes.includes(scope));
   const server = new Server(
     { name: "openpond", version: "0.1.0" },
     {
-      capabilities: { tools: {} },
+      capabilities: { tools: {}, ...(resources.length ? { resources: {} } : {}) },
       instructions:
         "Tools operate only in the connected OpenPond workspace. Read exact revisions and immutable references before mutation. Reuse accepted operation IDs after uncertain responses; never replace them to retry paid work. Ponder is model training. Local files, shells, Git and compute administration are outside this connection.",
     },
   );
+  if (resources.length) {
+    server.setRequestHandler(ListResourcesRequestSchema, async () => {
+      await options.context.authorize([]);
+      return { resources: resources.filter(resource => hasScopes(resource.scopes)).map(resource => resource.definition) };
+    });
+    server.setRequestHandler(ReadResourceRequestSchema, async request => {
+      const resource = resources.find(entry => entry.definition.uri === request.params.uri && hasScopes(entry.scopes));
+      if (!resource) throw new McpError(ErrorCode.InvalidParams, "Unknown OpenPond resource.");
+      await options.context.authorize(resource.scopes);
+      return resource.read();
+    });
+  }
   server.setRequestHandler(ListToolsRequestSchema, async (request, extra) => {
     await options.context.authorize([]);
-    const visible = definitions
-      .filter((v) => v.scopes.every((scope) => options.context.scopes.includes(scope)))
+    const visible = entries
+      .filter((v) => hasScopes(v.scopes))
       .sort((a, b) => a.name.localeCompare(b.name));
     const cursor = request.params?.cursor;
     const after = cursor === undefined ? -1 : visible.findIndex((v) => v.name === cursor);
@@ -118,27 +179,7 @@ export function createOpenPondMcpServer(options: OpenPondMcpOptions) {
     const maximumResultBytes = MAXIMUM_DISCOVERY_BYTES - Math.max(1_024, envelopeBytes);
     let bytes = new TextEncoder().encode(JSON.stringify({ tools: [] })).byteLength;
     for (const [index, v] of candidates.entries()) {
-      const tool: Tool = {
-        name: v.name,
-        description: v.description,
-        inputSchema: jsonSchema(v.input),
-        outputSchema:
-          (v.wireOutput ?? v.output)
-            ? jsonSchema(z.object({ result: (v.wireOutput ?? v.output)! }))
-            : { type: "object" as const, properties: { result: {} }, required: ["result"] },
-        annotations: {
-          readOnlyHint: v.effect === "read",
-          destructiveHint: v.destructive,
-          idempotentHint: v.idempotent,
-          // This catalog operates inside the verified OpenPond workspace; it
-          // exposes no arbitrary internet search, messaging or public posting.
-          openWorldHint: false,
-        },
-        _meta: {
-          securitySchemes: [{ type: "oauth2", scopes: v.scopes }],
-          "openpond/effect": v.effect,
-        },
-      };
+      const tool = v.describe();
       const size = new TextEncoder().encode(JSON.stringify(tool)).byteLength;
       const nextBytes = bytes + size + (tools.length ? 1 : 0);
       // Reserve RPC overhead and include the result envelope, array separators
@@ -164,20 +205,14 @@ export function createOpenPondMcpServer(options: OpenPondMcpOptions) {
     };
   });
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
-    const tool = definitions.find((v) => v.name === request.params.name);
+    const tool = entries.find((v) => v.name === request.params.name);
     if (!tool) throw new Error("Unknown OpenPond tool.");
     try {
-      if (!tool.scopes.every((scope) => options.context.scopes.includes(scope)))
+      if (!hasScopes(tool.scopes))
         throw new OpenPondMcpAuthorizationError("insufficient_scope", tool.scopes);
       await options.context.authorize(tool.scopes);
-      const input = tool.input.parse(
-        normalizeOptionalNulls(tool.input, request.params.arguments ?? {}),
-      );
-      const result = await tool.run(input as never);
-      if (tool.output) tool.output.parse(result);
-      const structuredContent = JSON.parse(JSON.stringify({ result })) as Record<string, unknown>;
-      const text = JSON.stringify(structuredContent);
-      if (new TextEncoder().encode(text).byteLength > (options.maximumResultBytes ?? 2_097_152))
+      const result = await tool.call(request.params.arguments ?? {});
+      if (new TextEncoder().encode(JSON.stringify(result.structuredContent ?? result.content)).byteLength > (options.maximumResultBytes ?? 2_097_152))
         return {
           isError: true,
           content: [
@@ -191,7 +226,7 @@ export function createOpenPondMcpServer(options: OpenPondMcpOptions) {
             },
           ],
         };
-      return { structuredContent, content: [{ type: "text" as const, text }] };
+      return result;
     } catch (error) {
       if (error instanceof OpenPondMcpAuthorizationError) {
         const scopes = error.requiredScopes.length ? error.requiredScopes : tool.scopes;

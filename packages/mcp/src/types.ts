@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import type { CallToolResult, ReadResourceResult, Resource, Tool } from "@modelcontextprotocol/sdk/types.js";
 
 /** These scopes belong exclusively to the app resource, never organization actions. */
 export const OPENPOND_APP_MCP_SCOPES = [
@@ -9,6 +10,7 @@ export const OPENPOND_APP_MCP_SCOPES = [
   "app:cancel",
   "app:review",
   "app:learning",
+  "app:model-inference",
 ] as const;
 export type OpenPondMcpScope = (typeof OPENPOND_APP_MCP_SCOPES)[number];
 export interface OpenPondMcpContext {
@@ -29,6 +31,19 @@ export interface OpenPondMcpOptions {
   apiKey?: string;
   fetch?: typeof globalThis.fetch;
   maximumResultBytes?: number;
+  /** Capabilities implemented by the host under the same verified grant. */
+  hostedTools?: readonly OpenPondMcpHostedTool[];
+  hostedResources?: readonly OpenPondMcpHostedResource[];
+}
+export interface OpenPondMcpHostedTool {
+  definition: Tool;
+  scopes: readonly OpenPondMcpScope[];
+  call: (args: Record<string, unknown>) => Promise<CallToolResult>;
+}
+export interface OpenPondMcpHostedResource {
+  definition: Resource;
+  scopes: readonly OpenPondMcpScope[];
+  read: () => ReadResourceResult;
 }
 export interface ToolDefinition {
   name: string;
