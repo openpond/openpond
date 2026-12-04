@@ -43,13 +43,26 @@ export type {
   OpenPondMcpStructuredResult,
 } from "./types.js";
 
-function jsonSchema(schema: z.ZodType): Tool["inputSchema"] {
+function jsonSchema(schema: z.ZodType): z.core.JSONSchema.JSONSchema {
   return z.toJSONSchema(schema, {
     unrepresentable: "any",
     io: "input",
     reused: "ref",
-  }) as Tool["inputSchema"];
+  });
 }
+
+function toolInputSchema(schema: z.ZodType): Tool["inputSchema"] {
+  const input = jsonSchema(schema);
+  // Some clients display parameter types without resolving references.
+  // Preserve shared definitions so the full catalog stays within its byte limit.
+  for (const parameter of Object.values(input.properties ?? {})) {
+    if (typeof parameter !== "object" || parameter.type || !parameter.$ref?.startsWith("#/$defs/")) continue;
+    const definition = input.$defs?.[parameter.$ref.slice("#/$defs/".length)];
+    if (definition?.type) parameter.type = definition.type;
+  }
+  return input as Tool["inputSchema"];
+}
+
 const MAXIMUM_DISCOVERY_BYTES = 1_048_576;
 
 function describeTool(tool: ToolDefinition): Tool {
@@ -58,9 +71,9 @@ function describeTool(tool: ToolDefinition): Tool {
     name: tool.name,
     title,
     description: tool.description,
-    inputSchema: jsonSchema(tool.input),
+    inputSchema: toolInputSchema(tool.input),
     outputSchema: tool.wireOutput ?? tool.output
-      ? jsonSchema(z.object({ result: (tool.wireOutput ?? tool.output)! }))
+      ? jsonSchema(z.object({ result: (tool.wireOutput ?? tool.output)! })) as Tool["outputSchema"]
       : { type: "object", properties: { result: {} }, required: ["result"] },
     annotations: {
       title,

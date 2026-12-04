@@ -17,7 +17,7 @@ export function addAdapterTraining(add: AddTool, c: Clients, context: OpenPondMc
   addWeightSpaceTools(add,c,context);
   add(
     "models_version_get",
-    "Read a Model's exact saved version and immutable lineage. Supply versionHash to reopen a pinned version. Historical artifacts remain readable; no training or serving is started.",
+    "Read a Model's exact saved version and immutable lineage, including historical versions identified by their version hash.",
     ById.extend({ versionHash: Hash.optional() }),
     "read",
     async (v) => {

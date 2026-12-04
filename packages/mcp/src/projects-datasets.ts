@@ -29,7 +29,7 @@ import { ById, Cursor, Id, Revision } from "./common.js";
 export function addProjectsAndDatasets(add: AddTool, c: Clients) {
   add(
     "projects_list",
-    "List authorized hosted Projects. Continue using the returned cursor.",
+    "List authorized hosted Projects and return a cursor when another page is available.",
     Cursor,
     "read",
     (v) => c.projects.list(v),
