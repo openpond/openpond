@@ -24,7 +24,7 @@ import {
 export function addLearning(add: AddTool, c: Clients, teamId: string) {
   add(
     "learning_preview_intake",
-    "Preview bounded JSON/JSONL/CSV or supported agent-history text before importing it into training review. Paths label supplied text and never read a filesystem. Use contentHash as expectedPreviewHash and retain reviewed record IDs for learning_import_intake; previewing grants no training permission.",
+    "Preview supplied JSON, JSONL, CSV, or supported agent-history text for training review. Returns a content hash and record IDs for an exact import. Supplied paths are labels.",
     z
       .object({
         format: TaskIntakeFormatSchema,

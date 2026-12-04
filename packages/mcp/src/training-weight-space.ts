@@ -21,7 +21,7 @@ export function addWeightSpaceTools(add:AddTool,c:Clients,context:OpenPondMcpCon
     async v=>principal(await c.training.listWeightSpaceCommands(teamId,v.id,v.query)));
   add("training_weight_space_start","Start this exact reviewed billed editing session. Retain its plan, price and spending approval.",
     withoutWorkspace(ManagedModificationStartSchema).omit({action:true}),"execute",async v=>receipt(await c.training.startWeightSpaceSession({...v,teamId,action:"start"})),{scopes:["app:read","app:execute"],idempotent:true});
-  add("training_weight_space_command","Inspect tensor metadata/slices, execute a bounded tensor program, evaluate declared development/preservation prompts, select or finalize an exact candidate. Reuse the same operation ID after uncertainty; never replay under a fresh ID.",
+  add("training_weight_space_command","Run a bounded weight-space operation identified by a stable ID. Supported operations include inspecting tensors, executing tensor programs, evaluating declared prompts, and selecting or finalizing a candidate.",
     z.object({command:WeightSpaceCommandSchema}),"execute",async v=>{if(v.command.teamId!==teamId)throw new Error("Use the authenticated workspace.");return principal(await c.training.commandWeightSpaceSession(v.command));},{scopes:["app:read","app:execute"],idempotent:true,destructive:false});
   add("training_weight_space_command_result","Recover the original command receipt without repeating its work.",z.object({sessionId:z.string().min(1).max(240),operationId:z.string().min(1).max(240)}).strict(),"read",
     async v=>principal(await c.training.getWeightSpaceCommand(teamId,v.sessionId,v.operationId)));

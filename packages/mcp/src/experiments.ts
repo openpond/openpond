@@ -35,7 +35,7 @@ export function addExperiments(add: AddTool, c: Clients) {
   );
   add(
     "experiments_run",
-    "Launch an immutable evaluation request under its explicit spend ceiling. Reuse operationId for reconciliation after a lost response.",
+    "Launch an immutable evaluation request with a stable operation ID and an explicit spend ceiling.",
     RunExperimentSchema,
     "execute",
     (v) => c.experiments.run(v),

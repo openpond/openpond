@@ -70,7 +70,7 @@ export function addDecisionTraining(add: AddTool, c: Clients, context: OpenPondM
   // first so an ID from another method cannot launch before receipt parsing.
   add(
     "training_decision_start",
-    "Start only the exact reviewed decision plan with its expected revision, plan hash and approved price/spend. Reuse the operation ID after uncertain delivery; may incur approved charges.",
+    "Start the exact reviewed decision plan with a stable operation ID, expected revision, plan hash, and approved budget. May incur approved charges.",
     withoutWorkspace(ManagedDecisionStartSchema).omit({ action: true }),
     "execute",
     async (v) => {

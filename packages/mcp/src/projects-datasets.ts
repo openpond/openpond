@@ -128,7 +128,7 @@ export function addProjectsAndDatasets(add: AddTool, c: Clients) {
   );
   add(
     "datasets_operation",
-    "Recover this actor's retained dataset operation. Never allocate a replacement identity after an uncertain write.",
+    "Recover the status and outcome of a retained dataset operation by its original identity.",
     z
       .object({
         operationId: Id,

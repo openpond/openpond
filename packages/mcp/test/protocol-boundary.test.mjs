@@ -75,6 +75,7 @@ test("MCP discovery, calls and reconnect retain the authorization boundary", asy
     assert.equal(discovery.nextCursor, undefined);
     assert.ok(Buffer.byteLength(JSON.stringify(discovery)) <= 1_048_576);
     assert.ok(discovery.tools.every((tool) => tool.annotations.readOnlyHint));
+    assert.ok(discovery.tools.every((tool) => tool.title && tool.annotations.title === tool.title));
     assert.ok(
       discovery.tools.every((tool) =>
         tool._meta.securitySchemes.every((scheme) =>

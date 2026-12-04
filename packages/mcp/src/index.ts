@@ -53,15 +53,17 @@ function jsonSchema(schema: z.ZodType): Tool["inputSchema"] {
 const MAXIMUM_DISCOVERY_BYTES = 1_048_576;
 
 function describeTool(tool: ToolDefinition): Tool {
+  const title = tool.name.replaceAll("_", " ").replace(/^\w/, letter => letter.toUpperCase());
   return {
     name: tool.name,
-    title: tool.name.replaceAll("_", " ").replace(/^\w/, letter => letter.toUpperCase()),
+    title,
     description: tool.description,
     inputSchema: jsonSchema(tool.input),
     outputSchema: tool.wireOutput ?? tool.output
       ? jsonSchema(z.object({ result: (tool.wireOutput ?? tool.output)! }))
       : { type: "object", properties: { result: {} }, required: ["result"] },
     annotations: {
+      title,
       readOnlyHint: tool.effect === "read",
       destructiveHint: tool.destructive,
       idempotentHint: tool.idempotent,
