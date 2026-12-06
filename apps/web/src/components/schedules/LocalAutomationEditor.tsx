@@ -1,11 +1,14 @@
-import { AutomationExecutionPlanSchema, SavedWorkRecurrenceSchema, type ChatWorkflow, type Session } from "@openpond/contracts";
+import { AutomationMessageDeliverySchema, LocalAutomationPreviewRequestSchema, SavedWorkRecurrenceSchema,
+  type ChatWorkflow, type LocalAutomationMcpTool, type LocalAutomationPreview, type Session } from "@openpond/contracts";
 import { useEffect, useRef, useState, type ComponentProps, type FormEvent } from "react";
-
 import { api, type ClientConnection } from "../../api";
+import { localAutomationDrafts } from "../../api/local-automation-drafts";
 import { useErrorToast } from "../../app/AppToastContext";
 import { DropdownSelect } from "../DropdownSelect";
 import { registerDesktopNavigationGuard } from "../labs/lab-primary-tab-state";
-import { DetailSection, ScheduleDetailPanel } from "./ScheduledWorkDetailParts";
+import { AutomationDraftSteps } from "./AutomationDraftSteps";
+import { checkOptions, checkPlan, deliveryOptions, initialSteps, inspectMissing, proposalSteps, publishedPlan, type DraftSteps } from "./local-automation-draft-fields";
+import { DetailField, DetailSection, ScheduleDetailPanel } from "./ScheduledWorkDetailParts";
 
 const frequencyOptions = [
   { value: "daily", label: "Every day" }, { value: "weekdays", label: "Weekdays" },
@@ -18,6 +21,24 @@ function tomorrow() {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
+function supportsDraft(session: Session | undefined) {
+  return session?.provider === "openpond" || (session?.provider === "codex" && Boolean(session.modelRef?.modelId));
+}
+
+function useMcpTools(connection: ClientConnection, sessionId: string, name: string, onError: (error: unknown) => void) {
+  const [result, setResult] = useState<{ key: string; tools: LocalAutomationMcpTool[] }>();
+  const key = `${sessionId}/${name}`;
+  useEffect(() => {
+    if (!sessionId || !name) return;
+    const controller = new AbortController();
+    void localAutomationDrafts.tools(connection, { sessionId, connection: name }, controller.signal).then(({ tools }) => {
+      if (!controller.signal.aborted) setResult({ key, tools });
+    }).catch((error: unknown) => { if (!controller.signal.aborted) onError(error); });
+    return () => controller.abort();
+  }, [connection, sessionId, name, key, onError]);
+  return result?.key === key ? result.tools : [];
+}
+
 type PanelProps = Omit<ComponentProps<typeof ScheduleDetailPanel>, "children" | "kind" | "label">;
 
 export function LocalAutomationEditor({ connection, initialPrompt, sourceSessionId, onCreated, workflow, ...panel }: PanelProps & {
@@ -28,26 +49,51 @@ export function LocalAutomationEditor({ connection, initialPrompt, sourceSession
   workflow?: ChatWorkflow;
 }) {
   const requestId = useRef<string | null>(null);
+  const previewRequest = useRef<AbortController | null>(null);
   const [sessions, setSessions] = useState<Session[]>([]);
   const [source, setSource] = useState(workflow?.sessionId ?? sourceSessionId ?? "");
   const [name, setName] = useState(workflow?.name ?? "");
   const [prompt, setPrompt] = useState(workflow?.prompt ?? initialPrompt ?? "");
-  const [plan, setPlan] = useState(() => JSON.stringify(workflow?.executionPlan ?? { version: 1, delivery: { kind: "report-file" } }, null, 2));
+  const [steps, setSteps] = useState(() => initialSteps(workflow));
   const [kind, setKind] = useState<string>(workflow?.recurrence.kind ?? "daily");
   const [date, setDate] = useState(() => workflow?.recurrence.startDate ?? tomorrow());
   const [time, setTime] = useState(workflow?.recurrence.localTime ?? "09:00");
   const [timeZone, setTimeZone] = useState(() => workflow?.recurrence.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
-  const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState(!initialPrompt || Boolean(workflow));
+  const [connections, setConnections] = useState<string[]>([]);
+  const [busy, setBusy] = useState<"preview" | "enable" | null>(null);
+  const [proposing, setProposing] = useState(false);
+  const [proposalSource, setProposalSource] = useState(initialPrompt ? sourceSessionId : undefined);
+  const [preview, setPreview] = useState<LocalAutomationPreview>();
+  const [fixture, setFixture] = useState("");
   const [error, setError] = useState<unknown>();
   useErrorToast(error, { prefix: "Automation" });
-  const dirty = source !== (workflow?.sessionId ?? sourceSessionId ?? "") || name !== (workflow?.name ?? "") ||
-    prompt !== (workflow?.prompt ?? initialPrompt ?? "") ||
-    plan !== JSON.stringify(workflow?.executionPlan ?? { version: 1, delivery: { kind: "report-file" } }, null, 2) ||
+  const selected = sessions.find((session) => session.id === source);
+  const oldPlan = workflow?.executionPlan;
+  const legacyPlan = oldPlan && oldPlan.workMode !== "compose" ? oldPlan : undefined;
+  const readTools = useMcpTools(connection, source, steps.check === "mcp" ? steps.checkConnection : "", setError).filter((tool) => tool.readOnly);
+  const deliveryTools = useMcpTools(connection, source, ["email", "slack"].includes(steps.delivery) ? steps.deliveryConnection : "", setError)
+    .filter((tool) => tool.messageKinds.some((kind) => kind === steps.delivery));
+  const checkReady = readTools.some((tool) => tool.name === steps.checkOperation);
+  const deliveryReady = deliveryTools.some((tool) => tool.name === steps.deliveryOperation);
+  const needsMessage = steps.delivery === "email" || steps.delivery === "slack";
+  const missing = legacyPlan ? [] : inspectMissing(steps, checkReady, deliveryReady);
+  if (!source || (!legacyPlan && !supportsDraft(selected))) missing.unshift("Choose a local OpenPond or Codex Work conversation");
+  if (!name.trim()) missing.push("Name the automation");
+  if (!prompt.trim()) missing.push("Describe what Work should write");
+  if (!date || !time || !timeZone.trim()) missing.push("Set a schedule and timezone");
+  if (needsMessage && deliveryReady && steps.destination && !AutomationMessageDeliverySchema.safeParse({
+    kind: "message", via: steps.delivery, destination: steps.destination, connection: steps.deliveryConnection, operation: steps.deliveryOperation,
+  }).success) {
+    missing.push(steps.delivery === "email" ? "Enter a valid recipient email address" : "Enter a valid Slack channel ID");
+  }
+  const dirty = name !== (workflow?.name ?? "") || prompt !== (workflow?.prompt ?? initialPrompt ?? "") ||
+    JSON.stringify(steps) !== JSON.stringify(initialSteps(workflow)) || source !== (workflow?.sessionId ?? sourceSessionId ?? "") ||
     kind !== (workflow?.recurrence.kind ?? "daily") || date !== (workflow?.recurrence.startDate ?? tomorrow()) ||
     time !== (workflow?.recurrence.localTime ?? "09:00") || timeZone !== (workflow?.recurrence.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
 
   useEffect(() => registerDesktopNavigationGuard(() =>
-    !busy && (!dirty || window.confirm("Discard this automation draft?"))), [busy, dirty]);
+    busy !== "enable" && (!dirty || window.confirm("Discard this automation draft?"))), [busy, dirty]);
   useEffect(() => {
     const controller = new AbortController();
     void api.desktopStartup(connection, controller.signal).then((bootstrap) => {
@@ -56,12 +102,59 @@ export function LocalAutomationEditor({ connection, initialPrompt, sourceSession
         session.status !== "closed" && !["sandbox", "sandbox_template", "sandbox_app"].includes(session.workspaceKind ?? ""),
       ));
     }).catch((caught: unknown) => { if (!controller.signal.aborted) setError(caught); });
+    void localAutomationDrafts.connections(connection, controller.signal).then((result) => {
+      if (!controller.signal.aborted) setConnections(result.connections);
+    }).catch((caught: unknown) => { if (!controller.signal.aborted) setError(caught); });
     return () => controller.abort();
   }, [connection]);
+  useEffect(() => {
+    if (!proposalSource || !initialPrompt || source !== proposalSource || !supportsDraft(selected)) return;
+    const controller = new AbortController();
+    setProposing(true);
+    void localAutomationDrafts.propose(connection, { sessionId: source, instruction: initialPrompt }, controller.signal).then((proposal) => {
+      if (controller.signal.aborted) return;
+      setName(proposal.name);
+      setPrompt(proposal.prompt);
+      setKind(proposal.repeat);
+      setTime(proposal.time);
+      setSteps(proposalSteps(proposal));
+      setEditing(false);
+    }).catch((caught: unknown) => {
+      if (!controller.signal.aborted) { setError(caught); setEditing(true); }
+    }).finally(() => {
+      if (!controller.signal.aborted) { setProposing(false); setProposalSource(undefined); }
+    });
+    return () => controller.abort();
+  }, [connection, proposalSource, initialPrompt, source, selected]);
+  useEffect(() => () => previewRequest.current?.abort(), []);
+
+  function updateSteps(value: Partial<DraftSteps>) {
+    setPreview(undefined);
+    setSteps((previous) => ({ ...previous, ...value }));
+  }
+
+  async function runPreview() {
+    const controller = new AbortController();
+    previewRequest.current = controller;
+    setBusy("preview");
+    setError(undefined);
+    setPreview(undefined);
+    try {
+      const sample = fixture.trim() ? JSON.parse(fixture) : undefined;
+      const plan = legacyPlan ? { check: sample === undefined ? legacyPlan.check : undefined, condition: legacyPlan.condition } : checkPlan(steps, sample !== undefined);
+      const request = LocalAutomationPreviewRequestSchema.parse({ sessionId: source, prompt, ...plan, fixture: sample });
+      setPreview(await localAutomationDrafts.preview(connection, request, controller.signal));
+    } catch (caught) {
+      if (!controller.signal.aborted) setError(caught);
+    } finally {
+      if (!controller.signal.aborted) setBusy(null);
+    }
+  }
 
   async function publish(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setBusy(true);
+    if (missing.length || busy || proposing) return;
+    setBusy("enable");
     setError(undefined);
     try {
       const start = new Date(`${date}T12:00:00`);
@@ -70,56 +163,85 @@ export function LocalAutomationEditor({ connection, initialPrompt, sourceSession
         ...(kind === "weekly" ? { weekdays: [new Intl.DateTimeFormat("en-US", { weekday: "long" }).format(start).toLowerCase()] } : {}),
         ...(kind === "monthly" ? { dayOfMonth: start.getDate() } : {}),
       });
-      const executionPlan = AutomationExecutionPlanSchema.parse(JSON.parse(plan));
+      const executionPlan = legacyPlan ?? publishedPlan(steps);
       if (workflow) {
         await api.updateChatWorkflow(connection, workflow.id, { name, prompt, recurrence, executionPlan });
         await onCreated(workflow.id);
         return;
       }
       requestId.current ??= crypto.randomUUID();
-      const { workflow: createdWorkflow } = await api.createChatWorkflow(connection, {
-        sessionId: source, name, prompt, recurrence, conversationMode: "new",
-        clientRequestId: requestId.current, executionPlan,
+      const { workflow: created } = await api.createChatWorkflow(connection, {
+        sessionId: source, name, prompt, recurrence, conversationMode: "new", clientRequestId: requestId.current, executionPlan,
       });
-      await onCreated(createdWorkflow.id);
+      await onCreated(created.id);
     } catch (caught) {
       setError(caught);
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   }
 
+  const locked = proposing || Boolean(busy);
+  const canPreview = supportsDraft(selected) && Boolean(prompt.trim()) && (Boolean(fixture.trim()) ||
+    (steps.check !== "file" || Boolean(steps.file.trim())) && (steps.check !== "mcp" || checkReady));
+  const cadence = frequencyOptions.find((option) => option.value === kind)?.label;
+  const destination = needsMessage ? steps.destination || "Choose a destination" : deliveryOptions.find((option) => option.value === steps.delivery)?.label;
   return (
-    <ScheduleDetailPanel {...panel} kind="workflow" label="New local automation">
+    <ScheduleDetailPanel {...panel} kind="workflow" label={workflow ? "Edit local automation" : "Automation draft"}>
       <form onSubmit={publish}>
-        <div className="scheduled-detail-header"><h2>{workflow ? "Edit local automation" : "New local automation"}</h2></div>
-        <DetailSection title="Work setup">
-          {workflow ? <p>{workflow.sessionTitle}</p> : (
-            <DropdownSelect label="Source Work conversation" searchable value={source} onChange={setSource} disabled={busy || sessions.length === 0}
-              options={[{ value: "", label: "Choose a Work conversation", disabled: true }, ...sessions.map((session) => ({
-                value: session.id, label: `${session.title} (${session.modelRef?.modelId ?? session.provider})`,
-              }))]} />
-          )}
-          {!workflow && sessions.length === 0 ? <p>Start a local Work conversation to choose its harness and project folder.</p> : null}
-          <label className="scheduled-field"><span>Name</span><input required maxLength={180} value={name} onChange={(event) => setName(event.target.value)} /></label>
-          <label className="scheduled-field"><span>Prompt</span><textarea required maxLength={20_000} value={prompt} onChange={(event) => setPrompt(event.target.value)} /></label>
-        </DetailSection>
-        <DetailSection title="Schedule">
-          <DropdownSelect label="Repeat" options={frequencyOptions} value={kind} onChange={setKind} disabled={busy} />
-          <div className="scheduled-field-grid">
-            <label className="scheduled-field"><span>Start date</span><input required type="date" value={date} onChange={(event) => setDate(event.target.value)} /></label>
-            <label className="scheduled-field"><span>Time</span><input required type="time" value={time} onChange={(event) => setTime(event.target.value)} /></label>
-            <label className="scheduled-field scheduled-field-wide"><span>Timezone</span><input required value={timeZone} onChange={(event) => setTimeZone(event.target.value)} /></label>
+        <div className="scheduled-detail-header"><div className="scheduled-detail-title-row">
+          <h2>{name || (workflow ? "Edit local automation" : "Automation draft")}</h2>
+          {!workflow ? <span>Draft</span> : null}
+        </div></div>
+        {proposing ? <p role="status">Preparing the draft…</p> : <>
+          {!editing ? <DetailSection title="Plan"><dl className="scheduled-detail-fields">
+            <DetailField label="Schedule" value={`${cadence ?? kind} at ${time}, ${timeZone}`} />
+            <DetailField label="Check" value={steps.file || checkOptions.find((option) => option.value === steps.check)?.label || ""} />
+            <DetailField label="Delivery" value={destination ?? ""} />
+          </dl><pre className="scheduled-prompt">{prompt}</pre></DetailSection> : null}
+          {editing ? <fieldset className="scheduled-automation-fields" disabled={locked}>
+            <DetailSection title="Work setup">
+              {workflow ? <p>{workflow.sessionTitle}</p> : <DropdownSelect label="Source Work conversation" searchable value={source}
+                onChange={(value) => { setSource(value); setPreview(undefined); if (initialPrompt && !name) setProposalSource(value); }}
+                options={[{ value: "", label: "Choose a Work conversation" }, ...sessions.filter(supportsDraft).map((session) => ({
+                  value: session.id, label: `${session.title} (${session.modelRef?.modelId ?? session.provider})`,
+                }))]} />}
+              <label className="scheduled-field"><span>Name</span><input value={name} maxLength={180} onChange={(event) => setName(event.target.value)} /></label>
+              <label className="scheduled-field"><span>Work prompt</span><textarea maxLength={20_000} value={prompt} onChange={(event) => { setPrompt(event.target.value); setPreview(undefined); }} /></label>
+            </DetailSection>
+            <DetailSection title="Schedule">
+              <DropdownSelect label="Repeat" options={frequencyOptions} value={kind} onChange={setKind} />
+              <div className="scheduled-field-grid">
+                <label className="scheduled-field"><span>Start date</span><input type="date" value={date} onChange={(event) => setDate(event.target.value)} /></label>
+                <label className="scheduled-field"><span>Time</span><input type="time" value={time} onChange={(event) => setTime(event.target.value)} /></label>
+                <label className="scheduled-field scheduled-field-wide"><span>Timezone</span><input value={timeZone} onChange={(event) => setTimeZone(event.target.value)} /></label>
+              </div>
+            </DetailSection>
+            {legacyPlan ? <DetailSection title="Steps"><p>This automation uses its previously saved steps.</p></DetailSection> : (
+              <AutomationDraftSteps steps={steps} update={updateSteps} connections={connections} readTools={readTools} deliveryTools={deliveryTools} />
+            )}
+          </fieldset> : null}
+          {missing.length ? <DetailSection title="Needs setup"><ul>{missing.map((item) => <li key={item}>{item}</li>)}</ul>
+            {!connections.length && (steps.check === "mcp" || needsMessage) ? <p>Configure an MCP connection in your local Codex settings.</p> : null}
+          </DetailSection> : null}
+          <DetailSection title={preview?.sample ? "Sample preview" : "Preview"}>
+            <details><summary>Use sample evidence</summary><label className="scheduled-field"><span>Sample data (JSON)</span>
+              <textarea spellCheck={false} maxLength={65_536} disabled={locked} value={fixture} onChange={(event) => { setFixture(event.target.value); setPreview(undefined); }} />
+            </label></details>
+            {busy === "preview" ? <p role="status">Running preview…</p> : null}
+            {preview?.outcome === "skipped" ? <p role="status">The check did not match. This run would skip Work.</p> : null}
+            {preview?.output ? <>
+              <dl className="scheduled-detail-fields"><DetailField label="Would deliver to" value={legacyPlan ? "Saved destination" : destination ?? ""} />
+                {steps.delivery === "email" ? <DetailField label="Subject" value={steps.subject.trim() || "Automation report"} /> : null}
+              </dl><pre className="scheduled-prompt">{preview.output}</pre>
+            </> : null}
+          </DetailSection>
+          <div className="scheduled-detail-actions">
+            <button disabled={locked} onClick={() => setEditing(!editing)} type="button">{editing ? "Review draft" : "Edit"}</button>
+            <button disabled={!canPreview || locked} onClick={() => void runPreview()} type="button">Run preview</button>
+            <button disabled={missing.length > 0 || locked} type="submit">{workflow ? "Save automation" : "Enable automation"}</button>
           </div>
-        </DetailSection>
-        <DetailSection title="Steps">
-          <label className="scheduled-field"><span>Check and delivery settings (JSON)</span>
-            <textarea spellCheck={false} maxLength={24_000} value={plan} onChange={(event) => setPlan(event.target.value)} />
-          </label>
-        </DetailSection>
-        <div className="scheduled-detail-actions">
-          <button disabled={busy || (!workflow && !sessions.some((session) => session.id === source))} type="submit">Publish local automation</button>
-        </div>
+        </>}
       </form>
     </ScheduleDetailPanel>
   );

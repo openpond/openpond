@@ -3,14 +3,15 @@ import { mkdir, open, realpath, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import type { AutomationExecutionPlan, ChatWorkflowRun } from "@openpond/contracts";
+import type { AutomationExecutionPlan, ChatWorkflow, ChatWorkflowRun } from "@openpond/contracts";
 import { connectedAppProviderOperationById, normalizeConnectedAppProviderFamilyId } from "@openpond/contracts/connected-apps";
 import type { ConnectedAppToolExecutor } from "../openpond/connected-app-tool-registry.js";
-import { resolveLocalAutomationMcp, runLocalAutomationMcp } from "./automation-local-mcp.js";
+import { dispatchAutomationMessage, listAutomationMcpTools, resolveLocalAutomationMcp, runLocalAutomationMcp } from "./automation-local-mcp.js";
 
 type Check = NonNullable<AutomationExecutionPlan["check"]>;
 type Delivery = NonNullable<AutomationExecutionPlan["delivery"]>;
 type ConnectionTool = Extract<Check, { kind: "connected-app" }>;
+type CheckContext = Pick<ChatWorkflowRun, "id" | "sessionId"> & { definitionSnapshot?: Pick<ChatWorkflow, "prompt" | "executionConversation"> };
 const MAX_EVIDENCE = 32_768;
 
 export function checkMatches(value: unknown, condition: AutomationExecutionPlan["condition"]): boolean {
@@ -22,13 +23,20 @@ export function checkMatches(value: unknown, condition: AutomationExecutionPlan[
   return value === condition.equals;
 }
 
-export async function resolveAutomationToolPins(plan: AutomationExecutionPlan) {
+export async function resolveAutomationToolPins(plan: AutomationExecutionPlan, cwd?: string | null) {
   if (plan.check?.kind === "connected-app") connectedOperation(plan.check, false);
   if (plan.delivery?.kind === "connected-app") connectedOperation(plan.delivery, true);
+  if (plan.workMode === "compose" && plan.delivery && !["message", "report-file"].includes(plan.delivery.kind)) {
+    throw new Error("Choose an explicit destination or local report for this automation.");
+  }
   const pins: Record<string, string> = {};
   for (const step of [plan.check, plan.delivery]) {
-    if (step?.kind === "mcp") {
+    if (step?.kind === "mcp" || step?.kind === "message") {
       const { pin } = await resolveLocalAutomationMcp(step.connection, step.operation);
+      if (step.kind === "message" && (!cwd || !(await listAutomationMcpTools(step.connection, cwd))
+        .some((tool) => tool.name === step.operation && tool.messageKinds.includes(step.via)))) {
+        throw new Error("Choose a compatible MCP operation for this delivery.");
+      }
       pins[step.connection] = pin;
     }
   }
@@ -38,9 +46,9 @@ export async function resolveAutomationToolPins(plan: AutomationExecutionPlan) {
 export function createAutomationStepExecutor(input: {
   home: string;
   executeConnectedAppTool: ConnectedAppToolExecutor;
-  verifyConnectionOwner(run: ChatWorkflowRun): Promise<void>;
+  verifyConnectionOwner(run: CheckContext): Promise<void>;
 }) {
-  async function callConnectedApp(run: ChatWorkflowRun, tool: ConnectionTool, delivery?: string) {
+  async function callConnectedApp(run: CheckContext, tool: ConnectionTool, delivery?: string) {
     await input.verifyConnectionOwner(run);
     const { provider, descriptor } = connectedOperation(tool, delivery !== undefined);
     const args = delivery === undefined ? tool.args : {
@@ -59,12 +67,16 @@ export function createAutomationStepExecutor(input: {
     return boundedJson(result.data ?? result.output ?? null);
   }
 
-  async function callMcp(run: ChatWorkflowRun, tool: Extract<Check, { kind: "mcp" }>, output?: { field: string; text: string }) {
+  function mcpScope(run: CheckContext, connection: string) {
     const seed = z.object({ request: z.object({ cwd: z.string().min(1) }), mcpPins: z.record(z.string(), z.string()) })
       .parse(run.definitionSnapshot?.executionConversation);
-    const pin = seed.mcpPins[tool.connection];
+    const pin = seed.mcpPins[connection];
     if (!pin) throw new Error("Publish the selected MCP connection before running the automation.");
-    const result = await runLocalAutomationMcp({ ...tool, cwd: seed.request.cwd, pin, readOnly: !output,
+    return { cwd: seed.request.cwd, pin };
+  }
+
+  async function callMcp(run: CheckContext, tool: Extract<Check, { kind: "mcp" }>, output?: { field: string; text: string }) {
+    const result = await runLocalAutomationMcp({ ...tool, ...mcpScope(run, tool.connection), readOnly: !output,
       callId: `automation:${run.id}:${output ? "delivery" : "check"}`,
       args: output ? { ...tool.args, [output.field]: output.text } : tool.args,
     });
@@ -73,7 +85,7 @@ export function createAutomationStepExecutor(input: {
   }
 
   return {
-    async check(run: ChatWorkflowRun, check: Check) {
+    async check(run: CheckContext, check: Check) {
       if (check.kind === "connected-app") return callConnectedApp(run, check);
       if (check.kind === "mcp") return callMcp(run, check);
       const seed = run.definitionSnapshot?.executionConversation;
@@ -83,6 +95,9 @@ export function createAutomationStepExecutor(input: {
     async deliver(run: ChatWorkflowRun, delivery: Delivery, output: string) {
       if (delivery.kind === "connected-app") return { receipt: await callConnectedApp(run, delivery, output) };
       if (delivery.kind === "mcp") return { receipt: await callMcp(run, delivery, { field: delivery.resultField, text: output }) };
+      if (delivery.kind === "message") return { receipt: boundedJson(await dispatchAutomationMessage({
+        ...mcpScope(run, delivery.connection), delivery, output, callId: `automation:${run.id}:delivery`,
+      })) };
       const directory = path.join(input.home, "automation-reports", run.workflowId);
       const destination = path.join(directory, `${run.id}.md`);
       await mkdir(directory, { recursive: true, mode: 0o700 });

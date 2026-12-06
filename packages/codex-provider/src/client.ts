@@ -113,9 +113,9 @@ export class CodexAppServerClient {
     return this.request("thread/goal/set", { threadId, ...patch }) as Promise<{ goal: CodexThreadGoal }>;
   }
 
-  async readConfig(): Promise<unknown> {
-    await this.initialize();
-    return this.request("config/read", { includeLayers: false });
+  async readConfig(signal?: AbortSignal): Promise<unknown> {
+    await this.initialize(signal);
+    return this.request("config/read", { includeLayers: false }, signal);
   }
 
   async readRateLimits(): Promise<unknown> {

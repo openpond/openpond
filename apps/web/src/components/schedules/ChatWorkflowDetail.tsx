@@ -76,7 +76,7 @@ export function ChatWorkflowDetail({
       {plan ? <DetailSection title="Steps">
         <dl className="scheduled-detail-fields">
           <DetailField label="Check" value={plan.check?.kind === "file" ? plan.check.path : plan.check?.operation ?? "Each run starts Work"} />
-          <DetailField label="Delivery" value={plan.delivery?.kind === "report-file" ? "Local report file" : plan.delivery?.operation ?? "Work conversation"} />
+          <DetailField label="Delivery" value={plan.delivery?.kind === "message" ? plan.delivery.destination : plan.delivery?.kind === "report-file" ? "Local report file" : plan.delivery?.operation ?? "Work conversation"} />
         </dl>
       </DetailSection> : null}
       <div className="scheduled-detail-actions">

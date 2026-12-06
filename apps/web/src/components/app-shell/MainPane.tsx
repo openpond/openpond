@@ -973,6 +973,7 @@ export function MainPane({
           if (
             !command.args &&
             command.command !== "skill" &&
+            command.command !== "workflow" &&
             command.command !== "sync-cloud"
           ) {
             showToast(`Add instructions after /${command.command}.`, "info");

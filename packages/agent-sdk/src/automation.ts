@@ -11,9 +11,17 @@ export type AutomationConnectedTool = ({
 
 export type AutomationPlan = {
   version: 1;
+  workMode?: "compose";
   check?: { kind: "file"; path: string; lines?: number } | AutomationConnectedTool;
   condition?: { path: string[]; equals: string | boolean | number };
-  delivery?: { kind: "report-file" } | (AutomationConnectedTool & { resultField: string });
+  delivery?: { kind: "report-file" } | (AutomationConnectedTool & { resultField: string }) | {
+    kind: "message";
+    via: "email" | "slack";
+    connection: string;
+    operation: string;
+    destination: string;
+    subject?: string;
+  };
 };
 
 export type AutomationDefinition = {

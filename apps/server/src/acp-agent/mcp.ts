@@ -8,6 +8,7 @@ import type { ModelToolDefinition } from "../openpond/model-tool-registry.js";
 /** Client-supplied MCP launch environment and headers never enter persisted session metadata. */
 export class SessionMcp {
   readonly tools: ModelToolDefinition[] = [];
+  readonly catalog: { server: string; name: string; readOnly: boolean; schema: Record<string, unknown> }[] = [];
   private readonly clients: Array<{ client: Client; transport: StdioClientTransport | StreamableHTTPClientTransport }> = [];
   readonly identity: string;
   private readonly toolRights = new Map<string, boolean>();
@@ -35,6 +36,7 @@ export class SessionMcp {
             const name = `acp_mcp_${fingerprint([server.name, tool.name]).slice(0, 24)}`;
             if (this.tools.some(existing => existing.name === name)) throw RequestError.invalidParams(undefined, "Duplicate MCP tool identity.");
             this.toolRights.set(name, tool.annotations?.readOnlyHint === true);
+            this.catalog.push({ server: server.name, name: tool.name, readOnly: tool.annotations?.readOnlyHint === true, schema: tool.inputSchema });
             this.tools.push({ name, description: `${server.name}: ${tool.name}. ${tool.description ?? ""}`, parameters: tool.inputSchema,
               execute: async context => {
                 const result = await client.callTool({ name: tool.name, arguments: context.args }, undefined, { signal: context.signal, timeout: 60_000 });
@@ -75,6 +77,7 @@ export class SessionMcp {
       } finally { await client.close(); }
     }));
     this.tools.length = 0;
+    this.catalog.length = 0;
     this.toolRights.clear();
   }
 }
