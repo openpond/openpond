@@ -10,6 +10,7 @@ export class SessionMcp {
   readonly tools: ModelToolDefinition[] = [];
   private readonly clients: Array<{ client: Client; transport: StdioClientTransport | StreamableHTTPClientTransport }> = [];
   readonly identity: string;
+  private readonly toolRights = new Map<string, boolean>();
   constructor(readonly servers: McpServer[], readonly cwd: string) {
     this.identity = fingerprint(servers);
   }
@@ -33,6 +34,7 @@ export class SessionMcp {
             if (this.tools.length >= 256) throw RequestError.invalidParams(undefined, "MCP tool catalog exceeds 256 tools.");
             const name = `acp_mcp_${fingerprint([server.name, tool.name]).slice(0, 24)}`;
             if (this.tools.some(existing => existing.name === name)) throw RequestError.invalidParams(undefined, "Duplicate MCP tool identity.");
+            this.toolRights.set(name, tool.annotations?.readOnlyHint === true);
             this.tools.push({ name, description: `${server.name}: ${tool.name}. ${tool.description ?? ""}`, parameters: tool.inputSchema,
               execute: async context => {
                 const result = await client.callTool({ name: tool.name, arguments: context.args }, undefined, { signal: context.signal, timeout: 60_000 });
@@ -50,6 +52,17 @@ export class SessionMcp {
     } catch (error) { await this.close(); throw error; }
   }
 
+  async callApprovedTool(input: { server: string; name: string; args: Record<string, unknown>; readOnly: boolean; callId: string; signal: AbortSignal }) {
+    const id = `acp_mcp_${fingerprint([input.server, input.name]).slice(0, 24)}`;
+    const tool = this.tools.find((entry) => entry.name === id);
+    if (!tool || (input.readOnly && this.toolRights.get(id) !== true)) {
+      throw new Error("The requested MCP operation is unavailable or lacks a read-only declaration.");
+    }
+    const result = await tool.execute({ args: input.args, callId: input.callId, signal: input.signal } as Parameters<typeof tool.execute>[0]);
+    if (!result.ok) throw new Error("The approved MCP tool returned an error.");
+    return result.data;
+  }
+
   async close(): Promise<void> {
     await Promise.allSettled(this.clients.splice(0).map(async ({ client, transport }) => {
       try {
@@ -62,5 +75,6 @@ export class SessionMcp {
       } finally { await client.close(); }
     }));
     this.tools.length = 0;
+    this.toolRights.clear();
   }
 }

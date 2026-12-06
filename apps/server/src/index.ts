@@ -491,6 +491,9 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
       (await findLocalProject(store, projectId))?.workspacePath ?? null,
   });
 
+  const captureAutomationOwner = createDeviceUserSessionOwner({
+    installationId: ponderInstallation.installationId, getSession: id => store.getSession(id), loadAppPreferences,
+  });
   const {
     createSession,
     createUserSession,
@@ -511,8 +514,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
       return workspacePath;
     },
     loadAppPreferences,
-    captureUserOwner: createDeviceUserSessionOwner({ installationId: ponderInstallation.installationId,
-      getSession: id => store.getSession(id), loadAppPreferences }),
+    captureUserOwner: captureAutomationOwner,
     appendRuntimeEvent,
     loadLastUsedProfile: async () =>
       (await loadOpenPondProfileLibrary()).lastUsed,
@@ -885,6 +887,8 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
     });
   await processLocalHarnessImprovementBoundary.reconcilePending();
 
+  const { createAutomationStepExecutor } = await import("./workflows/automation-steps.js");
+  const { assistantResponseText } = await import("./store/assistant-response-text.js");
   const chatWorkflows = createChatWorkflowRuntime({
     store,
     queue: workQueues.chatWorkflow,
@@ -904,6 +908,23 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
     },
     saveProfilePackage: (sourcePath, workflow) => saveChatWorkflowPackage({ sourcePath, workflow }),
     readProfilePackage: (sourcePath, workflowId) => readChatWorkflowPackage({ sourcePath, workflowId }),
+    automation: {
+      createReservedSession,
+      steps: createAutomationStepExecutor({
+        home: storeDir, executeConnectedAppTool,
+        async verifyConnectionOwner(run) {
+          const saved = run.definitionSnapshot?.executionConversation?.owner;
+          const owner = await captureAutomationOwner(null);
+          if (!owner || !saved || JSON.stringify(owner) !== JSON.stringify(saved)) {
+            throw new Error("Sign in to the OpenPond workspace that authorized this automation's connection.");
+          }
+        },
+      }),
+      async readOutput(sessionId, turnId) {
+        const events = await store.persistedRuntimeEventsForSession(sessionId, { names: ["assistant.delta", "turn.completed"] });
+        return assistantResponseText(events.filter(event => event.turnId === turnId));
+      },
+    },
   });
   onStartupFailure(() => chatWorkflows.stop());
   const hostedPonder=createPonderHostedService({store,notifyCompletion:job=>turnRunner.notifyHostedPonderCompletion!(job),projects:async()=> (await listLocalProjects(store)).map(project=>({id:project.id,workspacePath:project.workspacePath})),access:async()=>{
@@ -1194,6 +1215,8 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
   } = turnRunner;
   chatWorkflows.bindTurnRuntime({
     sendTurn,
+    sendAutomationTurn: (sessionId, payload, turnId) =>
+      sendTurn(sessionId, payload, turnId, undefined, { nativeTimeoutMs: 30 * 60_000 }),
     isSessionTurnActive: turnRunner.isSessionTurnActive,
   });
   const taskMinerBackgroundLoop = createTaskMinerBackgroundLoop({

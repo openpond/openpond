@@ -57,8 +57,8 @@ export const COMPOSER_SLASH_COMMANDS: ComposerSlashCommand[] = [
   {
     id: "workflow",
     command: "/workflow",
-    label: "Schedule workflow",
-    description: "Create a recurring prompt that posts each run back into this chat.",
+    label: "Create automation",
+    description: "Set up a local schedule that can start a new Work conversation.",
   },
   SUBMIT_ISSUE_COMMAND,
   {

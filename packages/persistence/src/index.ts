@@ -9,7 +9,7 @@ export * from "./cache.js";
 export * from "./credentials.js";
 export * from "./accounts.js";
 export * from "./migration.js";
-export { diffConfig, serializeConfig } from "./toml-edit.js";
+export { diffConfig, parseToml, serializeConfig } from "./toml-edit.js";
 export * from "./preferences.js";
 export * from "./config-recovery.js";
 export * from "./config-resolution.js";

@@ -179,6 +179,9 @@ export function runtimeStoreMethods(context: SqliteDomainContext, lifecycle: Sto
       "insertChatWorkflowRun",
       "listChatWorkflowRuns",
       "patchChatWorkflowRun",
+      "listUnfinishedAutomationWorkRuns",
+      "getChatWorkflowRun",
+      "settleChatWorkflowRun",
     ]),
     ...conversationServing.methods([
       "listConversationServingGrants",

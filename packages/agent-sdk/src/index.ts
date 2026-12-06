@@ -45,7 +45,11 @@ export type AgentTraceArtifact = {
   metadata?: Record<string, unknown>;
 };
 
+export { automationPublishRequest, defineAutomation } from "./automation";
+export type { AutomationConnectedTool, AutomationDefinition, AutomationJson, AutomationPlan, AutomationRuntimeBindings } from "./automation";
+
 export type AgentContext = {
+  automation?: import("./automation").AutomationRuntimeBindings;
   trace: {
     event(name: string, payload?: Record<string, unknown>): void;
     artifact(ref: string, metadata?: Record<string, unknown>): void;

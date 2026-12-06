@@ -32,6 +32,11 @@ export async function handleChatWorkflowRoutes({
     }
   }
 
+  const retryMatch = /^\/v1\/chat-workflows\/([^/]+)\/runs\/([^/]+)\/retry-delivery$/.exec(requestUrl.pathname);
+  if (request.method === "POST" && retryMatch) {
+    sendJson(response, 202, await deps.retryChatWorkflowDeliveryPayload(decodeURIComponent(retryMatch[1]!), decodeURIComponent(retryMatch[2]!)));
+    return true;
+  }
   const runMatch = /^\/v1\/chat-workflows\/([^/]+)\/run$/.exec(requestUrl.pathname);
   if (request.method === "POST" && runMatch) {
     sendJson(

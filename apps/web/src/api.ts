@@ -891,6 +891,11 @@ export const api = {
       `/v1/chat-workflows/${encodeURIComponent(workflowId)}/run`,
       { method: "POST", body: JSON.stringify({}) },
     ),
+  retryChatWorkflowDelivery: (connection: ClientConnection, workflowId: string, runId: string) =>
+    apiFetch<Record<string, unknown>>(
+      connection, `/v1/chat-workflows/${encodeURIComponent(workflowId)}/runs/${encodeURIComponent(runId)}/retry-delivery`,
+      { method: "POST" },
+    ),
   localAgentSchedules: (
     connection: ClientConnection,
     input: { localProjectId?: string | null } = {}

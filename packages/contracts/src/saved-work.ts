@@ -136,7 +136,55 @@ export const ChatWorkflowRunStatusSchema = z.enum([
   "running",
   "succeeded",
   "failed",
+  "skipped",
 ]);
+
+const AutomationConnectionToolSchema = z.object({
+  kind: z.literal("connected-app"),
+  connection: z.string().min(1).max(191),
+  provider: z.string().min(1).max(80),
+  operation: z.string().min(1).max(191),
+  args: z.record(z.string(), z.json()).default({}),
+}).strict();
+
+const AutomationMcpToolSchema = z.object({
+  kind: z.literal("mcp"),
+  connection: z.string().regex(/^[\w.-]{1,100}$/),
+  operation: z.string().min(1).max(191),
+  args: z.record(z.string(), z.json()).default({}),
+}).strict();
+
+export const AutomationExecutionPlanSchema = z.object({
+  version: z.literal(1),
+  check: z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("file"), path: z.string().min(1).max(1_024), lines: z.number().int().min(1).max(100).default(10) }).strict(),
+    AutomationConnectionToolSchema,
+    AutomationMcpToolSchema,
+  ]).optional(),
+  condition: z.object({
+    path: z.array(z.string().min(1).max(80)).min(1).max(8),
+    equals: z.union([z.string().max(512), z.boolean(), z.number()]),
+  }).strict().optional(),
+  delivery: z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("report-file") }).strict(),
+    AutomationConnectionToolSchema.extend({ resultField: z.string().min(1).max(80) }),
+    AutomationMcpToolSchema.extend({ resultField: z.string().min(1).max(80) }),
+  ]).optional(),
+}).strict().refine((plan) => !plan.condition || Boolean(plan.check), { message: "A condition requires a check." });
+
+export type AutomationExecutionPlan = z.infer<typeof AutomationExecutionPlanSchema>;
+
+export const AutomationStepResultsSchema = z.object({
+  check: z.object({ value: z.json(), matched: z.boolean() }).optional(),
+  work: z.object({ output: z.string().max(65_536), conversationId: z.string(), turnId: z.string() }).optional(),
+  delivery: z.object({
+    status: z.enum(["sending", "sent", "unconfirmed"]),
+    path: z.string().optional(),
+    receipt: z.json().optional(),
+  }).optional(),
+}).strict();
+
+export type AutomationStepResults = z.infer<typeof AutomationStepResultsSchema>;
 
 export const ChatWorkflowSchema = z.object({
   id: z.string(),
@@ -148,6 +196,8 @@ export const ChatWorkflowSchema = z.object({
   profileRef: OpenPondProfileRefSchema.optional(),
   profileWorkflowId: z.string().optional(),
   profileMigrationError: z.string().nullable().optional(),
+  executionConversation: z.record(z.string(), z.unknown()).optional(),
+  executionPlan: AutomationExecutionPlanSchema.optional(),
   recurrence: SavedWorkRecurrenceSchema,
   enabled: z.boolean(),
   nextRunAt: z.string().nullable(),
@@ -163,6 +213,7 @@ export const ChatWorkflowSchema = z.object({
 export const ChatWorkflowRunSchema = z.object({
   definitionSnapshot: ChatWorkflowSchema.optional(),
   configurationSnapshot: z.record(z.string(), z.unknown()).optional(),
+  stepResults: AutomationStepResultsSchema.optional(),
   id: z.string(),
   workflowId: z.string(),
   sessionId: z.string(),
@@ -183,6 +234,9 @@ export const CreateChatWorkflowRequestSchema = z.object({
   name: z.string().trim().min(1).max(180),
   prompt: z.string().trim().min(1).max(20_000),
   recurrence: SavedWorkRecurrenceSchema,
+  conversationMode: z.literal("new").optional(),
+  clientRequestId: z.string().uuid().optional(),
+  executionPlan: AutomationExecutionPlanSchema.optional(),
 });
 
 export const UpdateChatWorkflowRequestSchema = z.union([
@@ -191,6 +245,7 @@ export const UpdateChatWorkflowRequestSchema = z.union([
     name: z.string().trim().min(1).max(180),
     prompt: z.string().trim().min(1).max(20_000),
     recurrence: SavedWorkRecurrenceSchema,
+    executionPlan: AutomationExecutionPlanSchema.optional(),
   }),
 ]);
 

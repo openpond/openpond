@@ -7,6 +7,8 @@ import {
   type Turn,
   type OpenPondProfileRef,
 } from "@openpond/contracts";
+import type { createAutomationStepExecutor } from "./automation-steps.js";
+import type { ReservedSessionCreation } from "../store/session-store.js";
 import type { BackgroundWorkerQueue } from "../runtime/background-worker-queue.js";
 import type { SqliteStore } from "../store/store.js";
 import { now } from "../utils.js";
@@ -26,6 +28,11 @@ export function createChatWorkflowRuntime(options: {
   resolveProfileOwner(session: Session, existingRef?: OpenPondProfileRef): Promise<{ ref: OpenPondProfileRef; sourcePath: string }>;
   saveProfilePackage(sourcePath: string, workflow: import("@openpond/contracts").ChatWorkflow): Promise<void>;
   readProfilePackage(sourcePath: string, workflowId: string): Promise<{ name: string; prompt: string }>;
+  automation?: {
+    createReservedSession(payload: unknown, reservation: ReservedSessionCreation): Promise<Session>;
+    steps: ReturnType<typeof createAutomationStepExecutor>;
+    readOutput(sessionId: string, turnId: string): Promise<string | null>;
+  };
 }) {
   let loop: ChatWorkflowLoop | null = null;
 
@@ -67,12 +74,16 @@ export function createChatWorkflowRuntime(options: {
     async runChatWorkflowPayload(workflowId: string) {
       return { run: await requiredLoop().runNow(workflowId) };
     },
+    async retryChatWorkflowDeliveryPayload(workflowId: string, runId: string) {
+      return { run: await requiredLoop().retryDelivery(workflowId, runId) };
+    },
   };
 
   return {
     routePayloads,
     bindTurnRuntime(input: {
-      sendTurn(sessionId: string, payload: unknown): Promise<Turn>;
+      sendTurn(sessionId: string, payload: unknown, turnId?: string): Promise<Turn>;
+      sendAutomationTurn(sessionId: string, payload: unknown, turnId: string): Promise<Turn>;
       isSessionTurnActive(sessionId: string): boolean;
     }) {
       loop = createChatWorkflowLoop({
@@ -86,6 +97,7 @@ export function createChatWorkflowRuntime(options: {
         resolveProfileOwner: options.resolveProfileOwner,
         saveProfilePackage: options.saveProfilePackage,
         readProfilePackage: options.readProfilePackage,
+        automation: options.automation && { ...options.automation, sendTurn: input.sendAutomationTurn },
       });
     },
     async createScheduledWork(rawInput: CreateHostedSavedWorkRequest) {

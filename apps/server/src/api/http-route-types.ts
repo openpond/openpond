@@ -122,6 +122,7 @@ export type HttpRouteDeps = {
   patchChatWorkflowPayload: (workflowId: string, payload: unknown) => Promise<unknown>;
   deleteChatWorkflowPayload: (workflowId: string) => Promise<unknown>;
   runChatWorkflowPayload: (workflowId: string) => Promise<unknown>;
+  retryChatWorkflowDeliveryPayload: (workflowId: string, runId: string) => Promise<unknown>;
   usageSummaryPayload: (requestUrl: URL) => Promise<unknown>;
   usageRecordsPayload: (requestUrl: URL) => Promise<unknown>;
   usageTurnCachePayload: (requestUrl: URL) => Promise<unknown>;

@@ -1,5 +1,5 @@
 import { resolveEffectiveConfig } from "@openpond/persistence";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { CronExpressionParser } from "cron-parser";
 import type {
   ChatWorkflow,
@@ -10,10 +10,15 @@ import type {
   Turn,
   UpdateChatWorkflowRequest,
   OpenPondProfileRef,
+  AutomationStepResults,
 } from "@openpond/contracts";
 import type { BackgroundWorkerQueue } from "../runtime/background-worker-queue.js";
 import type { SqliteStore } from "../store/store.js";
 import { now } from "../utils.js";
+import type { ReservedSessionCreation } from "../store/session-store.js";
+import { automationWorkConversationSeed, openAutomationWorkConversation } from "./automation-work-conversation.js";
+import { executeAutomationWork } from "./automation-work-runner.js";
+import { resolveAutomationToolPins, type createAutomationStepExecutor } from "./automation-steps.js";
 
 const DEFAULT_TICK_MS = 15_000;
 const BUSY_RETRY_MS = 30_000;
@@ -31,13 +36,14 @@ export type ChatWorkflowLoop = {
   patch(id: string, input: UpdateChatWorkflowRequest): Promise<ChatWorkflow | null>;
   remove(id: string): Promise<boolean>;
   runNow(id: string): Promise<ChatWorkflowRun>;
+  retryDelivery(id: string, runId: string): Promise<ChatWorkflowRun>;
 };
 
 export function createChatWorkflowLoop(options: {
   store: SqliteStore;
   queue: BackgroundWorkerQueue;
   getSession(sessionId: string): Promise<Session>;
-  sendTurn(sessionId: string, payload: unknown): Promise<Turn>;
+  sendTurn(sessionId: string, payload: unknown, turnId?: string): Promise<Turn>;
   isSessionTurnActive(sessionId: string): boolean;
   isClosing(): boolean;
   logger?: Logger;
@@ -45,12 +51,19 @@ export function createChatWorkflowLoop(options: {
   resolveProfileOwner(session: Session, existingRef?: OpenPondProfileRef): Promise<{ ref: OpenPondProfileRef; sourcePath: string }>;
   saveProfilePackage(sourcePath: string, workflow: ChatWorkflow): Promise<void>;
   readProfilePackage(sourcePath: string, workflowId: string): Promise<{ name: string; prompt: string }>;
+  automation?: {
+    createReservedSession(payload: unknown, reservation: ReservedSessionCreation): Promise<Session>;
+    steps: ReturnType<typeof createAutomationStepExecutor>;
+    sendTurn(sessionId: string, payload: unknown, turnId: string): Promise<Turn>;
+    readOutput(sessionId: string, turnId: string): Promise<string | null>;
+  };
 }): ChatWorkflowLoop {
   const runningIds = new Set<string>();
   let interval: ReturnType<typeof setInterval> | null = null;
   let activeTick: Promise<void> | null = null;
 
   async function authoredWorkflow(workflow: ChatWorkflow): Promise<ChatWorkflow> {
+    if (workflow.executionConversation) return workflow;
     if (!workflow.profileRef || !workflow.profileWorkflowId) {
       throw new Error(workflow.profileMigrationError ?? `Chat Workflow ${workflow.id} has no Profile package.`);
     }
@@ -62,7 +75,7 @@ export function createChatWorkflowLoop(options: {
 
   async function migrateExistingWorkflows(): Promise<void> {
     for (const workflow of await options.store.listChatWorkflows()) {
-      if (workflow.profileRef && workflow.profileWorkflowId) continue;
+      if (workflow.executionConversation || workflow.profileRef && workflow.profileWorkflowId) continue;
       try {
         const session = await options.getSession(workflow.sessionId);
         if (!session.currentProfile) throw new Error("Original session has no explicit Profile owner.");
@@ -84,22 +97,32 @@ export function createChatWorkflowLoop(options: {
   }
 
   async function create(input: CreateChatWorkflowRequest): Promise<ChatWorkflow> {
+    const id = input.clientRequestId
+      ? createHash("sha256").update(JSON.stringify([input.sessionId, input.clientRequestId])).digest("hex").slice(0, 32)
+      : randomUUID();
+    const existing = input.clientRequestId ? await options.store.getChatWorkflow(id) : null;
+    if (existing) return existing;
     const session = await options.getSession(input.sessionId);
-    const owner = await options.resolveProfileOwner(session);
     const timestamp = now();
     const next = safeNextOccurrence(input.recurrence, new Date(), 0);
     if (!next.value) {
       throw new Error(next.error ?? "This workflow has no future occurrence.");
     }
+    const pins = input.executionPlan ? await resolveAutomationToolPins(input.executionPlan) : {};
+    const executionConversation = input.conversationMode === "new" || input.executionPlan
+      ? { ...automationWorkConversationSeed(session, input.name), mcpPins: pins }
+      : undefined;
+    if (executionConversation && !options.automation) throw new Error("Desktop automation execution is unavailable.");
+    const owner = executionConversation ? null : await options.resolveProfileOwner(session);
     const workflow: ChatWorkflow = {
-      id: randomUUID(),
+      id,
       sessionId: session.id,
       sessionTitle: session.title,
       sourceTurnId: input.sourceTurnId ?? null,
       name: input.name,
       prompt: input.prompt,
-      profileRef: owner.ref,
-      profileWorkflowId: `chat-${randomUUID()}`,
+      ...(owner ? { profileRef: owner.ref, profileWorkflowId: `chat-${id}` } : {}),
+      ...(executionConversation ? { executionConversation, executionPlan: input.executionPlan ?? { version: 1 } } : {}),
       recurrence: input.recurrence,
       enabled: true,
       nextRunAt: next.value,
@@ -111,16 +134,21 @@ export function createChatWorkflowLoop(options: {
       createdAt: timestamp,
       updatedAt: timestamp,
     };
-    await options.saveProfilePackage(owner.sourcePath, workflow);
+    if (owner) await options.saveProfilePackage(owner.sourcePath, workflow);
     return options.store.upsertChatWorkflow(workflow);
   }
 
   async function runTick(): Promise<void> {
     if (options.isClosing()) return;
+    if (options.automation) {
+      for (const run of await options.store.listUnfinishedAutomationWorkRuns()) {
+        if (run.definitionSnapshot && !runningIds.has(run.workflowId)) queueRun(run.definitionSnapshot, run);
+      }
+    }
     const due = await options.store.listDueChatWorkflows(now());
     for (const workflow of due) {
       if (runningIds.has(workflow.id)) continue;
-      if (options.isSessionTurnActive(workflow.sessionId)) {
+      if (!workflow.executionConversation && options.isSessionTurnActive(workflow.sessionId)) {
         await options.store.patchChatWorkflow(workflow.id, (current) => ({
           ...current,
           nextRunAt: new Date(Date.now() + BUSY_RETRY_MS).toISOString(),
@@ -147,50 +175,66 @@ export function createChatWorkflowLoop(options: {
     scheduledFor: string,
     trigger: ChatWorkflowRun["trigger"],
   ): Promise<ChatWorkflowRun> {
-    workflow = await authoredWorkflow(workflow);
-    const timestamp = now();
-    const configuration = options.store.home ? await resolveEffectiveConfig(options.store.home) : undefined;
-    const run: ChatWorkflowRun = {
-      definitionSnapshot: structuredClone(workflow),
-      ...(configuration ? { configurationSnapshot: { effectiveRevision: configuration.effectiveRevision, sources: configuration.sources } } : {}),
-      id: randomUUID(),
-      workflowId: workflow.id,
-      sessionId: workflow.sessionId,
-      scheduledFor,
-      trigger,
-      status: "queued",
-      turnId: null,
-      error: null,
-      createdAt: timestamp,
-      startedAt: null,
-      completedAt: null,
-      updatedAt: timestamp,
-    };
-    const inserted = await options.store.insertChatWorkflowRun(run);
+    if (runningIds.has(workflow.id)) throw new Error("This automation already has an active run.");
+    runningIds.add(workflow.id);
+    try {
+      workflow = workflow.executionConversation ? workflow : await authoredWorkflow(workflow);
+      const timestamp = now();
+      const configuration = options.store.home ? await resolveEffectiveConfig(options.store.home) : undefined;
+      const id = randomUUID();
+      const run: ChatWorkflowRun = {
+        definitionSnapshot: structuredClone(workflow),
+        ...(configuration ? { configurationSnapshot: { effectiveRevision: configuration.effectiveRevision, sources: configuration.sources } } : {}),
+        id,
+        workflowId: workflow.id,
+        sessionId: workflow.executionConversation ? `automation-${id}` : workflow.sessionId,
+        scheduledFor,
+        trigger,
+        status: "queued",
+        turnId: null,
+        error: null,
+        createdAt: timestamp,
+        startedAt: null,
+        completedAt: null,
+        updatedAt: timestamp,
+      };
+      const inserted = await options.store.insertChatWorkflowRun(run);
+      queueRun(workflow, inserted);
+      return inserted;
+    } catch (error) {
+      runningIds.delete(workflow.id);
+      throw error;
+    }
+  }
+
+  function queueRun(workflow: ChatWorkflow, run: ChatWorkflowRun) {
     runningIds.add(workflow.id);
     options.queue.enqueue(
       {
         label: "chat-workflow-run",
         metadata: {
           workflowId: workflow.id,
-          sessionId: workflow.sessionId,
-          trigger,
-          scheduledFor,
+          sessionId: run.sessionId,
+          trigger: run.trigger,
+          scheduledFor: run.scheduledFor,
         },
       },
       async () => {
         try {
-          await execute(workflow, inserted);
+          await execute(workflow, run);
         } finally {
           runningIds.delete(workflow.id);
         }
       },
     );
-    return inserted;
   }
 
   async function execute(workflow: ChatWorkflow, run: ChatWorkflowRun) {
-    const startedAt = now();
+    const startedAt = run.startedAt ?? now();
+    if (workflow.executionConversation) {
+      await executePublishedWork({ ...run, startedAt });
+      return;
+    }
     await options.store.patchChatWorkflowRun(run.id, (current) => ({
       ...current,
       status: "running",
@@ -244,6 +288,48 @@ export function createChatWorkflowLoop(options: {
     });
   }
 
+  async function executePublishedWork(run: ChatWorkflowRun) {
+    const automation = options.automation;
+    const results: AutomationStepResults = { ...run.stepResults };
+    const save = async () => {
+      await options.store.patchChatWorkflowRun(run.id, (current) => ({
+        ...current, status: "running", startedAt: run.startedAt, stepResults: results,
+        turnId: results.work?.turnId ?? current.turnId, updatedAt: now(),
+      }));
+    };
+    let status: ChatWorkflowRun["status"] = "failed";
+    let error: string | null = null;
+    try {
+      if (!automation) throw new Error("Desktop automation execution is unavailable.");
+      await save();
+      status = await executeAutomationWork({
+        run, results, save, steps: automation.steps,
+        openConversation: async (entry) => {
+          const conversation = await openAutomationWorkConversation(automation.createReservedSession, entry);
+          await options.store.patchChatWorkflowRun(run.id, (current) => ({ ...current, turnId: run.id, updatedAt: now() }));
+          return conversation;
+        },
+        getTurn: (id) => options.store.getTurn(id), sendTurn: automation.sendTurn, readOutput: automation.readOutput,
+      });
+    } catch (caught) {
+      error = caught instanceof Error ? caught.message : String(caught);
+    }
+    const completedAt = now();
+    const archivedTurn = await options.store.getTurn(run.id);
+    await options.store.settleChatWorkflowRun({
+      ...run, status, error, stepResults: results, turnId: archivedTurn?.id ?? null, completedAt, updatedAt: completedAt,
+    }, (current) => {
+      const advance = run.trigger === "schedule" && current.nextRunAt === run.scheduledFor;
+      const scheduledRunCount = current.scheduledRunCount + (advance ? 1 : 0);
+      const next = advance ? safeNextOccurrence(current.recurrence, new Date(), scheduledRunCount) : { value: current.nextRunAt, error: null };
+      return {
+        ...current, enabled: current.enabled && Boolean(next.value), nextRunAt: next.value,
+        scheduledRunCount, lastRunAt: completedAt, lastRunId: run.id, lastRunStatus: status,
+        lastError: error ?? next.error, updatedAt: completedAt,
+      };
+    });
+  }
+
   return {
     async start() {
       if (interval) return;
@@ -289,16 +375,23 @@ export function createChatWorkflowLoop(options: {
         }));
       }
       const next = safeNextOccurrence(input.recurrence, new Date(), 0);
-      if (!existing.profileRef || !existing.profileWorkflowId) {
-        throw new Error(`Chat Workflow ${id} has no resolved Profile owner; migrate it before editing.`);
+      let executionConversation = existing.executionConversation;
+      if (existing.executionConversation) {
+        if (input.executionPlan) executionConversation = { ...existing.executionConversation, mcpPins: await resolveAutomationToolPins(input.executionPlan) };
+      } else {
+        if (input.executionPlan || !existing.profileRef || !existing.profileWorkflowId) {
+          throw new Error(`Chat Workflow ${id} requires an installed Profile and uses an attached conversation.`);
+        }
+        const session = await options.getSession(existing.sessionId);
+        const owner = await options.resolveProfileOwner(session, existing.profileRef);
+        await options.saveProfilePackage(owner.sourcePath, { ...existing, name: input.name, prompt: input.prompt });
       }
-      const session = await options.getSession(existing.sessionId);
-      const owner = await options.resolveProfileOwner(session, existing.profileRef);
-      await options.saveProfilePackage(owner.sourcePath, { ...existing, name: input.name, prompt: input.prompt });
       return options.store.patchChatWorkflow(id, (current) => ({
         ...current,
         name: input.name,
         prompt: input.prompt,
+        ...(input.executionPlan ? { executionPlan: input.executionPlan } : {}),
+        ...(executionConversation ? { executionConversation } : {}),
         recurrence: input.recurrence,
         enabled: Boolean(next.value),
         nextRunAt: next.value,
@@ -307,14 +400,37 @@ export function createChatWorkflowLoop(options: {
         updatedAt: timestamp,
       }));
     },
-    remove: (id) => options.store.deleteChatWorkflow(id),
+    async remove(id) {
+      if (runningIds.has(id)) throw new Error("Wait for the active run to settle before deleting the automation.");
+      return options.store.deleteChatWorkflow(id);
+    },
     async runNow(id) {
       const workflow = await options.store.getChatWorkflow(id);
       if (!workflow) throw new Error("Chat workflow not found.");
-      if (options.isSessionTurnActive(workflow.sessionId)) {
+      if (!workflow.executionConversation && options.isSessionTurnActive(workflow.sessionId)) {
         throw new Error("The attached chat is currently running a turn.");
       }
       return enqueue(workflow, now(), "manual");
+    },
+    async retryDelivery(id, runId) {
+      if (runningIds.has(id)) throw new Error("This automation already has an active run.");
+      runningIds.add(id);
+      try {
+        const current = await options.store.getChatWorkflowRun(runId);
+        if (current?.workflowId !== id || current.status !== "failed" || !current.stepResults?.work ||
+          current.definitionSnapshot?.executionPlan?.delivery?.kind !== "report-file") {
+          throw new Error("Only a failed local report delivery with saved Work output can be retried.");
+        }
+        const run = await options.store.patchChatWorkflowRun(runId, (record) => ({
+          ...record, status: "queued", completedAt: null, error: null, updatedAt: now(),
+        }));
+        if (!run) throw new Error("The automation run is unavailable.");
+        queueRun(current.definitionSnapshot, run);
+        return run;
+      } catch (error) {
+        runningIds.delete(id);
+        throw error;
+      }
     },
   };
 }

@@ -179,7 +179,7 @@ export function useAppSecondaryRuntime(primary: AppPrimaryRuntime) {
       : view === "labs"
       ? "Models"
       : view === "scheduled"
-      ? "Workflows"
+      ? "Automations"
       : view === "outputs"
       ? "Outputs"
       : view === "projects"

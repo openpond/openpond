@@ -21,7 +21,7 @@ const resourceDestinations = [
 type ResourcePage = (typeof resourceDestinations)[number]["page"];
 type MoreDestination = { view: "scheduled" | "outputs" | "apps" | "projects" | "chat" | "community" | "team"; label: string; Icon: LucideIcon };
 const moreDestinations = [
-  { view: "scheduled", label: "Workflows", Icon: CalendarClock },
+  { view: "scheduled", label: "Automations", Icon: CalendarClock },
   { view: "outputs", label: "Outputs", Icon: FileOutput },
   { view: "apps", label: "Apps", Icon: Shapes },
   { view: "projects", label: "Projects", Icon: FolderGit2 },

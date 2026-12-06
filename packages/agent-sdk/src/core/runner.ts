@@ -35,7 +35,7 @@ export async function executeAction(
   state.events.push(traceEvent("action.started", { action: selectedActionId, requestedAction: actionName }));
   try {
     throwIfAborted(options.signal);
-    const ctx = createAgentContext(project, state);
+    const ctx = createAgentContext(project, state, options);
     const actionInput = action.target.kind === "chat" ? normalizeInput(input) : input;
     const run = () => executeActionTarget(project, ctx, action, actionInput as AgentChatInput, state);
     const result = await withExecutionGuards(
@@ -207,8 +207,9 @@ function traceEntry(kind: "event" | "artifact" | "command", value: object) {
   };
 }
 
-function createAgentContext(project: AgentProjectDefinition, state: RunState): AgentContext {
+function createAgentContext(project: AgentProjectDefinition, state: RunState, options: ExecuteActionOptions): AgentContext {
   const ctx: AgentContext = {
+    automation: options.automation,
     trace: {
       event(name, payload) {
         state.events.push(traceEvent(name, payload));
@@ -278,7 +279,7 @@ function createAgentContext(project: AgentProjectDefinition, state: RunState): A
       const workflow = (project.workflows ?? []).find((candidate) => candidate.name === name);
       if (!workflow) throw new Error(`Unknown workflow: ${name}`);
       return tracedSpan(state, "workflow", name, async () => {
-        const result = await workflow.run(createAgentContext(project, state), input as Record<string, unknown>);
+        const result = await workflow.run(createAgentContext(project, state, options), input as Record<string, unknown>);
         return result as never;
       }, { workflow: name });
     },

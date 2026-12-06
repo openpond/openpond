@@ -74,5 +74,7 @@ export function useChatWorkflows(connection: ClientConnection | null) {
       mutate(id, () => api.deleteChatWorkflow(connection!, id)),
     run: (id: string) =>
       mutate(id, () => api.runChatWorkflow(connection!, id)),
+    retryDelivery: (id: string, runId: string) =>
+      mutate(id, () => api.retryChatWorkflowDelivery(connection!, id, runId)),
   };
 }
