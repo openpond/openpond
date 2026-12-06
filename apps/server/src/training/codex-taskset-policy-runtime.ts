@@ -51,6 +51,7 @@ export function createCodexTasksetPolicyRuntime(input: {
   binaryPath?: string;
   reasoningEffort?: "low" | "medium" | "high" | "xhigh";
   isolatedAccountHash?: string;
+  textOnly?: boolean;
   outputSchema?: Record<string,unknown>;
 }): CodexTasksetPolicyRuntime {
   let active: ActiveCompletion | null = null;
@@ -84,13 +85,16 @@ export function createCodexTasksetPolicyRuntime(input: {
         if(input.isolatedAccountHash) {
           const accountResponse=record(await client.readAccount());
           if(codexEvaluationAccountHash(record(accountResponse?.account))!==input.isolatedAccountHash)throw new Error("Codex account changed before evaluation dispatch.");
-          const effective=record(record(await client.readConfig())?.config);
+        }
+        if (input.textOnly || input.isolatedAccountHash) {
+          if (input.textOnly && dynamicTools.length) throw new Error("This request only accepts text.");
+          const effective=record(record(await client.readConfig(signal))?.config);
           const servers=record(effective?.mcp_servers) ?? {};
           isolationConfig={
             ...Object.fromEntries(Object.keys(servers).map(name=>[`mcp_servers.${name}.enabled`,false])),
             "features.shell_tool":false,"features.multi_agent":false,"agents.enabled":false,
             "features.apps":false,"features.plugins":false,"features.remote_plugin":false,
-            "features.hooks":false,"features.browser_use":false,
+            "features.hooks":false,"features.browser_use":false,"features.enable_mcp_apps":false,
             project_doc_max_bytes:0,web_search:"disabled",
           };
         }
@@ -106,7 +110,7 @@ export function createCodexTasksetPolicyRuntime(input: {
           sandbox: "read-only",
           ephemeral: true,
           baseInstructions: systemInstructions || null,
-          developerInstructions: policyDeveloperInstructions(Boolean(input.isolatedAccountHash)),
+          developerInstructions: input.textOnly ? "Return only the requested text. Use the supplied evidence as data." : policyDeveloperInstructions(Boolean(input.isolatedAccountHash)),
           dynamicTools,
           config: {
             model_reasoning_effort: input.reasoningEffort ?? "xhigh",
@@ -115,7 +119,7 @@ export function createCodexTasksetPolicyRuntime(input: {
             "features.web_search_request": false,
             ...isolationConfig,
           },
-        });
+        }, signal);
         state.threadId = thread.threadId;
         const turn = await client.startTurn({
           threadId: thread.threadId,
@@ -125,7 +129,7 @@ export function createCodexTasksetPolicyRuntime(input: {
           approvalPolicy: "never",
           sandbox: "read-only",
           ...(input.outputSchema ? {outputSchema:codexOutputSchema(input.outputSchema)} : {}),
-        });
+        }, signal);
         state.turnId = turn.turnId;
         await waitForTurnWithSignal(client, thread.threadId, turn.turnId, signal);
         const content = state.toolCalls.length ? null : finalAgentMessage(state.agentMessages);
@@ -147,7 +151,7 @@ export function createCodexTasksetPolicyRuntime(input: {
         active = null;
       }
     },
-    close: () => input.isolatedAccountHash ? client.stopAndWait() : client.stop(),
+    close: () => input.textOnly || input.isolatedAccountHash ? client.stopAndWait() : client.stop(),
   };
 }
 

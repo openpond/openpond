@@ -633,6 +633,13 @@
   font-size: 11px;
 }
 
+.scheduled-automation-fields {
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+
 .scheduled-detail-actions {
   display: flex;
   gap: 8px;

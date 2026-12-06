@@ -154,25 +154,72 @@ const AutomationMcpToolSchema = z.object({
   args: z.record(z.string(), z.json()).default({}),
 }).strict();
 
+const AutomationConditionSchema = z.object({
+  path: z.array(z.string().min(1).max(80)).min(1).max(8),
+  equals: z.union([z.string().max(512), z.boolean(), z.number()]),
+}).strict();
+
+export const AutomationMessageDeliverySchema = AutomationMcpToolSchema.omit({ kind: true, args: true }).extend({
+  kind: z.literal("message"),
+  via: z.enum(["email", "slack"]),
+  destination: z.string().trim().min(1).max(254),
+  subject: z.string().trim().max(180).regex(/^[^\r\n]*$/).optional(),
+}).superRefine((delivery, context) => {
+  const valid = delivery.via === "email" ? z.email().safeParse(delivery.destination).success : /^[CGD][A-Z0-9]{2,}$/.test(delivery.destination);
+  if (!valid) context.addIssue({ code: "custom", path: ["destination"], message: delivery.via === "email" ? "Enter a recipient email address." : "Enter the exact Slack channel ID." });
+});
+
 export const AutomationExecutionPlanSchema = z.object({
   version: z.literal(1),
+  workMode: z.literal("compose").optional(),
   check: z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("file"), path: z.string().min(1).max(1_024), lines: z.number().int().min(1).max(100).default(10) }).strict(),
     AutomationConnectionToolSchema,
     AutomationMcpToolSchema,
   ]).optional(),
-  condition: z.object({
-    path: z.array(z.string().min(1).max(80)).min(1).max(8),
-    equals: z.union([z.string().max(512), z.boolean(), z.number()]),
-  }).strict().optional(),
+  condition: AutomationConditionSchema.optional(),
   delivery: z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("report-file") }).strict(),
     AutomationConnectionToolSchema.extend({ resultField: z.string().min(1).max(80) }),
     AutomationMcpToolSchema.extend({ resultField: z.string().min(1).max(80) }),
+    AutomationMessageDeliverySchema,
   ]).optional(),
 }).strict().refine((plan) => !plan.condition || Boolean(plan.check), { message: "A condition requires a check." });
 
 export type AutomationExecutionPlan = z.infer<typeof AutomationExecutionPlanSchema>;
+
+export const LocalAutomationProposalSchema = z.object({
+  name: z.string().trim().min(1).max(180),
+  prompt: z.string().trim().min(1).max(20_000),
+  repeat: z.enum(["daily", "weekdays", "weekly", "monthly", "once"]),
+  time: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/),
+  check: z.enum(["none", "file", "mcp"]),
+  file: z.string().trim().max(1024).optional(),
+  condition: AutomationConditionSchema.optional(),
+  delivery: z.enum(["none", "report-file", "email", "slack"]),
+}).strict();
+
+export const LocalAutomationPreviewRequestSchema = z.object({
+  sessionId: z.string().trim().min(1).max(191),
+  prompt: z.string().trim().min(1).max(20_000),
+  check: AutomationExecutionPlanSchema.shape.check,
+  condition: AutomationExecutionPlanSchema.shape.condition,
+  fixture: z.json().optional(),
+}).strict();
+
+export type LocalAutomationProposal = z.infer<typeof LocalAutomationProposalSchema>;
+export type LocalAutomationPreviewRequest = z.input<typeof LocalAutomationPreviewRequestSchema>;
+export type LocalAutomationPreview = {
+  outcome: "skipped" | "completed";
+  sample: boolean;
+  output?: string;
+};
+
+export type LocalAutomationMcpTool = {
+  name: string;
+  readOnly: boolean;
+  messageKinds: Array<"email" | "slack">;
+};
 
 export const AutomationStepResultsSchema = z.object({
   check: z.object({ value: z.json(), matched: z.boolean() }).optional(),

@@ -11,6 +11,22 @@ export async function handleChatWorkflowRoutes({
   requestUrl,
   response,
 }: HttpRouteContext): Promise<boolean> {
+  const path = requestUrl.pathname;
+  if (request.method === "GET" && path === "/v1/chat-workflows/drafts/connections") {
+    sendJson(response, 200, await deps.localAutomationConnectionsPayload());
+    return true;
+  }
+  if (request.method === "POST" && path.startsWith("/v1/chat-workflows/drafts/")) {
+    const handler = {
+      "/v1/chat-workflows/drafts/propose": deps.localAutomationProposalPayload,
+      "/v1/chat-workflows/drafts/preview": deps.localAutomationPreviewPayload,
+      "/v1/chat-workflows/drafts/tools": deps.localAutomationToolsPayload,
+    }[path];
+    if (handler) {
+      sendJson(response, 200, await handler(await readJson(request)));
+      return true;
+    }
+  }
   if (requestUrl.pathname === "/v1/chat-workflows") {
     if (request.method === "GET") {
       sendJson(

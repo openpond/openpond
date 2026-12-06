@@ -887,6 +887,8 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
 
   const chatWorkflows = createChatWorkflowRuntime({
     store,
+    stream: streamOpenPondHostedChatTurn,
+    appendRuntimeEvent,
     queue: workQueues.chatWorkflow,
     getSession,
     createHostedSavedWork,

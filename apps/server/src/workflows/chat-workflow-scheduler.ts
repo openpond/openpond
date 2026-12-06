@@ -55,6 +55,7 @@ export function createChatWorkflowLoop(options: {
     createReservedSession(payload: unknown, reservation: ReservedSessionCreation): Promise<Session>;
     steps: ReturnType<typeof createAutomationStepExecutor>;
     sendTurn(sessionId: string, payload: unknown, turnId: string): Promise<Turn>;
+    compose?(session: Session, turnId: string, prompt: string, evidence?: unknown): Promise<string>;
     readOutput(sessionId: string, turnId: string): Promise<string | null>;
   };
 }): ChatWorkflowLoop {
@@ -108,7 +109,7 @@ export function createChatWorkflowLoop(options: {
     if (!next.value) {
       throw new Error(next.error ?? "This workflow has no future occurrence.");
     }
-    const pins = input.executionPlan ? await resolveAutomationToolPins(input.executionPlan) : {};
+    const pins = input.executionPlan ? await resolveAutomationToolPins(input.executionPlan, session.cwd) : {};
     const executionConversation = input.conversationMode === "new" || input.executionPlan
       ? { ...automationWorkConversationSeed(session, input.name), mcpPins: pins }
       : undefined;
@@ -309,7 +310,7 @@ export function createChatWorkflowLoop(options: {
           await options.store.patchChatWorkflowRun(run.id, (current) => ({ ...current, turnId: run.id, updatedAt: now() }));
           return conversation;
         },
-        getTurn: (id) => options.store.getTurn(id), sendTurn: automation.sendTurn, readOutput: automation.readOutput,
+        getTurn: (id) => options.store.getTurn(id), sendTurn: automation.sendTurn, compose: automation.compose, readOutput: automation.readOutput,
       });
     } catch (caught) {
       error = caught instanceof Error ? caught.message : String(caught);
@@ -377,7 +378,10 @@ export function createChatWorkflowLoop(options: {
       const next = safeNextOccurrence(input.recurrence, new Date(), 0);
       let executionConversation = existing.executionConversation;
       if (existing.executionConversation) {
-        if (input.executionPlan) executionConversation = { ...existing.executionConversation, mcpPins: await resolveAutomationToolPins(input.executionPlan) };
+        if (input.executionPlan) {
+          const request = existing.executionConversation.request as { cwd?: string | null } | undefined;
+          executionConversation = { ...existing.executionConversation, mcpPins: await resolveAutomationToolPins(input.executionPlan, request?.cwd) };
+        }
       } else {
         if (input.executionPlan || !existing.profileRef || !existing.profileWorkflowId) {
           throw new Error(`Chat Workflow ${id} requires an installed Profile and uses an attached conversation.`);
