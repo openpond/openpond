@@ -859,7 +859,7 @@ export const api = {
     connection: ClientConnection,
     input: CreateChatWorkflowRequest,
   ) =>
-    apiFetch<Record<string, unknown>>(connection, "/v1/chat-workflows", {
+    apiFetch<{ workflow: ChatWorkflowsResponse["workflows"][number] }>(connection, "/v1/chat-workflows", {
       method: "POST",
       body: JSON.stringify(input),
     }),
