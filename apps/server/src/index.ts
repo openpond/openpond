@@ -47,7 +47,6 @@ import {
   loadOpenPondProfileLibrary,
   loadOpenPondProfileState,
   loadOpenPondProfileStateForRef,
-  openPondProfileRef,
   readProfileSkill,
 } from "@openpond/cloud";
 import {
@@ -70,7 +69,6 @@ import { createManualCompactionRecorder } from "./runtime/manual-compaction-usag
 import { resolveContextCompactionAdapter } from "./openpond/context-adapter.js";
 import { trustedProviderContextLimit } from "./openpond/context-usage.js";
 import { createLogger } from "@openpond/logging";
-import { readChatWorkflowPackage, saveChatWorkflowPackage } from "./workflows/profile-workflow-authoring.js";
 import {
   appDataDir,
   ensureCapabilityToken,
@@ -491,6 +489,9 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
       (await findLocalProject(store, projectId))?.workspacePath ?? null,
   });
 
+  const captureAutomationOwner = createDeviceUserSessionOwner({
+    installationId: ponderInstallation.installationId, getSession: id => store.getSession(id), loadAppPreferences,
+  });
   const {
     createSession,
     createUserSession,
@@ -511,8 +512,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
       return workspacePath;
     },
     loadAppPreferences,
-    captureUserOwner: createDeviceUserSessionOwner({ installationId: ponderInstallation.installationId,
-      getSession: id => store.getSession(id), loadAppPreferences }),
+    captureUserOwner: captureAutomationOwner,
     appendRuntimeEvent,
     loadLastUsedProfile: async () =>
       (await loadOpenPondProfileLibrary()).lastUsed,
@@ -892,18 +892,11 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
     createHostedSavedWork,
     isClosing: () => closing,
     logger,
-    async resolveProfileOwner(session, existingRef) {
-      const profile = await loadOpenPondProfileStateForRef(existingRef ?? session.currentProfile);
-      if (profile.error || profile.mode !== "local" || !profile.repoPath || !profile.sourcePath || !profile.activeProfile) {
-        throw new Error(profile.error ?? "Chat Workflow requires an installed local Profile owner.");
-      }
-      return {
-        ref: existingRef ?? session.currentProfile ?? openPondProfileRef({ repoPath: profile.repoPath, profile: profile.activeProfile }),
-        sourcePath: profile.sourcePath,
-      };
+    automation: {
+      createReservedSession,
+      executeConnectedAppTool,
+      captureOwner: () => captureAutomationOwner(null),
     },
-    saveProfilePackage: (sourcePath, workflow) => saveChatWorkflowPackage({ sourcePath, workflow }),
-    readProfilePackage: (sourcePath, workflowId) => readChatWorkflowPackage({ sourcePath, workflowId }),
   });
   onStartupFailure(() => chatWorkflows.stop());
   const hostedPonder=createPonderHostedService({store,notifyCompletion:job=>turnRunner.notifyHostedPonderCompletion!(job),projects:async()=> (await listLocalProjects(store)).map(project=>({id:project.id,workspacePath:project.workspacePath})),access:async()=>{
@@ -1192,10 +1185,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
     resolveSubagentPatchApplyApproval,
     runSubagentLifecycleAction,
   } = turnRunner;
-  chatWorkflows.bindTurnRuntime({
-    sendTurn,
-    isSessionTurnActive: turnRunner.isSessionTurnActive,
-  });
+  chatWorkflows.bindTurnRuntime(turnRunner);
   const taskMinerBackgroundLoop = createTaskMinerBackgroundLoop({
     service: taskMinerService,
     loadProfileState: loadOpenPondProfileState,

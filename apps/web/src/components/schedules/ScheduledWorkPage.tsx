@@ -55,6 +55,9 @@ import {
 } from "./ScheduledWorkRows";
 import { ChatWorkflowDetail } from "./ChatWorkflowDetail";
 import { ProfileWorkflowDetail } from "./ProfileWorkflowDetail";
+import { LocalAutomationEditor } from "./LocalAutomationEditor";
+import { subscribeAutomationDraftIntent, type DraftIntent } from "../../lib/automation-draft-intent";
+import { requestDesktopViewChange } from "../labs/lab-primary-tab-state";
 import {
   calendarItemForRow,
   chatWorkflowKey,
@@ -95,6 +98,7 @@ const WEEKDAYS: SavedWorkWeekday[] = [
 
 export function ScheduledWorkPage({
   connection,
+  hostedAvailable,
   selectedProfileKey,
   onOpenSession,
   detailOpen,
@@ -104,6 +108,7 @@ export function ScheduledWorkPage({
   onToggleDetailExpanded,
 }: {
   connection: ClientConnection | null;
+  hostedAvailable: boolean;
   selectedProfileKey: string | null;
   onOpenSession: (sessionId: string) => void;
   detailOpen: boolean;
@@ -112,7 +117,7 @@ export function ScheduledWorkPage({
   onDetailResizeStart: (event: ReactPointerEvent<HTMLDivElement>) => void;
   onToggleDetailExpanded: () => void;
 }) {
-  const savedWork = useHostedSavedWork(connection);
+  const savedWork = useHostedSavedWork(hostedAvailable ? connection : null);
   const chatWorkflows = useChatWorkflows(connection);
   const localSchedules = useLocalAgentSchedules(connection);
   const [profileCatalog, setProfileCatalog] = useState<ProfileWorkflowDiscovery | null>(null);
@@ -125,6 +130,7 @@ export function ScheduledWorkPage({
   useHydratedClientChoice(() => setViewMode(readScheduledWorkViewMode()));
   const [manualRefreshing, setManualRefreshing] = useState(false);
   const [selectedScheduleKey, setSelectedScheduleKey] = useState<string | null>(null);
+  const [authoring, setAuthoring] = useState<DraftIntent | null>(null);
   const rows = useMemo(
     () => scheduledRows(savedWork.definitions),
     [savedWork.definitions]
@@ -143,6 +149,8 @@ export function ScheduledWorkPage({
   );
   const selectedHosted =
     rows.find((row) => hostedScheduleKey(row.schedule.id) === selectedScheduleKey) ?? null;
+  const creatingDraft = selectedScheduleKey === "new-draft";
+  const editingLocal = chatWorkflows.workflows.find((workflow) => selectedScheduleKey === `edit-local:${workflow.id}`);
   const selectedLocal =
     localSchedules.schedules.find(
       (schedule) => localScheduleKey(schedule.id) === selectedScheduleKey
@@ -198,14 +206,23 @@ export function ScheduledWorkPage({
   }, [connection, selectedProfileKey]);
 
   useEffect(() => {
-    if (selectedScheduleKey && !selectedHosted && !selectedLocal && !selectedChat && !selectedProfile && !profileLoading) {
+    if (selectedScheduleKey && !selectedHosted && !selectedLocal && !selectedChat && !selectedProfile &&
+        !editingLocal && !creatingDraft && !profileLoading) {
       setSelectedScheduleKey(null);
     }
-  }, [profileLoading, selectedChat, selectedHosted, selectedLocal, selectedProfile, selectedScheduleKey]);
+  }, [creatingDraft, editingLocal, profileLoading, selectedChat, selectedHosted, selectedLocal, selectedProfile, selectedScheduleKey]);
 
   useEffect(() => {
     if (!detailOpen && selectedScheduleKey) setSelectedScheduleKey(null);
   }, [detailOpen, selectedScheduleKey]);
+
+  useEffect(() => subscribeAutomationDraftIntent((intent) => {
+    void requestDesktopViewChange(() => {
+      setAuthoring(intent);
+      setSelectedScheduleKey("new-draft");
+      onDetailOpenChange(true);
+    });
+  }), [onDetailOpenChange]);
 
   useEffect(
     () => () => onDetailOpenChange(false),
@@ -213,13 +230,19 @@ export function ScheduledWorkPage({
   );
 
   function selectSchedule(key: string) {
-    setSelectedScheduleKey(key);
-    onDetailOpenChange(true);
+    if (key === selectedScheduleKey) return;
+    void requestDesktopViewChange(() => {
+      if (key === "new-draft") setAuthoring(null);
+      setSelectedScheduleKey(key);
+      onDetailOpenChange(true);
+    });
   }
 
   function closeDetail() {
-    setSelectedScheduleKey(null);
-    onDetailOpenChange(false);
+    void requestDesktopViewChange(() => {
+      setSelectedScheduleKey(null);
+      onDetailOpenChange(false);
+    });
   }
 
   function selectViewMode(mode: ScheduledWorkViewMode) {
@@ -243,8 +266,8 @@ export function ScheduledWorkPage({
 
   return (
     <section
-      aria-label="Workflows"
-      className={`scheduled-work-view${selectedHosted || selectedLocal || selectedChat || selectedProfile ? " detail-open" : ""}${detailExpanded ? " detail-expanded" : ""}`}
+      aria-label="Automations"
+      className={`scheduled-work-view${selectedHosted || selectedLocal || selectedChat || selectedProfile || editingLocal || creatingDraft ? " detail-open" : ""}${detailExpanded ? " detail-expanded" : ""}`}
     >
       <div className="scheduled-work-scroll">
         <div className="scheduled-work-content">
@@ -274,6 +297,9 @@ export function ScheduledWorkPage({
               </button>
             </div>
             <div className="scheduled-work-header-actions">
+              <div className="scheduled-detail-actions">
+                <button disabled={!connection} onClick={() => selectSchedule("new-draft")} type="button">New</button>
+              </div>
               <button
                 aria-label="Refresh schedules"
                 className="scheduled-icon-button"
@@ -385,7 +411,23 @@ export function ScheduledWorkPage({
         </div>
       </div>
 
-      {selectedProfile && profileCatalog && connection ? (
+      {connection && (creatingDraft || editingLocal) ? (
+        <LocalAutomationEditor
+          key={editingLocal?.id ?? authoring?.id ?? "new-local"}
+          connection={connection}
+          detailExpanded={detailExpanded}
+          initialPrompt={creatingDraft ? authoring?.markdown : undefined}
+          sourceSessionId={creatingDraft ? authoring?.sourceSessionId : undefined}
+          workflow={editingLocal}
+          onCreated={async (id) => {
+            await chatWorkflows.refresh();
+            setSelectedScheduleKey(chatWorkflowKey(id));
+          }}
+          onClose={closeDetail}
+          onDetailResizeStart={onDetailResizeStart}
+          onToggleDetailExpanded={onToggleDetailExpanded}
+        />
+      ) : selectedProfile && profileCatalog && connection ? (
         <ProfileWorkflowDetail
           catalog={profileCatalog}
           connection={connection}
@@ -430,6 +472,9 @@ export function ScheduledWorkPage({
             closeDetail();
           }}
           onDetailResizeStart={onDetailResizeStart}
+          onEdit={selectedChat.executionConversation ? () => selectSchedule(`edit-local:${selectedChat.id}`) : undefined}
+          onOpenSession={onOpenSession}
+          onRetryDelivery={(runId) => chatWorkflows.retryDelivery(selectedChat.id, runId)}
           onRun={() => chatWorkflows.run(selectedChat.id)}
           onToggle={() =>
             chatWorkflows.update(selectedChat.id, {

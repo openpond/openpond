@@ -139,6 +139,48 @@ export class SqliteChatWorkflowStore extends SqliteStoreDomain {
     return rows.map((row) => JSON.parse(row.payload) as ChatWorkflowRun);
   }
 
+  async listUnfinishedAutomationWorkRuns(): Promise<ChatWorkflowRun[]> {
+    return this.listParsedPayloads(
+      `SELECT payload FROM chat_workflow_runs WHERE status IN ('queued', 'running')
+       AND json_type(payload, '$.definitionSnapshot.executionConversation') = 'object'
+       ORDER BY created_at LIMIT 25`, [], (value) => value as ChatWorkflowRun,
+    );
+  }
+
+  async getChatWorkflowRun(id: string): Promise<ChatWorkflowRun | null> {
+    return this.getParsedPayload("SELECT payload FROM chat_workflow_runs WHERE id = ?", [id], (value) => value as ChatWorkflowRun);
+  }
+
+  async settleChatWorkflowRun(
+    run: ChatWorkflowRun,
+    updateWorkflow: (workflow: ChatWorkflow) => ChatWorkflow,
+  ): Promise<void> {
+    await this.ready;
+    const write = this.writeQueue.then(() => {
+      const database = this.database;
+      database.exec("BEGIN IMMEDIATE");
+      try {
+        const active = database.get<{ status: string }>("SELECT status FROM chat_workflow_runs WHERE id = ?", [run.id]);
+        if (active?.status === "queued" || active?.status === "running") {
+          const row = database.get<PayloadRow>("SELECT payload FROM chat_workflows WHERE id = ?", [run.workflowId]);
+          database.run("UPDATE chat_workflow_runs SET status = ?, payload = ?, updated_at = ? WHERE id = ?",
+            [run.status, JSON.stringify(run), run.updatedAt, run.id]);
+          if (row) {
+            const next = updateWorkflow(JSON.parse(row.payload) as ChatWorkflow);
+            database.run("UPDATE chat_workflows SET enabled = ?, next_run_at = ?, payload = ?, updated_at = ? WHERE id = ?",
+              [next.enabled ? 1 : 0, next.nextRunAt, JSON.stringify(next), next.updatedAt, next.id]);
+          }
+        }
+        database.exec("COMMIT");
+      } catch (error) {
+        database.exec("ROLLBACK");
+        throw error;
+      }
+    });
+    this.writeQueue = write.catch(() => undefined);
+    await write;
+  }
+
   async patchChatWorkflowRun(
     id: string,
     updater: (run: ChatWorkflowRun) => ChatWorkflowRun,

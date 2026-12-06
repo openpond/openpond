@@ -1,4 +1,5 @@
 import { assertNativeWorkerDirectInput } from "./native-worker-capabilities.js";
+import { codexStartupError, CodexTurnSettlementError } from "./await-codex-turn.js";
 import { CodexOwnershipError } from "./codex-ownership.js";
 import { createTaskCoordinationMcp } from "./task-inbox/codex-mcp.js";
 import type { CodexTurnInput } from "./turns/ports.js";
@@ -179,7 +180,7 @@ export function createCodexRuntimeManager({
             approvalPolicy: turnInput.approvalPolicy,
             sandbox: turnInput.sandbox,
             config,
-          })
+          }, turnInput.startupSignal)
         : await client.startThread({
             cwd: session.cwd,
             model: turnInput.model,
@@ -187,7 +188,7 @@ export function createCodexRuntimeManager({
             sandbox: turnInput.sandbox,
             config,
             developerInstructions: instructions,
-          });
+          }, turnInput.startupSignal);
       await updateSession(session.id, { codexThreadId: thread.threadId });
       const runtime = {
         client,
@@ -200,11 +201,13 @@ export function createCodexRuntimeManager({
       setCodexStatus({ ...getCodexStatus(), appServer: { status: "ready", lastError: null } });
       return runtime;
     } catch (error) {
-      await client.stop().catch(() => undefined);
-      await coordinationServers.get(session.id)?.close();
+      const failure = codexStartupError(error, turnInput.startupSignal);
+      const coordination = coordinationServers.get(session.id);
       coordinationServers.delete(session.id);
       coordinationSignatures.delete(session.id);
-      const detail = error instanceof Error ? error.message : String(error);
+      const cleanup = await Promise.allSettled([client.stop(), coordination?.close()]);
+      const cleanupErrors = cleanup.flatMap((result) => result.status === "rejected" ? [result.reason] : []);
+      const detail = failure instanceof Error ? failure.message : String(failure);
       const ownedElsewhere = detail.includes("already has an active writer");
       const message = ownedElsewhere
         ? new CodexOwnershipError(session.codexThreadId!, error).message
@@ -215,7 +218,10 @@ export function createCodexRuntimeManager({
           threadId: session.codexThreadId, reason: ownedElsewhere ? "thread_owned_elsewhere" : "initialization_failed" },
       }));
       setCodexStatus({ ...getCodexStatus(), appServer: { status: "error", lastError: message } });
-      throw ownedElsewhere ? new CodexOwnershipError(session.codexThreadId!, error) : error;
+      if (cleanupErrors.length) {
+        throw new CodexTurnSettlementError([failure, ...cleanupErrors], `${message} Codex shutdown could not be confirmed.`);
+      }
+      throw ownedElsewhere ? new CodexOwnershipError(session.codexThreadId!, failure) : failure;
     }
   }
 

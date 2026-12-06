@@ -81,7 +81,7 @@ export type CodexTurnInput = Pick<
   | "model"
   | "codexPermissionMode"
   | "codexReasoningEffort"
-> & { coordination?: TaskCoordinationBridge };
+> & { coordination?: TaskCoordinationBridge; startupSignal?: AbortSignal };
 
 export type SubagentSandboxForkRequest = {
   sandboxId: string;
@@ -318,7 +318,7 @@ export type CreatePipelineRepository = Pick<
 };
 
 /** Internal execution-owner limits, never parsed from a public turn payload. */
-export type TurnExecutionLimits = { nativeTimeoutMs: number };
+export type TurnExecutionLimits = { nativeTimeoutMs: number; nativeStartupTimeoutMs?: number };
 
 export type TurnDispatcherPort = {
   sendTurn(sessionId: string, payload: unknown, reservedTurnId?:string, admission?:StoredTurnAdmission, executionLimits?: TurnExecutionLimits): Promise<Turn>;

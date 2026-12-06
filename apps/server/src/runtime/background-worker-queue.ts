@@ -190,6 +190,7 @@ export function createServerWorkQueues(logger: QueueLogger): ServerWorkQueues {
   const chatWorkflow = createBackgroundWorkerQueue({
     queueId: "chat-workflow",
     logger,
+    ...taskQueueOptions,
   });
   const subagent = createBackgroundWorkerQueue({ queueId: "subagent", logger, ...taskQueueOptions,
     keyForJob: (metadata) => typeof metadata.runId === "string" ? metadata.runId : null });

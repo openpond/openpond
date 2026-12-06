@@ -48,9 +48,11 @@ export class CodexAppServerClient {
     this.stderr = options.stderr;
   }
 
-  async start(): Promise<void> {
+  async start(signal?: AbortSignal): Promise<void> {
+    signal?.throwIfAborted();
     if (this.child) return;
     const resolved = await resolveCodexBinary(this.binaryPath);
+    signal?.throwIfAborted();
     const args = resolved.supportsListen ? ["app-server", "--listen", "stdio://"] : ["app-server"];
     const child = spawn(resolved.command, args, {
       stdio: ["pipe", "pipe", "pipe"],
@@ -79,9 +81,10 @@ export class CodexAppServerClient {
     return this.child !== null && this.child.exitCode === null && this.child.signalCode === null;
   }
 
-  async initialize(): Promise<unknown> {
+  async initialize(signal?: AbortSignal): Promise<unknown> {
+    signal?.throwIfAborted();
     if (this.initialized) return null;
-    await this.start();
+    await this.start(signal);
     const result = await this.request("initialize", {
       clientInfo: {
         name: this.clientName,
@@ -89,7 +92,7 @@ export class CodexAppServerClient {
         version: this.clientVersion,
       },
       capabilities: this.experimentalApi ? { experimentalApi: true } : null,
-    });
+    }, signal);
     this.notify("initialized");
     this.initialized = true;
     return result;
@@ -135,8 +138,8 @@ export class CodexAppServerClient {
     baseInstructions?: string | null;
     dynamicTools?: CodexDynamicToolSpec[] | null;
     ephemeral?: boolean | null;
-  }): Promise<{ threadId: string; response: unknown }> {
-    await this.initialize();
+  }, signal?: AbortSignal): Promise<{ threadId: string; response: unknown }> {
+    await this.initialize(signal);
     const response = (await this.request("thread/start", {
       cwd: params.cwd ?? process.cwd(),
       model: params.model ?? null,
@@ -148,7 +151,7 @@ export class CodexAppServerClient {
       dynamicTools: params.dynamicTools ?? null,
       ephemeral: params.ephemeral ?? null,
       threadSource: "user",
-    })) as { thread?: { id?: string } };
+    }, signal)) as { thread?: { id?: string } };
     const threadId = response.thread?.id;
     if (!threadId) throw new Error("codex thread/start response did not include a thread id");
     return { threadId, response };
@@ -160,15 +163,15 @@ export class CodexAppServerClient {
     approvalPolicy?: "untrusted" | "on-failure" | "on-request" | "never";
     sandbox?: "read-only" | "workspace-write" | "danger-full-access";
     config?: Record<string, unknown> | null;
-  }): Promise<{ threadId: string; response: unknown }> {
-    await this.initialize();
+  }, signal?: AbortSignal): Promise<{ threadId: string; response: unknown }> {
+    await this.initialize(signal);
     const response = await this.request("thread/resume", {
       threadId: params.threadId,
       cwd: params.cwd ?? null,
       approvalPolicy: params.approvalPolicy ?? "on-request",
       sandbox: params.sandbox ?? "workspace-write",
       config: params.config ?? null,
-    });
+    }, signal);
     return { threadId: params.threadId, response };
   }
 
@@ -187,7 +190,7 @@ export class CodexAppServerClient {
     sandbox?: "read-only" | "workspace-write" | "danger-full-access";
     sandboxPolicy?: unknown;
     outputSchema?: Record<string,unknown>;
-  }): Promise<{ turnId: string; response: unknown }> {
+  }, signal?: AbortSignal): Promise<{ turnId: string; response: unknown }> {
     const response = (await this.request("turn/start", {
       threadId: params.threadId,
       input: [{ type: "text", text: params.prompt, text_elements: [] }, ...(params.images ?? []).map(url => ({ type: "image", url }))],
@@ -196,7 +199,7 @@ export class CodexAppServerClient {
       approvalPolicy: params.approvalPolicy ?? "on-request",
       sandboxPolicy: params.sandboxPolicy ?? sandboxPolicyForMode(params.sandbox),
       ...(params.outputSchema ? {outputSchema:params.outputSchema} : {}),
-    })) as { turn?: { id?: string } };
+    }, signal)) as { turn?: { id?: string } };
     const turnId = response.turn?.id;
     if (!turnId) throw new Error("codex turn/start response did not include a turn id");
     return { turnId, response };
@@ -285,14 +288,25 @@ export class CodexAppServerClient {
     return this.stopping;
   }
 
-  private request(method: string, params: unknown): Promise<unknown> {
+  private request(method: string, params: unknown, signal?: AbortSignal): Promise<unknown> {
+    signal?.throwIfAborted();
     const child = this.child;
     if (!child) return Promise.reject(new Error("codex app-server is not running"));
     const id = this.nextId++;
-    const payload = { id, method, params };
-    child.stdin.write(`${JSON.stringify(payload)}\n`);
+    const payload = JSON.stringify({ id, method, params });
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject, method });
+      const onAbort = () => {
+        this.pending.delete(id);
+        reject(signal?.reason);
+      };
+      const cleanup = () => signal?.removeEventListener("abort", onAbort);
+      this.pending.set(id, {
+        method,
+        resolve: (value) => { cleanup(); resolve(value); },
+        reject: (error) => { cleanup(); reject(error); },
+      });
+      signal?.addEventListener("abort", onAbort, { once: true });
+      child.stdin.write(`${payload}\n`);
     });
   }
 

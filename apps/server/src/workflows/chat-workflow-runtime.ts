@@ -1,16 +1,23 @@
+import { loadOpenPondProfileStateForRef, openPondProfileRef } from "@openpond/cloud";
 import {
   CreateChatWorkflowRequestSchema,
   CreateHostedSavedWorkRequestSchema,
   UpdateChatWorkflowRequestSchema,
+  remoteDeviceCanonicalContent,
   type CreateHostedSavedWorkRequest,
   type Session,
-  type Turn,
-  type OpenPondProfileRef,
 } from "@openpond/contracts";
+import type { ConnectedAppToolExecutor } from "../openpond/connected-app-tool-registry.js";
+import type { DeviceLocalOwner } from "../remote-relay/local-scope.js";
+import type { TurnRunner } from "../runtime/turns/ports.js";
+import { assistantResponseText } from "../store/assistant-response-text.js";
+import type { ReservedSessionCreation } from "../store/session-store.js";
 import type { BackgroundWorkerQueue } from "../runtime/background-worker-queue.js";
 import type { SqliteStore } from "../store/store.js";
 import { now } from "../utils.js";
+import { createAutomationStepExecutor } from "./automation-steps.js";
 import { createChatWorkflowLoop, type ChatWorkflowLoop } from "./chat-workflow-scheduler.js";
+import { readChatWorkflowPackage, saveChatWorkflowPackage } from "./profile-workflow-authoring.js";
 
 type Logger = {
   warn(message: string, metadata?: Record<string, unknown>): void;
@@ -23,9 +30,11 @@ export function createChatWorkflowRuntime(options: {
   createHostedSavedWork(input: CreateHostedSavedWorkRequest): Promise<Record<string, unknown>>;
   isClosing(): boolean;
   logger?: Logger;
-  resolveProfileOwner(session: Session, existingRef?: OpenPondProfileRef): Promise<{ ref: OpenPondProfileRef; sourcePath: string }>;
-  saveProfilePackage(sourcePath: string, workflow: import("@openpond/contracts").ChatWorkflow): Promise<void>;
-  readProfilePackage(sourcePath: string, workflowId: string): Promise<{ name: string; prompt: string }>;
+  automation: {
+    createReservedSession(payload: unknown, reservation: ReservedSessionCreation): Promise<Session>;
+    executeConnectedAppTool: ConnectedAppToolExecutor;
+    captureOwner(): Promise<DeviceLocalOwner | null>;
+  };
 }) {
   let loop: ChatWorkflowLoop | null = null;
 
@@ -67,14 +76,14 @@ export function createChatWorkflowRuntime(options: {
     async runChatWorkflowPayload(workflowId: string) {
       return { run: await requiredLoop().runNow(workflowId) };
     },
+    async retryChatWorkflowDeliveryPayload(workflowId: string, runId: string) {
+      return { run: await requiredLoop().retryDelivery(workflowId, runId) };
+    },
   };
 
   return {
     routePayloads,
-    bindTurnRuntime(input: {
-      sendTurn(sessionId: string, payload: unknown): Promise<Turn>;
-      isSessionTurnActive(sessionId: string): boolean;
-    }) {
+    bindTurnRuntime(input: Pick<TurnRunner, "sendTurn" | "isSessionTurnActive">) {
       loop = createChatWorkflowLoop({
         store: options.store,
         queue: options.queue,
@@ -83,9 +92,38 @@ export function createChatWorkflowRuntime(options: {
         isSessionTurnActive: input.isSessionTurnActive,
         isClosing: options.isClosing,
         logger: options.logger,
-        resolveProfileOwner: options.resolveProfileOwner,
-        saveProfilePackage: options.saveProfilePackage,
-        readProfilePackage: options.readProfilePackage,
+        async resolveProfileOwner(session, existingRef) {
+          const profile = await loadOpenPondProfileStateForRef(existingRef ?? session.currentProfile);
+          if (profile.error || profile.mode !== "local" || !profile.repoPath || !profile.sourcePath || !profile.activeProfile) {
+            throw new Error(profile.error ?? "Chat Workflow requires an installed local Profile owner.");
+          }
+          return {
+            ref: existingRef ?? session.currentProfile ?? openPondProfileRef({ repoPath: profile.repoPath, profile: profile.activeProfile }),
+            sourcePath: profile.sourcePath,
+          };
+        },
+        saveProfilePackage: (sourcePath, workflow) => saveChatWorkflowPackage({ sourcePath, workflow }),
+        readProfilePackage: (sourcePath, workflowId) => readChatWorkflowPackage({ sourcePath, workflowId }),
+        automation: {
+          createReservedSession: options.automation.createReservedSession,
+          sendTurn: (sessionId, payload, turnId) =>
+            input.sendTurn(sessionId, payload, turnId, undefined, { nativeTimeoutMs: 30 * 60_000, nativeStartupTimeoutMs: 60_000 }),
+          steps: createAutomationStepExecutor({
+            home: options.store.home,
+            executeConnectedAppTool: options.automation.executeConnectedAppTool,
+            async verifyConnectionOwner(run) {
+              const saved = run.definitionSnapshot?.executionConversation?.owner;
+              const owner = await options.automation.captureOwner();
+              if (!owner || !saved || remoteDeviceCanonicalContent(owner) !== remoteDeviceCanonicalContent(saved)) {
+                throw new Error("Sign in to the OpenPond workspace that authorized this automation's connection.");
+              }
+            },
+          }),
+          async readOutput(sessionId, turnId) {
+            const events = await options.store.persistedRuntimeEventsForSession(sessionId, { names: ["assistant.delta", "turn.completed"] });
+            return assistantResponseText(events.filter(event => event.turnId === turnId));
+          },
+        },
       });
     },
     async createScheduledWork(rawInput: CreateHostedSavedWorkRequest) {

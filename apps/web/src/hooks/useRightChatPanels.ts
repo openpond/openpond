@@ -13,6 +13,7 @@ import type { RightChatPanel, RightPanelMode, ShowAppToast } from "../app/app-st
 import type { ComposerSubmitOptions } from "../components/chat/Composer";
 import type { WorkspaceDiffTabRequest } from "../components/workspace-diff/workspace-diff-panel-model";
 import { parseComposerSlashCommandPrompt, type ComposerSlashCommand } from "../lib/composer-slash-commands";
+import { openAutomationDraft } from "../lib/automation-draft-intent";
 import type { AppView } from "../lib/app-models";
 import { preferredChatModel, rememberChatSelection } from "../lib/chat-selection-preference";
 import type { PendingChatUserMessage } from "../lib/pending-chat-messages";
@@ -348,6 +349,15 @@ export function useRightChatPanels(input: {
       if (!panel) return false;
       const panelPromptForSubmit = options.promptOverride ?? panel.prompt;
       const typedCommand = action || command ? null : parseComposerSlashCommandPrompt(panelPromptForSubmit);
+      if (command?.id === "workflow" || typedCommand?.command === "workflow") {
+        if (attachments.length > 0) {
+          showToast("Open the automation draft before importing a Markdown prompt.", "error");
+          return false;
+        }
+        const opened = await openAutomationDraft(typedCommand?.args ?? panelPromptForSubmit, panel.sessionId);
+        if (opened && !options.preservePrompt) updateRightChatPrompt(panelId, "");
+        return opened;
+      }
       const commandPolicy = command
         ? rightChatCommandPolicy(command, panelPromptForSubmit)
         : typedCommand?.command === "train" ? rightChatCommandPolicy({ id: "train" }, typedCommand.args) : null;

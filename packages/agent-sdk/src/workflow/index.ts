@@ -1,2 +1,2 @@
-export { defineWorkflow } from "../index";
+export { defineAutomation, defineWorkflow } from "../index";
 export type { WorkflowDefinition } from "../index";

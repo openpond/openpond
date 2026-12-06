@@ -6,7 +6,7 @@ const native = vi.hoisted(() => ({ child: null as unknown }));
 vi.mock("node:child_process", () => ({ spawn: () => native.child }));
 vi.mock("../packages/codex-provider/src/binary.js", () => ({ resolveCodexBinary: async () => ({ command: "test-codex", supportsListen: true }) }));
 
-import { awaitCodexTurn } from "../apps/server/src/runtime/await-codex-turn.js";
+import { awaitCodexTurn, startCodexTurn } from "../apps/server/src/runtime/await-codex-turn.js";
 
 import { CodexAppServerClient } from "../packages/codex-provider/src/client.js";
 
@@ -53,6 +53,33 @@ test("native shutdown acknowledges closed stdio and is shared by concurrent call
   await Promise.all([stopping, concurrent]);
   expect(settled).toBe(true);
   expect(child.kill).toHaveBeenCalledTimes(1);
+});
+
+// A provider can accept the thread and never acknowledge turn/start. The
+// startup deadline must still stop the process before the run records failure.
+test("a stalled turn startup settles only after native shutdown", async () => {
+  const stopping = Promise.withResolvers<void>();
+  const child = Object.assign(new EventEmitter(), {
+    stdout: new PassThrough(), stderr: new PassThrough(), stdin: new PassThrough(),
+    kill: () => stopping.resolve(),
+  });
+  native.child = child;
+  const client = new CodexAppServerClient({ binaryPath: "test-codex" });
+  await client.start();
+  const deadline = new AbortController();
+  const started = Promise.withResolvers<void>();
+  child.stdin.once("data", () => started.resolve());
+  let settled = false;
+  const result = startCodexTurn(client, { threadId: "ready-thread", prompt: "Check the log" }, deadline.signal)
+    .finally(() => { settled = true; });
+  const failure = expect(result).rejects.toThrow(/Codex startup timed out/);
+  await started.promise;
+  deadline.abort(new DOMException("Deadline elapsed", "TimeoutError"));
+  await stopping.promise;
+  expect(settled).toBe(false);
+  child.emit("exit", 0, null);
+  child.emit("close", 0, null);
+  await failure;
 });
 
 // Codex sends structured turn failures; string coercion loses the reason and

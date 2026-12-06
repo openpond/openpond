@@ -62,4 +62,5 @@ export type RunState = {
 export type ExecuteActionOptions = {
   timeoutMs?: number;
   signal?: AbortSignal;
+  automation?: import("../automation").AutomationRuntimeBindings;
 };

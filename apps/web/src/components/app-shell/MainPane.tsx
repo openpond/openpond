@@ -1606,6 +1606,7 @@ export function MainPane({
           <ScheduledWorkPage
             key={accountTeamScopeKey}
             connection={connection}
+            hostedAvailable={bootstrap?.account.state === "signed_in"}
             selectedProfileKey={selectedProfileRef ? JSON.stringify(selectedProfileRef) : null}
             onOpenSession={onOpenSession}
             detailOpen={scheduledDetailOpen}

@@ -12,7 +12,10 @@ export function reconcileInterruptedScheduledWork(home: string): { recovered: nu
         ["local_agent_schedule_runs", "local_agent_schedules", "scheduleId"],
         ["chat_workflow_runs", "chat_workflows", "workflowId"],
       ] as const) {
-        const rows = db.prepare(`SELECT id, payload FROM ${runs} WHERE status IN ('queued','running')`).all() as { id: string; payload: string }[];
+        // Published automation runs resume through their own persisted steps.
+        const publishedAutomationFilter = runs === "chat_workflow_runs"
+          ? "AND json_type(payload, '$.definitionSnapshot.executionConversation') IS NOT 'object'" : "";
+        const rows = db.prepare(`SELECT id, payload FROM ${runs} WHERE status IN ('queued','running') ${publishedAutomationFilter}`).all() as { id: string; payload: string }[];
         for (const row of rows) {
           const run = JSON.parse(row.payload) as Record<string, unknown>;
           const completedAt = new Date().toISOString();

@@ -1,5 +1,6 @@
 import { preferredChatModel, rememberChatSelection } from "../lib/chat-selection-preference";
 import { decisionChatPromptForDisplay } from "../lib/decision-chat-draft";
+import { openAutomationDraft } from "../lib/automation-draft-intent";
 import { useRef, type Dispatch, type SetStateAction } from "react";
 import type {
   BootstrapPayload,
@@ -700,6 +701,16 @@ export function useChatActions({
             setMentionedAppId(null);
           }
         : options.clearPrompt;
+    const workflowCommand = selectedAction ? null : parseComposerSlashCommandPrompt(value);
+    if (workflowCommand?.command === "workflow") {
+      if (attachments.length > 0) {
+        setError("Open the automation draft before importing a Markdown prompt.");
+        return false;
+      }
+      const opened = await openAutomationDraft(workflowCommand.args, selectedSessionForTurn?.id);
+      if (opened) clearPromptForTurn();
+      return opened;
+    }
     const actionMentionResolution = selectedAction
       ? null
       : resolveMentionedAction(value, selectedActionCatalog);
