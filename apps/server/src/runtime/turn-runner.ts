@@ -23,7 +23,7 @@ import { assertPonderDesktopExecution } from "../store/ponder-desktop-input.js";
 import { assertRemoteExecution } from "../remote-relay/session-ownership.js";
 import {admitStoredTurn,type StoredTurnAdmission} from "./turns/privileged-admission.js";
 import type { TurnExecutionLimits } from "./turns/ports.js";
-import { awaitCodexTurn, CodexTurnSettlementError } from "./await-codex-turn.js";
+import { awaitCodexTurn, codexStartupSignal, CodexTurnSettlementError, startCodexTurn } from "./await-codex-turn.js";
 import { admitTurnConfiguration, saveTurnConfiguration, assertTurnConfiguration, watchTurnConfiguration } from "./turn-configuration.js";
 import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
@@ -820,8 +820,8 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
       (context.session.systemKind !== "openpond.ponder" || ponderTools.includes(definition) || coordinationTools.includes(definition)) && (definition.enabled?.(context) ?? true)}));
   }
   async function sendTurn(sessionId: string, payload: unknown, reservedTurnId?: string, admission?: StoredTurnAdmission, executionLimits?: TurnExecutionLimits): Promise<Turn> {
-    if (executionLimits && (!Number.isSafeInteger(executionLimits.nativeTimeoutMs)
-      || executionLimits.nativeTimeoutMs < 1 || executionLimits.nativeTimeoutMs > 2_147_483_647)) {
+    if (executionLimits && [executionLimits.nativeTimeoutMs, executionLimits.nativeStartupTimeoutMs ?? 1]
+      .some((timeout) => !Number.isSafeInteger(timeout) || timeout < 1 || timeout > 2_147_483_647)) {
       throw new Error("Native execution timeout is invalid.");
     }
     const finish = turnRunnerLifecycle.beginSendTurn();
@@ -1810,8 +1810,9 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
         session = await updateSession(session.id, { cwd: turnCwd });
       activeTurn.session = session;
       const coordinationDefinitions = [...(session.experience === "chat" || session.systemKind ? [] : coordinationTools), ...subagentDefinitions, ...nativeEvaluationSkills, ...nativeCliSkillTools, ...nextStepTools, ...questionDefinitions, ...browserDefinitions, ...fileDefinitions, ...(!nativeEvaluation && !session.systemKind && !candidateAuthoring && !isolatedProfileEvaluation && htmlVisuals?.available() ? visualTools(htmlVisuals) : [])];
+      const startupSignal = codexStartupSignal(controller.signal, executionLimits?.nativeStartupTimeoutMs);
       const runtime = await ensureCodexRuntime(session, {
-        ...input,
+        ...input, startupSignal,
         coordination: coordinationDefinitions.length ? {
           tools: coordinationDefinitions.map((definition) => ({ name: definition.name, description: definition.description, inputSchema: definition.parameters })),
           execute: async (name, args, callId, signal) => {
@@ -1837,7 +1838,7 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
       await assertTurnConfiguration(deps.storageHome, turn.id);
       const initialRequestId = `codex-start:${turn.id}`;
       const initialInputs = await taskInbox.include(sessionId, turn.id, initialRequestId);
-      const providerTurn = await runtime.client.startTurn({
+      const providerTurn = await startCodexTurn(runtime.client, {
         threadId: runtime.threadId,
         prompt: codexPromptWithHarnessContext([providerPrompt, ...initialInputs.filter(input => input.id !== turn.metadata?.taskInputId).map(taskInputModelText)].join("\n\n"), [TASK_COORDINATION_INSTRUCTIONS, personalizationSoul, admittedConfiguration?.instructions.userContext, extraSystemContext].filter(Boolean).join("\n\n")),
         images: initialInputs.filter(input => input.id !== turn.metadata?.taskInputId).flatMap(input => taskInputImages(input).map(image => image.url)),
@@ -1845,7 +1846,7 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
         model: codexModel,
         approvalPolicy: turnPermissions.approvalPolicy,
         sandbox: turnPermissions.sandbox,
-      });
+      }, startupSignal, deps.stopCodexRuntime ? () => deps.stopCodexRuntime!(sessionId) : undefined);
       activeTurn.codexTurnId = providerTurn.turnId;
       await taskInbox.deliverCodex(activeTurn);
       await updateStoredTurn(turn.id, (current) => ({
@@ -1856,8 +1857,7 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
         client: runtime.client,
         turnId: providerTurn.turnId,
         signal: controller.signal,
-        timeoutMs: executionLimits?.nativeTimeoutMs,
-        ...(deps.stopCodexRuntime ? { stop: () => deps.stopCodexRuntime!(sessionId) } : {}),
+        timeoutMs: executionLimits?.nativeTimeoutMs, stop: deps.stopCodexRuntime ? () => deps.stopCodexRuntime!(sessionId) : undefined,
         flush: () => deps.flushCodexRuntimeEvents?.(sessionId) ?? Promise.resolve(),
       });
       await taskInbox.finishCodex(activeTurn);

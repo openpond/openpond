@@ -107,7 +107,7 @@ export function createChatWorkflowRuntime(options: {
         automation: {
           createReservedSession: options.automation.createReservedSession,
           sendTurn: (sessionId, payload, turnId) =>
-            input.sendTurn(sessionId, payload, turnId, undefined, { nativeTimeoutMs: 30 * 60_000 }),
+            input.sendTurn(sessionId, payload, turnId, undefined, { nativeTimeoutMs: 30 * 60_000, nativeStartupTimeoutMs: 60_000 }),
           steps: createAutomationStepExecutor({
             home: options.store.home,
             executeConnectedAppTool: options.automation.executeConnectedAppTool,
