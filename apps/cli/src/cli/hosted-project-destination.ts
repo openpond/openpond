@@ -1,4 +1,5 @@
 import { projectWriteFetch } from "openpond-sdk/training-projects";
+import { realpath } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { resolveHostedProjectBinding, resolveOpenPondHome } from "@openpond/persistence";
 
@@ -12,7 +13,13 @@ export async function hostedProjectDestination(input: {
   explicit?: string | null;
 }) {
   const directories = new Set([process.cwd()]);
-  if (input.file) directories.add(dirname(resolve(input.file)));
+  if (input.file) {
+    const source = resolve(input.file);
+    const canonical = await realpath(source);
+    if (canonical !== source && await realpath(dirname(source)) !== dirname(canonical))
+      throw new Error("Use the original input file path so its project destination can be verified.");
+    directories.add(dirname(canonical));
+  }
   if (input.directory) directories.add(resolve(input.directory));
   const ids = new Set<string>();
   if (input.explicit) ids.add(input.explicit);
