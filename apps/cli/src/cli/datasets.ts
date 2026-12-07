@@ -115,9 +115,9 @@ export async function runDatasetsCommand(options: Record<string, string | boolea
     const receipt = projectSubmissionReceipts({ teamId, baseUrl, apiKey, fetch: hostedCliFetch })({
       operation: "dataset-save", operationId: input.operationId, request, source, projectId: originProjectId,
     });
-    const saved = await client.save(request);
+    const { receipt: saved, destinationProjectId } = await client.saveWithDestination(request);
     await receipt.verify([{ kind: "dataset", id: saved.datasetId, revision: saved.revision,
-      contentHash: saved.workspace.contentHash, status: "saved" }], async () => saved.originProjectId);
+      contentHash: saved.workspace.contentHash, status: "saved" }], async () => destinationProjectId ?? saved.originProjectId);
     result = saved;
   } else if (action === "list") {
     if (id) throw new Error("List does not accept a dataset id.");

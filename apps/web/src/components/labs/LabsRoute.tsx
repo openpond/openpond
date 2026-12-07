@@ -434,7 +434,9 @@ export function LabsRoute(props: LabsRouteProps) {
       />}
     </>;
   } else if (route.page === "serving") {
-    page = <LabServingPage connection={profileView.connection} teamId={training.workspaceTeamId ?? null} actorId={props.account?.profile?.id ?? null} accountKey={modelCatalogScope} profileId={profileId} modelProjectId={route.modelId} />;
+    page = route.projectId && projectScope.projectKey !== `training:${route.projectId}`
+      ? unavailable("This project is unavailable for Serving.")
+      : <LabServingPage connection={profileView.connection} teamId={training.workspaceTeamId ?? null} actorId={props.account?.profile?.id ?? null} accountKey={modelCatalogScope} profileId={profileId} modelProjectId={route.modelId} />;
   } else if (route.page === "runs" && route.collection === "series") {
     page = <>
       <LabModelComparisonsPage connection={profileView.connection} state={scopedState} training={training.training} selectedSeriesId={route.resourceId} selectedEntryId={route.detailTab}

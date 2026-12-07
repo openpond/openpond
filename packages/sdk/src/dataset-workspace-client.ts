@@ -300,6 +300,9 @@ export class OpenPondDatasetWorkspaceClient {
     return result;
   }
   async save(input: z.input<typeof DatasetWorkspaceWriteSchema>, signal?: AbortSignal) {
+    return (await this.saveWithDestination(input, signal)).receipt;
+  }
+  async saveWithDestination(input: z.input<typeof DatasetWorkspaceWriteSchema>, signal?: AbortSignal) {
     const request = DatasetWorkspaceWriteSchema.parse(input);
     const workspace = validateTasksetDraftWorkspace(request.workspace);
     if (
@@ -307,17 +310,22 @@ export class OpenPondDatasetWorkspaceClient {
       workspace.draft.revision !== request.expectedRevision + 1
     )
       throw new Error("Dataset write scope or revision mismatch.");
+    let destinationProjectId: string | undefined;
     const result = this.readback(
-      await this.request(`/${encodeURIComponent(workspace.draft.id)}`, "PUT", request, signal),
+      await this.request(`/${encodeURIComponent(workspace.draft.id)}`, "PUT", request, signal, undefined, headers => {
+        const id = headers.get("X-OpenPond-Project-Id");
+        if (id !== null) destinationProjectId = DatasetWorkspaceWriteSchema.shape.originProjectId.parse(id);
+      }),
       workspace.draft.id,
     );
-    if (request.originProjectId && result.originProjectId !== request.originProjectId)
+    if (request.originProjectId && (result.originProjectId !== request.originProjectId ||
+        (destinationProjectId && destinationProjectId !== request.originProjectId)))
       throw new Error("Dataset origin Project mismatch.");
     if (request.ownerScope && result.ownerScope !== request.ownerScope)
       throw new Error("Dataset owner scope mismatch.");
     if (result.workspace.contentHash !== workspace.contentHash)
       throw new Error("Dataset write receipt differs from the saved bytes.");
-    return result;
+    return { receipt: result, destinationProjectId };
   }
   async validate(id: string, expectedRevision: number, signal?: AbortSignal) {
     const result = DatasetWorkspaceValidationSchema.parse(
@@ -367,6 +375,7 @@ export class OpenPondDatasetWorkspaceClient {
     body?: unknown,
     signal?: AbortSignal,
     maxResponseBytes?: number,
+    onResponse?: (headers: Headers) => void,
   ): Promise<unknown> {
     const response = await (this.options.fetch ?? fetch)(
       `${this.baseUrl}/v1/dataset-workspaces${path}`,
@@ -383,6 +392,7 @@ export class OpenPondDatasetWorkspaceClient {
       },
     );
     if (!response.ok) throw await readDatasetWorkspaceFailure(response);
+    onResponse?.(response.headers);
     if (maxResponseBytes !== undefined) {
       if (!response.body) throw new Error("Dataset response is empty.");
       const reader = response.body.getReader(),
