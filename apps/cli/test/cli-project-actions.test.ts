@@ -12,6 +12,26 @@ vi.mock("../src/config", async importOriginal => ({
 
 const projectRoot = path.resolve(import.meta.dirname, "../../../examples/project-actions-analytics");
 
+function mockPublishedRelease(id: string) {
+  return vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+    const { manifest, sourceCommitSha } = JSON.parse(String(init?.body)) as {
+      manifest: { bundleHash: string; registryHash: string };
+      sourceCommitSha: string;
+    };
+    return Response.json({
+      release: {
+        id,
+        projectId: "project_1",
+        sourceCommitSha,
+        bundleHash: manifest.bundleHash,
+        registryHash: manifest.registryHash,
+        status: "ready",
+        createdAt: new Date().toISOString(),
+      },
+    }, { status: 201 });
+  });
+}
+
 beforeEach(() => {
   vi.mocked(loadConfig).mockResolvedValue({});
 });
@@ -64,17 +84,7 @@ describe("Project Actions CLI", () => {
   test("publishes a built action release from the current Git commit", async () => {
     const logs: string[] = [];
     vi.spyOn(console, "log").mockImplementation((value?: unknown) => logs.push(String(value ?? "")));
-    const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({
-      release: {
-        id: "release_1",
-        projectId: "project_1",
-        sourceCommitSha: "abc1234",
-        bundleHash: "bundle_hash",
-        registryHash: "registry_hash",
-        status: "ready",
-        createdAt: new Date().toISOString(),
-      },
-    }, { status: 201 }));
+    const fetch = mockPublishedRelease("release_1");
     await runProjectActionsCommand({
       cwd: projectRoot,
       apiKey: "opk_test",
@@ -97,17 +107,7 @@ describe("Project Actions CLI", () => {
       apiKey: "opk_saved_test",
       apiBaseUrl: "https://saved-api.example.test",
     });
-    const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({
-      release: {
-        id: "release_saved",
-        projectId: "project_1",
-        sourceCommitSha: "abc1234",
-        bundleHash: "bundle_hash",
-        registryHash: "registry_hash",
-        status: "ready",
-        createdAt: new Date().toISOString(),
-      },
-    }, { status: 201 }));
+    const fetch = mockPublishedRelease("release_saved");
     await runProjectActionsCommand({
       cwd: projectRoot,
       projectId: "project_1",

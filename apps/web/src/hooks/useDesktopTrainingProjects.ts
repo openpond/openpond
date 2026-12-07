@@ -75,7 +75,7 @@ export function useDesktopTrainingProjects(connection: ClientConnection | null, 
     savedFocus: savedFocus.data,
     savedFocusLoading: savedFocus.isPending && !savedFocus.error,
     async rememberFocus(focus: ReturnType<typeof DesktopProjectFocusSchema.parse>) {
-      const retainedScope = scope ?? savedFocus.data?.scope;
+      const retainedScope = available || scope?.actorId === null ? scope : savedFocus.data?.scope;
       if (!connection || !retainedScope) return;
       await apiFetch(connection, "/v1/project-memberships", { method: "POST",
         body: JSON.stringify({ action: "save_project_focus", scope: retainedScope, focus }) });

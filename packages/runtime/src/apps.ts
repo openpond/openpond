@@ -158,11 +158,12 @@ async function loadAccountProfileLookups(context: RuntimeAccountContext): Promis
           },
         ] as const;
       } catch (error) {
+        const status = error instanceof Error && "status" in error ? error.status : null;
         return [
           key,
           {
             response: null,
-            authFailed: true,
+            authFailed: status === 401 || status === 403,
             error: errorMessage(error),
           },
         ] as const;
@@ -182,17 +183,14 @@ async function loadOpenPondAccountStateForContext(
       ] ?? null
     : null;
   const accountResponse = activeLookup?.response ?? null;
-  const authError =
-    context.token && activeLookup?.authFailed
-      ? activeLookup.error || "OpenPond account authentication failed."
-      : null;
+  const authError = Boolean(context.token && activeLookup?.authFailed);
   return {
     account: toAccountState({
       ...context,
       accountResponse,
       accountProfiles,
-      authFailed: Boolean(authError),
-      error: authError,
+      authFailed: authError,
+      error: activeLookup?.error ?? (authError ? "OpenPond account authentication failed." : null),
     }),
   };
 }

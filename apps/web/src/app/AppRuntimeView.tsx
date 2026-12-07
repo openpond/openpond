@@ -738,7 +738,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
     (!membershipProject && !workspaceSelection.pendingHostedKey ? homeDestination : undefined);
   const destinationFocus = workspaceSelection.pendingHostedKey ?? workspaceSelection.projectKey;
   const retainedDestination = !hostedDestination && savedProjectFocus?.projectKey === destinationFocus &&
-    (trainingProjects.offline || account?.state === "signed_in" && !account.profile?.id)
+    account?.state === "signed_in" && (trainingProjects.offline || !trainingProjects.available || trainingProjects.loading)
     ? savedProjectFocus.destination : null;
   const offlineDestination = retainedDestination &&
     (!workspaceSelection.pendingHostedKey || workspaceSelection.pendingHostedKey === retainedDestination.origin.projectKey) &&
