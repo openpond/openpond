@@ -58,12 +58,7 @@ export type HttpRouteDeps = {
     sessionId: string | null;
   }) => Promise<() => void>;
   refreshCodexStatus: (force?: boolean) => Promise<unknown>;
-  bootstrapPayload: (options?: {
-    forceOpenPond?: boolean;
-    refreshCloudProjects?: boolean;
-    ensureProfile?: boolean;
-    deferProviderDiscovery?: boolean;
-  }) => Promise<BootstrapPayload>;
+  bootstrapPayload: (options?: import("./server-payloads.js").BootstrapOptions) => Promise<BootstrapPayload>;
   skillSourceFilePayload: (
     scope: "codex" | "profile" | "extension" | "builtin",
     skillName: string,
