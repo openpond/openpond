@@ -370,10 +370,10 @@ function runMethod(row: ExperimentCollectionRecord) {
 
 function runLogSource(row: ExperimentCollectionRecord): LogSource | null {
   if (row.kind === "evaluation") return { api: row.api, id: row.id, manifestHash: row.manifestHash, label: row.name,
-    modelProjectId: row.modelProjectId, sourceBenchmarkId: row.sourceBenchmarkId };
+    executionProjectId: row.executionProjectId };
   if (row.kind === "training") return {
     kind: "training", api: row.api, id: row.id, label: row.name, manifestHash: row.execution.job.submissionHash,
-    modelProjectId: row.execution.job.modelProjectId,
+    modelProjectId: row.execution.job.modelProjectId, executionProjectId: row.executionProjectId,
   };
   return null;
 }

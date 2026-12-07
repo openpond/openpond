@@ -123,13 +123,20 @@ export function DesktopHostedProjectDetail({ project, training, sources, onBack,
       {folderIssues.filter(issue => issue.recordedProjectKey === projectKey).map(issue => {
         const source = locals.find(item => item.id === issue.localProjectKey);
         if (!source) return null;
-        return <div className="project-resources-heading" key={source.id}>
-          <div><h3>{source.project.name}</h3><span>{trainingFolderIssueLabels[issue.issue]}</span></div>
-          <button className="projects-cloud-button" type="button" disabled={busy}
-            onClick={() => {
-              if (canDetachFolder?.(source.id) === false) return;
-              void run(() => training.changeFolder({ action: "detach_training_folder", projectKey, localProjectKey: source.id }));
-            }}>Detach folder</button>
+        return <div key={source.id}>
+          <header className="project-resources-heading">
+            <div><h3>{source.project.name}</h3><span>{trainingFolderIssueLabels[issue.issue]}</span></div>
+            <div className="project-folder-actions">
+              {issue.issue !== "missing" ? <button className="projects-cloud-button" type="button" disabled={busy}
+                onClick={() => void run(training.refresh)}>Check configuration again</button> : null}
+              <button className="projects-cloud-button" type="button" disabled={busy}
+                onClick={() => {
+                  if (canDetachFolder?.(source.id) === false) return;
+                  void run(() => training.changeFolder({ action: "detach_training_folder", projectKey, localProjectKey: source.id }));
+                }}>Detach folder</button>
+            </div>
+          </header>
+          <ProjectFolders project={source} onChange={onChangeFolder} />
         </div>;
       })}
       {!project.archived && available.length ? <div className="project-resource-picker-controls">

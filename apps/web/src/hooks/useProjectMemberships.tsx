@@ -19,11 +19,15 @@ import { connectionQueryScope } from "../lib/query-scope";
 import type { FileDraft } from "../components/workspace-diff/workspace-diff-panel-model";
 
 type ProjectMemberships = {
+  scope: ProjectMembershipScope | null;
+  hostedActivity?: ReturnType<typeof ProjectMembershipListSchema.parse>["hostedActivity"];
   checkoutDrafts?: Map<string, Record<string, FileDraft>>;
   projectKey: string | null;
   owner: string;
   scopedModelProjects: TrainingNavigationResponse["projects"];
-  sourceFolders: readonly { path: string; projectName: string }[];
+  sourceFolders: readonly { path: string; projectName: string; unavailable: boolean }[];
+  unavailableFolders: ReadonlySet<string>;
+  recheckFolders(): void;
   checkouts: readonly ProjectCheckoutAssociation[];
   uploadedCheckouts: readonly ProjectCheckoutAssociation[];
   loading: boolean;
@@ -47,10 +51,13 @@ const noCheckouts: readonly ProjectCheckoutAssociation[] = [];
 const membershipStaleTime = 15_000;
 const unavailable = async () => { throw new Error("Wait for OpenPond to reconnect to the project."); };
 const MembershipContext = createContext<ProjectMemberships>({
+  scope: null,
   projectKey: null,
   owner: "disconnected",
   scopedModelProjects: [],
   sourceFolders: [],
+  unavailableFolders: new Set(),
+  recheckFolders: () => {},
   checkouts: noCheckouts,
   uploadedCheckouts: noCheckouts,
   loading: false,
@@ -89,7 +96,8 @@ export function projectMembershipScope(
 export const projectMembershipQueryKey = (connection: ClientConnection | null) =>
   ["project-memberships", connectionQueryScope(connection)] as const;
 
-export function ProjectMembershipProvider({ children, connection, scope, projectKey, collectionVisible, scopedModelProjects, trainingFolders, localProjects }: {
+export function ProjectMembershipProvider({ children, connection, scope, projectKey, collectionVisible, scopedModelProjects,
+  trainingFolders, localProjects, unavailableFolders, recheckFolders }: {
   children: ReactNode;
   connection: ClientConnection | null;
   scope: ProjectMembershipScope | null;
@@ -98,6 +106,8 @@ export function ProjectMembershipProvider({ children, connection, scope, project
   scopedModelProjects: TrainingNavigationResponse["projects"];
   trainingFolders: readonly DesktopTrainingProjectFolder[];
   localProjects: readonly LocalProject[];
+  unavailableFolders: ReadonlySet<string>;
+  recheckFolders(): void;
 }) {
   const queryClient = useQueryClient();
   const connectionScope = connectionQueryScope(connection);
@@ -165,9 +175,10 @@ export function ProjectMembershipProvider({ children, connection, scope, project
     return [...new Map(localProjects.flatMap(project => {
       const key = `local:${project.id}`;
       if (projectKey && projectKey !== key && !sources.has(key)) return [];
-      return (project.sourceFolders ?? [project.workspacePath]).map(path => [path, { path, projectName: project.name }] as const);
+      return (project.sourceFolders ?? [project.workspacePath]).map(path =>
+        [path, { path, projectName: project.name, unavailable: unavailableFolders.has(path) }] as const);
     })).values()];
-  }, [checkouts, trainingFolders, projectKey, localProjects]);
+  }, [checkouts, trainingFolders, projectKey, localProjects, unavailableFolders]);
 
   async function update(command:
     | ({ action: "link" | "unlink"; operationId?: string } & Pick<ProjectMembership, "projectKey" | "resource">)
@@ -189,11 +200,15 @@ export function ProjectMembershipProvider({ children, connection, scope, project
   }
 
   return <MembershipContext.Provider value={{
+    scope,
+    hostedActivity: !membershipsQuery.error && data?.hostedActivity?.projectKey === projectKey ? data?.hostedActivity : undefined,
     checkoutDrafts,
     projectKey,
     owner: JSON.stringify([connectionScope, scopeIdentity]),
     scopedModelProjects,
     sourceFolders,
+    unavailableFolders,
+    recheckFolders,
     checkouts,
     uploadedCheckouts: membershipsQuery.error ? noCheckouts : data?.uploadedCheckouts ?? noCheckouts,
     loading: membershipsQuery.isLoading,

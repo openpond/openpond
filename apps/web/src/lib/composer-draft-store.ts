@@ -11,12 +11,16 @@ export type StoredComposerDraft = string | {
   resourceSetup?: ResourceSetupDraft;
 };
 
-type PromptSelection = Pick<AppState, "selectedAppId" | "selectedProjectId" | "selectedSessionId"> & { previewKey?: string | null };
+type PromptSelection = Pick<AppState, "selectedAppId" | "selectedProjectId" | "selectedSessionId"> & {
+  previewKey?: string | null;
+  hostedProjectDraftKey?: string | null;
+};
 
 export type ComposerDraftStore = {
   applyAppAction: (action: AppAction) => void;
   getScopeKey: () => string;
   setSetupPreview: (key: string | null) => void;
+  setHostedProjectDraft: (key: string | null) => void;
   getSnapshot: () => string;
   getDrafts: () => Record<string, StoredComposerDraft>;
   resourceContexts: Map<string, TaskResourceContext[]>;
@@ -49,7 +53,7 @@ function draftKey(selection: PromptSelection): string {
   if (selection.selectedSessionId) return `session:${selection.selectedSessionId}`;
   if (selection.selectedProjectId) return `project:${selection.selectedProjectId}`;
   if (selection.selectedAppId) return `app:${selection.selectedAppId}`;
-  return selection.previewKey ?? "new-chat";
+  return selection.previewKey ?? selection.hostedProjectDraftKey ?? "new-chat";
 }
 
 export function createComposerDraftStore(
@@ -109,6 +113,9 @@ export function createComposerDraftStore(
   const store: ComposerDraftStore = {
     getScopeKey: () => draftKey(selection),
     setSetupPreview: previewKey => { if (selection.previewKey !== previewKey) select({ previewKey }); },
+    setHostedProjectDraft: hostedProjectDraftKey => {
+      if (selection.hostedProjectDraftKey !== hostedProjectDraftKey) select({ hostedProjectDraftKey });
+    },
     getSnapshot: () => value,
     resourceContexts,
     getDrafts: () => {

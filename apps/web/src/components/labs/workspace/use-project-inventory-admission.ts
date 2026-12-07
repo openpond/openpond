@@ -5,11 +5,11 @@ import { DatasetWorkspaceReceiptSchema } from "openpond-sdk/dataset-workspaces";
 import { HostedTasksetSummarySchema } from "openpond-sdk/taskset-catalog";
 import { useProjectLearningScope } from "../../../hooks/useProjectLearningScope";
 import { connectionQueryScope } from "../../../lib/query-scope";
-import type { ModelsRoute } from "../models-route";
+import { isNativeTrainingResource, type ModelsRoute } from "../models-route";
 import { hostedExperimentRecord, localExperimentRecord } from "./experiment-collection-record";
 import { useLocalLearningCatalog } from "./local-learning-catalog";
 import { localRequest } from "./local-workspace-api";
-import { isProjectExperiment } from "./project-experiment-scope";
+import { isProjectExecution, isProjectExperiment } from "./project-experiment-scope";
 import type { WorkspaceApi } from "./workspace-api";
 
 export function useProjectInventoryAdmission(api: WorkspaceApi | null, route: ModelsRoute) {
@@ -19,7 +19,10 @@ export function useProjectInventoryAdmission(api: WorkspaceApi | null, route: Mo
     : route.executionLocation ?? (id?.startsWith("local-") ? "local" : "hosted");
   const kind = route.page === "datasets" ? "dataset" : route.page === "graders" ? "grader" : "benchmark";
   const requiresAdmission = Boolean(id && scope.projectKey);
-  const direct = requiresAdmission && scope.allows(kind, location, id, route.revision, route.contentHash);
+  // Managed detail clients independently verify the returned execution's project.
+  const managedExecution = requiresAdmission && isNativeTrainingResource(id) && isProjectExecution(scope, api?.projectId);
+  const direct = requiresAdmission && (kind !== "benchmark" || route.collection === "drafts") &&
+    scope.allows(kind, location, id, route.revision, route.contentHash);
   const needsProof = Boolean(requiresAdmission && !direct && !scope.loading && api && id);
   const localGraders = useLocalLearningCatalog(api, needsProof && kind === "grader" && location === "local");
   const type = kind === "dataset" && location === "hosted"
@@ -63,7 +66,7 @@ export function useProjectInventoryAdmission(api: WorkspaceApi | null, route: Mo
       (!route.revision || route.revision === dataset.summary.revision) &&
       scope.allows("dataset", "local", dataset.summary.id, dataset.summary.revision, dataset.summary.contentHash));
   const benchmarkIsRelated = proof.isSuccess && proof.data?.kind === "benchmark" && isProjectExperiment(scope, proof.data.run);
-  if (!requiresAdmission || direct || datasetIsRelated || graderIsRelated || benchmarkIsRelated) return "allowed";
+  if (!requiresAdmission || managedExecution || direct || datasetIsRelated || graderIsRelated || benchmarkIsRelated) return "allowed";
   if (scope.loading || scope.evidencePending || proof.isLoading || localGraders.isLoading) return "loading";
   return "unavailable";
 }

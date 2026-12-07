@@ -4,11 +4,11 @@ import {
   type ProjectMembershipResource,
   type LocalProject,
 } from "@openpond/contracts";
-import { stat } from "node:fs/promises";
 import { getLocalRecord, putLocalRecord, resolveHostedProjectBinding } from "@openpond/persistence";
 import type { TrainingProject } from "openpond-sdk/training-projects";
 import { membershipAuthorityChanged, projectCloudError, type ProjectMembershipAccess } from "./project-membership-authority.js";
 import { projectId, ProjectMembershipError, type createProjectMembershipStore } from "./project-membership-store.js";
+import { projectFolderHealth } from "./project-folder-health.js";
 
 type Store = ReturnType<typeof createProjectMembershipStore>;
 
@@ -69,21 +69,45 @@ export async function readTrainingProjectCatalog(access: ProjectMembershipAccess
 }
 
 type FolderIssue = "missing" | "review" | "conflict" | "unavailable";
+type HostedFolderBinding = NonNullable<Awaited<ReturnType<typeof resolveHostedProjectBinding>>>;
 
-async function folderBinding(home: string, root: string) {
-  if (!await stat(root).then(info => info.isDirectory()).catch(() => false)) return { issue: "missing" as const };
-  try { return { binding: await resolveHostedProjectBinding(home, root) }; }
-  catch { return { issue: "review" as const }; }
+async function folderBinding(home: string, local: LocalProject): Promise<{ binding?: HostedFolderBinding; issue?: FolderIssue }> {
+  const paths = new Set([local.workspacePath, ...(local.sourceFolders ?? [])]);
+  try {
+    const bindings = await Promise.all([...paths].map(async root => {
+      const health = await projectFolderHealth(root);
+      if (health !== "available") return { issue: health };
+      return { binding: await resolveHostedProjectBinding(home, root) ?? undefined };
+    }));
+    const issue = bindings.find(item => item.issue)?.issue;
+    if (issue) return { issue };
+    const binding = bindings.find(item => item.binding)?.binding;
+    if (binding && bindings.some(item => item.binding && (item.binding.projectId !== binding.projectId ||
+      item.binding.teamId !== binding.teamId || item.binding.apiOrigin !== binding.apiOrigin))) {
+      return { issue: "conflict" as const };
+    }
+    return { binding };
+  } catch { return { issue: "review" as const }; }
 }
 
-function bindingMatchesWorkspace(access: ProjectMembershipAccess, binding: NonNullable<Awaited<ReturnType<typeof resolveHostedProjectBinding>>>) {
+export async function requireUnboundTrainingFolder(access: ProjectMembershipAccess | null, home: string, store: Store, localProjectKey: string, local: LocalProject) {
+  const recorded = access && store.trainingFolders(access.ownerKey).some(folder =>
+    folder.localProjectKey === localProjectKey && folder.localProjectCreatedAt === local.createdAt);
+  const destination = await folderBinding(home, local);
+  if (recorded || destination.binding || destination.issue) {
+    throw new ProjectMembershipError(409, "Reopen the folder and verify its project destination before submitting.");
+  }
+}
+
+function bindingMatchesWorkspace(access: ProjectMembershipAccess, binding: HostedFolderBinding) {
   return binding.apiOrigin === new URL(access.apiBaseUrl).origin && binding.teamId === access.teamId;
 }
 
 export async function verifyTrainingFolderDestination(access: ProjectMembershipAccess, home: string, local: LocalProject, projectKey: string) {
-  const result = await folderBinding(home, local.workspacePath);
+  const result = await folderBinding(home, local);
   if (result.issue === "missing") throw new ProjectMembershipError(404, "The registered folder is missing.");
   if (result.issue === "review") throw new ProjectMembershipError(409, "Review this folder's project configuration before attaching it.");
+  if (result.issue === "conflict") throw new ProjectMembershipError(409, "The registered source folders name different project destinations.");
   if (result.binding && (!bindingMatchesWorkspace(access, result.binding) || projectKey !== `training:${result.binding.projectId}`)) {
     throw new ProjectMembershipError(409, "This folder's configuration names a different project destination.");
   }
@@ -96,18 +120,18 @@ export async function attachedFolders(access: ProjectMembershipAccess, home: str
     locals.get(link.localProjectKey)?.createdAt === link.localProjectCreatedAt
       ? [[link.localProjectKey, link] as const] : []));
   const examined = await Promise.all([...locals].map(async ([localProjectKey, local]): Promise<{
-    folder?: DesktopTrainingProjectFolder; issue?: FolderIssue; localProjectKey: string; recordedProjectKey?: string;
+    folder?: DesktopTrainingProjectFolder; issue?: FolderIssue; localProjectKey: string; recordedProjectKey?: string; canForget?: boolean;
   }> => {
     const saved = recorded.get(localProjectKey);
-    const state = { localProjectKey, recordedProjectKey: saved?.projectKey };
-    const result = await folderBinding(home, local.workspacePath);
+    const stale = saved && projects.get(saved.projectKey)?.createdAt !== saved.projectCreatedAt;
+    const state = { localProjectKey, ...(saved && (stale ? { canForget: true } : { recordedProjectKey: saved.projectKey })) };
+    const result = await folderBinding(home, local);
     if (result.issue) return { ...state, issue: result.issue };
     const binding = result.binding;
     const suggestedKey = binding ? `training:${binding.projectId}` : undefined;
     if (binding && !bindingMatchesWorkspace(access, binding)) return { ...state, issue: "unavailable" };
     if (saved && suggestedKey && saved.projectKey !== suggestedKey) return { ...state, issue: "conflict" };
-    if (saved && projects.get(saved.projectKey)?.createdAt !== saved.projectCreatedAt ||
-      suggestedKey && !projects.has(suggestedKey)) return { ...state, issue: "unavailable" };
+    if (stale || suggestedKey && !projects.has(suggestedKey)) return { ...state, issue: "unavailable" };
     const projectKey = saved?.projectKey ?? suggestedKey;
     return { localProjectKey, ...(projectKey ? { folder: {
       projectKey, localProjectKey, source: saved ? "desktop" : "manifest",
@@ -116,7 +140,8 @@ export async function attachedFolders(access: ProjectMembershipAccess, home: str
   return {
     folders: examined.flatMap(item => item.folder ? [item.folder] : []),
     folderIssues: examined.flatMap(item => item.issue
-      ? [{ localProjectKey: item.localProjectKey, recordedProjectKey: item.recordedProjectKey, issue: item.issue }] : []),
+      ? [{ localProjectKey: item.localProjectKey, recordedProjectKey: item.recordedProjectKey,
+        issue: item.issue, canForget: item.canForget }] : []),
   };
 }
 

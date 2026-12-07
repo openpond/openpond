@@ -452,7 +452,7 @@ export async function handleTrainingRoutes({
       ...(hostedJob[2] === "logs" && (requestUrl.searchParams.has("manifestHash") || requestUrl.searchParams.has("modelProjectId"))
         ? { expected: { manifestHash: requestUrl.searchParams.get("manifestHash"), modelProjectId: requestUrl.searchParams.get("modelProjectId") } }
         : {}),
-      ...(hostedJob[2] === "logs" && requestUrl.searchParams.has("projectId")
+      ...(requestUrl.searchParams.has("projectId")
         ? { projectId: requestUrl.searchParams.get("projectId") }
         : {}),
       ...(hostedJob[3]
@@ -480,7 +480,7 @@ export async function handleTrainingRoutes({
       if (!controller.signal.aborted) sendJson(response, 200, result);
     } catch (error) {
       if (controller.signal.aborted) return true;
-      if (hostedJob[2] !== "logs") throw error;
+      if (hostedJob[2] !== "logs" && !requestUrl.searchParams.has("projectId")) throw error;
       if (error instanceof ZodError) sendJson(response, 400, { error: "The log request does not match its contract." });
       else if (error instanceof DesktopCatalogAccessError) sendJson(response, error.status, { error: error.message });
       else if (error instanceof OpenPondTrainingProjectError) sendJson(response, error.status, { code: error.code, error: error.message });

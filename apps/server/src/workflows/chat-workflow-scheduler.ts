@@ -1,6 +1,7 @@
 import { resolveEffectiveConfig } from "@openpond/persistence";
 import { createHash, randomUUID } from "node:crypto";
 import { CronExpressionParser } from "cron-parser";
+import { ProjectMembershipOriginSchema } from "@openpond/contracts";
 import type {
   ChatWorkflow,
   ChatWorkflowRun,
@@ -115,10 +116,13 @@ export function createChatWorkflowLoop(options: {
       : undefined;
     if (executionConversation && !options.automation) throw new Error("Desktop automation execution is unavailable.");
     const owner = executionConversation ? null : await options.resolveProfileOwner(session);
+    const projectOrigin = ProjectMembershipOriginSchema.safeParse(session.metadata?.desktopProjectOrigin).data;
     const workflow: ChatWorkflow = {
       id,
       sessionId: session.id,
       sessionTitle: session.title,
+      localProjectId: session.localProjectId ?? null,
+      ...(projectOrigin ? { projectOrigin } : {}),
       sourceTurnId: input.sourceTurnId ?? null,
       name: input.name,
       prompt: input.prompt,

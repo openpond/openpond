@@ -99,17 +99,22 @@ export function createProjectMembershipStore(home: string) {
           ON CONFLICT(owner_key, local_project_key) DO UPDATE SET
             project_key = excluded.project_key, project_created_at = excluded.project_created_at,
             local_project_created_at = excluded.local_project_created_at
-          WHERE local_project_created_at != excluded.local_project_created_at OR project_key = excluded.project_key
+          WHERE local_project_created_at != excluded.local_project_created_at OR
+            (project_key = excluded.project_key AND project_created_at = excluded.project_created_at)
         `).run(ownerKey, folder.projectKey, folder.localProjectKey, folder.projectCreatedAt, folder.localProjectCreatedAt);
         if (!result.changes) throw new ProjectMembershipError(409, "Detach the folder from its current project first.");
       }));
     },
 
-    detachTrainingFolder(ownerKey: string, folder: Pick<TrainingFolder, "projectKey" | "localProjectKey">) {
+    detachTrainingFolder(ownerKey: string, folder: Pick<TrainingFolder, "projectKey" | "localProjectKey">,
+      expected?: Pick<TrainingFolder, "projectCreatedAt" | "localProjectCreatedAt">) {
       return withLocalDatabase(home, db => db.prepare(`
         DELETE FROM desktop_training_project_folders
         WHERE owner_key = ? AND project_key = ? AND local_project_key = ?
-      `).run(ownerKey, folder.projectKey, folder.localProjectKey).changes);
+          AND (? IS NULL OR project_created_at = ?) AND (? IS NULL OR local_project_created_at = ?)
+      `).run(ownerKey, folder.projectKey, folder.localProjectKey,
+        expected?.projectCreatedAt ?? null, expected?.projectCreatedAt ?? null,
+        expected?.localProjectCreatedAt ?? null, expected?.localProjectCreatedAt ?? null).changes);
     },
 
     writePrivate(

@@ -27,6 +27,7 @@ export type ProjectActionInvocation<TOutput = Record<string, unknown>> = {
   releaseId: string;
   projectId: string;
   actionId: string;
+  teamId?: string;
   status: "running" | "succeeded" | "failed";
   resultJson: TOutput;
   traceJson: Record<string, unknown>[];
@@ -96,7 +97,11 @@ export class OpenPondProjectActionsClient {
         }),
       },
     );
-    return (await readApiJson<{ release: ProjectActionRelease }>(response, "Publish Project Actions")).release;
+    const { release } = await readApiJson<{ release: ProjectActionRelease }>(response, "Publish Project Actions");
+    if (!release?.id || release.projectId !== input.projectId || release.bundleHash !== input.build.manifest.bundleHash ||
+      release.registryHash !== input.build.manifest.registryHash)
+      throw new Error("Hosted Action release does not match the repository and submitted build.");
+    return release;
   }
 
   async run<TOutput = Record<string, unknown>>(input: {
@@ -127,8 +132,22 @@ export class OpenPondProjectActionsClient {
         timeoutMs: 15 * 60 * 1000,
       },
     );
-    return (await readApiJson<{ invocation: ProjectActionInvocation<TOutput> }>(response, "Run Project Action")).invocation;
+    const { invocation } = await readApiJson<{ invocation: ProjectActionInvocation<TOutput> }>(response, "Run Project Action");
+    assertProjectActionInvocation(invocation, input);
+    return invocation;
   }
+}
+
+export function assertProjectActionInvocation<T>(invocation: ProjectActionInvocation<T>, input: {
+  projectId: string;
+  teamId: string;
+  releaseId?: string;
+  actionId: string;
+}) {
+  if (!invocation?.id || !invocation.releaseId || invocation.projectId !== input.projectId || invocation.actionId !== input.actionId ||
+    (invocation.teamId !== undefined && invocation.teamId !== input.teamId) ||
+    (input.releaseId !== undefined && invocation.releaseId !== input.releaseId))
+    throw new Error("Hosted Action invocation does not match its repository, release or action.");
 }
 
 function projectActionPath(projectId: string, suffix: string, teamId: string): string {

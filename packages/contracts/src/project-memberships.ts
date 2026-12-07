@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ImmutableReleaseRefSchema } from "@openpond/harness";
 
 const id = z.string().trim().min(1).max(500);
 
@@ -32,6 +33,11 @@ export const ProjectMembershipListSchema = z.object({
   checkouts: z.array(ProjectCheckoutAssociationSchema),
   uploadedCheckouts: z.array(ProjectCheckoutAssociationSchema),
   cloudError: z.string().nullable(),
+  hostedActivity: z.object({
+    projectKey: TrainingProjectKeySchema,
+    trainingRunIds: z.array(id),
+    deployments: z.array(z.object({ id, role: id, release: ImmutableReleaseRefSchema.nullable() }).strict()),
+  }).strict().optional(),
 }).strict();
 
 export const ProjectMembershipScopeSchema = z.object({
@@ -59,9 +65,11 @@ export const DesktopTrainingProjectCatalogSchema = z.object({
   projects: z.array(DesktopTrainingProjectSchema), personalProjectId: id, sharedProjectId: id,
   folders: z.array(DesktopTrainingProjectFolderSchema),
   folderIssues: z.array(z.object({ localProjectKey: LocalProjectKeySchema,
-    recordedProjectKey: TrainingProjectKeySchema.optional(),
+    recordedProjectKey: TrainingProjectKeySchema.optional(), canForget: z.boolean().optional(),
     issue: z.enum(["missing", "review", "conflict", "unavailable"]) }).strict()),
 }).strict();
+
+export const DesktopUnavailableFolderPathsSchema = z.array(z.string());
 
 export const DesktopProjectAvailableResourcesSchema = z.object({
   items: z.array(ProjectMembershipResourceSchema), nextCursor: z.string().nullable(),
@@ -78,6 +86,16 @@ export const ProjectMembershipOriginSchema = z.object({
   scope: ProjectMembershipScopeSchema,
 }).strict().refine(origin => !origin.projectKey.startsWith("local:") || origin.projectCreatedAt !== null,
   "A local project origin requires its creation time.");
+
+export const DesktopProjectFocusSchema = z.object({
+  projectKey: ProjectMembershipProjectKeySchema.nullable(),
+  destination: z.object({ origin: ProjectMembershipOriginSchema, name: z.string().max(200) }).strict().nullable(),
+}).strict();
+
+export const DesktopProjectFocusPreferenceSchema = z.object({
+  scope: ProjectMembershipScopeSchema,
+  focus: DesktopProjectFocusSchema.nullable(),
+}).strict().nullable();
 
 export const ProjectMembershipCommandSchema = z.discriminatedUnion("action", [
   z.object({
@@ -96,6 +114,11 @@ export const ProjectMembershipCommandSchema = z.discriminatedUnion("action", [
     scope: ProjectMembershipScopeSchema,
   }),
   z.object({ action: z.literal("training_catalog"), scope: ProjectMembershipScopeSchema }).strict(),
+  z.object({ action: z.literal("local_folder_health") }).strict(),
+  z.object({ action: z.literal("read_project_focus") }).strict(),
+  z.object({ action: z.literal("save_project_focus"), scope: ProjectMembershipScopeSchema, focus: DesktopProjectFocusSchema }).strict(),
+  z.object({ action: z.literal("forget_unavailable_training_folder"), scope: ProjectMembershipScopeSchema,
+    localProjectKey: LocalProjectKeySchema }).strict(),
   z.object({ action: z.literal("training_backfill"), scope: ProjectMembershipScopeSchema }).strict(),
   z.object({
     action: z.literal("available_training_resources"), scope: ProjectMembershipScopeSchema,

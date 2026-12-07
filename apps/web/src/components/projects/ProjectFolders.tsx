@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 import { useErrorToast } from "../../app/AppToastContext";
+import { useProjectMemberships } from "../../hooks/useProjectMemberships";
 import type { SidebarProjectItem } from "../../lib/app-models";
 import { AppDialog } from "../dialogs/AppDialog";
 import { CreationDialog } from "../dialogs/CreationDialog";
@@ -26,6 +27,7 @@ export function ProjectFolders({ project, onChange, onBrowse }: {
   useErrorToast(error, { fallback: "The project folder could not be updated." });
   const primary = project.project.workspacePath;
   const folders = project.project.sourceFolders ?? [primary];
+  const { unavailableFolders, recheckFolders } = useProjectMemberships();
   const nativePicker = window.openpond?.selectFolder;
   const FolderDialog = pending?.action === "add" ? CreationDialog : AppDialog;
 
@@ -56,17 +58,22 @@ export function ProjectFolders({ project, onChange, onBrowse }: {
   return <section aria-labelledby={headingId}>
     <header className="project-resources-heading">
       <h2 id={headingId}>Folders on this device</h2>
-      {onChange ? <button className="projects-cloud-button" type="button" disabled={picking}
-        onClick={() => void addFolder()}><FolderPlus size={15} aria-hidden /> Add folder</button> : null}
+      <div className="project-folder-actions">
+        {folders.some(folder => unavailableFolders.has(folder)) ?
+          <button className="projects-cloud-button" type="button" onClick={recheckFolders}>Check folders again</button> : null}
+        {onChange ? <button className="projects-cloud-button" type="button" disabled={picking}
+          onClick={() => void addFolder()}><FolderPlus size={15} aria-hidden /> Add folder</button> : null}
+      </div>
     </header>
     <div className="project-detail-table-frame">
-      <table className="project-detail-table project-resource-table">
+      <table className="project-detail-table project-resource-table project-source-folders-table">
         <thead><tr><th scope="col">Folder</th><th scope="col">Use</th><th scope="col" aria-label="Folder actions" /></tr></thead>
         <tbody>{folders.map(folder => <tr key={folder}>
           <td className="project-resource-folder-path">{folder}</td>
-          <td>{folder === primary ? "Working directory" : "Additional folder"}</td>
+          <td>{folder === primary ? "Working directory" : "Additional folder"}
+            {unavailableFolders.has(folder) ? <small className="projects-name-copy">Folder unavailable</small> : null}</td>
           <td><div className="project-folder-actions">
-            {onBrowse ? <button type="button" className="projects-cloud-button" aria-label={`Browse ${folder}`}
+            {onBrowse ? <button type="button" className="projects-cloud-button" disabled={unavailableFolders.has(folder)} aria-label={`Browse ${folder}`}
               onClick={() => onBrowse(project, folder)}><FolderOpen size={14} aria-hidden /> Browse</button> : null}
             {onChange && folder !== primary ? <button type="button" className="projects-cloud-button"
               aria-label={`Unlink ${folder}`} onClick={() => { setError(null); setPending({ action: "remove", folder }); }}>Unlink</button> : null}

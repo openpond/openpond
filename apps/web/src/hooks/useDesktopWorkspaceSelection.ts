@@ -31,10 +31,11 @@ function restoredSelection(owner: string, storageKey: string): WindowSelection {
   return { owner, focus: key ? { kind: "project", key: key === "home" ? null : key } : null, fixed: {} };
 }
 
-export function useDesktopWorkspaceSelection({ owner, storageKey, chatProjectKey, projects, hostedProjects,
+export function useDesktopWorkspaceSelection({ owner, storageKey, retainedFocus, chatProjectKey, projects, hostedProjects,
   hostedCatalogResolved, currentRoute, chatLinks, connection, models, teamId, actorId }: {
   owner: string;
   storageKey: string;
+  retainedFocus: { projectKey: string | null } | null | undefined;
   chatProjectKey: string | null;
   projects: readonly SidebarProjectItem[];
   hostedProjects: readonly DesktopTrainingProject[];
@@ -49,10 +50,16 @@ export function useDesktopWorkspaceSelection({ owner, storageKey, chatProjectKey
   const [stored, setStored] = useState(() => restoredSelection(owner, storageKey));
   const current = stored.owner === owner ? stored : restoredSelection(owner, storageKey);
   if (stored.owner !== owner) setStored(current);
+  useEffect(() => {
+    if (!retainedFocus) return;
+    setStored(previous => previous.owner === owner && !previous.focus
+      ? { ...previous, focus: { kind: "project", key: retainedFocus.projectKey } } : previous);
+  }, [owner, retainedFocus]);
   const rememberedKey = current.focus?.kind === "project" ? current.focus.key
     : current.focus ? current.focus.projectKey : chatProjectKey;
   const routeProjectKey = currentRoute?.projectId ? `training:${currentRoute.projectId}` : null;
-  const requestedKey = routeProjectKey ?? rememberedKey;
+  const routeOverridesSelection = currentRoute?.projectId !== undefined && routeProjectKey !== rememberedKey;
+  const requestedKey = currentRoute?.projectId === null ? null : routeProjectKey ?? rememberedKey;
   const project = projects.find(item => item.id === requestedKey);
   const hostedProject = hostedProjects.find(item => `training:${item.id}` === requestedKey);
   const hostedKey = requestedKey?.startsWith("training:") ? requestedKey : null;
@@ -141,6 +148,7 @@ export function useDesktopWorkspaceSelection({ owner, storageKey, chatProjectKey
     hostedProject,
     pendingHostedKey: hostedKey && !hostedProject && (!hostedCatalogResolved || routeProjectKey !== null) ? hostedKey : null,
     projectKey,
+    routeOverridesSelection,
     currentRoute,
     focusable,
     fixedCurrent,

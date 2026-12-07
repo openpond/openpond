@@ -1,7 +1,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   DesktopTrainingProjectCatalogSchema, DesktopTrainingProjectSchema,
-  DesktopProjectBackfillStatusSchema,
+  DesktopProjectBackfillStatusSchema, DesktopProjectFocusPreferenceSchema, DesktopProjectFocusSchema,
+  DesktopUnavailableFolderPathsSchema,
   type DesktopTrainingProject, type DesktopTrainingProjectFolder, type ProjectMembershipScope,
 } from "@openpond/contracts";
 import { ApiRequestError, apiFetch, type ClientConnection } from "../api/api-client";
@@ -11,7 +12,7 @@ import { projectMembershipQueryKey } from "./useProjectMemberships";
 
 type FolderCommand = Pick<DesktopTrainingProjectFolder, "projectKey" | "localProjectKey"> & {
   action: "associate_training_folder" | "detach_training_folder";
-};
+} | { action: "forget_unavailable_training_folder"; localProjectKey: string };
 type CreateCommand = { action: "create_training_project"; id: string; operationId: string;
   name: string; ownerScope: DesktopTrainingProject["ownerScope"] };
 type RenameCommand = { action: "rename_training_project"; id: string; operationId: string;
@@ -22,7 +23,9 @@ type ArchiveCommand = { action: "archive_training_project"; id: string; operatio
 export const desktopTrainingProjectQueryKey = (connection: ClientConnection | null) =>
   ["desktop-training-projects", connectionQueryScope(connection)] as const;
 
-export function useDesktopTrainingProjects(connection: ClientConnection | null, scope: ProjectMembershipScope | null) {
+const noUnavailableFolders: ReadonlySet<string> = new Set();
+
+export function useDesktopTrainingProjects(connection: ClientConnection | null, scope: ProjectMembershipScope | null, localScopeKey: string | null) {
   const queryClient = useQueryClient();
   const prefix = desktopTrainingProjectQueryKey(connection);
   const queryKey = [...prefix, JSON.stringify(scope)] as const;
@@ -35,6 +38,20 @@ export function useDesktopTrainingProjects(connection: ClientConnection | null, 
     })),
   });
   const assignmentKey = [...queryKey, "default-resource-assignment"] as const;
+  const folderHealthKey = ["desktop-project-folder-health", prefix[1]] as const;
+  const folderHealth = useQuery({
+    queryKey: folderHealthKey, enabled: Boolean(connection), staleTime: 15_000,
+    refetchOnWindowFocus: "always", retry: false,
+    queryFn: async ({ signal }) => new Set(DesktopUnavailableFolderPathsSchema.parse(await apiFetch(connection!, "/v1/project-memberships", {
+      method: "POST", body: JSON.stringify({ action: "local_folder_health" }), signal,
+    }))),
+  });
+  const savedFocus = useQuery({
+    queryKey: [...queryKey, "saved-project-focus", localScopeKey], enabled: Boolean(connection), staleTime: Infinity, retry: false,
+    queryFn: async ({ signal }) => DesktopProjectFocusPreferenceSchema.parse(await apiFetch(connection!, "/v1/project-memberships", {
+      method: "POST", body: JSON.stringify({ action: "read_project_focus" }), signal,
+    })),
+  });
   const offline = query.error instanceof ConnectionRequestError ||
     query.error instanceof ApiRequestError && query.error.status === 503;
 
@@ -46,6 +63,7 @@ export function useDesktopTrainingProjects(connection: ClientConnection | null, 
   async function refresh() {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: prefix }),
+      queryClient.invalidateQueries({ queryKey: folderHealthKey }),
       queryClient.invalidateQueries({ queryKey: projectMembershipQueryKey(connection) }),
     ]);
   }
@@ -53,6 +71,15 @@ export function useDesktopTrainingProjects(connection: ClientConnection | null, 
   return {
     available, catalog: available && !query.error ? query.data : undefined, resolved: query.isSuccess && !query.error, offline,
     loading: available && query.isPending, error: available ? query.error : null, refresh,
+    unavailableFolders: folderHealth.data ?? noUnavailableFolders,
+    savedFocus: savedFocus.data,
+    savedFocusLoading: savedFocus.isPending && !savedFocus.error,
+    async rememberFocus(focus: ReturnType<typeof DesktopProjectFocusSchema.parse>) {
+      const retainedScope = scope ?? savedFocus.data?.scope;
+      if (!connection || !retainedScope) return;
+      await apiFetch(connection, "/v1/project-memberships", { method: "POST",
+        body: JSON.stringify({ action: "save_project_focus", scope: retainedScope, focus }) });
+    },
     async assignDefaultResources(isCurrent: () => boolean) {
       if (!connection || !scope?.teamId) return null;
       const cached = queryClient.getQueryData<ReturnType<typeof DesktopProjectBackfillStatusSchema.parse>>(assignmentKey);

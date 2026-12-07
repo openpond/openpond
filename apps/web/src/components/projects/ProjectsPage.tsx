@@ -1,5 +1,6 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { Session } from "@openpond/contracts";
+import { useErrorToast } from "../../app/AppToastContext";
 import type { ClientConnection } from "../../api";
 import { useProjectMemberships } from "../../hooks/useProjectMemberships";
 import type { DesktopTrainingProjects } from "../../hooks/useDesktopTrainingProjects";
@@ -85,6 +86,9 @@ export function ProjectsPage({
   onNewHostedProjectChat,
 }: ProjectsPageProps) {
   const { checkouts, owner } = useProjectMemberships();
+  const [forgetting, setForgetting] = useState<string | null>(null);
+  const [folderError, setFolderError] = useState<unknown>(null);
+  useErrorToast(folderError, { prefix: "Project folder" });
   const selectedProject = useMemo(
     () => projects.find((project) => project.id === selectedProjectId) ?? null,
     [projects, selectedProjectId],
@@ -94,6 +98,15 @@ export function ProjectsPage({
   useEffect(() => {
     if (selectedProjectId && !selectedProject && !selectedProjectId.startsWith("training:")) setSelectedProjectId(null);
   }, [selectedProject, selectedProjectId, setSelectedProjectId]);
+
+  async function forgetFolder(localProjectKey: string) {
+    if (canDetachTrainingFolder?.(localProjectKey) === false) return;
+    setForgetting(localProjectKey);
+    setFolderError(null);
+    try { await trainingProjects.changeFolder({ action: "forget_unavailable_training_folder", localProjectKey }); }
+    catch (error) { setFolderError(error); }
+    finally { setForgetting(null); }
+  }
 
   if (selectedHostedProject) return <DesktopHostedProjectDetail key={selectedHostedProject.id}
     project={selectedHostedProject} training={trainingProjects} sources={projects} onBack={() => setSelectedProjectId(null)}
@@ -133,6 +146,10 @@ export function ProjectsPage({
       <header className="projects-page-header" aria-label={`Sources for ${teamName}`}>
         <h2>Local folders and repositories</h2>
         <div className="projects-cloud-actions">
+          {trainingProjects.unavailableFolders.size || trainingProjects.catalog?.folderIssues.length ?
+            <button className="projects-cloud-button" type="button" onClick={() => void trainingProjects.refresh()}>
+              Check folders again
+            </button> : null}
           <button className="projects-cloud-button" onClick={onNewLocalProject} type="button">
             <FolderGit2 aria-hidden="true" size={15} />
             <span>Register folder</span>
@@ -165,6 +182,7 @@ export function ProjectsPage({
               {projects.map((project) => {
                 const updatedAt = project.project.updatedAt;
                 const folderIssue = trainingProjects.catalog?.folderIssues.find(issue => issue.localProjectKey === project.id);
+                const unavailable = project.kind === "local" && trainingProjects.unavailableFolders.has(project.project.workspacePath);
                 const trainingFolder = trainingProjects.catalog?.folders.find(folder => folder.localProjectKey === project.id);
                 const hostedProject = trainingProjects.catalog?.projects.find(item => `training:${item.id}` === trainingFolder?.projectKey);
                 const checkout = checkouts.find(item => item.cloudProjectKey === project.id || item.localProjectKey === project.id);
@@ -187,7 +205,7 @@ export function ProjectsPage({
                         <span className="projects-name-copy">
                           <strong>{project.project.name}</strong>
                           {project.kind === "cloud" ? <small>{checkout ? "Cloud with local checkout" : "Cloud"}</small> :
-                            <small>{folderIssue ? trainingFolderIssueLabels[folderIssue.issue] : hostedProject?.name
+                            <small>{folderIssue ? trainingFolderIssueLabels[folderIssue.issue] : unavailable ? "Folder unavailable" : hostedProject?.name
                               ?? (cloud ? `Checkout of ${cloud.project.name}` : "On this device")}</small>}
                         </span>
                       </button>
@@ -201,13 +219,16 @@ export function ProjectsPage({
                           <button
                             className="projects-upload-button"
                             onClick={() => onUploadLocalProject(project)}
-                            disabled={!cloudDestination}
+                            disabled={!cloudDestination || unavailable}
                             title={cloudDestination ? `Upload ${project.project.name} to ${cloudDestination}` : "Select a workspace with project management access"}
                             type="button"
                           >
                             <CloudUpload aria-hidden="true" size={13} />
                             <span>Upload</span>
                           </button>
+                          {folderIssue?.canForget ? <button className="projects-upload-button" type="button" disabled={forgetting !== null}
+                            aria-label={`Detach unavailable project from ${project.project.name}`}
+                            onClick={() => void forgetFolder(project.id)}>Detach unavailable project</button> : null}
                         </div>
                       ) : (
                         <ProjectLocationLink
@@ -229,6 +250,7 @@ export function ProjectsPage({
                         <button
                           aria-label={`Start a new task in ${project.project.name}`}
                           onClick={() => onNewTask(project)}
+                          disabled={unavailable}
                           title="New task"
                           type="button"
                         >

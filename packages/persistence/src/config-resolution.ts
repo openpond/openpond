@@ -2,6 +2,7 @@ import { credentialVersions } from "./credentials.js";
 import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { homedir } from "node:os";
 import { readConfig, mergeConfig } from "./config.js";
 import { validateConfigDocument, type ConfigDocument } from "./config-schema.js";
 import { configToPreferences, preferencesToConfig } from "./preference-config.js";
@@ -9,7 +10,7 @@ import { AppPreferencesSchema, PERSONALIZATION_TEMPLATES } from "./schemas/setti
 import { readOptionalFile } from "./private-file.js";
 import { getLocalRecord, putLocalRecord } from "./database.js";
 import { PersistenceError, isMissing, type PersistenceIssue } from "./errors.js";
-import { resolveConfigPath } from "./home.js";
+import { resolveConfigPath, storagePaths } from "./home.js";
 
 export type ConfigLayer = "defaults" | "profile" | "user" | "project" | "task" | "turn";
 export type ConfigSource = { layer: ConfigLayer; path: string; revision: string };
@@ -44,8 +45,13 @@ export async function resolveHostedProjectBinding(home: string, cwd: string, acc
     if (isMissing(error)) return null;
     throw error;
   });
+  // The user settings file can sit above every ordinary non-Git folder.
+  // It belongs to the installation even when a different app home is active.
+  const userRoot = await fs.realpath(homedir());
   for (let root = await fs.realpath(cwd); ; root = path.dirname(root)) {
+    if (root === userRoot) return null;
     const file = path.join(root, ".openpond", "config.toml");
+    if (file === storagePaths(home).config) return null;
     const info = await stat(file);
     if (info) {
       if (!info.isFile() || await fs.realpath(file) !== file) {

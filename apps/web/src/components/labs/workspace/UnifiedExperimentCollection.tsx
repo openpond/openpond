@@ -35,7 +35,7 @@ import {
 } from "./experiment-collection-record";
 import type { ModelsRoute } from "../models-route";
 import { useProjectLearningScope } from "../../../hooks/useProjectLearningScope";
-import { isProjectExperiment } from "./project-experiment-scope";
+import { isProjectExecution, isProjectExperiment } from "./project-experiment-scope";
 
 export function UnifiedExperimentCollection({
   api,
@@ -61,11 +61,11 @@ export function UnifiedExperimentCollection({
   const scope = useProjectLearningScope();
   const active = useCatalogVisible();
   const benchmarksOnly = route.page === "experiments" && !results;
-  const showManagedTraining = !scope.projectKey && !benchmarksOnly && !datasetHash && !datasetId;
+  const showManagedTraining = isProjectExecution(scope, api.projectId) && !benchmarksOnly && !datasetHash && !datasetId;
   const readManagedTraining = active && showManagedTraining;
   const localApi = useMemo(() => workspaceApiForLocation(api, "local"), [api]);
   const hostedApi = useMemo(() => workspaceApiForLocation(api, "hosted"), [api]);
-  const showObservations = showManagedTraining && Boolean(localApi.actorId);
+  const showObservations = !scope.projectKey && showManagedTraining && Boolean(localApi.actorId);
   const catalogRead = { search: route.query, datasetHash, enabled: active };
   const local = useInfiniteQuery(localExperimentCatalogQuery(localApi, catalogRead));
   const hosted = useInfiniteQuery(hostedExperimentCatalogQuery(hostedApi, catalogRead));
@@ -84,8 +84,8 @@ export function UnifiedExperimentCollection({
       )
         ? 2000
         : false,
-    queryFn: ({ signal, pageParam }) =>
-        hostedApi.readCatalog(
+    queryFn: async ({ signal, pageParam }) => {
+      const page = await hostedApi.readCatalog(
           "trainingExecutions",
           {
             limit: 30,
@@ -95,7 +95,12 @@ export function UnifiedExperimentCollection({
           },
           signal,
           TrainingExecutionPageSchema.parse,
-        ),
+      );
+      if (page.teamId !== hostedApi.teamId || page.projectId !== hostedApi.projectId) {
+        throw new Error("Training history returned another scope.");
+      }
+      return page;
+    },
   });
   const drafts = useInfiniteQuery({
     queryKey: ["unified-experiments", hostedApi.key, "drafts", route.query],

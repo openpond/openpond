@@ -273,7 +273,7 @@ export function ExperimentCases({
             {logs && execution && <button type="button" onClick={() => logs.open({
               api, id: execution.summary.id, manifestHash: execution.summary.manifestHash,
               taskId: item.identity.caseId, passId: evidence.passId ?? undefined, label: execution.summary.name,
-              modelProjectId: execution.summary.modelProjectId, sourceBenchmarkId: execution.configuration.sourceExperimentId,
+              executionProjectId: execution.request.project?.id ?? null,
             })}>Open logs</button>}
             {execution && population && <ResultTaskHandoff teamId={api.teamId} projectId={saved.request.project?.id ?? null} output={item.output}
               reference={{

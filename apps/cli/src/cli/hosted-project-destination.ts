@@ -1,5 +1,4 @@
-import { projectWriteFetch } from "openpond-sdk/training-projects";
-import { realpath } from "node:fs/promises";
+import { lstat, realpath } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { resolveHostedProjectBinding, resolveOpenPondHome } from "@openpond/persistence";
 
@@ -16,11 +15,17 @@ export async function hostedProjectDestination(input: {
   if (input.file) {
     const source = resolve(input.file);
     const canonical = await realpath(source);
-    if (canonical !== source && await realpath(dirname(source)) !== dirname(canonical))
+    if ((await lstat(source)).isSymbolicLink() ||
+      (canonical !== source && await realpath(dirname(source)) !== dirname(canonical)))
       throw new Error("Use the original input file path so its project destination can be verified.");
     directories.add(dirname(canonical));
   }
-  if (input.directory) directories.add(resolve(input.directory));
+  if (input.directory) {
+    const directory = resolve(input.directory);
+    if ((await lstat(directory)).isSymbolicLink())
+      throw new Error("Use the original source directory so its project destination can be verified.");
+    directories.add(directory);
+  }
   const ids = new Set<string>();
   if (input.explicit) ids.add(input.explicit);
   for (const directory of directories) {
@@ -32,9 +37,4 @@ export async function hostedProjectDestination(input: {
   }
   if (ids.size > 1) throw new Error("The requested project and local project settings disagree. Choose one destination before submitting.");
   return [...ids][0];
-}
-
-export async function hostedProjectFetch(input: Parameters<typeof hostedProjectDestination>[0], send: typeof fetch) {
-  const projectId = await hostedProjectDestination(input);
-  return projectId ? projectWriteFetch({ baseUrl: input.baseUrl, projectId, fetch: send }) : send;
 }

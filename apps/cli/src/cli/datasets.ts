@@ -1,9 +1,11 @@
 import { beginDatasetUpload } from "./dataset-upload-receipt";
-import { hostedProjectDestination, hostedProjectFetch } from "./hosted-project-destination";
+import { hostedProjectDestination } from "./hosted-project-destination";
+import { projectSubmissionReceipts, readProjectSubmissionFile } from "./project-submission-receipt";
+import { stagedDatasetImportSources } from "./dataset-import-source";
 import { hostedCliFetch } from "./common/hosted-cli-fetch";
 import { loadOpenPondAccountContext } from "@openpond/runtime";
 import { captureTasksetDraftWorkspace } from "@openpond/taskset-sdk";
-import { DatasetPopulationQuerySchema, DatasetTaskAppendRequestSchema, OpenPondDatasetImportClient, OpenPondDatasetPopulationClient, OpenPondDatasetWorkspaceClient, compileTasksetDraftWorkspace } from "openpond-sdk/dataset-workspaces";
+import { DatasetPopulationQuerySchema, DatasetTaskAppendRequestSchema, DatasetWorkspaceWriteSchema, FinishDatasetImportSchema, OpenPondDatasetImportClient, OpenPondDatasetPopulationClient, OpenPondDatasetWorkspaceClient, compileTasksetDraftWorkspace } from "openpond-sdk/dataset-workspaces";
 import { loadConfig } from "../config";
 import { ensureApiKey, optionString, resolveAccountOption, resolveApiBaseUrlOption, resolveBaseUrlOption, resolveBaseUrl, parseBooleanOption } from "./common";
 import { DATASET_PREPARATION_USAGE, runDatasetPreparationCommand } from "./datasets-preparation";
@@ -85,13 +87,11 @@ export async function runDatasetsCommand(options: Record<string, string | boolea
       console.log(JSON.stringify(await runDatasetVersionCommand(client, action, id, options), null, 2));
       return;
     }
-    const client = new OpenPondDatasetImportClient({
-      teamId, baseUrl, apiKey,
-      fetch: action === "upload-finish"
-        ? await hostedProjectFetch({ baseUrl, teamId, file: optionString(options, "inputFile") || undefined }, hostedCliFetch)
-        : hostedCliFetch,
-    });
-    console.log(JSON.stringify(await runDatasetTransferCommand(client, action, id, options), null, 2));
+    const access = { teamId, baseUrl, apiKey, fetch: hostedCliFetch };
+    const result = action === "upload-finish"
+      ? await finishDatasetImport(access, id, options)
+      : await runDatasetTransferCommand(new OpenPondDatasetImportClient(access), action, id, options, access);
+    console.log(JSON.stringify(result, null, 2));
     return;
   }
   if (!teamId || !baseUrl || !action || rest.length > 2 || !["upload", "save", "read", "list", "validate", "publish"].includes(action))
@@ -103,14 +103,22 @@ export async function runDatasetsCommand(options: Record<string, string | boolea
   if (action === "save") {
     const file = optionString(options, "inputFile");
     if (id || !file) throw new Error("Save requires --input-file containing the complete Dataset workspace write request, including its operationId and expectedRevision.");
-    const input = JSON.parse(await readFile(file, "utf8"));
+    const { value, source } = await readProjectSubmissionFile(file, 64 * 1024 * 1024);
+    const input = DatasetWorkspaceWriteSchema.parse(value);
     const explicit = optionString(options, "project");
     if (explicit && input.originProjectId && explicit !== input.originProjectId)
       throw new Error("The requested project differs from the dataset origin.");
     const originProjectId = input.expectedRevision === 0
       ? await hostedProjectDestination({ baseUrl, teamId, file, explicit: explicit || input.originProjectId })
       : explicit || input.originProjectId;
-    result = await client.save({ ...input, ...(originProjectId ? { originProjectId } : {}) });
+    const request = { ...input, ...(originProjectId ? { originProjectId } : {}) };
+    const receipt = projectSubmissionReceipts({ teamId, baseUrl, apiKey, fetch: hostedCliFetch })({
+      operation: "dataset-save", operationId: input.operationId, request, source, projectId: originProjectId,
+    });
+    const saved = await client.save(request);
+    await receipt.verify([{ kind: "dataset", id: saved.datasetId, revision: saved.revision,
+      contentHash: saved.workspace.contentHash, status: "saved" }], async () => saved.originProjectId);
+    result = saved;
   } else if (action === "list") {
     if (id) throw new Error("List does not accept a dataset id.");
     result = await client.list({ cursor: optionString(options, "cursor") || undefined });
@@ -163,4 +171,35 @@ export async function runDatasetsCommand(options: Record<string, string | boolea
     }
   }
   console.log(JSON.stringify(result, null, 2));
+}
+
+async function finishDatasetImport(
+  access: { baseUrl: string; teamId: string; apiKey: string; fetch: typeof fetch },
+  importId: string | undefined,
+  options: Record<string, string | boolean>,
+) {
+  const file = optionString(options, "inputFile");
+  if (!importId || !file) throw new Error("Provide an import ID and --input-file containing the pinned finish request.");
+  const { value, source } = await readProjectSubmissionFile(file, 4_096);
+  const parsed = FinishDatasetImportSchema.parse(value);
+  const request = { ...parsed, ownerScope: (value as { ownerScope?: typeof parsed.ownerScope }).ownerScope };
+  const explicit = optionString(options, "project");
+  if (explicit && parsed.originProjectId && explicit !== parsed.originProjectId)
+    throw new Error("The requested project differs from the dataset origin.");
+  const { baseUrl, teamId } = access;
+  const staged = stagedDatasetImportSources(access).read(importId);
+  const requestedProject = explicit || parsed.originProjectId;
+  if (staged?.projectId && requestedProject && staged.projectId !== requestedProject)
+    throw new Error("The requested Project differs from the staged Dataset source. Restore the original destination to finish this import.");
+  const projectId = await hostedProjectDestination({ baseUrl, teamId, file, explicit: requestedProject ?? staged?.projectId });
+  const receipt = projectSubmissionReceipts(access)({
+    operation: "dataset-import-finish", operationId: `${importId}:${request.operationId}`,
+    request, source, projectId,
+    ...(staged ? { uploadedSource: { path: staged.path, contentHash: staged.contentHash } } : {}),
+  });
+  const satisfied = await new OpenPondDatasetImportClient({ ...access, fetch: receipt.fetch }).finish(importId, request);
+  await receipt.verify([{ kind: "dataset", id: satisfied.datasetId, revision: satisfied.revision,
+    contentHash: satisfied.workspaceHash, status: "saved" }], async () =>
+    (await new OpenPondDatasetWorkspaceClient(access).get(satisfied.datasetId)).originProjectId);
+  return satisfied;
 }

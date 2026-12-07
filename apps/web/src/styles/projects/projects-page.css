@@ -1,5 +1,6 @@
 .projects-page {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: 26px;
   width: min(1040px, calc(100% - 72px));
@@ -669,6 +670,7 @@
 
 .project-folder-actions {
   justify-content: flex-end;
+  flex-wrap: wrap;
 }
 
 .project-resource-folder-path {
@@ -696,10 +698,39 @@
   margin: 0 0 6px;
   font-size: 24px;
   line-height: 1.2;
+  overflow-wrap: anywhere;
 }
 
 .hosted-project-detail .project-resource-table {
   table-layout: auto;
+}
+
+.project-detail-table.project-source-folders-table {
+  min-width: 0;
+  table-layout: fixed;
+}
+
+.project-source-folders-table th:first-child,
+.project-source-folders-table:not(.actions) td:first-child {
+  width: 43%;
+}
+
+.project-source-folders-table th:last-child {
+  width: 34%;
+}
+
+.project-source-folders-table td:not(:first-child) {
+  white-space: normal;
+}
+
+.project-source-folders-table :is(th, td) {
+  padding: 6px 8px;
+}
+
+.project-source-folders-table .project-folder-actions button {
+  box-sizing: border-box;
+  max-width: 100%;
+  padding-inline: 7px;
 }
 
 .project-resource-name small {

@@ -55,19 +55,26 @@ export function createProjectMembershipAuthority(defaultTeam: () => Promise<stri
     return { context, local, selectedTeamId, fingerprint: digest([context.token, local, selectedTeamId]) };
   }
 
-  async function authorizeLocal(scope: ProjectMembershipScope) {
+  async function retainedLocalAuthority() {
     const { signal } = controller;
     const active = await readLocalAuthority();
     const key = `desktop-project-owner:${active.fingerprint}`;
     const identity = active.context.token
       ? ProjectMembershipScopeSchema.safeParse(getLocalRecord(home, "client_preferences", key)?.value).data
       : { ...active.local, actorId: null, teamId: null };
-    if (!identity || signal.aborted || !scopeMatches(identity, scope)) throw membershipAuthorityChanged();
+    if (!identity || signal.aborted) return null;
     async function assertCurrent() {
       if (signal.aborted || (await readLocalAuthority()).fingerprint !== active.fingerprint) throw membershipAuthorityChanged();
     }
-    return { ownerKey: ownerKey(identity), cloud: null, training: null, signal, assertCurrent,
+    await assertCurrent();
+    return { scope: identity, ownerKey: ownerKey(identity), cloud: null, training: null, signal, assertCurrent,
       apiBaseUrl: active.context.apiBaseUrl, teamId: identity.teamId };
+  }
+
+  async function authorizeLocal(scope: ProjectMembershipScope) {
+    const retained = await retainedLocalAuthority();
+    if (!retained || !scopeMatches(retained.scope, scope)) throw membershipAuthorityChanged();
+    return retained;
   }
 
   async function authorize(scope: ProjectMembershipScope) {
@@ -148,6 +155,7 @@ export function createProjectMembershipAuthority(defaultTeam: () => Promise<stri
   return {
     authorize,
     authorizeLocal,
+    retainedLocalAuthority,
     beforeAuthorityChange() { controller.abort(); },
     afterAuthorityChange() { controller = new AbortController(); },
   };

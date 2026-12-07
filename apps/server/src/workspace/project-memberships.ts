@@ -3,6 +3,7 @@ import {
   ProjectMembershipCommandSchema,
   ProjectMembershipResourceSchema,
   ProjectMembershipOriginSchema,
+  DesktopProjectFocusSchema,
   type ProjectCheckoutAssociation,
   type ProjectMembershipList,
   type ProjectMembershipOrigin,
@@ -10,6 +11,7 @@ import {
   type Session,
 } from "@openpond/contracts";
 import { SessionResourceDraftSchema } from "@openpond/contracts/requests";
+import { getLocalRecord, putLocalRecord } from "@openpond/persistence";
 import type { SandboxProject } from "@openpond/cloud/sandbox/types";
 import {
   createProjectMembershipAuthority,
@@ -20,9 +22,10 @@ import {
 import {
   archiveTrainingProject, assignDefaultTrainingResources, attachedFolders, readAvailableTrainingResources,
   readTrainingMemberships, readTrainingProject, verifyTrainingFolderDestination,
-  readTrainingProjectCatalog, requireWritableTrainingProject, saveTrainingProject, writeTrainingMembership,
+  readTrainingProjectCatalog, requireUnboundTrainingFolder, requireWritableTrainingProject, saveTrainingProject, writeTrainingMembership,
 } from "./hosted-training-projects.js";
 import { createProjectMembershipStore, projectId, ProjectMembershipError } from "./project-membership-store.js";
+import { unavailableProjectFolders } from "./project-folder-health.js";
 
 export { ProjectMembershipError } from "./project-membership-store.js";
 
@@ -135,7 +138,15 @@ export function createProjectMemberships({
         !connectedLocals.has(localProjectKey) && !connectedClouds.has(cloudProjectKey)
         ? [{ cloudProjectKey, localProjectKey }] : [];
     });
-    return { memberships: [...memberships, ...trainingMemberships], checkouts, uploadedCheckouts, cloudError };
+    return { memberships: [...memberships, ...trainingMemberships], checkouts, uploadedCheckouts, cloudError,
+      ...(training && trainingKey ? { hostedActivity: {
+        projectKey: trainingKey,
+        trainingRunIds: training.content.resources.filter(link => link.kind === "training_run").map(link => link.resourceId),
+        deployments: training.content.resources.filter(link => link.kind === "deployment").map(link => ({
+          id: link.resourceId, role: link.role, release: link.release,
+        })),
+      } } : {}),
+    };
   }
 
   async function associate(access: ProjectMembershipAccess, checkout: ProjectCheckoutAssociation) {
@@ -238,7 +249,15 @@ export function createProjectMemberships({
   }
 
   async function resolveHostedOrigin(origin: ProjectMembershipOrigin | null | undefined) {
-    if (!origin?.projectKey.startsWith("training:")) return null;
+    if (!origin) return null;
+    if (origin.projectKey.startsWith("local:")) {
+      const source = localProject(origin.projectKey, origin.projectCreatedAt);
+      const access = origin.scope.actorId ? await authority.authorize(origin.scope) : null;
+      await requireUnboundTrainingFolder(access, home, store, origin.projectKey, source);
+      await access?.assertCurrent();
+      return null;
+    }
+    if (!origin.projectKey.startsWith("training:")) return null;
     const access = await authority.authorize(origin.scope);
     return trainingOriginProject(access, origin);
   }
@@ -249,6 +268,22 @@ export function createProjectMemberships({
 
     async request(raw: unknown) {
       const command = ProjectMembershipCommandSchema.parse(raw);
+      if (command.action === "local_folder_health") return unavailableProjectFolders(store.localProjects().values());
+      if (command.action === "read_project_focus") {
+        const access = await authority.retainedLocalAuthority();
+        if (!access) return null;
+        const retained = getLocalRecord(home, "client_preferences", `desktop-project-focus:${access.ownerKey}`);
+        return { scope: access.scope, focus: DesktopProjectFocusSchema.safeParse(retained?.value).data ?? null };
+      }
+      if (command.action === "save_project_focus") {
+        const access = await authority.authorizeLocal(command.scope);
+        const destination = command.focus.destination;
+        if (destination && JSON.stringify(destination.origin.scope) !== JSON.stringify(command.scope)) throw membershipAuthorityChanged();
+        const key = `desktop-project-focus:${access.ownerKey}`;
+        const previous = getLocalRecord(home, "client_preferences", key);
+        if (JSON.stringify(previous?.value) !== JSON.stringify(command.focus)) putLocalRecord(home, "client_preferences", key, command.focus);
+        return { ok: true };
+      }
       if (command.action === "link_draft") {
         const link = await prepareDraftLink(await getSession(command.sessionId), command.resource.kind);
         await link?.(command.resource);
@@ -278,6 +313,22 @@ export function createProjectMemberships({
         });
       }
       await mutate(access, async () => {
+        if (command.action === "forget_unavailable_training_folder") {
+          const local = localProject(command.localProjectKey);
+          const recorded = store.trainingFolders(access.ownerKey).find(folder =>
+            folder.localProjectKey === command.localProjectKey && folder.localProjectCreatedAt === local.createdAt);
+          if (!recorded) return;
+          const project = await readTrainingProject(access, recorded.projectKey).catch(error => {
+            if (error instanceof ProjectMembershipError && [403, 404].includes(error.status)) return null;
+            throw error;
+          });
+          if (project?.createdAt === recorded.projectCreatedAt) {
+            throw new ProjectMembershipError(409, "The project is available again. Open it to detach its folder.");
+          }
+          await access.assertCurrent();
+          if (store.detachTrainingFolder(access.ownerKey, recorded, recorded)) notify();
+          return;
+        }
         if (command.action === "associate_training_folder" || command.action === "detach_training_folder") {
           const { projectKey, localProjectKey } = command;
           if (command.action === "associate_training_folder") {

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { OpenPondProfileRefSchema } from "./profile-ref.js";
+import { ProjectMembershipOriginSchema } from "./project-memberships.js";
 
 export const SavedWorkWeekdaySchema = z.enum([
   "sunday",
@@ -293,6 +294,8 @@ export const ChatWorkflowSchema = z.object({
   id: z.string(),
   sessionId: z.string(),
   sessionTitle: z.string(),
+  localProjectId: z.string().nullable().optional(),
+  projectOrigin: ProjectMembershipOriginSchema.optional(),
   sourceTurnId: z.string().nullable(),
   name: z.string(),
   prompt: z.string(),

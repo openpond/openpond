@@ -35,8 +35,10 @@ export function openAutomationWorkConversation(
   if (!seed) throw new Error("The automation's Work configuration is missing.");
   const request = CreateSessionRequestSchema.parse(seed.request);
   const owner = seed.owner ? DeviceLocalOwnerSchema.parse(seed.owner) : undefined;
+  const origin = run.definitionSnapshot?.projectOrigin;
   return createReservedSession({ ...request, title: run.definitionSnapshot?.name ?? request.title, metadata: {
     source: "automation-work", chatWorkflowId: run.workflowId, chatWorkflowRunId: run.id,
+    ...(origin ? { desktopProjectOrigin: origin } : {}),
   } }, {
     sessionId: run.sessionId,
     operationId: `automation-work:${run.id}`,

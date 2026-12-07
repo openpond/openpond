@@ -4,9 +4,10 @@ import type { DropdownOption, SidebarProjectItem } from "../../lib/app-models";
 import { DropdownSelect } from "../DropdownSelect";
 import { Cloud, Folder } from "../icons";
 
-export function DesktopWorkspaceScope({ activeProject, activeHostedProject, projects, hostedProjects, onOpen, onHome, onProject, onCreate }: {
+export function DesktopWorkspaceScope({ activeProject, activeHostedProject, pendingProject, projects, hostedProjects, onOpen, onHome, onProject, onCreate }: {
   activeProject?: SidebarProjectItem;
   activeHostedProject?: DesktopTrainingProject;
+  pendingProject?: { key: string; name?: string };
   projects: SidebarProjectItem[];
   hostedProjects: readonly DesktopTrainingProject[];
   onOpen: () => void;
@@ -14,8 +15,9 @@ export function DesktopWorkspaceScope({ activeProject, activeHostedProject, proj
   onProject: (id: string | null) => void;
   onCreate?: () => void;
 }) {
-  const selected = activeHostedProject ? `training:${activeHostedProject.id}` : activeProject?.id;
-  const selectedName = activeHostedProject?.name ?? activeProject?.project.name;
+  const selected = activeHostedProject ? `training:${activeHostedProject.id}` : activeProject?.id ?? pendingProject?.key;
+  const selectedName = activeHostedProject?.name ?? activeProject?.project.name ??
+    (pendingProject ? pendingProject.name ?? "Selected project" : null);
   const value = selected ? `project:${selected}` : "home";
   const selectedCheck = (key: string) => key === value ? <Check size={14} aria-hidden /> : undefined;
   const repeatedNames = new Set<string>();
@@ -51,7 +53,7 @@ export function DesktopWorkspaceScope({ activeProject, activeHostedProject, proj
     else if (key === "create") onCreate?.();
     else if (key.startsWith("project:")) onProject(key.slice("project:".length));
   }
-  const TriggerIcon = activeHostedProject || activeProject?.kind === "cloud" ? Cloud : activeProject ? Folder : Home;
+  const TriggerIcon = activeHostedProject || activeProject?.kind === "cloud" ? Cloud : activeProject || pendingProject ? Folder : Home;
   return <div className="desktop-workspace-scope">
     <DropdownSelect label="Projects" className="workspace-project-picker" compact floating topLayer
       floatingMenuWidth={360} floatingMenuMaxHeight={500} value={value} options={options}

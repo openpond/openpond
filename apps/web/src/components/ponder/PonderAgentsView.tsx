@@ -8,6 +8,8 @@ import { PonderAgentsPanel, type AgentPanelItem } from "./PonderAgentsPanel";
 import type { LocalPonderAgent } from "./ponder-local-types";
 import { localPonderError } from "./local-ponder-error";
 import { useWorkspaceDock } from "../workspace/dock/workspace-dock-context";
+import { useProjectMemberships } from "../../hooks/useProjectMemberships";
+import { sessionInWorkProject } from "../../lib/project-work-attribution";
 
 /** Content of the shared right sidebar's Agents tool tab. */
 export function PonderAgentsView({connection, ponder, accountScopeKey, parentSessionId, sessions, onOpenChat, selectionRequest, docked}: {
@@ -16,6 +18,7 @@ export function PonderAgentsView({connection, ponder, accountScopeKey, parentSes
   onOpenChat(sessionId:string): void | Promise<unknown>;
 }) {
   const dock = useWorkspaceDock();
+  const { projectKey, scope } = useProjectMemberships();
   const visible = !docked || dock.isVisible("agents");
   const [agents,setAgents] = useState<LocalPonderAgent[]>([]);
   const [error,setError] = useState<string|null>(null);
@@ -38,11 +41,11 @@ export function PonderAgentsView({connection, ponder, accountScopeKey, parentSes
   },[connection,ponder,accountScopeKey,visible]);
   useEffect(() => { setAgents([]); setError(null); }, [connection, ponder, accountScopeKey]);
   const hosted = useQuery({
-    queryKey: ["ponder-hosted-agents", connectionQueryScope(connection), accountScopeKey], enabled: visible && ponder,
-    staleTime: 2000, refetchInterval: visible && ponder ? 5000 : false,
+    queryKey: ["ponder-hosted-agents", connectionQueryScope(connection), accountScopeKey], enabled: visible && ponder && !projectKey,
+    staleTime: 2000, refetchInterval: visible && ponder && !projectKey ? 5000 : false,
     queryFn: ({signal}) => apiFetch<{items: PonderHostedAssignment[]}>(connection, "/v1/ponder/local/hosted-agents", { signal }),
   });
-  useErrorToast(hosted.error);
+  useErrorToast(projectKey ? null : hosted.error);
   const children = useInfiniteQuery({
     queryKey: ["native-agent-children", connectionQueryScope(connection), accountScopeKey, parentSessionId],
     enabled: Boolean(visible && !ponder && parentSessionId), staleTime: 5000,
@@ -65,7 +68,8 @@ export function PonderAgentsView({connection, ponder, accountScopeKey, parentSes
       assignment: session.title, latestActivity: null,
     }));
   }, [children.data?.pages, parentSessionId, ponder, sessions]);
-  const items: AgentPanelItem[] = ponder ? agents : nativeChildren;
+  const items: AgentPanelItem[] = (ponder ? agents : nativeChildren).filter(item =>
+    !projectKey || sessionInWorkProject(item.session, projectKey, scope));
   async function control(item:AgentPanelItem,owner:"user"|"ponder") {
     const current=agents.find(agent=>agent.session.id===item.session.id);
     if(!current)throw new Error("This agent has no Pal control relationship.");
@@ -83,5 +87,5 @@ export function PonderAgentsView({connection, ponder, accountScopeKey, parentSes
     }
     await onOpenChat(sessionId);
   }
-  return <><PonderAgentsPanel docked={docked} selectionRequest={selectionRequest} key={ponder?`ponder:${accountScopeKey}`:parentSessionId} connection={connection} accountScopeKey={accountScopeKey} agents={items} hostedAgents={ponder ? hosted.data?.items ?? [] : []} onControl={control} onOpenChat={openChat}/>{!ponder && children.hasNextPage ? <button type="button" disabled={children.isFetchingNextPage} onClick={() => void children.fetchNextPage()}>Load earlier agents</button> : null}</>;
+  return <><PonderAgentsPanel docked={docked} selectionRequest={selectionRequest} key={JSON.stringify([projectKey, ponder ? accountScopeKey : parentSessionId])} connection={connection} accountScopeKey={accountScopeKey} agents={items} hostedAgents={ponder && !projectKey ? hosted.data?.items ?? [] : []} onControl={control} onOpenChat={openChat}/>{!ponder && children.hasNextPage ? <button type="button" disabled={children.isFetchingNextPage} onClick={() => void children.fetchNextPage()}>Load earlier agents</button> : null}</>;
 }

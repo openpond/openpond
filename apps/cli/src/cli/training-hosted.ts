@@ -9,7 +9,9 @@ import { attachHostedTrainingToChat } from "./training-chat-attachment";
 import { readFile } from "node:fs/promises";
 import { hostedTrainingAccount } from "./hosted-training-account";
 import { createTrainingClient, OpenPondTrainingApiError, parseAndVerifyTrainingJobSubmission, parseAndVerifyTrainingPreparationReceipt, TrainingPreparationRequestSchema, type TrainingInputArtifactUpload, type TrainingEstimateReview } from "openpond-sdk/training";
-import { hostedProjectDestination, hostedProjectFetch } from "./hosted-project-destination";
+import { hostedProjectDestination } from "./hosted-project-destination";
+import { projectSubmissionReceipts, readProjectSubmissionFile } from "./project-submission-receipt";
+import { OpenPondTrainingProjectClient } from "openpond-sdk/training-projects";
 import { createModelProjectsClient, HostedModelProjectSyncSchema } from "openpond-sdk/model-projects";
 import { OpenPondCorrectionMetricsClient, OpenPondLearningClient } from "openpond-sdk/learning";
 import { optionString, parseBooleanOption, parseIntegerOption } from "./common/options";
@@ -184,16 +186,32 @@ export async function runHostedTrainingCommand(options: Options, rest: string[])
     })); return;
   }
   if (action === "hosted-sync-model") {
-    const input = HostedModelProjectSyncSchema.parse(await readInput());
-    const send = await hostedProjectFetch({ baseUrl, teamId, file: target }, request);
-    const result = await createModelProjectsClient({ baseUrl, headers, fetch: send }).upsert(input);
+    if (!target) throw new Error("hosted-sync-model requires an input JSON file.");
+    const { value, source } = await readProjectSubmissionFile(target, 512 * 1024);
+    const input = HostedModelProjectSyncSchema.parse(value);
+    const projectId = await hostedProjectDestination({ baseUrl, teamId, file: target, explicit: optionString(options, "projectId") });
+    const receipt = projectSubmissionReceipts({ baseUrl, teamId, apiKey: context.token, fetch: request })({
+      operation: "model-sync", operationId: `${input.portableProjectId}:${input.sourceRevision}`, request: input, source, projectId,
+    });
+    const result = await createModelProjectsClient({ baseUrl, headers, fetch: receipt.fetch }).upsert(input);
+    if (result.teamId !== teamId || result.portableProjectId !== input.portableProjectId || result.sourceRevision !== input.sourceRevision)
+      throw new Error("Hosted Model receipt differs from the submitted workspace, Model or source revision.");
+    await receipt.verify([{ kind: "model", id: result.id, revision: result.revision, contentHash: result.etag, status: "saved" }]);
     print(result); await attachModel(result.id); return;
   }
   if (action === "hosted-publish-taskset") {
-    const { OpenPondTasksetPackageClient, TasksetPackagePublicationSchema } = await import("openpond-sdk/taskset-packages");
-    const input = TasksetPackagePublicationSchema.parse(await readInput());
-    const send = await hostedProjectFetch({ baseUrl, teamId, file: target }, request);
-    const result = await new OpenPondTasksetPackageClient({ baseUrl, apiKey: context.token, teamId, fetch: send }).publish(input);
+    if (!target) throw new Error("hosted-publish-taskset requires an input JSON file.");
+    const { OpenPondTasksetPackageClient, TasksetPackagePublicationSchema, MAX_TASKSET_PACKAGE_BYTES } = await import("openpond-sdk/taskset-packages");
+    const { value, source } = await readProjectSubmissionFile(target, MAX_TASKSET_PACKAGE_BYTES);
+    const input = TasksetPackagePublicationSchema.parse(value);
+    const projectId = await hostedProjectDestination({ baseUrl, teamId, file: target, explicit: optionString(options, "projectId") });
+    const receipt = projectSubmissionReceipts({ baseUrl, teamId, apiKey: context.token, fetch: request })({
+      operation: "taskset-package-publish", operationId: input.operationId, request: input, source, projectId,
+    });
+    const result = await new OpenPondTasksetPackageClient({ baseUrl, apiKey: context.token, teamId, fetch: receipt.fetch }).publish(input);
+    const datasets = [result, ...(result.evaluation && result.evaluation.hostedTasksetId !== result.hostedTasksetId ? [result.evaluation] : [])];
+    await receipt.verify(datasets.map(dataset => ({ kind: "dataset", id: dataset.hostedTasksetId,
+      revision: dataset.taskset.revision, contentHash: dataset.packageHash, status: "published" })));
     print(result); await attachModel(result.project?.id ?? result.modelProjectId); return;
   }
   if (action === "hosted-capabilities") { print(await client.capabilities()); return; }
@@ -283,13 +301,31 @@ export async function runHostedTrainingCommand(options: Options, rest: string[])
     print(await client.getExperimentDraft(teamId, target)); return;
   }
   if (action === "hosted-save-draft") {
+    if (!target) throw new Error("hosted-save-draft requires an input JSON file.");
     const { ExperimentDraftSaveSchema } = await import("openpond-sdk/training");
-    const input = ExperimentDraftSaveSchema.parse(await readInput());
+    const { value, source } = await readProjectSubmissionFile(target, 64 * 1024 * 1024);
+    const input = ExperimentDraftSaveSchema.parse(value);
     if (input.teamId !== teamId) throw new Error("This draft belongs to another workspace.");
+    const explicit = optionString(options, "projectId");
+    if (explicit && input.projectId && explicit !== input.projectId)
+      throw new Error("The requested Project differs from the draft destination.");
+    const access = { baseUrl, teamId, apiKey: context.token, fetch: request };
     if (input.expectedRevision === 0) {
-      input.projectId = await hostedProjectDestination({ baseUrl, teamId, file: target, explicit: input.projectId }) ?? null;
+      input.projectId = await hostedProjectDestination({ baseUrl, teamId, file: target, explicit: explicit || input.projectId }) ?? null;
+      if (!input.projectId && input.draft.operationType === "evaluate")
+        input.projectId = (await new OpenPondTrainingProjectClient(access).default()).personalProject.id;
+    } else if (explicit) {
+      input.projectId = explicit;
     }
-    print(await client.saveExperimentDraft(input)); return;
+    if (input.draft.operationType !== "evaluate") {
+      print(await client.saveExperimentDraft(input)); return;
+    }
+    const receipt = projectSubmissionReceipts(access)({ operation: "benchmark-save", operationId: input.operationId,
+      request: input, source, projectId: input.projectId ?? undefined });
+    const saved = await client.saveExperimentDraft(input);
+    await receipt.verify([{ kind: "benchmark", id: saved.record.id, revision: saved.record.revision,
+      contentHash: saved.record.contentHash, status: "saved" }], async () => saved.record.projectId ?? undefined);
+    print(saved); return;
   }
   if (action === "hosted-archive-draft") {
     const operationId = optionString(options, "operationId"), expectedRevision = parseIntegerOption(options.expectedRevision, "--expected-revision");

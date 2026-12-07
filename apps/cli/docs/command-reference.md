@@ -24,7 +24,7 @@ Options:
 Usage:
   openpond learning schema [public-schema-name] [--json]
   openpond learning <get|list> <kind> [id] --team-id <id> [--revision <n>] [--after-id <id>]
-  openpond learning <command|batch|publish-batch> --input-file <absolute-path> --team-id <id> [--concurrency <1..4> (batch only)]
+  openpond learning <command|batch|publish-batch> --input-file <absolute-path> --team-id <id> [--project <id>] [--concurrency <1..4> (batch only)]
 
 Options:
   --after-id <string>
@@ -102,8 +102,8 @@ Usage:
   openpond datasets model-inputs <model-id> --local [--view summary|tasks|graders] [--role training|evaluation] [--split train|validation|test|frozen_eval] [--task-id <id>] [--limit <1..100>] [--offset <n>] [--location cloud --team <id> --api-origin <origin>] [--json]
   openpond datasets <upload|save|read|list|validate|publish|preparation> [folder|id] --team <id> --api-base-url <origin> [--operation-id <id>] [--expected-revision <n>] [--publish] [--project <id>] [--dataset-id <id>] [--input-file <path>]
   openpond datasets add-task <dataset-id> --input-file <path> --operation-id <id> --team <id> --api-base-url <origin>
-  openpond datasets <stage-file|upload-status|cancel-upload|storage> [file|import-id] --team <id> --api-base-url <origin> [--operation-id <id>]
-  openpond datasets stage-folder <folder> --team <id> --api-base-url <origin> --operation-id <id>
+  openpond datasets <stage-file|upload-status|cancel-upload|storage> [file|import-id] --team <id> --api-base-url <origin> [--operation-id <id>] [--project <id>]
+  openpond datasets stage-folder <folder> --team <id> --api-base-url <origin> --operation-id <id> [--project <id>]
   openpond datasets upload-begin --input-file <path> --team <id> --api-base-url <origin>
   openpond datasets rows <dataset-id> --team <id> --api-base-url <origin> [--revision <n> | --version-revision <n>] [--split <name[,name]>] [--file-id <id>] [--cursor <token>] [--limit <n>]
   openpond datasets sources <dataset-id> --team <id> --api-base-url <origin> [--revision <n> | --version-revision <n>]
@@ -116,7 +116,7 @@ Usage:
   openpond datasets upload-preview <import-id> --file-id <id> --team <id> --api-base-url <origin> [--limit <n>] [--revision <n>] [--cursor <id>] [--mapping-revision <n>]
   openpond datasets upload-mapping <import-id> --team <id> --api-base-url <origin> [--input-file <path>]
   openpond datasets upload-materialize <import-id> --input-file <path> --team <id> --api-base-url <origin>
-  openpond datasets upload-finish <import-id> --input-file <path> --team <id> --api-base-url <origin>
+  openpond datasets upload-finish <import-id> --input-file <path> --team <id> --api-base-url <origin> [--project <id>]
   openpond datasets upload-materialization <import-id> --materialization-id <id> --team <id> --api-base-url <origin> [--cursor <id>] [--limit <n>]
   openpond datasets preparation <grant-create|grant-read|create|read|list|candidates|operation|start|pause|resume|cancel|resolve|release> <dataset-id> [run-or-grant-id] --team <id> --api-base-url <origin> [--input-file <path>] [--operation-id <id>] [--expected-revision <n>] [--cursor <id>]
 
@@ -1086,7 +1086,7 @@ Usage:
   openpond training hosted-drafts --team-id <id> [--project-id <id>] [--search <text>] [--archived] [--cursor <cursor>] [--limit <1..100>] [--json]
   openpond training hosted-modification-capabilities <input.json> --team-id <id> [--json]
   openpond training hosted-draft <draft-id> --team-id <id> [--json]
-  openpond training hosted-save-draft <input.json> --team-id <id> [--json]
+  openpond training hosted-save-draft <input.json> --team-id <id> [--project-id <id>] [--json]
   openpond training hosted-archive-draft <draft-id> --team-id <id> --operation-id <id> --expected-revision <n> [--json]
   openpond training hosted-executions --team-id <id> [--project-id <id>] [--dataset-hash <sha256>] [--search <text>] [--cursor <cursor>] [--limit <1..100>] [--json]
   openpond training hosted-modification-executions --team-id <id> [--id <execution-id>] [--project-id <id>] [--method <neuron_steering|inspect_activations>] [--phase <phase>] [--cursor <cursor>] [--limit <1..100>] [--json]
@@ -1167,8 +1167,8 @@ Usage:
   openpond training hosted-model <model-project-id> --team-id <id> [--api-base-url <url>] [--json]
   openpond training hosted-bind-model-run <model-and-execution.json> --team-id <id> [--api-base-url <url>] [--json]
   openpond training hosted-model-runs <model-project-id> --team-id <id> [--limit <1..100>] [--cursor <cursor>] [--api-base-url <url>] [--json]
-  openpond training hosted-sync-model <input.json> --team-id <id> [--api-base-url <url>] [--json]
-  openpond training hosted-publish-taskset <publication.json> --team-id <id> [--api-base-url <url>] [--json]
+  openpond training hosted-sync-model <input.json> --team-id <id> [--api-base-url <url>] [--project-id <id>] [--json]
+  openpond training hosted-publish-taskset <publication.json> --team-id <id> [--api-base-url <url>] [--project-id <id>] [--json]
   openpond training hosted-review-dataset <input.json> --team-id <id> [--api-base-url <url>] [--json]
   openpond training hosted-evaluate-checkpoint <request.json> --team-id <id> [--api-base-url <url>] --yes [--json]
   openpond training hosted-prepare|hosted-prepare-experiment|hosted-stage|hosted-submit <input.json> --team-id <id> [--api-base-url <url>] [--yes] [--json]

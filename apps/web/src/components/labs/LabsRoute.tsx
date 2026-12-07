@@ -380,7 +380,11 @@ export function LabsRoute(props: LabsRouteProps) {
   }
   else if (route.page === "runs" && route.resourceId?.startsWith("hosted-run:")) {
     const teamId = training.workspaceTeamId, actorId=props.account?.profile?.id;
-    page = profileView.connection && teamId && actorId ? <HostedTrainingRunRoute key={`${workspaceKey}:${route.resourceId}`} connection={profileView.connection} teamId={teamId} actorId={actorId} projectId={route.projectId??null} jobId={route.resourceId.slice(11)} accountKey={workspaceKey} loadModel={async id => (await training.training.actions.pullHostedModelProject(id))?.project.id ?? null} diagnostics={route.detailTab==="diagnostics"} onDiagnostics={value=>open({...route,detailTab:value?"diagnostics":"details"})} onOpenExperiment={id => open(modelsLocation("experiments",null,{resourceId:id,projectId:route.projectId}))} /> : unavailable("Sign in and select a workspace to open this training run.");
+    const selectedTrainingProject = projectScope.projectKey?.startsWith("training:") ? projectScope.projectKey.slice("training:".length) : null;
+    const projectId = selectedTrainingProject ?? route.projectId ?? null;
+    page = projectScope.projectKey && (!selectedTrainingProject || route.projectId && route.projectId !== selectedTrainingProject)
+      ? unavailable("This training run is unavailable in the selected project.")
+      : profileView.connection && teamId && actorId ? <HostedTrainingRunRoute key={`${workspaceKey}:${projectId}:${route.resourceId}`} connection={profileView.connection} teamId={teamId} actorId={actorId} projectId={projectId} jobId={route.resourceId.slice(11)} accountKey={workspaceKey} loadModel={async id => (await training.training.actions.pullHostedModelProject(id))?.project.id ?? null} diagnostics={route.detailTab==="diagnostics"} onDiagnostics={value=>open({...route,detailTab:value?"diagnostics":"details"})} onOpenExperiment={id => open(modelsLocation("experiments",null,{resourceId:id,projectId}))} /> : unavailable("Sign in and select a workspace to open this training run.");
   }
   else if (route.modelId && !state) page = <p role="status">Loading model…</p>;
   else if (route.modelId && !selected && training.training.loading) page = <p role="status">Loading model…</p>;
