@@ -11,7 +11,10 @@ type Comparison = Awaited<ReturnType<OpenPondExperimentsClient["compare"]>>;
 import { ExperimentComparisonTables } from "./ExperimentComparisonTables";
 import type { ExperimentGraderPin } from "openpond-sdk/experiments";
 import { chatResourceRequest } from "../../../api/chat-resource-api";
+import { useProjectLearningScope } from "../../../hooks/useProjectLearningScope";
 import { DropdownSelect } from "../../DropdownSelect";
+import { isProjectEvaluation } from "./project-experiment-scope";
+import { catalogAccessDenied } from "./workspace-transport";
 export function ExperimentCompare({
   api,
   baselineId,
@@ -29,6 +32,7 @@ export function ExperimentCompare({
   exactBenchmark?: boolean;
   baselineReady?: boolean;
 }) {
+  const scope = useProjectLearningScope();
   const [candidateExecution, setCandidateExecution] = useState("");
   const [candidatePass, setCandidatePass] = useState("");
   const history = useInfiniteQuery({
@@ -44,50 +48,63 @@ export function ExperimentCompare({
         signal,
       ),
   });
-  const passes = useInfiniteQuery({
-    queryKey: ["evaluation-workspace", api.key, "comparePasses", candidateExecution],
-    enabled: !exactBenchmark && Boolean(candidateExecution),
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (page: { items: ExperimentScoringPass[]; nextCursor: string | null }) =>
-      page.nextCursor ?? undefined,
-    queryFn: ({ signal, pageParam }) =>
-      api.request<{ items: ExperimentScoringPass[]; nextCursor: string | null }>(
-        "passes",
-        { id: candidateExecution, ...(pageParam ? { afterId: pageParam } : {}) },
-        signal,
-      ),
-  });
   const executionItems = [
     ...new Map(
-      (history.data?.pages.flatMap((page) => page.items) ?? []).map((run) => [run.summary.id, run]),
-    ).values(),
-  ];
-  const passItems = [
-    ...new Map(
-      (passes.data?.pages.flatMap((page) => page.items) ?? []).map((pass) => [pass.id, pass]),
+      (catalogAccessDenied(history.error) ? [] : history.data?.pages.flatMap((page) => page.items) ?? [])
+        .filter(run => isProjectEvaluation(scope, "hosted", {
+          id: run.summary.id,
+          executionProjectId: run.request.project?.id,
+        }))
+        .map(run => [run.summary.id, run]),
     ).values(),
   ];
   const peers = useQuery({
     queryKey: ["benchmark-compare-peers", api.key, baselineId],
     enabled: exactBenchmark && Boolean(baselineId),
     queryFn: ({ signal }) => chatResourceRequest<{ peers: { id: string; versionHash: string }[] | null }>(api.connection, "experiment", {
-      action: "benchmark_peers", payload: { id: baselineId },
+      action: "benchmark_peers", payload: { id: baselineId, projectId: api.projectId },
     }, signal),
   });
+  const peerItems = (peers.isSuccess ? peers.data.peers ?? [] : []).filter(run =>
+    isProjectEvaluation(scope, "hosted", { id: run.id, executionProjectId: api.projectId }));
+  const selectedExecution = (exactBenchmark ? peerItems.some(run => run.id === candidateExecution)
+    : executionItems.some(run => run.summary.id === candidateExecution)) ? candidateExecution : "";
   const peer = useQuery({
-    queryKey: ["benchmark-compare-run", api.key, candidateExecution],
-    enabled: exactBenchmark && Boolean(peers.data?.peers?.some(run => run.id === candidateExecution)),
-    queryFn: ({ signal }) => api.request<ExperimentRunDetails>("experiment", { id: candidateExecution }, signal),
+    queryKey: ["benchmark-compare-run", api.key, selectedExecution],
+    enabled: exactBenchmark && Boolean(selectedExecution),
+    queryFn: ({ signal }) => api.request<ExperimentRunDetails>("experiment", { id: selectedExecution }, signal),
     refetchInterval: query => ["queued", "running", "cancelling"].includes(query.state.data?.summary.status ?? "") ? 3000 : false,
   });
-  const selectedCandidate = exactBenchmark ? peer.data : executionItems.find((run) => run.summary.id === candidateExecution);
-  const candidateId = candidatePass || candidateExecution;
+  const passes = useInfiniteQuery({
+    queryKey: ["evaluation-workspace", api.key, "comparePasses", selectedExecution],
+    enabled: !exactBenchmark && Boolean(selectedExecution),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (page: { items: ExperimentScoringPass[]; nextCursor: string | null }) =>
+      page.nextCursor ?? undefined,
+    queryFn: ({ signal, pageParam }) =>
+      api.request<{ items: ExperimentScoringPass[]; nextCursor: string | null }>(
+        "passes",
+        { id: selectedExecution, ...(pageParam ? { afterId: pageParam } : {}) },
+        signal,
+      ),
+  });
+  const passItems = [
+    ...new Map(
+      (catalogAccessDenied(passes.error) ? [] : passes.data?.pages.flatMap(page => page.items) ?? [])
+        .map(pass => [pass.id, pass]),
+    ).values(),
+  ];
+  const selectedCandidate = exactBenchmark ? peer.data : executionItems.find(run => run.summary.id === selectedExecution);
+  const selectedPass = passItems.some(pass => pass.id === candidatePass) ? candidatePass : "";
+  const selectedResult = selectedPass || selectedExecution;
+  const candidateId = selectedResult === baselineId ? "" : selectedResult;
   const comparison = useQuery({
-    queryKey: ["evaluation-workspace", api.key, "comparison", baselineId, candidateId, exactBenchmark],
+    queryKey: ["evaluation-workspace", api.key, scope.projectKey, "comparison", baselineId, candidateId, exactBenchmark],
     enabled: false,
     queryFn: async ({ signal }) => {
+      if (!baselineId || !candidateId) throw new Error("Choose an available comparison run.");
       const evidence = exactBenchmark ? await chatResourceRequest<Comparison>(api.connection, "experiment", {
-        action: "benchmark_compare", payload: { baselineId, candidateId },
+        action: "benchmark_compare", payload: { baselineId, candidateId, projectId: api.projectId },
       }, signal) : await api.request<Comparison>("compare", { baselineId, candidateId }, signal);
       const reviewSources = await Promise.all([evidence.baseline, evidence.candidate].map(async result => {
         const id = result.manifest.lineage?.execution.id;
@@ -117,13 +134,13 @@ export function ExperimentCompare({
       </p>}
       <div className="evaluation-workspace-scope">
         {exactBenchmark ? <DropdownSelect label="Comparison version run" searchable floating
-          value={candidateExecution} onChange={setCandidateExecution}
-          options={[{value:"",label:"Choose a run"},...(peers.data?.peers??[]).map(run=>({value:run.id,
+          value={selectedExecution} onChange={setCandidateExecution}
+          options={[{value:"",label:"Choose a run"},...peerItems.map(run=>({value:run.id,
             label:`Version ${run.versionHash.slice(0, 12)}`,description:`Run ${run.id}`}))]} /> : <>
         <label>
           Candidate Benchmark
           <select
-            value={candidateExecution}
+            value={selectedExecution}
             onChange={(event) => {
               setCandidateExecution(event.target.value);
               setCandidatePass("");
@@ -157,12 +174,12 @@ export function ExperimentCompare({
           <label>
             Candidate scoring
             <select
-              value={candidatePass}
+              value={selectedPass}
               onChange={(event) => setCandidatePass(event.target.value)}
             >
               <option value="">Original grading</option>
               {passItems.map((pass) => (
-                <option value={pass.id} key={pass.id} disabled={!pass.resultAvailable}>
+                <option value={pass.id} key={pass.id} disabled={!pass.resultAvailable || pass.id === baselineId}>
                   {pass.id} / {pass.status}
                 </option>
               ))}
@@ -178,7 +195,7 @@ export function ExperimentCompare({
           {comparison.isFetching ? "Reading retained comparison…" : "Compare"}
         </button>
       </div>
-      {exactBenchmark && peers.isSuccess && !peers.data.peers?.length ? <p>Run another saved Model version from the Benchmark draft to compare results.</p> : null}
+      {exactBenchmark && peers.isSuccess && !peerItems.length ? <p>No other Model version runs are available for this Benchmark revision.</p> : null}
       {exactBenchmark && selectedCandidate && !selectedCandidate.summary.resultAvailable ? <p role="status">Comparison run is {selectedCandidate.summary.status}.</p> : null}
       {history.hasNextPage ? (
         <button disabled={history.isFetchingNextPage} onClick={() => void history.fetchNextPage()}>

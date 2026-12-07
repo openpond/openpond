@@ -20,7 +20,7 @@ export class SqliteChatResourceStore extends SqliteStoreDomain {
     await this.ready;await this.writeQueue;
     const row=this.database.get<{payload:string}>("SELECT payload FROM chat_hosted_experiments WHERE id=?",[id]);return row ? JSON.parse(row.payload) as unknown : null;
   }
-  async listChatHostedBenchmarkPeers(id: string, ownerHash: string, benchmark: BenchmarkRunPin) {
+  async listChatHostedBenchmarkPeers(id: string, ownerHash: string, benchmark: BenchmarkRunPin, projectId?: string | null) {
     await this.ready;
     await this.writeQueue;
     return this.database.all<{id:string;versionHash:string}>(`
@@ -31,8 +31,9 @@ export class SqliteChatResourceStore extends SqliteStoreDomain {
         AND json_extract(payload, '$.benchmark.revision') = ?
         AND json_extract(payload, '$.benchmark.draftHash') = ?
         AND json_extract(payload, '$.benchmark.modelVersion.versionHash') != ?
+        AND (? IS NULL OR json_extract(payload, '$.details.request.project.id') = ?)
       ORDER BY json_extract(payload, '$.details.summary.createdAt') DESC, id
-    `,[id,ownerHash,benchmark.id,benchmark.revision,benchmark.draftHash,benchmark.modelVersion?.versionHash??null]);
+    `,[id,ownerHash,benchmark.id,benchmark.revision,benchmark.draftHash,benchmark.modelVersion?.versionHash??null,projectId??null,projectId??null]);
   }
   async findChatBenchmarkPreparation(input:{sessionId:string;revision:number;versionHash:string;
     pin:{actorId:string;teamId:string;apiOrigin:string}}) {

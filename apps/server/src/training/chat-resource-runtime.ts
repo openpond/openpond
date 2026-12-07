@@ -103,7 +103,10 @@ export async function createChatResourceRuntime(deps:{store:SqliteStore;home:str
     if(kind==="dataset")return datasets.request(input,signal,origin);
     const envelope=z.object({action:z.string(),payload:z.record(z.string(),z.unknown()).default({})}).strict().parse(input);
     if(envelope.action==="benchmark_pin")return cloud.benchmarkPin(z.string().min(1).parse(envelope.payload.id));
-    if(envelope.action==="benchmark_peers")return { peers:await cloud.benchmarkPeers(z.string().min(1).parse(envelope.payload.id)) };
+    if(envelope.action==="benchmark_peers"){
+      const {id,projectId}=z.object({id:z.string().min(1),projectId:z.string().trim().min(1).max(200).nullish()}).parse(envelope.payload);
+      return {peers:await cloud.benchmarkPeers(id,projectId)};
+    }
     if(envelope.action==="benchmark_compare")return cloud.compare(envelope.payload,true);
     let benchmark: BenchmarkRunPin | undefined;
     if (originTurnId && (envelope.action === "run" || envelope.action === "run_cloud")) {

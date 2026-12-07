@@ -188,13 +188,15 @@ export function createChatCloudExperiments(deps:{store:SqliteStore;datasets:Retu
     return Boolean(a?.modelVersion && b?.modelVersion && a.id===b.id && a.revision===b.revision && a.draftHash===b.draftHash &&
       a.modelVersion.versionHash!==b.modelVersion.versionHash);
   }
-  async function benchmarkPeers(id:string) {
+  async function benchmarkPeers(id:string,projectId?:string|null) {
     const raw=await deps.store.readChatHostedExperiment(id);
     if(!raw)return null;
     const baseline=Hosted.parse(raw);
     if(!baseline.benchmark?.modelVersion)return null;
     await access(baseline.pin);
-    return deps.store.listChatHostedBenchmarkPeers(id,contentHash(baseline.pin),baseline.benchmark);
+    if(projectId && baseline.details.request.project?.id!==projectId)
+      throw new Error("This Benchmark run belongs to another Project.");
+    return deps.store.listChatHostedBenchmarkPeers(id,contentHash(baseline.pin),baseline.benchmark,projectId);
   }
   async function recoverBenchmark(input:{sessionId:string;revision:number;versionHash:string;owner?:z.infer<typeof Pin>}) {
     const current=await access(input.owner);
@@ -205,9 +207,11 @@ export function createChatCloudExperiments(deps:{store:SqliteStore;datasets:Retu
     return { preparationId:stored.preparationId };
   }
   async function compare(payload:Record<string,unknown>,exactBenchmark=false) {
-    const input=z.object({baselineId:z.string().min(1),candidateId:z.string().min(1)}).parse(payload);
+    const input=z.object({baselineId:z.string().min(1),candidateId:z.string().min(1),projectId:z.string().trim().min(1).max(200).nullish()}).parse(payload);
     const [a,b]=await Promise.all([read(input.baselineId),read(input.candidateId)]);
     if(contentHash(a.pin)!==contentHash(b.pin))throw new Error("Cloud comparison requires the same pinned account and workspace.");
+    if(input.projectId && (a.details.request.project?.id!==input.projectId || b.details.request.project?.id!==input.projectId))
+      throw new Error("These Benchmark runs must belong to the selected Project.");
     if(exactBenchmark && !matchesBenchmark(a.benchmark,b.benchmark))
       throw new Error("Choose two saved Model versions run on the same Benchmark revision.");
     const comparison=await client(await access(a.pin)).compare(input.baselineId,input.candidateId);
