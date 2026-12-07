@@ -5,7 +5,6 @@ import type {
   UpdateHostedSavedWorkRequest,
 } from "@openpond/contracts";
 import { api, type ClientConnection } from "../api";
-import { isApiAccessDenied } from "../api/api-client";
 import { connectionQueryScope } from "../lib/query-scope";
 
 const REFRESH_INTERVAL_MS = 30_000;
@@ -23,7 +22,7 @@ export function useHostedSavedWork(connection: ClientConnection | null, active: 
   });
   const [actionError, setActionError] = useState<string | null>(null);
   const [pendingScheduleIds, setPendingScheduleIds] = useState<Set<string>>(() => new Set());
-  const data = isApiAccessDenied(query.error) ? undefined : query.data;
+  const data = query.error ? undefined : query.data;
 
   async function refresh() {
     setActionError(null);
@@ -36,30 +35,32 @@ export function useHostedSavedWork(connection: ClientConnection | null, active: 
     await refreshAfterMutation();
   }
 
-  async function update(scheduleId: string, input: UpdateHostedSavedWorkRequest) {
-    await mutate(scheduleId, async (activeConnection) => {
-      await api.updateHostedSavedWork(activeConnection, scheduleId, input);
+  async function update(teamId: string, scheduleId: string, input: UpdateHostedSavedWorkRequest) {
+    await mutate(teamId, scheduleId, async (activeConnection) => {
+      await api.updateHostedSavedWork(activeConnection, teamId, scheduleId, input);
     });
   }
 
-  async function remove(scheduleId: string) {
-    await mutate(scheduleId, async (activeConnection) => {
-      await api.deleteHostedSavedWork(activeConnection, scheduleId);
+  async function remove(teamId: string, scheduleId: string) {
+    await mutate(teamId, scheduleId, async (activeConnection) => {
+      await api.deleteHostedSavedWork(activeConnection, teamId, scheduleId);
     });
   }
 
-  async function run(scheduleId: string) {
-    await mutate(scheduleId, async (activeConnection) => {
-      await api.runHostedSavedWork(activeConnection, scheduleId, crypto.randomUUID());
+  async function run(teamId: string, scheduleId: string) {
+    await mutate(teamId, scheduleId, async (activeConnection) => {
+      await api.runHostedSavedWork(activeConnection, teamId, scheduleId, crypto.randomUUID());
     });
   }
 
   async function mutate(
+    teamId: string,
     scheduleId: string,
     operation: (activeConnection: ClientConnection) => Promise<void>
   ) {
-    if (!connection || pendingScheduleIds.has(scheduleId)) return;
-    markPending(scheduleId, true);
+    if (!connection || isPending(teamId, scheduleId)) return;
+    const key = JSON.stringify([teamId, scheduleId]);
+    markPending(key, true);
     setActionError(null);
     try {
       await operation(connection);
@@ -68,13 +69,17 @@ export function useHostedSavedWork(connection: ClientConnection | null, active: 
       setActionError(errorMessage(caught));
       throw caught;
     } finally {
-      markPending(scheduleId, false);
+      markPending(key, false);
     }
   }
 
   async function refreshAfterMutation() {
     await queryClient.cancelQueries({ queryKey, exact: true });
     await query.refetch();
+  }
+
+  function isPending(teamId: string, scheduleId: string) {
+    return pendingScheduleIds.has(JSON.stringify([teamId, scheduleId]));
   }
 
   function markPending(scheduleId: string, pending: boolean) {
@@ -91,7 +96,7 @@ export function useHostedSavedWork(connection: ClientConnection | null, active: 
     definitions: data?.definitions ?? [],
     error: actionError ?? query.error?.message ?? null,
     loading: query.isLoading,
-    pendingScheduleIds,
+    isPending,
     refresh,
     remove,
     run,

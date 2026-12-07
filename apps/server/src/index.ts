@@ -164,7 +164,7 @@ import {
   sandboxRequestPayload,
 } from "./openpond/sandboxes.js";
 import { createHostedSavedWork } from "./openpond/saved-work.js";
-import { hostedSavedWorkRoutePayloads } from "./openpond/saved-work-route-payloads.js";
+import { createHostedSavedWorkRoutePayloads } from "./openpond/saved-work-route-payloads.js";
 import { createDesktopManagedAgentRoutes } from "./runtime/task-inbox/desktop-agent-services.js";
 import { loadPonderInstallation } from "./openpond/ponder-installation.js";
 import { createPonderDesktopManager } from "./openpond/ponder-desktop-manager.js";
@@ -1734,7 +1734,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
       classifyWorkEvidencePayload: workEvidenceApi.eligibility,
       ...harnessSettingsRoutes,
       ...refinerSettingsRoutes,
-      ...hostedSavedWorkRoutePayloads,
+      ...createHostedSavedWorkRoutePayloads(async () => (await loadAppPreferences()).defaultTeamId),
       ...chatWorkflows.routePayloads,
       usageSummaryPayload: requestUrl => usageSummaryPayload({ requestUrl, store }),
       usageRecordsPayload: requestUrl => usageRecordsPayload({ requestUrl, store }),

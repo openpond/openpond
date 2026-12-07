@@ -100,6 +100,13 @@ export const HostedSavedWorkResponseSchema = z.object({
   webBaseUrl: z.string().url().optional(),
 });
 
+export const DesktopHostedSavedWorkResponseSchema = HostedSavedWorkResponseSchema.extend({
+  definitions: z.array(HostedSavedWorkDefinitionSchema.extend({ teamId: z.string().min(1), workspaceName: z.string().min(1) })),
+  runs: z.array(HostedSavedWorkRunSchema.extend({ teamId: z.string().min(1) })),
+});
+
+export type DesktopHostedSavedWorkResponse = z.infer<typeof DesktopHostedSavedWorkResponseSchema>;
+
 export const CreateHostedSavedWorkRequestSchema = z.object({
   clientRequestId: z.string().trim().min(1).max(191),
   sourceTurnId: z.string().trim().min(1).max(191).nullable().optional(),

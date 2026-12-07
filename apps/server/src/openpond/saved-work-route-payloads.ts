@@ -9,30 +9,23 @@ import {
 } from "@openpond/contracts";
 import { z } from "zod";
 import { requestOpenPondPublicApi } from "./sandboxes.js";
-import {
-  createHostedSavedWork,
-  deleteHostedSavedWork,
-  listHostedSavedWork,
-  runHostedSavedWork,
-  updateHostedSavedWork,
-} from "./saved-work.js";
+import { createDesktopSavedWork, createHostedSavedWork } from "./saved-work.js";
 
-export const hostedSavedWorkRoutePayloads = {
-  automationDraftPayload,
-  listHostedSavedWorkPayload: () => listHostedSavedWork(),
-  createHostedSavedWorkPayload: (payload: unknown) =>
-    createHostedSavedWork(CreateHostedSavedWorkRequestSchema.parse(payload)),
-  updateHostedSavedWorkPayload: (scheduleId: string, payload: unknown) =>
-    updateHostedSavedWork(scheduleId, payload),
-  deleteHostedSavedWorkPayload: (scheduleId: string) =>
-    deleteHostedSavedWork(scheduleId),
-  runHostedSavedWorkPayload: (scheduleId: string, clientRequestId: string) => {
-    if (!clientRequestId.trim()) {
-      throw new Error("clientRequestId is required to run scheduled Work.");
-    }
-    return runHostedSavedWork(scheduleId, clientRequestId);
-  },
-};
+export function createHostedSavedWorkRoutePayloads(defaultTeam: () => Promise<string | null>) {
+  const savedWork = createDesktopSavedWork(defaultTeam);
+  return {
+    automationDraftPayload,
+    listHostedSavedWorkPayload: savedWork.list,
+    createHostedSavedWorkPayload: (payload: unknown) =>
+      createHostedSavedWork(CreateHostedSavedWorkRequestSchema.parse(payload)),
+    updateHostedSavedWorkPayload: savedWork.update,
+    deleteHostedSavedWorkPayload: savedWork.remove,
+    runHostedSavedWorkPayload: (scheduleId: string, teamId: string | null, clientRequestId: string) => {
+      if (!clientRequestId.trim()) throw new Error("clientRequestId is required to run scheduled Work.");
+      return savedWork.run(scheduleId, teamId, clientRequestId);
+    },
+  };
+}
 
 async function automationDraftPayload(input: {
   method: "GET" | "POST" | "PATCH";

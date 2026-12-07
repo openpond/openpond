@@ -169,7 +169,7 @@ export function ScheduledWorkPage({
     [scopedChatWorkflows, filter],
   );
   const selectedHosted =
-    rows.find((row) => hostedScheduleKey(row.schedule.id) === selectedScheduleKey) ?? null;
+    rows.find((row) => hostedScheduleKey(row) === selectedScheduleKey) ?? null;
   const creatingDraft = selectedScheduleKey === "new-draft";
   const editingLocal = scopedChatWorkflows.find((workflow) => selectedScheduleKey === `edit-local:${workflow.id}`);
   const selectedLocal =
@@ -184,7 +184,7 @@ export function ScheduledWorkPage({
     (entry) => profileWorkflowKey(entry.workflow.id) === selectedScheduleKey,
   ) ?? null;
   const selectedRuns = selectedHosted
-    ? savedWork.runs.filter((run) => run.scheduleId === selectedHosted.schedule.id)
+    ? savedWork.runs.filter((run) => run.scheduleId === selectedHosted.schedule.id && run.teamId === selectedHosted.definition.teamId)
     : [];
   const combinedRows = useMemo(
     () => combineScheduleRows(visibleChatWorkflows, visibleLocalSchedules, visibleRows),
@@ -349,13 +349,13 @@ export function ScheduledWorkPage({
                     <HostedScheduleRow
                       cadence={scheduleCadence(item.row.schedule)}
                       definition={item.row.definition}
-                      key={hostedScheduleKey(item.row.schedule.id)}
+                      key={hostedScheduleKey(item.row)}
                       onSelect={() =>
-                        selectSchedule(hostedScheduleKey(item.row.schedule.id))
+                        selectSchedule(hostedScheduleKey(item.row))
                       }
                       schedule={item.row.schedule}
                       selected={
-                        selectedScheduleKey === hostedScheduleKey(item.row.schedule.id)
+                        selectedScheduleKey === hostedScheduleKey(item.row)
                       }
                     />
                   )
@@ -397,23 +397,23 @@ export function ScheduledWorkPage({
         />
       ) : selectedHosted ? (
         <ScheduleDetail
-          key={`${selectedHosted.schedule.id}:${selectedHosted.definition.version}:${selectedHosted.schedule.configurationVersion}`}
+          key={`${hostedScheduleKey(selectedHosted)}:${selectedHosted.definition.version}:${selectedHosted.schedule.configurationVersion}`}
           onClose={closeDetail}
           onDelete={async () => {
-            await savedWork.remove(selectedHosted.schedule.id);
+            await savedWork.remove(selectedHosted.definition.teamId, selectedHosted.schedule.id);
             closeDetail();
           }}
-          onRun={() => savedWork.run(selectedHosted.schedule.id)}
-          onSave={(input) => savedWork.update(selectedHosted.schedule.id, {
+          onRun={() => savedWork.run(selectedHosted.definition.teamId, selectedHosted.schedule.id)}
+          onSave={(input) => savedWork.update(selectedHosted.definition.teamId, selectedHosted.schedule.id, {
             ...input,
             configurationVersion: selectedHosted.schedule.configurationVersion,
           })}
           onToggle={() =>
-            savedWork.update(selectedHosted.schedule.id, {
+            savedWork.update(selectedHosted.definition.teamId, selectedHosted.schedule.id, {
               enabled: !selectedHosted.schedule.enabled,
             })
           }
-          pending={savedWork.pendingScheduleIds.has(selectedHosted.schedule.id)}
+          pending={savedWork.isPending(selectedHosted.definition.teamId, selectedHosted.schedule.id)}
           row={selectedHosted}
           runs={selectedRuns}
           detailExpanded={detailExpanded}
