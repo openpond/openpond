@@ -38,6 +38,30 @@ export async function setProjectTrust(home: string, projectRoot: string, account
   putLocalRecord(home, "project_trust", trustKey(root, accountId), { root, accountId, trusted, updatedAt: new Date().toISOString() });
 }
 
+/** Resolve a destination hint only. Callers must verify the active origin, workspace and project access. */
+export async function resolveHostedProjectBinding(home: string, cwd: string, accountId = "local") {
+  const stat = (file: string) => fs.lstat(file).catch(error => {
+    if (isMissing(error)) return null;
+    throw error;
+  });
+  for (let root = await fs.realpath(cwd); ; root = path.dirname(root)) {
+    const file = path.join(root, ".openpond", "config.toml");
+    const info = await stat(file);
+    if (info) {
+      if (!info.isFile() || await fs.realpath(file) !== file) {
+        throw new Error("Project configuration must be a regular file inside the project root.");
+      }
+      const binding = (await readConfig(home, { path: file, scope: "project" })).document.project?.hosted;
+      if (!binding) return null;
+      if (!getLocalRecord<{ trusted: boolean }>(home, "project_trust", trustKey(root, accountId))?.value.trusted) {
+        throw new Error("Review and trust the project configuration before using its hosted destination.");
+      }
+      return { apiOrigin: binding.api_origin, teamId: binding.workspace_id, projectId: binding.project_id };
+    }
+    if (path.dirname(root) === root || await stat(path.join(root, ".git"))) return null;
+  }
+}
+
 export async function resolveEffectiveConfig(home: string, context: ConfigContext = {}): Promise<EffectiveConfig> {
   let document = preferencesToConfig(AppPreferencesSchema.parse({}));
   const sources: ConfigSource[] = [], provenance: EffectiveConfig["provenance"] = {}, diagnostics: PersistenceIssue[] = [];

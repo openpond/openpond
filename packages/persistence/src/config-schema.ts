@@ -43,6 +43,13 @@ export const ConfigSchema = z.strictObject({
     max_concurrent_runs: z.number().int().min(1).max(32).optional(), max_concurrent_runs_per_provider: cap.optional(), max_concurrent_runs_per_workspace_target: cap.optional(),
     roles: z.record(SubagentRoleIdSchema, role).refine((value) => Object.keys(value).length <= 64, "At most 64 roles").optional(),
   }).optional(),
+  project: z.strictObject({
+    hosted: z.strictObject({
+      api_origin: endpoint.refine(value => URL.canParse(value) && new URL(value).origin === value, "Use the API origin without a path."),
+      workspace_id: identifier,
+      project_id: identifier,
+    }),
+  }).optional(),
   projects: z.strictObject({ branch_prefix: z.string().trim().max(48).optional(), new_project_directory: pathString.optional() }).optional(),
   defaults: z.strictObject({ account_id: identifier.optional(), team_id: string.max(191).optional(), profile_ref: profileRef.optional() }).optional(),
   editor: z.strictObject({ language_servers: z.enum(["auto", "off"]).optional(), diagnostics_while_editing: z.boolean().optional(), check_on_save: z.boolean().optional(), languages: z.strictObject({ typescript: language.optional(), python: language.optional(), rust: language.optional() }).optional() }).optional(),
@@ -65,7 +72,7 @@ export type ConfigOperation = { op: "set"; path: string[]; value: unknown } | { 
 export function validateConfigDocument(value: unknown, scope: ConfigScope = "user"): ConfigDocument {
   const config = ConfigSchema.parse(value);
   if (scope === "project") {
-    const projectKeys = new Set(["schema_version", "chat", "codex", "permissions", "context_compaction", "subagents", "projects", "editor"]);
+    const projectKeys = new Set(["schema_version", "chat", "codex", "permissions", "context_compaction", "subagents", "projects", "project", "editor"]);
     for (const key of Object.keys(config)) if (!projectKeys.has(key)) throw new Error(`Setting ${key} is not permitted in project configuration.`);
     if (config.projects?.new_project_directory !== undefined) throw new Error("projects.new_project_directory is a user-only setting.");
     for (const entry of Object.values(config.editor?.languages ?? {})) if (entry.custom_command !== undefined) throw new Error("Custom editor commands must be configured in user settings.");

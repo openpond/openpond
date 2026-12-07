@@ -61,3 +61,28 @@ export type TrainingProjectContent = z.infer<typeof TrainingProjectContentSchema
 export type TrainingProjectWrite = z.infer<typeof TrainingProjectWriteSchema>;
 export type TrainingResourceLink = z.infer<typeof TrainingResourceLinkSchema>;
 export type TrainingTarget = z.infer<typeof TrainingTargetSchema>;
+
+/** Editable resources in a Project. Execution inputs retain their own pinned references. */
+export const ProjectResourceKindSchema = z.enum(["model", "benchmark", "dataset", "grader"]);
+export type ProjectResourceKind = z.infer<typeof ProjectResourceKindSchema>;
+export const ProjectResourcePageSchema = z.object({
+  items: z.array(z.object({
+    kind: ProjectResourceKindSchema, resourceId: Id, name: z.string(),
+    ownerScope: z.enum(["personal", "workspace"]), revision: Revision, status: z.string().optional(),
+  })),
+  nextCursor: z.string().min(1).nullable(),
+  total: z.number().int().nonnegative(),
+});
+export const ProjectResourceChangeSchema = z.object({
+  action: z.enum(["link", "unlink"]), operationId: Id, kind: ProjectResourceKindSchema, resourceId: Id,
+}).strict();
+export type ProjectResourceChange = z.infer<typeof ProjectResourceChangeSchema>;
+export const TrainingProjectDefaultsSchema = z.object({
+  personalProject: TrainingProjectSchema, sharedProject: TrainingProjectSchema,
+});
+
+export const ProjectAssignmentPageSchema = z.object({
+  added: z.number().int().nonnegative(),
+  blocked: z.array(z.object({ kind: ProjectResourceKindSchema, resourceId: Id, code: z.string() })),
+  nextCursor: z.string().min(1).nullable(),
+});

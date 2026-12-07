@@ -21,10 +21,10 @@ from .dataset_creation import DATASET_CREATE_PATH, created_dataset
 DEFAULT_API_BASE_URL = "https://api.openpond.ai"
 
 class Client:
-    def __init__(self,*,base_url:str=DEFAULT_API_BASE_URL,api_key:str,team_id:str|None=None,timeout:float=30,read_attempts:int=3,dataset_id:str|None=None,serving_base_url:str|None=None,serving_api_key:str|None=None,model_aliases:dict[str,str|ModelBinding]|None=None):
+    def __init__(self,*,base_url:str=DEFAULT_API_BASE_URL,api_key:str,team_id:str|None=None,project_id:str|None=None,timeout:float=30,read_attempts:int=3,dataset_id:str|None=None,serving_base_url:str|None=None,serving_api_key:str|None=None,model_aliases:dict[str,str|ModelBinding]|None=None):
         self.team_id=team_id
         self.dataset_id=dataset_id
-        self._transport=Transport(base_url,api_key,team_id,timeout=timeout,read_attempts=read_attempts)
+        self._transport=Transport(base_url,api_key,team_id,project_id=project_id,timeout=timeout,read_attempts=read_attempts)
         self.training=HostedTraining(self._transport,team_id)
         self.create_model=self.training.create_model
         self.graders=Graders(self._transport)
@@ -71,10 +71,10 @@ class Client:
             if exception[0] is None:raise
 
 class AsyncClient:
-    def __init__(self,*,base_url:str=DEFAULT_API_BASE_URL,api_key:str,team_id:str|None=None,timeout:float=30,read_attempts:int=3,dataset_id:str|None=None,serving_base_url:str|None=None,serving_api_key:str|None=None,model_aliases:dict[str,str|ModelBinding]|None=None):
+    def __init__(self,*,base_url:str=DEFAULT_API_BASE_URL,api_key:str,team_id:str|None=None,project_id:str|None=None,timeout:float=30,read_attempts:int=3,dataset_id:str|None=None,serving_base_url:str|None=None,serving_api_key:str|None=None,model_aliases:dict[str,str|ModelBinding]|None=None):
         self.team_id=team_id
         self.dataset_id=dataset_id
-        self._transport=AsyncTransport(base_url,api_key,team_id,timeout=timeout,read_attempts=read_attempts)
+        self._transport=AsyncTransport(base_url,api_key,team_id,project_id=project_id,timeout=timeout,read_attempts=read_attempts)
         self.training=AsyncHostedTraining(self._transport,team_id)
         self.create_model=self.training.create_model
         self.graders=AsyncGraders(self._transport)

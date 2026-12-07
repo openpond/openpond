@@ -62,6 +62,22 @@ Omitted keys inherit defaults. Arrays and model references are replaced as units
 
 Project configuration lives in `.openpond/config.toml` under a canonical project root. Review it before `openpond config trust --project-root <path>`; use `untrust` to revoke trust. Project settings cannot supply account credentials, custom host commands or broader permission grants. `config effective --project-root <path>` reports accepted layers and ignored untrusted project settings.
 
+### Optional hosted project destination
+
+You can keep files anywhere. To associate a folder with a hosted Project, add this section to its `.openpond/config.toml`. Include `schema_version = 1` at the top of a new file.
+
+```toml
+[project.hosted]
+api_origin = "https://api.openpond.ai"
+workspace_id = "your-workspace-id"
+project_id = "your-project-id"
+```
+
+Review the file and run `openpond config trust --project-root .` from the folder. Each installation keeps its own trust decision. Leave credentials out of this file. A binding never signs you in or uploads files.
+
+For new dataset uploads, model syncs and new hosted draft saves, the CLI checks the current folder and the source folder. Discovery stops at the nearest settings file or Git root. Conflicting destinations, untrusted bindings and mismatched workspaces or API origins block submission. Without a destination, the service chooses the appropriate default. Keep the same destination when retrying an operation.
+
+
 Credentials are references to encrypted records or environment variable names. HTTP endpoint URLs cannot contain passwords, tokens or other authentication parameters. Ordinary settings exports omit credentials and machine-specific references and report values that require rebinding:
 
 ```sh

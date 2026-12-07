@@ -9,6 +9,7 @@ import { attachHostedTrainingToChat } from "./training-chat-attachment";
 import { readFile } from "node:fs/promises";
 import { hostedTrainingAccount } from "./hosted-training-account";
 import { createTrainingClient, OpenPondTrainingApiError, parseAndVerifyTrainingJobSubmission, parseAndVerifyTrainingPreparationReceipt, TrainingPreparationRequestSchema, type TrainingInputArtifactUpload, type TrainingEstimateReview } from "openpond-sdk/training";
+import { hostedProjectDestination } from "./hosted-project-destination";
 import { createModelProjectsClient, HostedModelProjectSyncSchema } from "openpond-sdk/model-projects";
 import { OpenPondCorrectionMetricsClient, OpenPondLearningClient } from "openpond-sdk/learning";
 import { optionString, parseBooleanOption, parseIntegerOption } from "./common/options";
@@ -184,7 +185,10 @@ export async function runHostedTrainingCommand(options: Options, rest: string[])
   }
   if (action === "hosted-sync-model") {
     const input = HostedModelProjectSyncSchema.parse(await readInput());
-    const result = await createModelProjectsClient({ baseUrl, headers, fetch: request }).upsert(input);
+    const projectId = await hostedProjectDestination({ baseUrl, teamId, file: target });
+    const destinationHeaders = new Headers(headers);
+    if (projectId) destinationHeaders.set("X-OpenPond-Project-Id", projectId);
+    const result = await createModelProjectsClient({ baseUrl, headers: destinationHeaders, fetch: request }).upsert(input);
     print(result); await attachModel(result.id); return;
   }
   if (action === "hosted-publish-taskset") {
@@ -283,6 +287,9 @@ export async function runHostedTrainingCommand(options: Options, rest: string[])
     const { ExperimentDraftSaveSchema } = await import("openpond-sdk/training");
     const input = ExperimentDraftSaveSchema.parse(await readInput());
     if (input.teamId !== teamId) throw new Error("This draft belongs to another workspace.");
+    if (input.expectedRevision === 0) {
+      input.projectId = await hostedProjectDestination({ baseUrl, teamId, file: target, explicit: input.projectId }) ?? null;
+    }
     print(await client.saveExperimentDraft(input)); return;
   }
   if (action === "hosted-archive-draft") {

@@ -1,3 +1,4 @@
+import { hostedProjectDestination } from "./hosted-project-destination";
 import { hostedCliFetch } from "./common/hosted-cli-fetch";
 import { loadOpenPondAccountContext } from "@openpond/runtime";
 import { captureTasksetDraftWorkspace } from "@openpond/taskset-sdk";
@@ -92,7 +93,14 @@ export async function runDatasetsCommand(options: Record<string, string | boolea
   if (action === "save") {
     const file = optionString(options, "inputFile");
     if (id || !file) throw new Error("Save requires --input-file containing the complete Dataset workspace write request, including its operationId and expectedRevision.");
-    result = await client.save(JSON.parse(await readFile(file, "utf8")));
+    const input = JSON.parse(await readFile(file, "utf8"));
+    const explicit = optionString(options, "project");
+    if (explicit && input.originProjectId && explicit !== input.originProjectId)
+      throw new Error("The requested project differs from the dataset origin.");
+    const originProjectId = input.expectedRevision === 0
+      ? await hostedProjectDestination({ baseUrl, teamId, file, explicit: explicit || input.originProjectId })
+      : explicit || input.originProjectId;
+    result = await client.save({ ...input, ...(originProjectId ? { originProjectId } : {}) });
   } else if (action === "list") {
     if (id) throw new Error("List does not accept a dataset id.");
     result = await client.list({ cursor: optionString(options, "cursor") || undefined });
@@ -104,10 +112,14 @@ export async function runDatasetsCommand(options: Record<string, string | boolea
       const revision = optionString(options, "expectedRevision");
       const expectedRevision = revision ? Number(revision) : 0;
       if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) throw new Error("Expected revision must be a nonnegative integer.");
+      const explicit = optionString(options, "project");
+      const originProjectId = expectedRevision === 0
+        ? await hostedProjectDestination({ baseUrl, teamId, directory: id, explicit })
+        : explicit;
       const captured = await captureTasksetDraftWorkspace({ directory: id, teamId, expectedRevision, datasetId: optionString(options, "datasetId") || undefined });
       const compiled = compileTasksetDraftWorkspace({ workspace: captured.workspace, preparation: null, adapterId: "openpond-hosted-taskset-authoring-v1", now: captured.workspace.draft.updatedAt });
       const saved = await client.save({ operationId: `${operationId}:save`, expectedRevision, workspace: captured.workspace,
-        ...(optionString(options, "project") ? { originProjectId: optionString(options, "project") } : {}) });
+        ...(originProjectId ? { originProjectId } : {}) });
       const current = await client.get(saved.datasetId);
       if (current.workspace.draft.status === "draft") {
         const validation = await client.validate(saved.datasetId, saved.revision);
