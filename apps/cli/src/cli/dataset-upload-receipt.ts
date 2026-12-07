@@ -22,9 +22,9 @@ type Receipt = {
 };
 
 // Retain only identity and hashes. Never place private paths in an upload body.
-export async function beginDatasetUpload(input: Upload) {
+export async function beginDatasetUpload(input: Upload, credential: string) {
   const home = resolveOpenPondHome();
-  const key = createHash("sha256").update(JSON.stringify([input.apiOrigin, input.teamId, input.operationId])).digest("hex");
+  const key = createHash("sha256").update(JSON.stringify([input.apiOrigin, input.teamId, input.operationId, credential])).digest("hex");
   const request = { ...input, directory: await realpath(input.directory) };
   const table = "dataset_upload_receipts";
   const read = () => getLocalRecord<{ request: Upload; revision?: number }>(home, table, key);

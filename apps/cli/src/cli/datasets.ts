@@ -12,34 +12,40 @@ import { isDatasetTransferAction, runDatasetTransferCommand } from "./datasets-t
 import { isDatasetVersionAction, runDatasetVersionCommand } from "./datasets-versions";
 import { readFile, stat } from "node:fs/promises";
 
+async function datasetCredential(options: Record<string, string | boolean>, baseUrl: string) {
+  const account = resolveAccountOption(options);
+  const accountBase = resolveBaseUrlOption(options);
+  const context = await loadOpenPondAccountContext(account, accountBase);
+  if ((account || accountBase) && (!context.account || !context.token))
+    throw new Error("Select a signed-in account with --account for the requested API origin.");
+  const matchingToken = context.account && new URL(context.apiBaseUrl).origin === new URL(baseUrl).origin
+    ? context.token : null;
+  if ((account || accountBase) && !matchingToken)
+    throw new Error("The API URL must match the selected account's API origin.");
+  let apiKey = account || accountBase ? matchingToken : process.env.OPENPOND_API_KEY?.trim() || matchingToken;
+  if (!apiKey) {
+    if (context.account) throw new Error("Select an account for the requested API origin or supply an API key for that origin.");
+    if (new URL(context.apiBaseUrl).origin !== new URL(baseUrl).origin)
+      throw new Error("Select credentials for the requested API origin.");
+    const config = await loadConfig();
+    apiKey = await ensureApiKey(config, resolveBaseUrl(config));
+  }
+  return apiKey;
+}
+
 export async function runDatasetsCommand(options: Record<string, string | boolean>, rest: string[]) {
   if (parseBooleanOption(options.local)) return runLocalDatasetsCommand(options,rest);
   const [action, id] = rest;
   const teamId = optionString(options, "team"); const baseUrl = resolveApiBaseUrlOption(options);
   if (action === "preparation") {
     if (!teamId || !baseUrl) throw new Error(`usage: ${DATASET_PREPARATION_USAGE}`);
-    const config = await loadConfig();
-    const client = new OpenPondDatasetWorkspaceClient({ teamId, baseUrl, fetch: hostedCliFetch, apiKey: await ensureApiKey(config, resolveBaseUrl(config)) });
+    const client = new OpenPondDatasetWorkspaceClient({ teamId, baseUrl, fetch: hostedCliFetch, apiKey: await datasetCredential(options, baseUrl) });
     return runDatasetPreparationCommand(client.preparations, options, rest.slice(1));
   }
   if (action === "add-task" || action === "population" || isDatasetTransferAction(action) || isDatasetVersionAction(action)) {
     if (!teamId || !baseUrl || rest.length > 2)
       throw new Error("Use --team and --api-base-url with hosted dataset commands.");
-    const account = resolveAccountOption(options);
-    const accountBase = resolveBaseUrlOption(options);
-    const context = await loadOpenPondAccountContext(account, accountBase);
-    if ((account || accountBase) && (!context.account || !context.token))
-      throw new Error("Select a signed-in account with --account for the requested API origin.");
-    const matchingToken = context.account && new URL(context.apiBaseUrl).origin === new URL(baseUrl).origin
-      ? context.token : null;
-    if ((account || accountBase) && !matchingToken)
-      throw new Error("The API URL must match the selected account's API origin.");
-    let apiKey = account ? matchingToken : process.env.OPENPOND_API_KEY?.trim() || matchingToken;
-    if (!apiKey) {
-      if (context.account) throw new Error("Select an account for the requested API origin or supply an API key for that origin.");
-      const config = await loadConfig();
-      apiKey = await ensureApiKey(config, resolveBaseUrl(config));
-    }
+    const apiKey = await datasetCredential(options, baseUrl);
     if (action === "add-task") {
       const file = optionString(options, "inputFile");
       const operationId = optionString(options, "operationId");
@@ -90,8 +96,8 @@ export async function runDatasetsCommand(options: Record<string, string | boolea
   }
   if (!teamId || !baseUrl || !action || rest.length > 2 || !["upload", "save", "read", "list", "validate", "publish"].includes(action))
     throw new Error("usage: datasets <upload|save|read|list|validate|publish> [folder|id] --team <id> --api-base-url <origin> [--input-file <path>] [--operation-id <id>] [--expected-revision <n>] [--publish] [--project <id>]");
-  const config = await loadConfig();
-  const client = new OpenPondDatasetWorkspaceClient({ teamId, baseUrl, fetch: hostedCliFetch, apiKey: await ensureApiKey(config, resolveBaseUrl(config)) });
+  const apiKey = await datasetCredential(options, baseUrl);
+  const client = new OpenPondDatasetWorkspaceClient({ teamId, baseUrl, fetch: hostedCliFetch, apiKey });
   const operationId = optionString(options, "operationId");
   let result: unknown;
   if (action === "save") {
@@ -127,7 +133,7 @@ export async function runDatasetsCommand(options: Record<string, string | boolea
         requestedProjectId: originProjectId ?? null, expectedRevision,
         datasetId: captured.workspace.draft.id, sourceHash: captured.sourceHash,
         workspaceHash: captured.workspace.contentHash, packageHash: compiled.contentHash,
-      });
+      }, apiKey);
       const saved = await client.save({ operationId: `${operationId}:save`, expectedRevision, workspace: captured.workspace,
         ...(originProjectId ? { originProjectId } : {}) });
       record(saved);
