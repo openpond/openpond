@@ -796,7 +796,9 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
       !workspaceSelection.focus && (savedProjectFocus || destinationFocus) ||
       !trainingProjects.resolved && account?.state === "signed_in" && !trainingProjects.savedFocus) return;
     const focus = { projectKey: destinationFocus, destination: hostedOrigin && destinationName ? { origin: hostedOrigin, name: destinationName } : null,
-      destinationExplicit: destinationFocus === null && !!preferredHomeDestination && preferredHomeDestination === hostedOrigin?.projectKey };
+      destinationExplicit: trainingProjects.catalog
+        ? destinationFocus === null && !!preferredHomeDestination && preferredHomeDestination === hostedOrigin?.projectKey
+        : savedProjectFocus?.destinationExplicit };
     // Keep the verified destination if the catalog is briefly unavailable while reconnecting.
     if (!trainingProjects.resolved && savedProjectFocus?.destination && savedProjectFocus.projectKey === destinationFocus && !focus.destination) return;
     const key = JSON.stringify([workspaceOwner, focus]);
