@@ -29,7 +29,7 @@ import { createChatProfileExperiments } from "./evaluations/chat-profile-experim
 import { createProfileEvaluationRuntime } from "./harness/profile-evaluation-runtime.js";
 import { createConfigurationPayloads } from "./api/configuration-payloads.js";
 import { reconcileInterruptedScheduledWork } from "./runtime/scheduled-work-recovery.js";
-import { initializeRefinerProfile } from "./refiner/refiner-profile-service.js";
+import { createRefinerProfileRoutePayloads, initializeRefinerProfile } from "./refiner/refiner-profile-service.js";
 import { initializeHome, resolveEffectiveConfig, captureConfigRun, assertConfigRunCurrent } from "@openpond/persistence";
 import { onStartupFailure, ownHomeRuntime, publishRuntimeEndpoint } from "./runtime/home-runtime-owner.js";
 import path from "node:path"; import { randomUUID } from "node:crypto";
@@ -90,7 +90,6 @@ import {
 import { createLocalHarnessImprovementRuntime } from "./harness/local-harness-improvement-runtime.js";
 import { createLocalHarnessModelToolDefinitions } from "./harness/local-harness-model-tools.js";
 import { createLocalHarnessSettingsRoutePayloads } from "./harness/local-harness-history.js";
-import { createRefinerProfileRoutePayloads } from "./refiner/refiner-profile-service.js";
 import type {
   OpenPondServerInstance,
   OpenPondServerOptions,
@@ -217,12 +216,11 @@ import { createPreferenceComparisonService } from "./training/preference-compari
 import { createPreferenceComparisonModelJudge } from "./training/preference-comparison-model-judge.js";
 import { createPreferenceComparisonVisualLoader } from "./training/preference-comparison-visuals.js";
 import { createHarnessRefinerBenchmarkModelStream } from "./training/harness-refiner-benchmark-model.js";
-import { resolveBenchmarkUpstreamModel } from "./training/training-model-runtime.js";
+import { createTrainingModelRuntime, resolveBenchmarkUpstreamModel } from "./training/training-model-runtime.js";
 import { createBenchmarkRuntimeComposition } from "./training/benchmark-runtime-composition.js";
 import { createMediaPayloads } from "./api/media-payloads.js";
 import { createProfileTurnDependencies } from "./runtime/profile-turn-dependencies.js";
 import { resolveHostedApiAccess } from "./openpond/hosted-api-access.js";
-import { createTrainingModelRuntime } from "./training/training-model-runtime.js";
 import { createLearningHostedJudgeProvider } from "./training/learning-hosted-judge-provider.js";
 import {
   listManagedAdapterProviderModels,
