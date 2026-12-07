@@ -25,6 +25,7 @@ type AccountMenuProps = {
 };
 
 type UserAuthIdentity = {
+  showSignIn: boolean;
   label: string;
   image: string | null;
 };
@@ -42,6 +43,7 @@ export function userAuthIdentity(account: AccountState | null): UserAuthIdentity
   const profile = account?.profile ?? null;
   const activeHandle = account?.activeProfile?.handle ?? null;
   const signedIn = account?.state === "signed_in";
+  const pending = account?.state === "loading" || account?.state === "switching";
   const label = signedIn
     ? firstPresentText(
         account?.label,
@@ -54,11 +56,12 @@ export function userAuthIdentity(account: AccountState | null): UserAuthIdentity
         account?.email,
         "Signed in",
       )
-    : account?.state === "loading" || account?.state === "switching"
+    : pending
       ? "Loading account"
       : "Sign in";
 
   return {
+    showSignIn: !signedIn && !pending,
     label: label ?? "Account",
     image: account?.avatarUrl ?? profile?.image ?? activeAccount?.avatarUrl ?? null,
   };
@@ -83,11 +86,16 @@ export function AccountMenu({
   const [loggingOut, setLoggingOut] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const identity = useMemo(() => userAuthIdentity(account), [account]);
+  const { showSignIn } = identity;
   const initial = identity.label.trim().slice(0, 1).toUpperCase();
   const personalTeamId = personalModelWorkspaceId(organizations);
   const teams = organizations.filter(team => team.teamId !== personalTeamId && team.status === "active");
   useEffect(() => {
     if (!open) return;
+    if (showSignIn) {
+      onOpenChange(false);
+      return;
+    }
     function handlePointerDown(event: PointerEvent) {
       if (!menuRef.current?.contains(event.target as Node)) onOpenChange(false);
     }
@@ -100,27 +108,27 @@ export function AccountMenu({
       document.removeEventListener("pointerdown", handlePointerDown);
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [onOpenChange, open]);
+  }, [onOpenChange, open, showSignIn]);
 
   return (
     <div className="user-auth-footer" ref={menuRef}>
       <button
         type="button"
-        className={`user-auth-trigger ${open ? "active" : ""}`}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-label={`${identity.label} account menu`}
+        className={`user-auth-trigger ${open && !showSignIn ? "active" : ""}`}
+        aria-haspopup={showSignIn ? undefined : "menu"}
+        aria-expanded={showSignIn ? undefined : open}
+        aria-label={showSignIn ? identity.label : `${identity.label} account menu`}
         data-rail-tooltip={railTooltip}
-        onClick={() => onOpenChange(!open)}
+        onClick={showSignIn ? onOpenSettings : () => onOpenChange(!open)}
       >
         <span className="user-auth-avatar" aria-hidden="true">
-          {identity.image ? <img src={identity.image} alt="" /> : initial ? <span>{initial}</span> : <UserRound size={16} />}
+          {showSignIn ? <UserRound size={16} /> : identity.image ? <img src={identity.image} alt="" /> : initial ? <span>{initial}</span> : <UserRound size={16} />}
         </span>
         <span className="user-auth-name">{identity.label}</span>
-        <ChevronDown className="user-auth-trigger-chevron" size={13} aria-hidden />
+        {!showSignIn && <ChevronDown className="user-auth-trigger-chevron" size={13} aria-hidden />}
       </button>
 
-      {open ? (
+      {open && !showSignIn ? (
         <div className="user-auth-menu" role="menu" aria-label="Account">
           <div className="user-auth-menu-header">
             <span className="user-auth-menu-avatar" aria-hidden="true">
