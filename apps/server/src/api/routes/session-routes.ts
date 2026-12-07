@@ -1,3 +1,4 @@
+import { ReservedSessionIdentityMismatchError } from "../../store/local-session-reservation.js";
 import { readJson, sendJson } from "../http.js";
 import type { HttpRouteContext } from "../http-route-types.js";
 
@@ -17,7 +18,13 @@ export async function handleSessionRoutes({ deps, request, requestUrl, response 
   const markTransitionalAgentAdapter = () =>
     response.setHeader("X-OpenPond-Agent-Transport", "transitional-http-adapter");
   if (request.method === "POST" && requestUrl.pathname === "/v1/sessions/resource-draft" && deps.createSessionResourceDraft) {
-    sendJson(response, 201, await deps.createSessionResourceDraft(await readJson(request)));
+    const payload = await readJson(request);
+    try {
+      sendJson(response, 201, await deps.createSessionResourceDraft(payload));
+    } catch (error) {
+      if (!(error instanceof ReservedSessionIdentityMismatchError)) throw error;
+      sendJson(response, 409, { error: error.message, code: ReservedSessionIdentityMismatchError.code });
+    }
     return true;
   }
   const resourceDraftMatch = /^\/v1\/sessions\/([^/]+)\/resource-draft$/.exec(requestUrl.pathname);

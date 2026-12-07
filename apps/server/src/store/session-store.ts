@@ -7,7 +7,12 @@ import { type RuntimeEvent } from "@openpond/contracts/runtime";
 import { type Session, type Turn } from "@openpond/contracts/sessions";
 import type { SqliteStore } from "./store.js";
 import { localSessionOwnershipRevision, localSessionConfigurationRevision } from "../remote-relay/session-ownership.js";
-import { localSessionCreationHash, localSessionReservationMetadata, readLocalSessionReservation } from "./local-session-reservation.js";
+import {
+  localSessionCreationHash,
+  localSessionReservationMetadata,
+  readLocalSessionReservation,
+  ReservedSessionIdentityMismatchError,
+} from "./local-session-reservation.js";
 import { event, now } from "../utils.js";
 import { publicSessionMetadata, preserveDeviceSessionIdentity, DeviceLocalOwnerSchema,
   type DeviceLocalOwner } from "../remote-relay/local-scope.js";
@@ -66,7 +71,7 @@ export function createSessionStore(deps: {
     if (!identity || identity.operationId !== reservation.operationId
       || identity.payloadHash !== reservation.payloadHash
       || identity.creationHash !== creationHash) {
-      throw new Error("reserved_session_identity_mismatch");
+      throw new ReservedSessionIdentityMismatchError();
     }
     return normalizeSession(session);
   }
