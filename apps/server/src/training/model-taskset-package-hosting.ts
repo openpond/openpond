@@ -59,11 +59,15 @@ export async function pushModelTasksetPackage(input: {
       throw error;
     }
     const projectId = destination ?? operation.trainingProjectId;
-    if (!projectId || (operation.trainingProjectId && projectId !== operation.trainingProjectId))
-      throw new Error("The package publication returned a receipt. The destination Project could not be confirmed.");
-    const modelId = receipt.project?.id ?? operation.project.hosted?.projectId;
-    if (!modelId) throw new Error("The package receipt could not identify the hosted Model.");
-    await confirmMembership(projectId, modelId, [datasetMembership(receipt), ...(receipt.evaluation ? [datasetMembership(receipt.evaluation)] : [])]);
+    // Older unbound writes acknowledge the Model package without a Project
+    // destination. A named destination still requires exact membership readback.
+    if (projectId !== undefined) {
+      if (!projectId || (operation.trainingProjectId && projectId !== operation.trainingProjectId))
+        throw new Error("The package publication returned a receipt. The destination Project could not be confirmed.");
+      const modelId = receipt.project?.id ?? operation.project.hosted?.projectId;
+      if (!modelId) throw new Error("The package receipt could not identify the hosted Model.");
+      await confirmMembership(projectId, modelId, [datasetMembership(receipt), ...(receipt.evaluation ? [datasetMembership(receipt.evaluation)] : [])]);
+    }
     return input.store.completeModelPackagePush(operation.request.operationId, receipt);
   };
   for (;;) {
