@@ -164,7 +164,8 @@ export function DesktopHostedProjectDialog({ project, training, onClose, onSaved
 }) {
   const [id] = useState(() => project?.id ?? crypto.randomUUID());
   const [name, setName] = useState(project?.name ?? "");
-  const [ownerScope, setOwnerScope] = useState<DesktopTrainingProject["ownerScope"]>("personal");
+  const [selectedOwnerScope, setOwnerScope] = useState<DesktopTrainingProject["ownerScope"]>();
+  const ownerScope = selectedOwnerScope ?? (training.catalog?.workspaceKind === "shared" ? "workspace" : "personal");
   const [request, setRequest] = useState<{ key: string; operationId: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);

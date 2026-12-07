@@ -67,16 +67,17 @@ def preparation_input(operation_id: str, revision: int, mapping_hash: str, allow
 
 
 def finish_input(operation_id: str, name: str, materialization_id: str, revision: int,
-                 mapping_hash: str, index_hash: str, owner_scope: str,
+                 mapping_hash: str, index_hash: str, owner_scope: str | None,
                  origin_project_id: str | None = None) -> dict:
     if (not isinstance(name, str) or re.search(r"[\x00\ud800-\udfff]", name) is not None
         or not 1 <= len(name.strip().encode("utf-16-le")) // 2 <= 500
         or not 1 <= byte_count(revision) <= 128 or not is_digest(mapping_hash)
-        or not is_digest(index_hash) or owner_scope not in ("personal", "workspace")):
+        or not is_digest(index_hash) or (owner_scope is not None and owner_scope not in ("personal", "workspace"))):
         raise ProtocolError("dataset_finish_request_invalid")
     return {"operationId": operation_id, "name": name.strip(), "materializationId": materialization_id,
             "mappingRevision": revision, "mappingHash": mapping_hash, "indexHash": index_hash,
-            "ownerScope": owner_scope, **({"originProjectId": origin_project_id} if origin_project_id is not None else {})}
+            **({"ownerScope": owner_scope} if owner_scope is not None else {}),
+            **({"originProjectId": origin_project_id} if origin_project_id is not None else {})}
 
 
 def finished_draft(value: object, import_id: str, request: dict) -> DatasetImportDraftReceipt:

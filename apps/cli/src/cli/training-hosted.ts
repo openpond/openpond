@@ -9,9 +9,8 @@ import { attachHostedTrainingToChat } from "./training-chat-attachment";
 import { readFile } from "node:fs/promises";
 import { hostedTrainingAccount } from "./hosted-training-account";
 import { createTrainingClient, OpenPondTrainingApiError, parseAndVerifyTrainingJobSubmission, parseAndVerifyTrainingPreparationReceipt, TrainingPreparationRequestSchema, type TrainingInputArtifactUpload, type TrainingEstimateReview } from "openpond-sdk/training";
-import { hostedProjectDestination } from "./hosted-project-destination";
-import { projectSubmissionReceipts, readProjectSubmissionFile } from "./project-submission-receipt";
-import { OpenPondTrainingProjectClient } from "openpond-sdk/training-projects";
+import { defaultHostedBenchmarkProject, hostedProjectDestination } from "./hosted-project-destination";
+import { projectSubmissionReceipts, readProjectSubmissionFile, retainedProjectSubmissionDestination } from "./project-submission-receipt";
 import { createModelProjectsClient, HostedModelProjectSyncSchema } from "openpond-sdk/model-projects";
 import { OpenPondCorrectionMetricsClient, OpenPondLearningClient } from "openpond-sdk/learning";
 import { optionString, parseBooleanOption, parseIntegerOption } from "./common/options";
@@ -312,8 +311,10 @@ export async function runHostedTrainingCommand(options: Options, rest: string[])
     const access = { baseUrl, teamId, apiKey: context.token, fetch: request };
     if (input.expectedRevision === 0) {
       input.projectId = await hostedProjectDestination({ baseUrl, teamId, file: target, explicit: explicit || input.projectId }) ?? null;
-      if (!input.projectId && input.draft.operationType === "evaluate")
-        input.projectId = (await new OpenPondTrainingProjectClient(access).default()).personalProject.id;
+      if (!input.projectId && input.draft.operationType === "evaluate") {
+        const retained = retainedProjectSubmissionDestination(access, "benchmark-save", input.operationId);
+        input.projectId = retained === undefined ? await defaultHostedBenchmarkProject(access) : retained;
+      }
     } else if (explicit) {
       input.projectId = explicit;
     }

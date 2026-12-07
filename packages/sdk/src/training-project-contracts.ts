@@ -73,9 +73,13 @@ export const ProjectResourcePageSchema = z.object({
   nextCursor: z.string().min(1).nullable(),
   total: z.number().int().nonnegative(),
 });
-export const ProjectResourceChangeSchema = z.object({
+const ProjectLinkChangeSchema = z.object({
   action: z.enum(["link", "unlink"]), operationId: Id, kind: ProjectResourceKindSchema, resourceId: Id,
 }).strict();
+export const ProjectResourceChangeSchema = z.discriminatedUnion("action", [
+  ProjectLinkChangeSchema,
+  ProjectLinkChangeSchema.extend({ action: z.literal("share"), kind: z.literal("model") }),
+]);
 export type ProjectResourceChange = z.infer<typeof ProjectResourceChangeSchema>;
 export const TrainingProjectDefaultsSchema = z.object({
   personalProject: TrainingProjectSchema, sharedProject: TrainingProjectSchema,

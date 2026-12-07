@@ -29,6 +29,15 @@ type Submission = {
 const receiptTable = "project_submission_receipts";
 const projectHeader = "X-OpenPond-Project-Id";
 
+function submissionReceiptKey(apiOrigin: string, teamId: string, apiKey: string, operation: string, operationId: string) {
+  return contentHash([apiOrigin, teamId, apiKey, operation, operationId]);
+}
+
+export function retainedProjectSubmissionDestination(access: { baseUrl: string; teamId: string; apiKey: string }, operation: string, operationId: string) {
+  const id = submissionReceiptKey(new URL(access.baseUrl).origin, access.teamId, access.apiKey, operation, operationId);
+  return getLocalRecord<Submission>(resolveOpenPondHome(), receiptTable, id)?.value.requestedProjectId;
+}
+
 export async function readProjectSubmissionFile(path: string, maximumBytes: number) {
   const canonical = await realpath(path);
   if (basename(canonical).toLowerCase().startsWith(".env"))
@@ -64,7 +73,7 @@ export function projectSubmissionReceipts(options: {
     projectId?: string;
   }) => {
     const { operation, operationId } = input;
-    const id = contentHash([apiOrigin, teamId, options.apiKey, operation, operationId]);
+    const id = submissionReceiptKey(apiOrigin, teamId, options.apiKey, operation, operationId);
     const requestHash = contentHash(input.request);
     const requestedProjectId = input.projectId ?? null;
 

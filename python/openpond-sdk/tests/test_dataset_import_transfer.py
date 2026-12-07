@@ -149,7 +149,7 @@ def test_native_resume_and_preview(tmp_path, asynchronous, source_format):
                     "indexHash": "c" * 64, "shards": [], "nextCursor": None})
             elif url.path.endswith("/import-1/finish"):
                 assert handler.command == "POST"
-                expected = {"operationId": "save-sample", "name": "Verified sample", "ownerScope": "workspace",
+                expected = {"operationId": "save-sample", "name": "Verified sample",
                             "materializationId": "prepare-1", "mappingRevision": 1,
                             "mappingHash": "b" * 64, "indexHash": "c" * 64}
                 assert json.loads(request_body(handler)) == expected

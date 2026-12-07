@@ -686,11 +686,17 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
   const hostedProjects = trainingProjects.catalog?.projects ?? [];
   const hostedFolders = trainingProjects.catalog?.folders ?? [];
   const [homeDestinationPreference, setHomeDestinationPreference] = useState<{ owner: string; id: string } | null>(null);
-  const rememberedHomeDestination = savedProjectFocus?.projectKey === null ? savedProjectFocus.destination?.origin.projectKey : null;
+  const savedHomeDestination = savedProjectFocus?.projectKey === null ? savedProjectFocus.destination?.origin.projectKey : null;
+  // Older snapshots did not distinguish the automatic personal starter from a
+  // chosen destination. Preserve other saved Projects as explicit choices.
+  const rememberedHomeDestination = savedHomeDestination && (savedProjectFocus?.destinationExplicit ??
+    savedHomeDestination !== `training:${trainingProjects.catalog?.personalProjectId}`) ? savedHomeDestination : null;
   const preferredHomeDestination = homeDestinationPreference?.owner === workspaceOwner
     ? `training:${homeDestinationPreference.id}` : rememberedHomeDestination;
+  const defaultHomeProjectId = trainingProjects.catalog?.workspaceKind === "shared"
+    ? trainingProjects.catalog.sharedProjectId : trainingProjects.catalog?.personalProjectId;
   const homeDestination = hostedProjects.find(project => `training:${project.id}` === preferredHomeDestination && !project.archived)
-    ?? hostedProjects.find(project => project.id === trainingProjects.catalog?.personalProjectId);
+    ?? hostedProjects.find(project => project.id === defaultHomeProjectId);
   const sidebarProjectIdBySessionId = useMemo(() => {
     const projects = { ...assignedChatProjects };
     for (const session of sidebarSessions) {
@@ -789,7 +795,8 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
     if (workspaceSelection.routeOverridesSelection || trainingProjects.savedFocusLoading ||
       !workspaceSelection.focus && (savedProjectFocus || destinationFocus) ||
       !trainingProjects.resolved && account?.state === "signed_in" && !trainingProjects.savedFocus) return;
-    const focus = { projectKey: destinationFocus, destination: hostedOrigin && destinationName ? { origin: hostedOrigin, name: destinationName } : null };
+    const focus = { projectKey: destinationFocus, destination: hostedOrigin && destinationName ? { origin: hostedOrigin, name: destinationName } : null,
+      destinationExplicit: destinationFocus === null && !!preferredHomeDestination && preferredHomeDestination === hostedOrigin?.projectKey };
     // Keep the verified destination if the catalog is briefly unavailable while reconnecting.
     if (!trainingProjects.resolved && savedProjectFocus?.destination && savedProjectFocus.projectKey === destinationFocus && !focus.destination) return;
     const key = JSON.stringify([workspaceOwner, focus]);
@@ -799,7 +806,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
       if (pendingFocusSave.current === key) await trainingProjects.rememberFocus(focus);
     }).catch(() => { if (pendingFocusSave.current === key) pendingFocusSave.current = null; });
   }, [account?.state, destinationFocus, destinationName, hostedOrigin, savedProjectFocus, trainingProjects,
-    workspaceOwner, workspaceSelection.focus, workspaceSelection.routeOverridesSelection]);
+    preferredHomeDestination, workspaceOwner, workspaceSelection.focus, workspaceSelection.routeOverridesSelection]);
   const submitProjectChatPrompt = useCallback((...args: Parameters<typeof sendPromptFromMainComposer>) => {
     const [attachments, action, prompt, options] = args;
     const origin = resourceProjectOrigin.current;

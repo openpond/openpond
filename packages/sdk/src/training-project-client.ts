@@ -28,9 +28,14 @@ export class OpenPondTrainingProjectClient {
     const { cursor, limit, signal } = options;
     return ProjectAssignmentPageSchema.parse(await this.request("/backfill", "POST", { cursor, limit }, signal));
   }
-  async resources(id: string, options: { kind: ProjectResourceKind; available?: boolean; search?: string; cursor?: string; limit?: number; signal?: AbortSignal }) {
+  async resources(id: string, options: { kind: ProjectResourceKind; available?: boolean; includeShareableModels?: boolean;
+    search?: string; cursor?: string; limit?: number; signal?: AbortSignal }) {
     const query = new URLSearchParams({ kind: options.kind });
     if (options.available) query.set("available", "1");
+    if (options.includeShareableModels) {
+      if (!options.available || options.kind !== "model") throw new Error("Shareable Models require an available Model search.");
+      query.set("includeShareableModels", "1");
+    }
     if (options.search) query.set("search", options.search);
     if (options.cursor) query.set("cursor", options.cursor);
     if (options.limit !== undefined) query.set("limit", String(options.limit));
@@ -38,6 +43,7 @@ export class OpenPondTrainingProjectClient {
     if (page.items.some(item => item.kind !== options.kind)) throw new Error("Project resource kind mismatch.");
     return page;
   }
+  /** Sharing a private Model grants workspace visibility. Require explicit user intent before calling share. */
   async changeResource(id: string, input: ProjectResourceChange, signal?: AbortSignal) {
     const body = ProjectResourceChangeSchema.parse(input);
     return this.readback(await this.request(`/${encodeURIComponent(id)}/resources`, "POST", body, signal), id);

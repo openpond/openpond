@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
-import { createOpenPondSandboxClient, loadGlobalConfig } from "@openpond/cloud";
+import { createOpenPondSandboxClient, loadGlobalConfig, openPondOrganizationWorkspaceKind } from "@openpond/cloud";
 import { OpenPondApiError } from "@openpond/cloud/api/core";
+import type { OpenPondOrganization } from "@openpond/cloud/sandbox/types";
 import { ProjectMembershipScopeSchema, type ProjectMembershipScope } from "@openpond/contracts";
 import { deleteLocalRecord, getLocalRecord, putLocalRecord } from "@openpond/persistence";
 import { loadAuthenticatedOpenPondAccountContext, loadOpenPondAccountContext } from "@openpond/runtime";
@@ -67,7 +68,7 @@ export function createProjectMembershipAuthority(defaultTeam: () => Promise<stri
       if (signal.aborted || (await readLocalAuthority()).fingerprint !== active.fingerprint) throw membershipAuthorityChanged();
     }
     await assertCurrent();
-    return { scope: identity, ownerKey: ownerKey(identity), cloud: null, training: null, signal, assertCurrent,
+    return { scope: identity, ownerKey: ownerKey(identity), cloud: null, training: null, workspaceKind: null, signal, assertCurrent,
       apiBaseUrl: active.context.apiBaseUrl, teamId: identity.teamId };
   }
 
@@ -101,7 +102,7 @@ export function createProjectMembershipAuthority(defaultTeam: () => Promise<stri
     const client = signedIn && context.token
       ? createOpenPondSandboxClient({ apiKey: context.token, baseUrl: context.apiBaseUrl })
       : null;
-    let teamId: string | null = null;
+    let organization: OpenPondOrganization | undefined;
     if (client) {
       const organizations = await client.listOrganizations().catch(error => {
         if (signal.aborted) throw membershipAuthorityChanged();
@@ -111,17 +112,17 @@ export function createProjectMembershipAuthority(defaultTeam: () => Promise<stri
       });
       const active = organizations.filter(organization => organization.status === "active");
       if (selectedTeamId) {
-        if (!active.some(organization => organization.teamId === selectedTeamId)) {
+        organization = active.find(item => item.teamId === selectedTeamId);
+        if (!organization) {
           revoke();
           throw new ProjectMembershipError(403, "The selected OpenPond workspace is unavailable.");
         }
-        teamId = selectedTeamId;
       } else {
-        const personal = active.filter(organization => organization.role === "owner" &&
-          (organization.workspaceKind === "personal" || organization.kind === "personal_default" || organization.isPersonalDefault === true));
-        teamId = personal.length === 1 ? clean(personal[0]?.teamId) : null;
+        const personal = active.filter(item => item.role === "owner" && openPondOrganizationWorkspaceKind(item) === "personal");
+        if (personal.length === 1) organization = personal[0];
       }
     }
+    const teamId = clean(organization?.teamId);
     const identity = {
       profileId: active.local.profileId,
       profileRepoPath: active.local.profileRepoPath,
@@ -149,7 +150,7 @@ export function createProjectMembershipAuthority(defaultTeam: () => Promise<stri
     const training = context.token && signedIn && teamId
       ? new OpenPondTrainingProjectClient({ apiKey: context.token, baseUrl: context.apiBaseUrl, teamId }) : null;
     return { ownerKey: ownerKey(identity), cloud: client && teamId ? { client, teamId } : null, training,
-      apiBaseUrl: context.apiBaseUrl, teamId, signal, assertCurrent };
+      apiBaseUrl: context.apiBaseUrl, teamId, workspaceKind: openPondOrganizationWorkspaceKind(organization), signal, assertCurrent };
   }
 
   return {

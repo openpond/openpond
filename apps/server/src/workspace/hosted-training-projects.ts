@@ -65,7 +65,7 @@ export async function readTrainingProjectCatalog(access: ProjectMembershipAccess
   const { folders, folderIssues } = await attachedFolders(access, home, store, store.localProjects(), projects);
   await access.assertCurrent();
   return { projects: [...projects.values()].map(summarize), personalProjectId: personalProject.id,
-    sharedProjectId: sharedProject.id, folders, folderIssues };
+    sharedProjectId: sharedProject.id, workspaceKind: access.workspaceKind, folders, folderIssues };
 }
 
 type FolderIssue = "missing" | "review" | "conflict" | "unavailable";

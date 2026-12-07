@@ -181,14 +181,13 @@ async function finishDatasetImport(
   const file = optionString(options, "inputFile");
   if (!importId || !file) throw new Error("Provide an import ID and --input-file containing the pinned finish request.");
   const { value, source } = await readProjectSubmissionFile(file, 4_096);
-  const parsed = FinishDatasetImportSchema.parse(value);
-  const request = { ...parsed, ownerScope: (value as { ownerScope?: typeof parsed.ownerScope }).ownerScope };
+  const request = FinishDatasetImportSchema.parse(value);
   const explicit = optionString(options, "project");
-  if (explicit && parsed.originProjectId && explicit !== parsed.originProjectId)
+  if (explicit && request.originProjectId && explicit !== request.originProjectId)
     throw new Error("The requested project differs from the dataset origin.");
   const { baseUrl, teamId } = access;
   const staged = stagedDatasetImportSources(access).read(importId);
-  const requestedProject = explicit || parsed.originProjectId;
+  const requestedProject = explicit || request.originProjectId;
   if (staged?.projectId && requestedProject && staged.projectId !== requestedProject)
     throw new Error("The requested Project differs from the staged Dataset source. Restore the original destination to finish this import.");
   const projectId = await hostedProjectDestination({ baseUrl, teamId, file, explicit: requestedProject ?? staged?.projectId });

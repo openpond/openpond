@@ -63,6 +63,7 @@ export const DesktopTrainingProjectFolderSchema = z.object({
 
 export const DesktopTrainingProjectCatalogSchema = z.object({
   projects: z.array(DesktopTrainingProjectSchema), personalProjectId: id, sharedProjectId: id,
+  workspaceKind: z.enum(["personal", "shared"]).nullable().optional(),
   folders: z.array(DesktopTrainingProjectFolderSchema),
   folderIssues: z.array(z.object({ localProjectKey: LocalProjectKeySchema,
     recordedProjectKey: TrainingProjectKeySchema.optional(), canForget: z.boolean().optional(),
@@ -90,6 +91,7 @@ export const ProjectMembershipOriginSchema = z.object({
 export const DesktopProjectFocusSchema = z.object({
   projectKey: ProjectMembershipProjectKeySchema.nullable(),
   destination: z.object({ origin: ProjectMembershipOriginSchema, name: z.string().max(200) }).strict().nullable(),
+  destinationExplicit: z.boolean().optional(),
 }).strict();
 
 export const DesktopProjectFocusPreferenceSchema = z.object({

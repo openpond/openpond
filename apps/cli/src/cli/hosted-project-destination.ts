@@ -1,6 +1,8 @@
 import { lstat, realpath } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
+import { createOpenPondSandboxClient, openPondOrganizationWorkspaceKind } from "@openpond/cloud";
 import { resolveHostedProjectBinding, resolveOpenPondHome } from "@openpond/persistence";
+import { OpenPondTrainingProjectClient } from "openpond-sdk/training-projects";
 
 // An input file can live outside the invoking project (for example a generated
 // request). Never silently choose between two different trusted destinations.
@@ -37,4 +39,12 @@ export async function hostedProjectDestination(input: {
   }
   if (ids.size > 1) throw new Error("The requested project and local project settings disagree. Choose one destination before submitting.");
   return [...ids][0];
+}
+
+export async function defaultHostedBenchmarkProject(access: { baseUrl: string; teamId: string; apiKey: string; fetch: typeof fetch }) {
+  const organizations = await createOpenPondSandboxClient(access).listOrganizations();
+  const organization = organizations.find(item => item.teamId === access.teamId && item.status === "active");
+  if (!organization) throw new Error("Choose an accessible workspace before saving the Benchmark.");
+  const defaults = await new OpenPondTrainingProjectClient(access).default();
+  return (openPondOrganizationWorkspaceKind(organization) === "shared" ? defaults.sharedProject : defaults.personalProject).id;
 }

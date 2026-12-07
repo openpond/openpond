@@ -180,9 +180,7 @@ export class OpenPondDatasetImportClient {
   /** Save the verified selection as a draft. Reuse the operation ID and pins to retry. */
   async finish(id: string, input: z.input<typeof FinishDatasetImportSchema>, signal?: AbortSignal) {
     const request = FinishDatasetImportSchema.parse(input);
-    // An omitted scope is resolved by the hosted owner from the chosen Project.
-    const receipt = await this.request(`${this.path(id)}/finish`, DatasetImportDraftReceiptSchema,
-      { ...request, ownerScope: input.ownerScope === undefined ? undefined : request.ownerScope }, signal);
+    const receipt = await this.request(`${this.path(id)}/finish`, DatasetImportDraftReceiptSchema, request, signal);
     if (receipt.importId !== id || receipt.materializationId !== request.materializationId ||
         receipt.mappingRevision !== request.mappingRevision || receipt.mappingHash !== request.mappingHash ||
         receipt.indexHash !== request.indexHash)

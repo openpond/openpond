@@ -26,6 +26,14 @@ export type OpenPondOrganization = {
   updatedAt: string;
 };
 
+export function openPondOrganizationWorkspaceKind(organization: OpenPondOrganization | undefined) {
+  if (!organization) return null;
+  if (organization.workspaceKind) return organization.workspaceKind;
+  if (organization.kind === "personal_default" || organization.isPersonalDefault) return "personal";
+  if (organization.kind === "team" || organization.kind === "managed_client") return "shared";
+  return null;
+}
+
 export type OpenPondOrganizationCreateInput = {
   displayName: string;
   slug?: string | null;
