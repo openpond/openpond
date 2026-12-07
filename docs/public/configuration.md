@@ -75,7 +75,7 @@ project_id = "your-project-id"
 
 Review the file and run `openpond config trust --project-root .` from the folder. Each installation keeps its own trust decision. Leave credentials out of this file. A binding never signs you in or uploads files.
 
-For new dataset uploads, model syncs and new hosted draft saves, the CLI checks the current folder and the source folder. Discovery stops at the nearest settings file or Git root. Conflicting destinations, untrusted bindings and mismatched workspaces or API origins block submission. Without a destination, the service chooses the appropriate default. Keep the same destination when retrying an operation.
+For new dataset uploads, import completion, learning submissions, model syncs, taskset publication and new hosted draft saves, the CLI checks the current folder and the source folder. Discovery stops at the nearest settings file or Git root. Conflicting destinations, untrusted bindings and mismatched workspaces or API origins block submission. Without a destination, the service chooses the appropriate default. Keep the same destination when retrying an operation.
 
 
 Credentials are references to encrypted records or environment variable names. HTTP endpoint URLs cannot contain passwords, tokens or other authentication parameters. Ordinary settings exports omit credentials and machine-specific references and report values that require rebinding:

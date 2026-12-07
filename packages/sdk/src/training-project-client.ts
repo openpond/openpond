@@ -19,8 +19,8 @@ export class OpenPondTrainingProjectClient {
   async default(signal?: AbortSignal) {
     const result = TrainingProjectDefaultsSchema.parse(await this.request("?defaults=1", "GET", undefined, signal));
     const { personalProject, sharedProject } = result;
-    if ([personalProject, sharedProject].some(p => p.teamId !== this.options.teamId || p.archived)
-      || personalProject.ownerScope !== "personal" || sharedProject.ownerScope === "personal")
+    if ([personalProject, sharedProject].some(p => p.teamId !== this.options.teamId)
+      || personalProject.ownerScope !== "personal" || sharedProject.ownerScope !== "workspace")
       throw new Error("Invalid default Project destination.");
     return result;
   }
@@ -79,4 +79,29 @@ export class OpenPondTrainingProjectClient {
     }
     return response.json();
   }
+}
+
+/** Bind supported API writes to a Project without changing workspace credentials.
+ * For signed draft requests also include the project in the request body. */
+export function projectWriteFetch(options: {
+  baseUrl?: string;
+  projectId: string;
+  fetch?: typeof fetch;
+}): typeof fetch {
+  const origin = new URL(options.baseUrl ?? DEFAULT_API_BASE_URL).origin;
+  const id = options.projectId.trim();
+  if (!id || id.length > 240 || id.includes(",")) throw new Error("Invalid Project ID.");
+  const send = options.fetch ?? fetch;
+  return async (input, init) => {
+    const request = input instanceof Request ? input : undefined;
+    const method = (init?.method ?? request?.method ?? "GET").toUpperCase();
+    if (method === "GET" || method === "HEAD") return send(input, init);
+    if (new URL(input instanceof Request ? input.url : input).origin !== origin)
+      throw new Error("Project writes must use the configured API origin.");
+    const headers = new Headers(init?.headers ?? request?.headers);
+    const selected = headers.get("X-OpenPond-Project-Id");
+    if (selected !== null && selected !== id) throw new Error("Conflicting Project destinations.");
+    headers.set("X-OpenPond-Project-Id", id);
+    return send(input, { ...init, headers, redirect: "error" });
+  };
 }

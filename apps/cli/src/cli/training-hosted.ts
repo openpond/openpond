@@ -9,7 +9,7 @@ import { attachHostedTrainingToChat } from "./training-chat-attachment";
 import { readFile } from "node:fs/promises";
 import { hostedTrainingAccount } from "./hosted-training-account";
 import { createTrainingClient, OpenPondTrainingApiError, parseAndVerifyTrainingJobSubmission, parseAndVerifyTrainingPreparationReceipt, TrainingPreparationRequestSchema, type TrainingInputArtifactUpload, type TrainingEstimateReview } from "openpond-sdk/training";
-import { hostedProjectDestination } from "./hosted-project-destination";
+import { hostedProjectDestination, hostedProjectFetch } from "./hosted-project-destination";
 import { createModelProjectsClient, HostedModelProjectSyncSchema } from "openpond-sdk/model-projects";
 import { OpenPondCorrectionMetricsClient, OpenPondLearningClient } from "openpond-sdk/learning";
 import { optionString, parseBooleanOption, parseIntegerOption } from "./common/options";
@@ -185,16 +185,15 @@ export async function runHostedTrainingCommand(options: Options, rest: string[])
   }
   if (action === "hosted-sync-model") {
     const input = HostedModelProjectSyncSchema.parse(await readInput());
-    const projectId = await hostedProjectDestination({ baseUrl, teamId, file: target });
-    const destinationHeaders = new Headers(headers);
-    if (projectId) destinationHeaders.set("X-OpenPond-Project-Id", projectId);
-    const result = await createModelProjectsClient({ baseUrl, headers: destinationHeaders, fetch: request }).upsert(input);
+    const send = await hostedProjectFetch({ baseUrl, teamId, file: target }, request);
+    const result = await createModelProjectsClient({ baseUrl, headers, fetch: send }).upsert(input);
     print(result); await attachModel(result.id); return;
   }
   if (action === "hosted-publish-taskset") {
     const { OpenPondTasksetPackageClient, TasksetPackagePublicationSchema } = await import("openpond-sdk/taskset-packages");
     const input = TasksetPackagePublicationSchema.parse(await readInput());
-    const result = await new OpenPondTasksetPackageClient({ baseUrl, apiKey: context.token, teamId, fetch: request }).publish(input);
+    const send = await hostedProjectFetch({ baseUrl, teamId, file: target }, request);
+    const result = await new OpenPondTasksetPackageClient({ baseUrl, apiKey: context.token, teamId, fetch: send }).publish(input);
     print(result); await attachModel(result.project?.id ?? result.modelProjectId); return;
   }
   if (action === "hosted-capabilities") { print(await client.capabilities()); return; }

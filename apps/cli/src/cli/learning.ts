@@ -1,3 +1,4 @@
+import { hostedProjectFetch } from "./hosted-project-destination";
 import { hostedCliFetch } from "./common/hosted-cli-fetch";
 import { readFile } from "node:fs/promises";
 import {
@@ -27,12 +28,14 @@ export async function runLearningCommand(
       "Use learning <get|list> <kind> [id] or learning <command|batch|publish-batch> --input-file <path>, with --team-id.",
     );
   const { context, baseUrl, teamId } = await hostedTrainingAccount(options);
+  const send = action === "get" || action === "list" ? hostedCliFetch
+    : await hostedProjectFetch({ baseUrl, teamId, file: optionString(options, "inputFile") || undefined }, hostedCliFetch);
   const client = new OpenPondLearningClient({
     baseUrl,
     apiKey: context.token,
     scope: teamId,
     fetch: (url, init) =>
-      hostedCliFetch(url, {
+      send(url, {
         ...init,
         signal: init?.signal
           ? AbortSignal.any([init.signal, AbortSignal.timeout(60000)])

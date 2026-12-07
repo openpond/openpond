@@ -16,6 +16,31 @@ npm install openpond-sdk
 
 Node.js 22.14 or newer is required. This package is server-only: never expose an OpenPond API key in browser code or a `NEXT_PUBLIC_*` environment variable.
 
+## Hosted Projects
+
+Omit a destination to use the service default. To organize existing resources,
+use their stable IDs within the authenticated workspace. A link preserves the
+resource, its visibility and its original execution history.
+
+```ts
+import { OpenPondTrainingProjectClient, projectWriteFetch } from "openpond-sdk/training-projects";
+
+const projects = new OpenPondTrainingProjectClient({ apiKey, teamId });
+const { personalProject } = await projects.default();
+const page = await projects.resources(personalProject.id, { kind: "dataset" });
+const send = projectWriteFetch({ projectId: personalProject.id });
+```
+
+Follow `page.nextCursor` for more results. Pass `available: true` to browse
+link candidates. Use `changeResource(projectId, { action, kind, resourceId, operationId })`
+with `link` or `unlink`. Reuse the operation ID only for retries of the same change.
+
+Pass `send` as the fetch option to clients that support Project writes, such as
+Model sync or Grader creation. Supply the same API base URL to both when using a
+custom endpoint. Include the destination in a new experiment draft's `projectId`
+or a new Dataset workspace's `originProjectId` before submitting the request.
+Keep that value stable across retries so receipt verification uses the same input.
+
 ## Experiments
 
 `OpenPondExperimentsClient` from `openpond-sdk/experiments` admits one run and its

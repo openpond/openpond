@@ -1,4 +1,4 @@
-import { hostedProjectDestination } from "./hosted-project-destination";
+import { hostedProjectDestination, hostedProjectFetch } from "./hosted-project-destination";
 import { hostedCliFetch } from "./common/hosted-cli-fetch";
 import { loadOpenPondAccountContext } from "@openpond/runtime";
 import { captureTasksetDraftWorkspace } from "@openpond/taskset-sdk";
@@ -79,7 +79,10 @@ export async function runDatasetsCommand(options: Record<string, string | boolea
       return;
     }
     const client = new OpenPondDatasetImportClient({
-      teamId, baseUrl, fetch: hostedCliFetch, apiKey,
+      teamId, baseUrl, apiKey,
+      fetch: action === "upload-finish"
+        ? await hostedProjectFetch({ baseUrl, teamId, file: optionString(options, "inputFile") || undefined }, hostedCliFetch)
+        : hostedCliFetch,
     });
     console.log(JSON.stringify(await runDatasetTransferCommand(client, action, id, options), null, 2));
     return;

@@ -1,3 +1,4 @@
+import { projectWriteFetch } from "openpond-sdk/training-projects";
 import { dirname, resolve } from "node:path";
 import { resolveHostedProjectBinding, resolveOpenPondHome } from "@openpond/persistence";
 
@@ -24,4 +25,9 @@ export async function hostedProjectDestination(input: {
   }
   if (ids.size > 1) throw new Error("The requested project and local project settings disagree. Choose one destination before submitting.");
   return [...ids][0];
+}
+
+export async function hostedProjectFetch(input: Parameters<typeof hostedProjectDestination>[0], send: typeof fetch) {
+  const projectId = await hostedProjectDestination(input);
+  return projectId ? projectWriteFetch({ baseUrl: input.baseUrl, projectId, fetch: send }) : send;
 }
