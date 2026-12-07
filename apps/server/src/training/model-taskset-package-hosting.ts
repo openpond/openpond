@@ -16,11 +16,21 @@ export type ModelPackageHostedAccess = { apiBaseUrl: string; token: string; team
  * Retrying first finishes any earlier accepted push, preserving newer edits. */
 export async function pushModelTasksetPackage(input: {
   store: SqliteStore; projectId: string; access: ModelPackageHostedAccess; fetch: typeof fetch;
+  trainingProjectId?: string;
   attachment?: { taskset: Taskset; release: TasksetRelease };
 }): Promise<ModelProject> {
   const apiOrigin = new URL(input.access.apiBaseUrl).origin;
-  const client = new OpenPondTasksetPackageClient({ baseUrl: input.access.apiBaseUrl, apiKey: input.access.token, teamId: input.access.teamId, fetch: input.fetch });
   const finish = async (operation: ModelPackageOperation) => {
+    if (operation.trainingProjectId && operation.trainingProjectId !== input.trainingProjectId)
+      throw new Error("Reopen the original project before retrying the pending Model publication.");
+    const transport: typeof fetch = (resource, options) => {
+      if (!operation.trainingProjectId) return input.fetch(resource, options);
+      const headers = new Headers(options?.headers);
+      headers.set("x-openpond-project-id", operation.trainingProjectId);
+      return input.fetch(resource, { ...options, headers });
+    };
+    const client = new OpenPondTasksetPackageClient({ baseUrl: input.access.apiBaseUrl, apiKey: input.access.token,
+      teamId: input.access.teamId, fetch: transport });
     const value = await readCachedTasksetPackage(input.store.home, operation.packageHash);
     const evaluationPackage = operation.evaluationPackageHash ? await readCachedTasksetPackage(input.store.home, operation.evaluationPackageHash) : undefined;
     let receipt;
@@ -70,11 +80,14 @@ export async function pushModelTasksetPackage(input: {
       selection: selecting ? "select" as const : "attach" as const,
       ...(modelConfiguration ? { modelConfiguration } : {}),
     };
-    const operationId = `package-push:${contentHash({ apiOrigin, teamId: input.access.teamId, request: requestContent, packageHash: value.contentHash, evaluationPackageHash: evaluationPackage?.contentHash ?? null })}`;
+    const operationId = `package-push:${contentHash({ apiOrigin, teamId: input.access.teamId,
+      ...(input.trainingProjectId ? { trainingProjectId: input.trainingProjectId } : {}),
+      request: requestContent, packageHash: value.contentHash, evaluationPackageHash: evaluationPackage?.contentHash ?? null })}`;
     const request: Omit<TasksetPackagePublication, "package" | "evaluationPackage"> = { ...requestContent, operationId };
     await cacheTasksetPackage(input.store.home, value);
     if (evaluationPackage) await cacheTasksetPackage(input.store.home, evaluationPackage);
     const operation = await input.store.prepareModelPackagePush({ apiOrigin, teamId: input.access.teamId, project,
+      ...(input.trainingProjectId ? { trainingProjectId: input.trainingProjectId } : {}),
       localTaskset: reference, packageHash: value.contentHash, request,
       ...(evaluationReference && evaluationPackage ? { localEvaluation: evaluationReference, evaluationPackageHash: evaluationPackage.contentHash } : {}) });
     const saved = await finish(operation);

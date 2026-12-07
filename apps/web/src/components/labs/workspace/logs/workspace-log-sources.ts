@@ -79,6 +79,7 @@ export function useEvaluationDiagnosticPages(source: EvaluationLogSource, enable
 
 export async function readTrainingLogs({ api, id, manifestHash, modelProjectId }: TrainingLogSource, signal: AbortSignal) {
   const query = new URLSearchParams({ teamId: api.teamId, manifestHash, modelProjectId });
+  if (api.projectId) query.set("projectId", api.projectId);
   const path = `/v1/training/hosted-jobs/${encodeURIComponent(id)}/logs`;
   return RunStageEvidenceSchema.shape.logs.parse(await apiFetch(api.connection, `${path}?${query}`, { signal }));
 }

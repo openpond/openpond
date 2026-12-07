@@ -310,9 +310,18 @@ export function MainPane(pane: DockedMainPaneProps) {
   const experimentApiUrl = experimentAccount?.apiBaseUrl;
   const experimentApiOrigin = experimentActorId && experimentApiUrl && URL.canParse(experimentApiUrl) ? new URL(experimentApiUrl).origin : null;
   const experimentWebBaseUrl = bootstrap?.account.activeProfile?.baseUrl ?? bootstrap?.account.baseUrl ?? null;
+  const capturedProject = selectedResourceDraft?.projectOrigin;
+  const trainingProject = capturedProject?.projectKey.startsWith("training:") ? capturedProject : undefined;
+  const projectUnavailable = Boolean(trainingProject && (
+    trainingProject.scope.teamId !== experimentTeamId || trainingProject.scope.actorId !== experimentActorId ||
+    !trainingProject.scope.apiBaseUrl || !URL.canParse(trainingProject.scope.apiBaseUrl) ||
+    new URL(trainingProject.scope.apiBaseUrl).origin !== experimentApiOrigin ||
+    trainingProject.scope.profileId !== (bootstrap?.profile.activeProfile ?? "default") ||
+    trainingProject.scope.profileRepoPath !== (bootstrap?.profile.repoPath ?? null)));
+  const trainingProjectId = trainingProject && !projectUnavailable ? trainingProject.projectKey.slice("training:".length) : null;
   const experimentWorkspaceScope = useMemo(() => ({ accountKey: accountTeamScopeKey, teamId: experimentTeamId,
-    actorId: experimentActorId, apiOrigin: experimentApiOrigin, webBaseUrl: experimentWebBaseUrl }),
-  [accountTeamScopeKey, experimentTeamId, experimentActorId, experimentApiOrigin, experimentWebBaseUrl]);
+    actorId: experimentActorId, apiOrigin: experimentApiOrigin, webBaseUrl: experimentWebBaseUrl, trainingProjectId, projectUnavailable }),
+  [accountTeamScopeKey, experimentTeamId, experimentActorId, experimentApiOrigin, experimentWebBaseUrl, trainingProjectId, projectUnavailable]);
   const draftKind = selectedResourceDraft?.kind;
   const draftBenchmarkVersion = selectedResourceDraft?.benchmarkVersion;
   const draftResourceKind = (draftKind === "model" || draftKind === "benchmark") &&
@@ -395,7 +404,7 @@ export function MainPane(pane: DockedMainPaneProps) {
     dock.reveal("editor");
     setOpenDiffFileRequest({ id, path: file.path,
       projectFolderWorkspaceId: projectFolderFromWorkspaceId(file.workspaceId) ? file.workspaceId : undefined });
-    if (!connection) return;
+    if (!connection || sidebarFileOpenRequest.browseOnly) return;
     let cancelled = false;
     const loadFile =
       file.workspaceKind === "local"

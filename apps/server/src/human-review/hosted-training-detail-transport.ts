@@ -6,6 +6,7 @@ import {
   WeightSpaceModelServingControlRequestSchema,
   SteeringModelServingControlRequestSchema,
 } from "openpond-sdk/training";
+import { OpenPondTrainingProjectClient, OpenPondTrainingProjectError } from "openpond-sdk/training-projects";
 import { RunFeedbackTargetSchema } from "@openpond/contracts";
 import { contentHash } from "@openpond/harness";
 import { z } from "zod";
@@ -31,6 +32,7 @@ export function createHostedTrainingDetailTransport(deps: {
       const body = z.object({
         teamId: z.string().min(1),
         jobId: z.string().min(1).max(200),
+        projectId: z.string().trim().min(1).max(240).optional(),
         expected: z.object({
           manifestHash: z.string().regex(/^[a-f0-9]{64}$/),
           modelProjectId: z.string().min(1).max(240),
@@ -38,6 +40,14 @@ export function createHostedTrainingDetailTransport(deps: {
       }).strict().parse(payload);
       const access = await deps.catalogAccess();
       if (body.teamId !== access.teamId) throw new DesktopCatalogAccessError();
+      if (body.projectId) {
+        const client = new OpenPondTrainingProjectClient({
+          baseUrl: access.apiBaseUrl, apiKey: access.token, teamId: access.teamId,
+        });
+        const project = await client.get(body.projectId, signal);
+        if (!project.content.resources.some(link => link.kind === "training_run" && link.resourceId === body.jobId))
+          throw new OpenPondTrainingProjectError(404, "This training run is unavailable in the selected Project.");
+      }
       const detail = createHostedTrainingRunDetail({
         ...access, access, signal,
         currentIdentity: async () => await access.isCurrent(false) ? { ...access, apiOrigin: access.apiBaseUrl } : null,

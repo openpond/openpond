@@ -248,7 +248,12 @@ export function createHostedEvaluationWorkspace(input: { store:Pick<SqliteStore,
       const relay = z.object({ endpoint: z.enum(["read", "commands"]), request: z.unknown() }).strict().parse(request.value);
       const body = (relay.endpoint === "read" ? LearningReadRequestSchema : LearningCommandRequestSchema).parse(relay.request);
       if (body.scope !== access.teamId) throw new Error("Learning workspace differs from the active connection.");
-      const response = await (input.fetch ?? fetch)(`${access.apiBaseUrl}/v1/learning/${relay.endpoint}`, { method: "POST", redirect: "error", headers: { Authorization: `Bearer ${access.token}`, "X-OpenPond-Team-Id": access.teamId, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const response = await (input.fetch ?? fetch)(`${access.apiBaseUrl}/v1/learning/${relay.endpoint}`, {
+        method: "POST", redirect: "error", headers: { Authorization: `Bearer ${access.token}`,
+          "X-OpenPond-Team-Id": access.teamId, "Content-Type": "application/json",
+          ...(request.projectId && relay.endpoint === "commands" ? { "X-OpenPond-Project-Id": request.projectId } : {}),
+        }, body: JSON.stringify(body),
+      });
       const result = await response.json();
       if (!response.ok) throw new Error(z.object({ message: z.string().optional() }).passthrough().parse(result).message ?? `Workspace learning request failed (${response.status}).`);
       return result;

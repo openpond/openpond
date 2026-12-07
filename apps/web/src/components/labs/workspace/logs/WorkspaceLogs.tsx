@@ -55,8 +55,8 @@ export function LogSources({ children, diagnostics, scope, active, session, exac
   const [selectedTab, setTab] = useState<LogTab>(session.pin ? "pinned" : "all");
   function canRead(source: LogSource) {
     if (!scope || source.api.teamId !== scope.teamId || source.api.actorId !== scope.actorId ||
-      connectionQueryScope(source.api.connection) !== connectionQueryScope(scope.connection) ||
-      (scope.projectId && source.api.projectId !== scope.projectId)) return false;
+      connectionQueryScope(source.api.connection) !== connectionQueryScope(scope.connection)) return false;
+    if (scope.projectId) return source.api.projectId === scope.projectId;
     return source.kind === "training" ? project.allows("model", "hosted", source.modelProjectId)
       : isProjectEvaluation(project, source.api.location, source);
   }

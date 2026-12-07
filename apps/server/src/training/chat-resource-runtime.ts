@@ -10,7 +10,7 @@ import { createChatTeamExperiments } from "../evaluations/chat-team-experiments.
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { contentHash } from "@openpond/harness";
-import { ActivationExperimentAccountSchema, chatResourceWorkspaces, chatTrainingAttachmentKey, ChatContextTargetSchema, ChatResourceSummarySchema, type RuntimeEvent, type ChatResourceSummary, type ProjectMembershipResource, type Session } from "@openpond/contracts";
+import { ActivationExperimentAccountSchema, chatResourceWorkspaces, chatTrainingAttachmentKey, ChatContextTargetSchema, ChatResourceSummarySchema, ProjectMembershipOriginSchema, type RuntimeEvent, type ChatResourceSummary, type ProjectMembershipOrigin, type ProjectMembershipResource, type Session } from "@openpond/contracts";
 import { ManagedBenchmarkReviewSchema, ManagedBenchmarkVersionsSchema, ResourceSetupDraftSchema, type BenchmarkRunPin } from "@openpond/contracts/resource-setup";
 import { SessionResourceDraftSchema } from "@openpond/contracts/requests";
 import type { SqliteStore } from "../store/store.js";
@@ -39,19 +39,22 @@ export async function createChatResourceRuntime(deps:{store:SqliteStore;home:str
   teamExperiments:Parameters<typeof createChatTeamExperiments>[0]["service"];
   prepareProjectDraftLink?: (session: Session | null, kind: ProjectMembershipResource["kind"]) =>
     Promise<((resource: ProjectMembershipResource) => Promise<void>) | null>;
+  hostedProjectDestination?: (session: Session | null) => Promise<{ id: string; teamId: string } | null>;
+  resolveHostedOrigin?: Parameters<typeof createLocalDatasetSync>[0]["resolveHostedOrigin"];
   resolveInvocation:(token:string)=>Promise<{sessionId:string;turnId:string}>;
 }) {
   let profile:ReturnType<typeof createChatProfileExperiments>|null=null;
   const scopes = createChatExperimentScopes(deps.store);
-  const sync = createLocalDatasetSync({store:deps.store,access:deps.access});
+  const sync = createLocalDatasetSync({store:deps.store,access:deps.access,resolveHostedOrigin:deps.resolveHostedOrigin});
   const datasets = createLocalDatasetService({store:deps.store,home:deps.home,syncAction:sync.action,onSaved:sync.onSaved,
-    sourceAction:createChatDatasetSourceAction({store:deps.store,imports:deps.imports,create:input=>datasets.request(input)})});
+    sourceAction:createChatDatasetSourceAction({store:deps.store,imports:deps.imports,create:(input, origin)=>datasets.request(input, undefined, origin)})});
   let experiments:Awaited<ReturnType<typeof createChatExperiments>>;
   try { experiments = await createChatExperiments({store:deps.store,home:deps.home,ownerId:deps.ownerId,state:deps.state,datasets,codexStatus:deps.codexStatus,hosted:{access:deps.access}}); } catch(error) {await sync.close();throw error;}
   const team = createChatTeamExperiments({service:deps.teamExperiments,
     resolveInvocation:deps.resolveInvocation,attach:async(context,resources)=>{for(const summary of resources)await emit(context.sessionId,context.turnId,summary);}});
   const cloud=createChatCloudExperiments({store:deps.store,datasets,access:deps.access});
   const browser = createChatContextBrowser({ store: deps.store, access: deps.access,
+    hostedProjectDestination: deps.hostedProjectDestination,
     resources: async () => {
       const [page, listings] = await Promise.all([
         experiments.service.list({ teamId: experiments.scope }),
@@ -95,8 +98,8 @@ export async function createChatResourceRuntime(deps:{store:SqliteStore;home:str
     },
   });
   const nextSteps = createChatNextStepService({ store: deps.store, current: browser.current });
-  async function dispatch(kind:"dataset"|"experiment",input:unknown,signal?:AbortSignal,originTurnId?:string):Promise<unknown> {
-    if(kind==="dataset")return datasets.request(input,signal);
+  async function dispatch(kind:"dataset"|"experiment",input:unknown,signal?:AbortSignal,originTurnId?:string,origin?:ProjectMembershipOrigin):Promise<unknown> {
+    if(kind==="dataset")return datasets.request(input,signal,origin);
     const envelope=z.object({action:z.string(),payload:z.record(z.string(),z.unknown()).default({})}).strict().parse(input);
     if(envelope.action==="benchmark_pin")return cloud.benchmarkPin(z.string().min(1).parse(envelope.payload.id));
     if(envelope.action==="benchmark_peers")return { peers:await cloud.benchmarkPeers(z.string().min(1).parse(envelope.payload.id)) };
@@ -200,6 +203,8 @@ export async function createChatResourceRuntime(deps:{store:SqliteStore;home:str
       : kind === "dataset" && ["create", "import", "import_source"].includes(String(action)) ? "dataset"
         : kind === "dataset" && action === "save_grader" ? "grader" : null;
     if (!resourceKind) return null;
+    const trainingProject = capturedProjectOrigin(session)?.projectKey.startsWith("training:");
+    if (trainingProject && resourceKind === "benchmark" && ["run_cloud", "context_bind_benchmark"].includes(String(action))) return null;
     const link = await deps.prepareProjectDraftLink(session, resourceKind);
     if (!link) return null;
     const graderId = resourceKind === "grader" ? z.object({ grader: z.object({ id: z.string() }) }).parse(payload).grader.id : null;
@@ -211,6 +216,11 @@ export async function createChatResourceRuntime(deps:{store:SqliteStore;home:str
         await link({ kind: resourceKind, location: summary.location === "cloud" ? "hosted" : "local", id: summary.id, label: summary.name.trim().slice(0, 500) || undefined });
       }
     };
+  }
+  function capturedProjectOrigin(session: Session | null) {
+    const origin = SessionResourceDraftSchema.safeParse(session?.metadata?.resourceDraft).data?.projectOrigin ??
+      ProjectMembershipOriginSchema.safeParse(session?.metadata?.desktopProjectOrigin).data;
+    return origin?.projectKey.startsWith("training:") ? origin : undefined;
   }
   async function charts(context:{sessionId:string;turnId:string},raw:unknown) {
     const input=z.object({ids:z.array(z.string().min(1)).min(1).max(8),operationId:z.string().min(1).max(200)}).strict().parse(raw);
@@ -585,10 +595,9 @@ export async function createChatResourceRuntime(deps:{store:SqliteStore;home:str
       return charts(context,input.payload);
     }
     const sourceSessionId = context?.sessionId ?? projectDraftSessionId;
-    const link = sourceSessionId
-      ? await prepareCreatedResourceLink(kind, input.action, input.payload, await deps.store.getSession(sourceSessionId))
-      : null;
-    const result = await dispatch(kind,input,undefined,context?.turnId);
+    const sourceSession = sourceSessionId ? await deps.store.getSession(sourceSessionId) : null;
+    const link = await prepareCreatedResourceLink(kind, input.action, input.payload, sourceSession);
+    const result = await dispatch(kind,input,undefined,context?.turnId,capturedProjectOrigin(sourceSession));
     await link?.(result);
     // Discovery opens dataset browsing without allocating an experiment or selecting a record.
     if (context && input.action === "list") {
@@ -634,7 +643,7 @@ export async function createChatResourceRuntime(deps:{store:SqliteStore;home:str
     }
     const link = await prepareCreatedResourceLink(kind, action, payload.payload, context.session);
     let result:unknown;
-    try { result = await dispatch(kind,payload,context.signal,context.turnId); }
+    try { result = await dispatch(kind,payload,context.signal,context.turnId,capturedProjectOrigin(context.session)); }
     catch (error) {
       if (kind === "dataset" && authorOperationId) {
         const ownerId = await deps.store.localResourceOwnerId();

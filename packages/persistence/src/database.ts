@@ -19,6 +19,11 @@ CREATE TABLE IF NOT EXISTS desktop_project_checkouts (
   cloud_project_created_at TEXT NOT NULL, local_project_created_at TEXT NOT NULL, checkout_id TEXT NOT NULL,
   PRIMARY KEY (owner_key, cloud_project_key), UNIQUE (owner_key, local_project_key)
 );
+CREATE TABLE IF NOT EXISTS desktop_training_project_folders (
+  owner_key TEXT NOT NULL, project_key TEXT NOT NULL, local_project_key TEXT NOT NULL,
+  project_created_at TEXT NOT NULL, local_project_created_at TEXT NOT NULL,
+  PRIMARY KEY (owner_key, local_project_key)
+);
 CREATE TABLE IF NOT EXISTS saved_local_projects (id TEXT PRIMARY KEY, payload TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS codex_sidebar_state (id TEXT PRIMARY KEY, payload TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS browser_tab_state (id TEXT PRIMARY KEY, payload TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1);

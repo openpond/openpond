@@ -36,7 +36,7 @@ export function DesktopWorkspaceMenus({
         } },
         { id: "chat-beside", label: "Open chat beside", action: () => void commands.open({ kind: "beside" }) },
         { id: "add-folder", label: "Add local folder", disabled: !topBar.projectActions, action: () => topBar.projectActions?.addFolder() },
-        { id: "new-cloud", label: "New cloud project", disabled: !topBar.projectActions?.createCloud, action: () => topBar.projectActions?.createCloud?.() },
+        { id: "new-cloud", label: "New project", disabled: !topBar.projectActions?.createCloud, action: () => topBar.projectActions?.createCloud?.() },
         { id: "projects", label: "Manage projects", action: () => void commands.open({ kind: "route", route: { kind: "view", view: "projects" } }) },
         { id: "files", label: "Workspace files", action: () => dock.open("files") },
         { id: "generated", label: "Generated files", action: () => void commands.open({ kind: "route", route: { kind: "view", view: "outputs" } }) },

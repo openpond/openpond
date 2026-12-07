@@ -109,10 +109,12 @@ export function WorkspaceLogCatalog({ scope, tab, memory, name, open }: {
   const evaluationSources = [{ catalog: local, api: localApi, include: includeLocal },
     { catalog: hosted, api: hostedApi, include: includeHosted }].map(({ catalog, api, include }) =>
     include && catalog.dataUpdatedAt >= openedAt && !catalog.error ? catalog.data?.pages.flatMap(page => page.items
-      .filter(item => isProjectEvaluation(project, api.location, item))
+      .filter(item => projectId || isProjectEvaluation(project, api.location, item))
       .map(item => ({ ...item, api }))) ?? [] : []);
   const trainingSources: LogSource[] = training && trained.dataUpdatedAt >= openedAt && !trained.error ? (trained.data?.pages.flatMap(page => page.items) ?? [])
-    .filter(run => run.job.teamId === teamId && project.allows("model", "hosted", run.job.modelProjectId) && (!modelIds || run.job.modelProjectId === modelIds.hosted))
+    .filter(run => run.job.teamId === teamId &&
+      (projectId || project.allows("model", "hosted", run.job.modelProjectId)) &&
+      (!modelIds || run.job.modelProjectId === modelIds.hosted))
     .map(run => ({ kind: "training", api: hostedApi, id: run.job.id, modelProjectId: run.job.modelProjectId, manifestHash: run.job.submissionHash, label: run.name })) : [];
   const groups = [trainingSources, ...evaluationSources];
   const unique = (rows: LogSource[]) => [...new Map(rows.map(source => [logSourceKey(source), source])).values()];

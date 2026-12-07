@@ -377,9 +377,8 @@ export function UnifiedExperimentCollection({
         ...(catalogAccessDenied(hosted.error) ? [] : hosted.data?.pages.flatMap((page) => page.items) ?? []).map((item) =>
           hostedExperimentCatalogRecord(hostedApi, item),
         ),
-        ...(catalogAccessDenied(training.error) ? [] : training.data?.pages.flatMap((page) => page.items) ?? []).map((item) =>
-          trainingExperimentRecord(hostedApi, item),
-        ),
+        ...(catalogAccessDenied(training.error) ? [] : training.data?.pages.flatMap((page) =>
+          page.items.map(item => trainingExperimentRecord(hostedApi, item, page.projectId))) ?? []),
       ].map((row) => [row.key, row]),
     ).values(),
   ].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.key.localeCompare(b.key));

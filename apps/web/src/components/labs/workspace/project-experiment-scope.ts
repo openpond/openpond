@@ -13,6 +13,9 @@ export function isProjectEvaluation(scope: ProjectLearningScope, location: "loca
 
 export function isProjectExperiment(scope: ProjectLearningScope, row: ResultsRunSnapshot) {
   if (!scope.projectKey) return true;
+  if (scope.projectKey.startsWith("training:") && (row.kind === "training" || row.kind === "evaluation") && row.location === "hosted") {
+    return `training:${row.executionProjectId}` === scope.projectKey;
+  }
   if (row.kind === "training") {
     return scope.allows("model", "hosted", row.execution.job.modelProjectId);
   }

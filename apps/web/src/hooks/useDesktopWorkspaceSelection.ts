@@ -1,5 +1,5 @@
 import type { ClientConnection } from "../api";
-import type { TrainingNavigationResponse } from "@openpond/contracts";
+import type { DesktopTrainingProject, TrainingNavigationResponse } from "@openpond/contracts";
 import { useModelWorkspaceInputs } from "./useModelWorkspaceInputs";
 import { useEffect, useRef, useState } from "react";
 import type { RelatedWorkspaceView, VerifiedBenchmarkInputs, WorkspaceInspection } from "../components/labs/workspace/workspace-relations";
@@ -27,15 +27,18 @@ function inspectionKey(route: ModelsRoute | null) {
 
 function restoredSelection(owner: string, storageKey: string): WindowSelection {
   let key: string | null = null;
-  try { key = sessionStorage.getItem(storageKey); } catch { /* Optional per-window navigation memory. */ }
-  return { owner, focus: key ? { kind: "project", key } : null, fixed: {} };
+  try { key = sessionStorage.getItem(storageKey) ?? localStorage.getItem(storageKey); } catch { /* Optional navigation memory. */ }
+  return { owner, focus: key ? { kind: "project", key: key === "home" ? null : key } : null, fixed: {} };
 }
 
-export function useDesktopWorkspaceSelection({ owner, storageKey, chatProjectKey, projects, currentRoute, chatLinks, connection, models, teamId, actorId }: {
+export function useDesktopWorkspaceSelection({ owner, storageKey, chatProjectKey, projects, hostedProjects,
+  hostedCatalogResolved, currentRoute, chatLinks, connection, models, teamId, actorId }: {
   owner: string;
   storageKey: string;
   chatProjectKey: string | null;
   projects: readonly SidebarProjectItem[];
+  hostedProjects: readonly DesktopTrainingProject[];
+  hostedCatalogResolved: boolean;
   currentRoute: ModelsRoute | null;
   chatLinks: RelatedWorkspaceView[];
   connection: ClientConnection | null;
@@ -46,19 +49,32 @@ export function useDesktopWorkspaceSelection({ owner, storageKey, chatProjectKey
   const [stored, setStored] = useState(() => restoredSelection(owner, storageKey));
   const current = stored.owner === owner ? stored : restoredSelection(owner, storageKey);
   if (stored.owner !== owner) setStored(current);
-  const requestedKey = current.focus?.kind === "project" ? current.focus.key
+  const rememberedKey = current.focus?.kind === "project" ? current.focus.key
     : current.focus ? current.focus.projectKey : chatProjectKey;
+  const routeProjectKey = currentRoute?.projectId ? `training:${currentRoute.projectId}` : null;
+  const requestedKey = routeProjectKey ?? rememberedKey;
   const project = projects.find(item => item.id === requestedKey);
-  const projectKey = project?.id ?? null;
+  const hostedProject = hostedProjects.find(item => `training:${item.id}` === requestedKey);
+  const hostedKey = requestedKey?.startsWith("training:") ? requestedKey : null;
+  const projectKey = project?.id ?? (hostedProject ? hostedKey : null);
   // Resolve the remembered ID against the active workspace before using it.
   // A chat's implicit project remains free to change when the user opens another chat.
-  const explicitKey = current.focus ? requestedKey : null;
+  const explicitKey = current.focus ? rememberedKey ?? "home" : null;
   useEffect(() => {
     try {
-      if (explicitKey) sessionStorage.setItem(storageKey, explicitKey);
+      if (explicitKey) {
+        sessionStorage.setItem(storageKey, explicitKey);
+        if (hostedCatalogResolved || !explicitKey.startsWith("training:")) localStorage.setItem(storageKey, explicitKey);
+      }
       else sessionStorage.removeItem(storageKey);
     } catch { /* The in-memory selection still works. */ }
-  }, [storageKey, explicitKey]);
+  }, [storageKey, explicitKey, hostedCatalogResolved]);
+  const missingRememberedProject = hostedCatalogResolved && explicitKey?.startsWith("training:") &&
+    !hostedProjects.some(item => `training:${item.id}` === explicitKey);
+  useEffect(() => {
+    if (missingRememberedProject) setStored(previous => previous.owner === owner
+      ? { owner, focus: { kind: "project", key: null }, fixed: {} } : previous);
+  }, [missingRememberedProject, owner]);
   const receipt = currentRoute ? modelsPath(currentRoute) : null;
   const reportKey = inspectionKey(currentRoute);
   const activeReport = useRef({ owner, receipt });
@@ -122,13 +138,15 @@ export function useDesktopWorkspaceSelection({ owner, storageKey, chatProjectKey
       }
     },
     project,
+    hostedProject,
+    pendingHostedKey: hostedKey && !hostedProject && (!hostedCatalogResolved || routeProjectKey !== null) ? hostedKey : null,
     projectKey,
     currentRoute,
     focusable,
     fixedCurrent,
     hasRecord,
     selectProject(key: string | null) {
-      if (key !== null && !projects.some(item => item.id === key)) return;
+      if (key !== null && !key.startsWith("training:") && !projects.some(item => item.id === key)) return;
       setStored(previous => previous.owner === owner
         ? { owner, fixed: key === projectKey ? previous.fixed : {}, focus: { kind: "project", key }, dismissedInspection: reportKey ?? undefined }
         : previous);
@@ -183,7 +201,7 @@ export function useDesktopWorkspaceSelection({ owner, storageKey, chatProjectKey
         return current.focus.route;
       }
       return page === "models" ? modelsLocation()
-        : modelsLocation(page, null, { area: "console" });
+        : modelsLocation(page, null, { area: "console", projectId: !browseAll ? hostedProject?.id : undefined });
     },
   };
 }

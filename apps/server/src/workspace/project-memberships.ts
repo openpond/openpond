@@ -1,6 +1,8 @@
+import { createHash, randomUUID } from "node:crypto";
 import {
   ProjectMembershipCommandSchema,
   ProjectMembershipResourceSchema,
+  ProjectMembershipOriginSchema,
   type ProjectCheckoutAssociation,
   type ProjectMembershipList,
   type ProjectMembershipOrigin,
@@ -15,6 +17,11 @@ import {
   projectCloudError,
   type ProjectMembershipAccess,
 } from "./project-membership-authority.js";
+import {
+  archiveTrainingProject, assignDefaultTrainingResources, attachedFolders, readAvailableTrainingResources,
+  readTrainingMemberships, readTrainingProject, verifyTrainingFolderDestination,
+  readTrainingProjectCatalog, requireWritableTrainingProject, saveTrainingProject, writeTrainingMembership,
+} from "./hosted-training-projects.js";
 import { createProjectMembershipStore, projectId, ProjectMembershipError } from "./project-membership-store.js";
 
 export { ProjectMembershipError } from "./project-membership-store.js";
@@ -37,7 +44,7 @@ export function createProjectMemberships({
   getSession(id: string): Promise<Session | null>;
   notify(): void;
 }) {
-  const authority = createProjectMembershipAuthority(defaultTeam);
+  const authority = createProjectMembershipAuthority(defaultTeam, home);
   const store = createProjectMembershipStore(home);
   const mutations = new Map<string, Promise<unknown>>();
 
@@ -98,6 +105,12 @@ export function createProjectMemberships({
       cloudError = error.message;
       return new Map<string, SandboxProject>();
     }) : new Map<string, SandboxProject>();
+    const trainingKey = projectKey?.startsWith("training:") ? projectKey : null;
+    const training = trainingKey ? await readTrainingProject(access, trainingKey) : null;
+    const [trainingMemberships, { folders: trainingFolders }] = training && trainingKey ? await Promise.all([
+      readTrainingMemberships(access, training),
+      attachedFolders(access, home, store, locals, new Map([[trainingKey, training]])),
+    ]) : [[], { folders: [] }];
     await access.assertCurrent();
 
     const checkouts = savedCheckouts.filter(checkout =>
@@ -105,10 +118,12 @@ export function createProjectMemberships({
       projects.get(checkout.cloudProjectKey)?.createdAt === checkout.cloudProjectCreatedAt).map(publicCheckout);
     const checkout = projectKey ? checkouts.find(item =>
       item.localProjectKey === projectKey || item.cloudProjectKey === projectKey) : undefined;
+    const trainingLocalKeys = new Set(trainingFolders.map(folder => folder.localProjectKey));
     const memberships = store.listPrivate(access.ownerKey).filter(link =>
       (projectKey === undefined || link.projectKey === projectKey ||
-        link.projectKey === checkout?.localProjectKey || link.projectKey === checkout?.cloudProjectKey) &&
-      (locals.has(link.projectKey) || projects.has(link.projectKey))
+        link.projectKey === checkout?.localProjectKey || link.projectKey === checkout?.cloudProjectKey ||
+        trainingLocalKeys.has(link.projectKey)) &&
+      (locals.has(link.projectKey) || projects.has(link.projectKey) || link.projectKey === trainingKey)
     );
     const connectedLocals = new Set(checkouts.map(checkout => checkout.localProjectKey));
     const connectedClouds = new Set(checkouts.map(checkout => checkout.cloudProjectKey));
@@ -120,7 +135,7 @@ export function createProjectMemberships({
         !connectedLocals.has(localProjectKey) && !connectedClouds.has(cloudProjectKey)
         ? [{ cloudProjectKey, localProjectKey }] : [];
     });
-    return { memberships, checkouts, uploadedCheckouts, cloudError };
+    return { memberships: [...memberships, ...trainingMemberships], checkouts, uploadedCheckouts, cloudError };
   }
 
   async function associate(access: ProjectMembershipAccess, checkout: ProjectCheckoutAssociation) {
@@ -154,37 +169,78 @@ export function createProjectMemberships({
     if (store.writePrivate(access.ownerKey, projectKey, resource, action, operation)) notify();
   }
 
+  async function trainingOriginProject(access: ProjectMembershipAccess, origin: ProjectMembershipOrigin) {
+    const project = await requireWritableTrainingProject(access, origin.projectKey, origin.projectCreatedAt);
+    if (origin.sourceProjectKey) {
+      const source = localProject(origin.sourceProjectKey);
+      const { folders } = await attachedFolders(access, home, store, new Map([[origin.sourceProjectKey, source]]),
+        new Map([[origin.projectKey, project]]));
+      if (!folders.some(folder => folder.localProjectKey === origin.sourceProjectKey && folder.projectKey === origin.projectKey)) {
+        throw new ProjectMembershipError(409, "Reopen the original folder and verify its project destination before submitting.");
+      }
+    }
+    await access.assertCurrent();
+    return project;
+  }
+
   async function verifyOrigin(access: ProjectMembershipAccess, origin: ProjectMembershipOrigin) {
-    if (origin.projectKey.startsWith("cloud:")) await cloudProject(access, origin.projectKey, origin.projectCreatedAt);
+    if (origin.projectKey.startsWith("training:")) await trainingOriginProject(access, origin);
+    else if (origin.projectKey.startsWith("cloud:")) await cloudProject(access, origin.projectKey, origin.projectCreatedAt);
     else localProject(origin.projectKey, origin.projectCreatedAt);
     await access.assertCurrent();
   }
 
   function linkOrigin(access: ProjectMembershipAccess, origin: ProjectMembershipOrigin, draftId: string): ResourceLink {
-    return resource => mutate(access, async () => {
-      if (origin.projectKey.startsWith("cloud:")) await verifyOrigin(access, origin);
-      writePrivate(access, origin.projectKey, resource, "link", { draftId, projectCreatedAt: origin.projectCreatedAt });
-    });
+    return async resource => {
+      if (origin.projectKey.startsWith("training:") && resource.location === "hosted") {
+        const hosted = await authority.authorize(origin.scope);
+        return mutate(hosted, async () => {
+          await verifyOrigin(hosted, origin);
+          const operationId = createHash("sha256").update(JSON.stringify([draftId, origin.projectKey, resource.kind, resource.id])).digest("hex");
+          await writeTrainingMembership(hosted, origin.projectKey, resource, "link", operationId);
+          notify();
+        });
+      }
+      return mutate(access, async () => {
+        if (origin.projectKey.startsWith("cloud:")) await verifyOrigin(access, origin);
+        writePrivate(access, origin.projectKey, resource, "link", { draftId, projectCreatedAt: origin.projectCreatedAt });
+      });
+    };
+  }
+
+  async function prepareLink(origin: ProjectMembershipOrigin, draftId: string) {
+    const training = origin.projectKey.startsWith("training:");
+    const local = origin.projectKey.startsWith("local:");
+    const access = training || local ? await authority.authorizeLocal(origin.scope) : await authority.authorize(origin.scope);
+    if (!training) await verifyOrigin(access, origin);
+    return linkOrigin(access, origin, draftId);
   }
 
   async function prepareDraftLink(session: Session | null, kind: ProjectMembershipResource["kind"]) {
     const draft = SessionResourceDraftSchema.safeParse(session?.metadata?.resourceDraft).data;
-    if (!draft?.projectOrigin || draft.kind !== kind || session?.id !== `resource-draft-${draft.id}`) return null;
-    const origin = draft.projectOrigin;
-    const access = await authority.authorize(origin.scope);
+    if (!session) return null;
+    const conversation = !draft && kind === "dataset" ? ProjectMembershipOriginSchema.safeParse(session.metadata?.desktopProjectOrigin).data : undefined;
+    if (!conversation && (!draft?.projectOrigin || draft.kind !== kind || session.id !== `resource-draft-${draft.id}`)) return null;
+    const origin = conversation ?? draft!.projectOrigin!;
+    let link: ResourceLink;
     try {
-      await verifyOrigin(access, origin);
+      link = await prepareLink(origin, draft?.id ?? session.id);
     } catch (error) {
-      if (error instanceof ProjectMembershipError && error.status === 404) return null;
+      if (!origin.projectKey.startsWith("training:") && error instanceof ProjectMembershipError && error.status === 404) return null;
       throw error;
     }
-    const link = linkOrigin(access, origin, draft.id);
     return (resource: ProjectMembershipResource) => {
-      if (resource.kind !== draft.kind) {
+      if (resource.kind !== kind) {
         throw new ProjectMembershipError(403, "The resource does not match the originating project draft.");
       }
       return link(ProjectMembershipResourceSchema.parse(resource));
     };
+  }
+
+  async function resolveHostedOrigin(origin: ProjectMembershipOrigin | null | undefined) {
+    if (!origin?.projectKey.startsWith("training:")) return null;
+    const access = await authority.authorize(origin.scope);
+    return trainingOriginProject(access, origin);
   }
 
   return {
@@ -200,13 +256,58 @@ export function createProjectMemberships({
       }
       const access = await authority.authorize(command.scope);
       if (command.action === "list") return list(access, command.projectKey);
+      if (command.action === "training_catalog") return readTrainingProjectCatalog(access, home, store);
+      if (command.action === "training_backfill") return mutate(access, () => assignDefaultTrainingResources(access, home));
+      if (command.action === "available_training_resources") {
+        const { projectKey, kind, cursor, search } = command;
+        return readAvailableTrainingResources(access, projectKey, { kind, cursor, search });
+      }
+      if (command.action === "create_training_project" || command.action === "rename_training_project") {
+        return mutate(access, async () => {
+          const project = await saveTrainingProject(access, command.name, command.id, command.operationId, command);
+          notify();
+          return project;
+        });
+      }
+      if (command.action === "archive_training_project") {
+        return mutate(access, async () => {
+          const { id, expectedRevision, archived, operationId } = command;
+          const project = await archiveTrainingProject(access, id, { expectedRevision, archived, operationId });
+          notify();
+          return project;
+        });
+      }
       await mutate(access, async () => {
-        if ("localProjectKey" in command) {
+        if (command.action === "associate_training_folder" || command.action === "detach_training_folder") {
+          const { projectKey, localProjectKey } = command;
+          if (command.action === "associate_training_folder") {
+            const local = localProject(localProjectKey);
+            const project = await requireWritableTrainingProject(access, projectKey);
+            await verifyTrainingFolderDestination(access, home, local, projectKey);
+            await access.assertCurrent();
+            store.associateTrainingFolder(access.ownerKey, { projectKey, localProjectKey,
+              projectCreatedAt: project.createdAt, localProjectCreatedAt: local.createdAt });
+          } else {
+            store.detachTrainingFolder(access.ownerKey, { projectKey, localProjectKey });
+          }
+          notify();
+          return;
+        }
+        if ("cloudProjectKey" in command) {
           if (command.action === "associate_checkout") await associate(access, command);
           else if (store.detach(access.ownerKey, command)) notify();
           return;
         }
+        if (!("resource" in command)) return;
         const { projectKey, resource, action } = command;
+        if (projectKey.startsWith("training:")) {
+          await requireWritableTrainingProject(access, projectKey);
+          if (resource.location === "hosted") {
+            await writeTrainingMembership(access, projectKey, resource, action, command.operationId ?? randomUUID());
+            notify();
+            return;
+          }
+        }
         if (action === "link" && projectKey.startsWith("cloud:")) {
           await cloudProject(access, projectKey);
           await access.assertCurrent();
@@ -216,12 +317,15 @@ export function createProjectMemberships({
       return { ok: true };
     },
 
-    async prepareLink(origin: ProjectMembershipOrigin, draftId: string) {
-      const access = await authority.authorize(origin.scope);
-      await verifyOrigin(access, origin);
-      return linkOrigin(access, origin, draftId);
+    prepareLink,
+
+    async hostedDestination(session: Session | null) {
+      const origin = SessionResourceDraftSchema.safeParse(session?.metadata?.resourceDraft).data?.projectOrigin ??
+        ProjectMembershipOriginSchema.safeParse(session?.metadata?.desktopProjectOrigin).data;
+      return resolveHostedOrigin(origin);
     },
 
+    resolveHostedOrigin,
     prepareDraftLink,
   };
 }

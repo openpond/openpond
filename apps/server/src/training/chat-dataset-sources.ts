@@ -1,14 +1,14 @@
 import {z} from "zod";
 import {canonicalJson,contentHash,sha256} from "@openpond/harness";
-import {HuggingFaceDatasetSourceRefSchema} from "@openpond/contracts";
+import {HuggingFaceDatasetSourceRefSchema, type ProjectMembershipOrigin} from "@openpond/contracts";
 import type {SqliteStore} from "../store/store.js";
 import type {createDatasetImportService} from "./dataset-imports/import-service.js";
 import {checkCapturedHuggingFaceSource} from "./chat-dataset-source-checks.js";
 
 /** This path captures only explicitly selected inspected rows. The canonical
  * importer still owns full source downloads and materialization. */
-export function createChatDatasetSourceAction(deps:{store:SqliteStore;imports:ReturnType<typeof createDatasetImportService>;create:(input:unknown)=>Promise<unknown>}) {
-  return async(action:string,payload:Record<string,unknown>,ownerId:string)=>{
+export function createChatDatasetSourceAction(deps:{store:SqliteStore;imports:ReturnType<typeof createDatasetImportService>;create:(input:unknown,projectOrigin?:ProjectMembershipOrigin)=>Promise<unknown>}) {
+  return async(action:string,payload:Record<string,unknown>,ownerId:string,projectOrigin?:ProjectMembershipOrigin)=>{
     if(action==="inspect_source") {
       const input=z.object({url:z.string().min(1),configuration:z.string().min(1).optional(),split:z.string().min(1).optional()}).strict().parse(payload);
       return deps.imports.inspectHuggingFace({profileId:ownerId,...input});
@@ -33,6 +33,6 @@ export function createChatDatasetSourceAction(deps:{store:SqliteStore;imports:Re
       if(typeof prompt!=="string" || !prompt.trim() || input.expectedField && expected===undefined)throw new Error("Selected source fields cannot be mapped to a task. Revise the mapping.");
       return {schemaVersion:"openpond.taskData.v1",id:`source-row-${index}`,clusterKey:`source-row-${index}`,split:"validation",input:{prompt},expectedOutput:expected===undefined ? null : {text:typeof expected==="string" ? expected : JSON.stringify(expected)},policyVisibleContext:{},privilegedContextRef:null,sourceRefs:[sourceId],tags:[],metadata:{sourceRow:index}};
     });
-    return deps.create({action:"create",operationId:input.operationId,payload:{name:input.name,files:[{path,contentHash:hash,sizeBytes:bytes.byteLength,base64:bytes.toString("base64")}],draft:{objective:input.objective,tasks,sourceRefs:[source],metadata:{sourceSample:{scope:"Selected source preview sample",taskCount:tasks.length,upstreamRevisionVerified:inspection.metadata.previewRevisionVerified===true}}}}});
+    return deps.create({action:"create",operationId:input.operationId,payload:{name:input.name,files:[{path,contentHash:hash,sizeBytes:bytes.byteLength,base64:bytes.toString("base64")}],draft:{objective:input.objective,tasks,sourceRefs:[source],metadata:{sourceSample:{scope:"Selected source preview sample",taskCount:tasks.length,upstreamRevisionVerified:inspection.metadata.previewRevisionVerified===true}}}}}, projectOrigin);
   };
 }

@@ -93,6 +93,7 @@ export function useDockedFilePanes({
     onShowRightChatPanel,
     onWorkspaceDiffPanelViewStateChange,
     projects,
+    trainingProjects,
     projectsScopeKey,
     refreshWorkspaceDiff,
     rightChatPanels,
@@ -143,6 +144,7 @@ export function useDockedFilePanes({
     connection,
     projects,
     fileProject,
+    trainingFolders: trainingProjects.catalog?.folders,
     chat: rightSidebarSourceState,
     scope: [
       accountTeamScopeKey,
@@ -227,7 +229,7 @@ export function useDockedFilePanes({
                   ? {
                       checkoutDrafts,
                       recoveryKey,
-                      captureCheckoutDrafts: fileProject?.kind === "cloud",
+                      captureCheckoutDrafts: true,
                     }
                   : {}),
               }
@@ -416,6 +418,8 @@ export function useDockedFilePanes({
     );
   };
   const projectFileActions: ProjectFileActions = {
+    canDetachTrainingFolder: localProjectKey =>
+      activeProjectFolder?.projectKey !== localProjectKey || fileSourceChangeGuard.current?.() !== false,
     canChangeCheckout: (association) =>
       fileProject?.id !== association.cloudProjectKey ||
       fileSourceChangeGuard.current?.() !== false,
@@ -432,8 +436,9 @@ export function useDockedFilePanes({
         }
       : undefined,
     onBrowseProjectFolder: (project, folder) => {
-      if (project.kind !== "local" || project.id !== localFileProject?.id) return;
+      if (project.kind !== "local") return;
       const value = projectFolderWorkspaceId(project.project.id, folder);
+      if (!projectFolders.some(source => source.value === value)) return;
       if (value !== fileSource) {
         if (fileSourceChangeGuard.current?.() === false) return;
         setOpenDiffFileRequest(null);

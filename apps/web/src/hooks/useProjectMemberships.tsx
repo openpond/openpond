@@ -1,9 +1,12 @@
-import { createContext, useContext, useEffect, useMemo, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ProjectMembershipListSchema,
+  DesktopProjectAvailableResourcesSchema,
   projectResourceIdentity,
   type AccountState,
+  type DesktopTrainingProjectFolder,
+  type LocalProject,
   type OpenPondProfileState,
   type ProjectCheckoutAssociation,
   type ProjectMembership,
@@ -20,6 +23,7 @@ type ProjectMemberships = {
   projectKey: string | null;
   owner: string;
   scopedModelProjects: TrainingNavigationResponse["projects"];
+  sourceFolders: readonly { path: string; projectName: string }[];
   checkouts: readonly ProjectCheckoutAssociation[];
   uploadedCheckouts: readonly ProjectCheckoutAssociation[];
   loading: boolean;
@@ -33,6 +37,8 @@ type ProjectMemberships = {
   unlink(membership: ProjectMembership): Promise<void>;
   changeCheckout(action: "associate_checkout" | "detach_checkout", association: ProjectCheckoutAssociation): Promise<void>;
   linkDraftResource(sessionId: string, resource: ProjectMembershipResource): Promise<void>;
+  availableHostedResources(projectKey: string, kind: ProjectMembershipResource["kind"],
+    search?: string, cursor?: string, signal?: AbortSignal): Promise<ReturnType<typeof DesktopProjectAvailableResourcesSchema.parse>>;
   refresh(): void;
 };
 
@@ -44,6 +50,7 @@ const MembershipContext = createContext<ProjectMemberships>({
   projectKey: null,
   owner: "disconnected",
   scopedModelProjects: [],
+  sourceFolders: [],
   checkouts: noCheckouts,
   uploadedCheckouts: noCheckouts,
   loading: false,
@@ -57,6 +64,7 @@ const MembershipContext = createContext<ProjectMemberships>({
   unlink: unavailable,
   changeCheckout: unavailable,
   linkDraftResource: unavailable,
+  availableHostedResources: unavailable,
   refresh: () => {},
 });
 
@@ -81,13 +89,15 @@ export function projectMembershipScope(
 export const projectMembershipQueryKey = (connection: ClientConnection | null) =>
   ["project-memberships", connectionQueryScope(connection)] as const;
 
-export function ProjectMembershipProvider({ children, connection, scope, projectKey, collectionVisible, scopedModelProjects }: {
+export function ProjectMembershipProvider({ children, connection, scope, projectKey, collectionVisible, scopedModelProjects, trainingFolders, localProjects }: {
   children: ReactNode;
   connection: ClientConnection | null;
   scope: ProjectMembershipScope | null;
   projectKey: string | null;
   collectionVisible: boolean;
   scopedModelProjects: TrainingNavigationResponse["projects"];
+  trainingFolders: readonly DesktopTrainingProjectFolder[];
+  localProjects: readonly LocalProject[];
 }) {
   const queryClient = useQueryClient();
   const connectionScope = connectionQueryScope(connection);
@@ -98,13 +108,14 @@ export function ProjectMembershipProvider({ children, connection, scope, project
   const scopeQueryKey = useMemo(() => ["project-memberships", connectionScope, scopeIdentity] as const,
     [connectionScope, scopeIdentity]);
   const queryKey = [...scopeQueryKey, projectKey] as const;
+  const retainedOperations = useRef(new Map<string, string>());
   const membershipsQuery = useQuery({
     queryKey,
     enabled: Boolean(connection && scope && (projectKey || collectionVisible)),
     staleTime: membershipStaleTime,
     gcTime: 60_000,
     refetchOnWindowFocus: true,
-    refetchInterval: projectKey?.startsWith("cloud:") && scope?.teamId ? 30_000 : false,
+    refetchInterval: projectKey && !projectKey.startsWith("local:") && scope?.teamId ? 30_000 : false,
     refetchIntervalInBackground: false,
     retry: false,
     queryFn: async ({ signal }) => {
@@ -136,27 +147,45 @@ export function ProjectMembershipProvider({ children, connection, scope, project
     }
     const cloudByLocal = new Map(checkouts.map(item => [item.localProjectKey, item.cloudProjectKey]));
     const localByCloud = new Map(checkouts.map(item => [item.cloudProjectKey, item.localProjectKey]));
+    const trainingByLocal = new Map(trainingFolders.map(item => [item.localProjectKey, item.projectKey]));
     for (const membership of memberships) {
       const key = membership.projectKey;
       add(key, membership);
       const checkoutPeer = cloudByLocal.get(key) ?? localByCloud.get(key);
       if (checkoutPeer) add(checkoutPeer, membership);
+      const trainingProject = trainingByLocal.get(key);
+      if (trainingProject) add(trainingProject, membership);
     }
     return entries;
-  }, [checkouts, memberships]);
+  }, [checkouts, memberships, trainingFolders]);
   const membershipsFor = useMemo(() => (key: string | null) => key ? index.get(key) ?? noMemberships : noMemberships, [index]);
+  const sourceFolders = useMemo(() => {
+    const sources = new Set(trainingFolders.filter(item => item.projectKey === projectKey).map(item => item.localProjectKey));
+    for (const checkout of checkouts) if (checkout.cloudProjectKey === projectKey) sources.add(checkout.localProjectKey);
+    return [...new Map(localProjects.flatMap(project => {
+      const key = `local:${project.id}`;
+      if (projectKey && projectKey !== key && !sources.has(key)) return [];
+      return (project.sourceFolders ?? [project.workspacePath]).map(path => [path, { path, projectName: project.name }] as const);
+    })).values()];
+  }, [checkouts, trainingFolders, projectKey, localProjects]);
 
   async function update(command:
-    | ({ action: "link" | "unlink" } & ProjectMembership)
+    | ({ action: "link" | "unlink"; operationId?: string } & Pick<ProjectMembership, "projectKey" | "resource">)
     | ({ action: "associate_checkout" | "detach_checkout" } & ProjectCheckoutAssociation),
   ) {
     if (!connection || !scope) return unavailable();
+    const hostedLink = "resource" in command && command.projectKey.startsWith("training:") && command.resource.location === "hosted";
+    const commandKey = hostedLink ? JSON.stringify([scopeIdentity, command]) : null;
+    const operationId = commandKey ? retainedOperations.current.get(commandKey) ?? crypto.randomUUID() : undefined;
+    if (commandKey && operationId) retainedOperations.current.set(commandKey, operationId);
     await apiFetch(connection, "/v1/project-memberships", {
       method: "POST",
-      body: JSON.stringify({ ...command, scope }),
+      body: JSON.stringify({ ...command, ...(operationId ? { operationId } : {}), scope }),
     });
+    if (commandKey) retainedOperations.current.delete(commandKey);
     await queryClient.cancelQueries({ queryKey: scopeQueryKey });
     await queryClient.invalidateQueries({ queryKey: scopeQueryKey });
+    if (hostedLink) void queryClient.invalidateQueries({ queryKey: ["project-resource-catalog", connectionScope] });
   }
 
   return <MembershipContext.Provider value={{
@@ -164,6 +193,7 @@ export function ProjectMembershipProvider({ children, connection, scope, project
     projectKey,
     owner: JSON.stringify([connectionScope, scopeIdentity]),
     scopedModelProjects,
+    sourceFolders,
     checkouts,
     uploadedCheckouts: membershipsQuery.error ? noCheckouts : data?.uploadedCheckouts ?? noCheckouts,
     loading: membershipsQuery.isLoading,
@@ -177,7 +207,7 @@ export function ProjectMembershipProvider({ children, connection, scope, project
       return membershipsFor(key).some(item => projectResourceIdentity(item.resource) === identity);
     },
     link: (projectKey, resource) => update({ action: "link", projectKey, resource }),
-    unlink: membership => update({ action: "unlink", ...membership }),
+    unlink: ({ projectKey, resource }) => update({ action: "unlink", projectKey, resource }),
     changeCheckout: (action, association) => update({ action, ...association }),
     refresh() { if (connection && scope) void membershipsQuery.refetch(); },
     async linkDraftResource(sessionId, resource) {
@@ -187,6 +217,12 @@ export function ProjectMembershipProvider({ children, connection, scope, project
         body: JSON.stringify({ action: "link_draft", sessionId, resource }),
       });
       void queryClient.invalidateQueries({ queryKey: scopeQueryKey });
+    },
+    async availableHostedResources(projectKey, kind, search, cursor, signal) {
+      if (!connection || !scope) return unavailable();
+      return DesktopProjectAvailableResourcesSchema.parse(await apiFetch(connection, "/v1/project-memberships", {
+        method: "POST", signal, body: JSON.stringify({ action: "available_training_resources", scope, projectKey, kind, search, cursor }),
+      }));
     },
   }}>{children}</MembershipContext.Provider>;
 }

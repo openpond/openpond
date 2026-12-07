@@ -10,6 +10,7 @@ export function createDestinationTrainingEngineRegistry(input: {
   storeDir: string;
   resolveActivityAuthority?:ResolveTrainingActivityAuthority;
   resolveManagedAccess?: () => Promise<{ apiBaseUrl: string; token: string; teamId: string }>;
+  resolveModelTrainingProject?: import("./model-project-hosting.js").ModelTrainingProjectResolver;
   catalog(): Promise<TrainingCatalog>;
 }) {
   const adapters = new TrainingAdapterRegistry() as TrainingAdapterRegistry & {
@@ -26,6 +27,7 @@ export function createDestinationTrainingEngineRegistry(input: {
     store: input.store,
     storeDir: input.storeDir,
     resolveAccess: input.resolveManagedAccess,
+    resolveModelTrainingProject: input.resolveModelTrainingProject,
   },input.resolveActivityAuthority);
   adapters.registerEngine(managed);
   adapters.close = () => managed.close();

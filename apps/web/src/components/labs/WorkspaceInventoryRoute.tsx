@@ -25,7 +25,7 @@ export function WorkspaceInventoryRoute({
   const linkProjectResource = useProjectResourceLink();
   const actorId = account?.profile?.id ?? null;
   const syncConnection = account?.state === "signed_in" ? profileView.connection : null;
-  const showLocalDrafts = isBenchmarkCollectionRoute(route);
+  const showLocalDrafts = isBenchmarkCollectionRoute({ ...route, projectId: null });
   const localDrafts = showLocalDrafts ? <LocalBenchmarkDrafts
     sessions={resourceSessions}
     search={route.query}

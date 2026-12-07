@@ -2,9 +2,10 @@ import { z } from "zod";
 
 const id = z.string().trim().min(1).max(500);
 
-export const ProjectMembershipProjectKeySchema = z.string().regex(/^(local|cloud):[^\s/]+$/).max(506);
+export const ProjectMembershipProjectKeySchema = z.string().regex(/^(local|cloud|training):[^\s/]+$/).max(509);
 const CloudProjectKeySchema = z.string().regex(/^cloud:[^\s/]+$/).max(506);
 const LocalProjectKeySchema = z.string().regex(/^local:[^\s/]+$/).max(506);
+const TrainingProjectKeySchema = z.string().regex(/^training:[^\s/]+$/).max(248);
 
 export const ProjectMembershipKindSchema = z.enum(["model", "benchmark", "dataset", "grader"]);
 export const ProjectMembershipResourceSchema = z.object({
@@ -17,6 +18,8 @@ export const ProjectMembershipResourceSchema = z.object({
 export const ProjectMembershipSchema = z.object({
   projectKey: ProjectMembershipProjectKeySchema,
   resource: ProjectMembershipResourceSchema,
+  source: z.literal("hosted").optional(),
+  canUnlink: z.boolean().optional(),
 }).strict();
 
 export const ProjectCheckoutAssociationSchema = z.object({
@@ -41,9 +44,37 @@ export const ProjectMembershipScopeSchema = z.object({
   teamId: id.nullable(),
 }).strict();
 
+export const DesktopTrainingProjectSchema = z.object({
+  id, name: z.string().min(1).max(200), description: z.string().max(10_000),
+  ownerScope: z.enum(["personal", "workspace"]), archived: z.boolean(),
+  revision: z.number().int().positive(), createdAt: z.string(), updatedAt: z.string(),
+}).strict();
+
+export const DesktopTrainingProjectFolderSchema = z.object({
+  projectKey: TrainingProjectKeySchema, localProjectKey: LocalProjectKeySchema,
+  source: z.enum(["desktop", "manifest"]),
+}).strict();
+
+export const DesktopTrainingProjectCatalogSchema = z.object({
+  projects: z.array(DesktopTrainingProjectSchema), personalProjectId: id, sharedProjectId: id,
+  folders: z.array(DesktopTrainingProjectFolderSchema),
+  folderIssues: z.array(z.object({ localProjectKey: LocalProjectKeySchema,
+    recordedProjectKey: TrainingProjectKeySchema.optional(),
+    issue: z.enum(["missing", "review", "conflict", "unavailable"]) }).strict()),
+}).strict();
+
+export const DesktopProjectAvailableResourcesSchema = z.object({
+  items: z.array(ProjectMembershipResourceSchema), nextCursor: z.string().nullable(),
+}).strict();
+
+export const DesktopProjectBackfillStatusSchema = z.object({
+  complete: z.boolean(), denied: z.boolean(), blocked: z.record(z.string(), z.number().int().nonnegative()),
+}).strict();
+
 export const ProjectMembershipOriginSchema = z.object({
   projectKey: ProjectMembershipProjectKeySchema,
   projectCreatedAt: id.nullable(),
+  sourceProjectKey: LocalProjectKeySchema.optional(),
   scope: ProjectMembershipScopeSchema,
 }).strict().refine(origin => !origin.projectKey.startsWith("local:") || origin.projectCreatedAt !== null,
   "A local project origin requires its creation time.");
@@ -55,13 +86,37 @@ export const ProjectMembershipCommandSchema = z.discriminatedUnion("action", [
     projectKey: ProjectMembershipProjectKeySchema.nullable().optional(),
   }).strict(),
   z.object({ action: z.literal("link_draft"), sessionId: id, resource: ProjectMembershipResourceSchema }).strict(),
-  ProjectMembershipSchema.extend({
+  ProjectMembershipSchema.omit({ source: true, canUnlink: true }).extend({
     action: z.enum(["link", "unlink"]),
     scope: ProjectMembershipScopeSchema,
+    operationId: id.optional(),
   }),
   ProjectCheckoutAssociationSchema.extend({
     action: z.enum(["associate_checkout", "detach_checkout"]),
     scope: ProjectMembershipScopeSchema,
+  }),
+  z.object({ action: z.literal("training_catalog"), scope: ProjectMembershipScopeSchema }).strict(),
+  z.object({ action: z.literal("training_backfill"), scope: ProjectMembershipScopeSchema }).strict(),
+  z.object({
+    action: z.literal("available_training_resources"), scope: ProjectMembershipScopeSchema,
+    projectKey: TrainingProjectKeySchema, kind: ProjectMembershipKindSchema,
+    search: z.string().max(300).optional(), cursor: z.string().max(2000).optional(),
+  }).strict(),
+  z.object({
+    action: z.literal("create_training_project"), scope: ProjectMembershipScopeSchema, id,
+    name: z.string().trim().min(1).max(200), operationId: id,
+    ownerScope: z.enum(["personal", "workspace"]),
+  }).strict(),
+  z.object({
+    action: z.literal("rename_training_project"), scope: ProjectMembershipScopeSchema, id, operationId: id,
+    name: z.string().trim().min(1).max(200), expectedRevision: z.number().int().positive(),
+  }).strict(),
+  z.object({
+    action: z.literal("archive_training_project"), scope: ProjectMembershipScopeSchema, id, operationId: id,
+    archived: z.boolean(), expectedRevision: z.number().int().positive(),
+  }).strict(),
+  DesktopTrainingProjectFolderSchema.omit({ source: true }).extend({
+    action: z.enum(["associate_training_folder", "detach_training_folder"]), scope: ProjectMembershipScopeSchema,
   }),
 ]);
 
@@ -71,6 +126,9 @@ export type ProjectCheckoutAssociation = z.infer<typeof ProjectCheckoutAssociati
 export type ProjectMembershipResource = z.infer<typeof ProjectMembershipResourceSchema>;
 export type ProjectMembershipOrigin = z.infer<typeof ProjectMembershipOriginSchema>;
 export type ProjectMembershipScope = z.infer<typeof ProjectMembershipScopeSchema>;
+export type DesktopTrainingProject = z.infer<typeof DesktopTrainingProjectSchema>;
+export type DesktopTrainingProjectCatalog = z.infer<typeof DesktopTrainingProjectCatalogSchema>;
+export type DesktopTrainingProjectFolder = z.infer<typeof DesktopTrainingProjectFolderSchema>;
 
 export function projectResourceIdentity(resource: ProjectMembershipResource): string {
   return JSON.stringify([resource.kind, resource.location, resource.id]);

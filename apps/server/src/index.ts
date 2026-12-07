@@ -751,6 +751,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
     streamSelectedOpenPondChatTurn } = createManagedTrainingComposition({
       store, storeDir, resolveAccess: resolveHostedApiAccess,
       resolveWorkspaceAccess: reviewIdentity.access,
+      resolveModelTrainingProject: async id => projectMemberships.hostedDestination(await store.getSession(`resource-draft-${id}`)),
       resolveCatalogAccess: reviewIdentity.catalogAccess,
       resolveWorkspaceActor: reviewIdentity.actorId,
       account: async () => (await bootstrapPayload()).account,
@@ -858,6 +859,8 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
   };
   const chatResources = await createChatResourceRuntime({store,home:storeDir,ownerId:serverId,state:localByokRuntimeState,codexStatus:()=>refreshCodexStatus(true),imports:datasetImportService,visuals:htmlVisuals,improve:experimentImprovementPayload,append:appendRuntimeEvent,resolveInvocation:cliInvocations.resolve,teamExperiments:localExperiments,
     prepareProjectDraftLink: projectMemberships.prepareDraftLink,
+    hostedProjectDestination: projectMemberships.hostedDestination,
+    resolveHostedOrigin: projectMemberships.resolveHostedOrigin,
     access: reviewIdentity.access });
   onStartupFailure(()=>chatResources.close());
   trainingApi.learning.start();

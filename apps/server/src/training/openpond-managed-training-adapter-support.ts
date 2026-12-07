@@ -13,6 +13,7 @@ export type OpenPondManagedTrainingAdapterDependencies = {
   storeDir: string;
   fetchImpl?: typeof fetch;
   resolveAccess?: (teamId?: string) => Promise<ManagedTrainingAccess>;
+  resolveModelTrainingProject?: import("./model-project-hosting.js").ModelTrainingProjectResolver;
   readFileImpl?: typeof readFile;
   env?: Record<string, string | undefined>;
 };

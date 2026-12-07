@@ -15,6 +15,7 @@ import { LocalLearningCatalogSchema } from "../labs/workspace/local-learning-cat
 import type { HostedGraderCatalog } from "../labs/workspace/UnifiedGraderCollection";
 import { createWorkspaceApi, type Inventory } from "../labs/workspace/workspace-api";
 import { catalogAccessDenied, catalogStatus } from "../labs/workspace/workspace-transport";
+import { useProjectMemberships } from "../../hooks/useProjectMemberships";
 
 export type ProjectResourceCatalogScope = {
   teamId: string | null;
@@ -41,7 +42,7 @@ export function localProjectBenchmarkResources(sessions: readonly Session[], wor
 }
 
 export function useProjectResourceCatalog({
-  connection, scope, kind, search, sessions, workspace,
+  connection, scope, kind, search, sessions, workspace, trainingProjectKey,
 }: {
   connection: ClientConnection;
   scope: ProjectResourceCatalogScope;
@@ -49,11 +50,21 @@ export function useProjectResourceCatalog({
   search: string;
   sessions: readonly Session[];
   workspace: ReturnType<typeof hostedModelScope>;
+  trainingProjectKey?: string;
 }) {
   const apiScope = { teamId: scope.teamId ?? "local", actorId: scope.actorId, accountKey: scope.accountKey, projectId: null };
   const local = createWorkspaceApi(connection, { ...apiScope, executionLocation: "local" });
-  const hosted = scope.teamId && scope.actorId ? createWorkspaceApi(connection, apiScope) : null;
+  const hosted = scope.teamId && scope.actorId && !trainingProjectKey ? createWorkspaceApi(connection, apiScope) : null;
   const queryPrefix = ["project-resource-catalog", connectionQueryScope(connection)] as const;
+  const membership = useProjectMemberships();
+  const hostedAvailable = useInfiniteQuery({
+    queryKey: [...queryPrefix, "training-available", membership.owner, trainingProjectKey, kind, search],
+    enabled: Boolean(trainingProjectKey && scope.teamId && scope.actorId),
+    initialPageParam: undefined as string | undefined, retry: false,
+    getNextPageParam: (page: Awaited<ReturnType<typeof membership.availableHostedResources>>, _pages, _cursor, seen) =>
+      page.nextCursor && !seen.includes(page.nextCursor) ? page.nextCursor : undefined,
+    queryFn: ({ signal, pageParam }) => membership.availableHostedResources(trainingProjectKey!, kind, search || undefined, pageParam, signal),
+  });
   const forceModels = useRef(false);
   const hostedModels = useQuery({
     queryKey: [...queryPrefix, "models", hosted?.key],
@@ -156,9 +167,11 @@ export function useProjectResourceCatalog({
         resource("hosted", reward.id, reward.name))) ?? []),
     ];
 
-  const paged = kind === "benchmark" ? [
-    localBenchmarks, ...(hosted ? [drafts, hostedBenchmarks] : []),
-  ] : kind === "dataset" && hosted ? [datasets, releases] : kind === "grader" && hosted ? [graders] : [];
+  const paged = [
+    ...(trainingProjectKey && scope.teamId && scope.actorId ? [hostedAvailable] : []),
+    ...(kind === "benchmark" ? [localBenchmarks, ...(hosted ? [drafts, hostedBenchmarks] : [])]
+      : kind === "dataset" && hosted ? [datasets, releases] : kind === "grader" && hosted ? [graders] : []),
+  ];
   const reads = [...paged, ...(kind === "dataset" || kind === "grader" ? [learning] : []),
     ...(kind === "model" && hosted ? [hostedModels] : [])];
   const snapshots = kind === "model" && modelCatalog ? [{ ...modelCatalog,
@@ -170,7 +183,8 @@ export function useProjectResourceCatalog({
     : kind === "grader" ? ["graderCatalog"] : [];
 
   return {
-    resources: [...new Map(rows.map(item => [projectResourceKey(item), item])).values()]
+    resources: [...new Map([...rows, ...(catalogAccessDenied(hostedAvailable.error) ? []
+      : hostedAvailable.data?.pages.flatMap(page => page.items) ?? [])].map(item => [projectResourceKey(item), item])).values()]
       .filter(item => !hasSearch || `${item.label} ${item.id}`.toLowerCase().includes(search.toLowerCase()))
       .sort((left, right) => (left.label ?? left.id).localeCompare(right.label ?? right.id)),
     loading: reads.some(query => query.isPending),

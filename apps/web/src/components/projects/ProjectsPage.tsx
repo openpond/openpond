@@ -2,6 +2,7 @@ import { useEffect, useMemo } from "react";
 import type { Session } from "@openpond/contracts";
 import type { ClientConnection } from "../../api";
 import { useProjectMemberships } from "../../hooks/useProjectMemberships";
+import type { DesktopTrainingProjects } from "../../hooks/useDesktopTrainingProjects";
 import type { hostedModelScope } from "../../lib/hosted-model-scope";
 import {
   isLocalSidebarProjectItem,
@@ -18,6 +19,7 @@ import {
   SquarePen,
 } from "../icons";
 import { ProjectDetailView } from "./ProjectDetailView";
+import { DesktopHostedProjectDetail, DesktopHostedProjectList, trainingFolderIssueLabels } from "./DesktopHostedProjects";
 import type { CheckoutChangeGuard } from "./ProjectCheckout";
 import type { BrowseProjectFolder, ChangeProjectFolder } from "./ProjectFolders";
 import type { ProjectResourceCatalogScope } from "./project-resource-catalog";
@@ -47,6 +49,10 @@ type ProjectsPageProps = {
   onChangeProjectFolder?: ChangeProjectFolder;
   onBrowseProjectFolder?: BrowseProjectFolder;
   canChangeCheckout?: CheckoutChangeGuard;
+  canDetachTrainingFolder?(localProjectKey: string): boolean;
+  trainingProjects: DesktopTrainingProjects;
+  onNewHostedProject(): void;
+  onNewHostedProjectChat(id: string): void;
 };
 
 const dateFormatter = new Intl.DateTimeFormat(undefined, {
@@ -73,16 +79,27 @@ export function ProjectsPage({
   onChangeProjectFolder,
   onBrowseProjectFolder,
   canChangeCheckout,
+  canDetachTrainingFolder,
+  trainingProjects,
+  onNewHostedProject,
+  onNewHostedProjectChat,
 }: ProjectsPageProps) {
   const { checkouts, owner } = useProjectMemberships();
   const selectedProject = useMemo(
     () => projects.find((project) => project.id === selectedProjectId) ?? null,
     [projects, selectedProjectId],
   );
+  const selectedHostedProject = trainingProjects.catalog?.projects.find(project => `training:${project.id}` === selectedProjectId);
 
   useEffect(() => {
-    if (selectedProjectId && !selectedProject) setSelectedProjectId(null);
+    if (selectedProjectId && !selectedProject && !selectedProjectId.startsWith("training:")) setSelectedProjectId(null);
   }, [selectedProject, selectedProjectId, setSelectedProjectId]);
+
+  if (selectedHostedProject) return <DesktopHostedProjectDetail key={selectedHostedProject.id}
+    project={selectedHostedProject} training={trainingProjects} sources={projects} onBack={() => setSelectedProjectId(null)}
+    onNewChat={() => onNewHostedProjectChat(selectedHostedProject.id)} onRegisterFolder={onNewLocalProject}
+    connection={connection} scope={resourceCatalog} sessions={resourceSessions} workspace={resourceWorkspace}
+    onChangeFolder={onChangeProjectFolder} onBrowseFolder={onBrowseProjectFolder} canDetachFolder={canDetachTrainingFolder} />;
 
   if (selectedProject) {
     return (
@@ -112,15 +129,17 @@ export function ProjectsPage({
 
   return (
     <section aria-label="Projects" className="projects-page">
-      <header className="projects-page-header" aria-label={`Project actions for ${teamName}`}>
+      <DesktopHostedProjectList training={trainingProjects} onSelect={setSelectedProjectId} onCreate={onNewHostedProject} />
+      <header className="projects-page-header" aria-label={`Sources for ${teamName}`}>
+        <h2>Local folders and repositories</h2>
         <div className="projects-cloud-actions">
           <button className="projects-cloud-button" onClick={onNewLocalProject} type="button">
             <FolderGit2 aria-hidden="true" size={15} />
-            <span>Add project</span>
+            <span>Register folder</span>
           </button>
           <button className="projects-cloud-button" onClick={onNewCloudProject} disabled={!cloudDestination} title={cloudDestination ? `Create a project in ${cloudDestination}` : "Select a workspace with project management access"} type="button">
             <Cloud aria-hidden="true" size={15} />
-            <span>New cloud project</span>
+            <span>New repository</span>
           </button>
         </div>
       </header>
@@ -128,15 +147,14 @@ export function ProjectsPage({
       {projects.length === 0 ? (
         <div className="projects-empty">
           <FolderGit2 aria-hidden="true" size={24} />
-          <h2>No projects yet</h2>
-          <p>Add folders from this computer or create a hosted project.</p>
+          <h3>No folders or repositories</h3>
         </div>
       ) : (
         <div className="projects-table-frame">
           <table className="projects-table">
             <thead>
               <tr>
-                <th scope="col">Project</th>
+                <th scope="col">Source</th>
                 <th scope="col">Location</th>
                 <th scope="col">Tasks</th>
                 <th scope="col">Updated</th>
@@ -146,6 +164,9 @@ export function ProjectsPage({
             <tbody>
               {projects.map((project) => {
                 const updatedAt = project.project.updatedAt;
+                const folderIssue = trainingProjects.catalog?.folderIssues.find(issue => issue.localProjectKey === project.id);
+                const trainingFolder = trainingProjects.catalog?.folders.find(folder => folder.localProjectKey === project.id);
+                const hostedProject = trainingProjects.catalog?.projects.find(item => `training:${item.id}` === trainingFolder?.projectKey);
                 const checkout = checkouts.find(item => item.cloudProjectKey === project.id || item.localProjectKey === project.id);
                 const cloud = checkout && projects.find(item => item.id === checkout.cloudProjectKey);
                 return (
@@ -166,7 +187,8 @@ export function ProjectsPage({
                         <span className="projects-name-copy">
                           <strong>{project.project.name}</strong>
                           {project.kind === "cloud" ? <small>{checkout ? "Cloud with local checkout" : "Cloud"}</small> :
-                            <small>{cloud ? `Checkout of ${cloud.project.name}` : "On this device"}</small>}
+                            <small>{folderIssue ? trainingFolderIssueLabels[folderIssue.issue] : hostedProject?.name
+                              ?? (cloud ? `Checkout of ${cloud.project.name}` : "On this device")}</small>}
                         </span>
                       </button>
                     </td>

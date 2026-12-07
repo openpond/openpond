@@ -11,6 +11,7 @@ const { package: _package, evaluationPackage: _evaluationPackage, ...Publication
 export const ModelPackageOperationSchema = z.object({
   apiOrigin: z.string().url().refine(value => new URL(value).origin === value),
   teamId: z.string().min(1), project: ModelProjectSchema,
+  trainingProjectId: z.string().min(1).optional(),
   localTaskset: ModelProjectVersionedRefSchema,
   localEvaluation: ModelProjectVersionedRefSchema.optional(),
   evaluationPackageHash: z.string().regex(/^[a-f0-9]{64}$/).optional(),

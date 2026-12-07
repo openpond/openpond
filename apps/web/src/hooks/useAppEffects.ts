@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { projectMembershipQueryKey } from "./useProjectMemberships";
+import { desktopTrainingProjectQueryKey } from "./useDesktopTrainingProjects";
 import { useQueryClient } from "@tanstack/react-query";
 import type { Dispatch, SetStateAction } from "react";
 import { SessionSchema, type Approval, type RuntimeEvent, type Session } from "@openpond/contracts";
@@ -104,8 +105,10 @@ export function useRuntimeEvents({
       lastFlushMs = Date.now();
       appendEvents(nextEvents);
       if (nextEvents.some(event => event.name === "diagnostic" && event.source === "server" &&
-        event.action === "desktop.project-memberships.changed"))
+        event.action === "desktop.project-memberships.changed")) {
         void queries.invalidateQueries({ queryKey: projectMembershipQueryKey(eventConnection) });
+        void queries.invalidateQueries({ queryKey: desktopTrainingProjectQueryKey(eventConnection) });
+      }
       const catalogUpdates = new Map<string, Set<string> | null>();
       for (const event of nextEvents) {
         if (event.name !== "diagnostic" || event.source !== "server" || !event.action?.startsWith("desktop.catalog.")) continue;

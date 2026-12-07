@@ -122,16 +122,16 @@ export function ResourceSetupEditor({ draft, configureTarget, editorRef, instruc
   const saveName = (field: ResourceSetupField, value: string) => {
     if (field === "name" && (draft.kind === "model" || draft.kind === "benchmark") && sessionId) desktopNew?.renameResourceDraft?.(sessionId, value);
   };
-  const managedAvailable = desktopNew?.managedAvailable ?? false;
   const workspace = useContext(ChatExperimentWorkspaceContext);
+  const managedAvailable = Boolean(desktopNew?.managedAvailable && !workspace?.projectUnavailable);
   const visibleDraft = scopeManagedSetup(draft, workspace, context.selection, sessionId);
   const version = visibleDraft.benchmarkModelVersion;
   const benchmarkUnavailable = draft.benchmarkModelVersion?.location === "cloud" && !version ||
     Boolean(draft.managedBenchmarkVersions && !visibleDraft.managedBenchmarkVersions) ||
     Boolean(draft.managedBenchmarkDataset && !visibleDraft.managedBenchmarkDataset);
-  const benchmarkApi = draft.kind === "benchmark" && connection && workspace?.teamId && workspace.actorId && workspace.apiOrigin &&
+  const benchmarkApi = draft.kind === "benchmark" && connection && workspace?.teamId && workspace.actorId && workspace.apiOrigin && !workspace.projectUnavailable &&
     draft.values.destination === "OpenPond Managed" ? createWorkspaceApi(connection, {
-      ...workspace, teamId: workspace.teamId, actorId: workspace.actorId, projectId: null, executionLocation: "hosted",
+      ...workspace, teamId: workspace.teamId, actorId: workspace.actorId, projectId: workspace.trainingProjectId ?? null, executionLocation: "hosted",
     }) : null;
   const pinnedCandidate = version?.location === "cloud" && version.owner ? { ...version, owner: version.owner } : undefined;
   const managedVersions = visibleDraft.managedBenchmarkVersions ?? (pinnedCandidate ? { candidate: pinnedCandidate } : undefined);
@@ -170,7 +170,8 @@ export function ResourceSetupEditor({ draft, configureTarget, editorRef, instruc
     ? graderType : null;
   const graderScope = managedAvailable && workspace?.teamId && workspace.actorId
     ? { accountKey: workspace.accountKey, teamId: workspace.teamId, actorId: workspace.actorId } : null;
-  const graderScopeKey = graderScope && workspaceGraderMethod ? JSON.stringify([graderScope, workspaceGraderMethod]) : null;
+  const graderScopeKey = graderScope && workspaceGraderMethod
+    ? JSON.stringify([graderScope, workspaceGraderMethod, workspace?.trainingProjectId]) : null;
   const [openedInlineField, setOpenedInlineField] = useState<PromptField | null>(null);
   const parts = resourceSetupParts(visibleDraft);
   const sections = resourceFormSections(draft.kind, parts);
@@ -743,10 +744,10 @@ export function ResourceSetupEditor({ draft, configureTarget, editorRef, instruc
     </AppDialog>, document.body) : null}
     {workspaceGraderMethod && graderScope && graderScopeKey === openGraderScope && connection ? <Suspense fallback={null}>
       <GraderSetupWorkspaceReview key={graderScopeKey} connection={connection}
-        scope={graderScope} method={workspaceGraderMethod} selection={visibleDraft.managedGrader}
+        scope={graderScope} projectId={workspace?.trainingProjectId ?? null} method={workspaceGraderMethod} selection={visibleDraft.managedGrader}
         name={draft.values.name} criterion={draft.values.criterion}
         onChange={(pin, values) => {
-          if (sessionId && pin.release) void linkDraftResource(sessionId, {
+          if (sessionId && pin.release && !workspace?.trainingProjectId) void linkDraftResource(sessionId, {
             kind: "grader", location: "hosted", id: pin.release.id, label: values?.name,
           }).catch(setBenchmarkError);
           const current = latestDraft.current;

@@ -681,6 +681,27 @@
   overflow-wrap: anywhere;
 }
 
+.hosted-project-detail .projects-page-header,
+.hosted-project-detail .projects-cloud-actions,
+.hosted-project-detail .project-resources-heading,
+.hosted-project-detail .project-resource-picker-controls {
+  flex-wrap: wrap;
+}
+
+.hosted-project-detail .projects-cloud-actions {
+  flex: 0 1 auto;
+}
+
+.hosted-project-title h1 {
+  margin: 0 0 6px;
+  font-size: 24px;
+  line-height: 1.2;
+}
+
+.hosted-project-detail .project-resource-table {
+  table-layout: auto;
+}
+
 .project-resource-name small {
   color: var(--text-muted);
   font-family: var(--font-mono);

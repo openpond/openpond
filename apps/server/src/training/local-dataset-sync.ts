@@ -1,10 +1,14 @@
 import { contentHash } from "@openpond/harness";
 import { createTasksetDraftWorkspace } from "openpond-sdk/taskset-drafts";
 import { OpenPondDatasetWorkspaceClient } from "openpond-sdk/dataset-workspaces";
-import type { LocalDatasetRecord } from "@openpond/contracts";
+import type { LocalDatasetRecord, ProjectMembershipOrigin } from "@openpond/contracts";
 import type { SqliteStore } from "../store/store.js";
 
-export function createLocalDatasetSync(deps:{store:SqliteStore;access:()=>Promise<{apiBaseUrl:string;token:string;actorId:string;teamId:string}>;fetch?:typeof fetch}) {
+type Access = { apiBaseUrl: string; token: string; actorId: string; teamId: string };
+
+export function createLocalDatasetSync(deps: { store: SqliteStore; access: () => Promise<Access>; fetch?: typeof fetch;
+  resolveHostedOrigin?: (origin: ProjectMembershipOrigin) => Promise<{ id: string; teamId: string; ownerScope?: "personal" | "workspace" } | null>;
+}) {
   const active = new Map<string,Promise<LocalDatasetRecord>>();
   const publications=new Map<string,{hash:string;work:Promise<LocalDatasetRecord>}>();
   const lastVerified = new Map<string,number>();
@@ -16,6 +20,16 @@ export function createLocalDatasetSync(deps:{store:SqliteStore;access:()=>Promis
     return (deps.fetch ?? fetch)(url,{...init,signal:AbortSignal.any([shutdown.signal,AbortSignal.timeout(timeout),...init?.signal ? [init.signal] : []])});
   };
   let closed = false;
+  async function destination(record: LocalDatasetRecord, access: Access) {
+    const origin = record.projectOrigin;
+    if (!origin) return null;
+    const project = await deps.resolveHostedOrigin?.(origin);
+    if (!project || project.teamId !== access.teamId || origin.scope.actorId !== access.actorId ||
+      !origin.scope.apiBaseUrl || new URL(origin.scope.apiBaseUrl).origin !== new URL(access.apiBaseUrl).origin) {
+      throw new Error("Reopen this Dataset's original project before synchronizing.");
+    }
+    return project;
+  }
   async function current(id:string) { const value = await deps.store.readLocalDataset(id); if (!value) throw new Error("Local Dataset was not found."); return value; }
   async function change(id:string,update:(record:LocalDatasetRecord)=>LocalDatasetRecord) {
     // A simultaneous local edit must be preserved while an older upload settles.
@@ -34,6 +48,7 @@ export function createLocalDatasetSync(deps:{store:SqliteStore;access:()=>Promis
       if (access.actorId !== link.actorId || access.teamId !== link.teamId || new URL(access.apiBaseUrl).origin !== link.apiOrigin) {
         return change(id,r => ({...r,sync:r.sync ? {...r.sync,status:"retry",error:"Select the account and workspace linked to this Dataset before synchronizing."} : null}));
       }
+      const project = await destination(record, access);
       const client = new OpenPondDatasetWorkspaceClient({baseUrl:access.apiBaseUrl,apiKey:access.token,teamId:link.teamId,fetch:transport});
       if(link.beginVersionOperationId) {
         const receipt=(await client.operationResult(link.beginVersionOperationId,{datasetId:link.datasetId,kind:"begin_version"}))?.receipt ?? await client.beginVersion(link.datasetId,{operationId:link.beginVersionOperationId,expectedRevision:link.remoteRevision});
@@ -63,7 +78,8 @@ export function createLocalDatasetSync(deps:{store:SqliteStore;access:()=>Promis
       if (!link.pendingWorkspace) {
         const pending = createTasksetDraftWorkspace({schemaVersion:record.workspace.schemaVersion,files:record.workspace.files,
           draft:{...record.workspace.draft,id:link.datasetId,profileId:link.teamId,revision:link.remoteRevision+1,status:"draft",publishedTasksetRef:previousPublication}});
-        const operationId = `sync-${contentHash([id,link.apiOrigin,link.teamId,link.remoteRevision,record.workspace.contentHash]).slice(0,56)}`;
+        const operationId = `sync-${contentHash([id,link.apiOrigin,link.teamId,link.remoteRevision,record.workspace.contentHash,
+          ...(project ? [project.id] : [])]).slice(0,56)}`;
         record = await change(id,r => {
           if (!r.sync || r.sync.paused) return r;
           return {...r,sync:{...r.sync,pendingWorkspace:pending,pendingLocalHash:record.workspace.contentHash,operationId,status:"syncing",error:null}};
@@ -83,7 +99,11 @@ export function createLocalDatasetSync(deps:{store:SqliteStore;access:()=>Promis
             return change(id,r => ({...r,sync:r.sync ? {...r.sync,status:"conflict",pendingWorkspace:null,pendingLocalHash:null,operationId:null,error:"The cloud Dataset changed. Both copies are retained; disconnect this link to choose a new destination."} : null}));
           }
         }
-        const receipt = recovered?.receipt ?? await client.save({operationId,expectedRevision:retained.remoteRevision,workspace:pending});
+        const receipt = recovered?.receipt ?? await client.save({
+          operationId, expectedRevision: retained.remoteRevision, workspace: pending,
+          ...(project ? { originProjectId: project.id, ownerScope: project.ownerScope ?? "workspace" } : {}),
+        });
+        if (project && receipt.originProjectId !== project.id) throw new Error("Cloud receipt differs from this Dataset's project.");
         if (receipt.workspace.contentHash !== pending.contentHash) throw new Error("Cloud receipt differs from retained upload bytes.");
         // Restore local identity/revision to compare the acknowledged saved bytes.
         const localHash = retained.pendingLocalHash!;
@@ -111,6 +131,7 @@ export function createLocalDatasetSync(deps:{store:SqliteStore;access:()=>Promis
     if (action === "pause_sync") return change(id,r => ({...r,sync:r.sync ? {...r.sync,paused:payload.paused !== false,status:payload.paused !== false ? "paused" : "pending"} : null}));
     if (!record.sync) {
       const access = await deps.access();
+      await destination(record, access);
       record = await change(id,r => ({...r,sync:r.sync ?? {apiOrigin:new URL(access.apiBaseUrl).origin,actorId:access.actorId,teamId:access.teamId,datasetId:`dataset-${contentHash([r.ownerId,id,access.actorId,access.teamId]).slice(0,40)}`,remoteRevision:0,acknowledgedHash:null,remoteHash:null,pendingLocalHash:null,paused:false,status:"pending",error:null,operationId:null,pendingWorkspace:null}}));
     }
     if(action!=="publish")return sync(id);
@@ -124,6 +145,7 @@ export function createLocalDatasetSync(deps:{store:SqliteStore;access:()=>Promis
       if(!link || link.paused || link.status!=="synced" || link.acknowledgedHash!==record.workspace.contentHash || currentRecord.workspace.contentHash!==record.workspace.contentHash)throw new Error("Publication requires this exact saved revision to be acknowledged in its linked workspace.");
       const access=await deps.access();
       if(access.actorId!==link.actorId || access.teamId!==link.teamId || new URL(access.apiBaseUrl).origin!==link.apiOrigin)throw new Error("Select the linked cloud account and workspace before publishing.");
+      await destination(currentRecord, access);
       const client=new OpenPondDatasetWorkspaceClient({baseUrl:access.apiBaseUrl,apiKey:access.token,teamId:link.teamId,fetch:transport});
       const remote=await client.get(link.datasetId);
       if(remote.revision!==link.remoteRevision || remote.workspace.contentHash!==link.remoteHash)throw new Error("The cloud Dataset changed before publication. Synchronize and inspect the conflict.");

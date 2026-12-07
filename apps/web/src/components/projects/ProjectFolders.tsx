@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useErrorToast } from "../../app/AppToastContext";
 import type { SidebarProjectItem } from "../../lib/app-models";
 import { AppDialog } from "../dialogs/AppDialog";
@@ -18,6 +18,7 @@ export function ProjectFolders({ project, onChange, onBrowse }: {
   onChange?: ChangeProjectFolder;
   onBrowse?: BrowseProjectFolder;
 }) {
+  const headingId = useId();
   const [pending, setPending] = useState<{ action: "add" | "remove"; folder: string } | null>(null);
   const [picking, setPicking] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -52,9 +53,9 @@ export function ProjectFolders({ project, onChange, onBrowse }: {
     finally { setBusy(false); }
   }
 
-  return <section aria-labelledby="project-source-folders">
+  return <section aria-labelledby={headingId}>
     <header className="project-resources-heading">
-      <h2 id="project-source-folders">Folders on this device</h2>
+      <h2 id={headingId}>Folders on this device</h2>
       {onChange ? <button className="projects-cloud-button" type="button" disabled={picking}
         onClick={() => void addFolder()}><FolderPlus size={15} aria-hidden /> Add folder</button> : null}
     </header>

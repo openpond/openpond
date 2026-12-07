@@ -5,6 +5,8 @@ import { DesktopWorkspaceScope } from "../components/navigation/DesktopWorkspace
 import { ProjectLearningEvidenceProvider } from "../hooks/ProjectLearningEvidenceProvider";
 import { useDesktopWorkspaceSelection } from "../hooks/useDesktopWorkspaceSelection";
 import { ProjectMembershipProvider, projectMembershipQueryKey, projectMembershipScope } from "../hooks/useProjectMemberships";
+import { useDesktopTrainingProjects } from "../hooks/useDesktopTrainingProjects";
+import { readDraftDestination, rememberDraftDestination } from "../lib/project-draft-destination";
 import { canManageOpenPondOrganization } from "../lib/organization-types";
 import { rememberChatSelection } from "../lib/chat-selection-preference";
 import { useToastPresentation } from "../hooks/useToastPresentation";
@@ -24,6 +26,9 @@ import {
   type Experience,
   OpenPondExtension,
   type OutputRef,
+  projectFolderFromWorkspaceId,
+  projectFolderWorkspaceId,
+  ProjectMembershipOriginSchema,
   type ProjectMembershipOrigin,
   SidebarFileBookmark,
   TerminalScope,
@@ -32,6 +37,7 @@ import { api } from "../api";
 import { ApiRequestError } from "../api/api-client";
 import { CreateSessionResourceDraftRequestSchema, SessionResourceDraftSchema, type CreateSessionResourceDraftRequest } from "@openpond/contracts/requests";
 import { DesktopNewContext, type DesktopNewKind } from "../components/chat/DesktopNewMenu";
+import { DesktopHostedProjectDialog } from "../components/projects/DesktopHostedProjects";
 import { HostedModelServingStatusProvider } from "../components/labs/HostedModelServingStatus";
 import { NewLearningResourceDialog } from "../components/labs/NewLearningResourceDialog";
 import { newResourceSetup, selectModelSetupMethod, type ResourceSetupCandidate, type ResourceSetupMethod } from "../lib/resource-setup-prompt";
@@ -466,11 +472,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
     }
     const routePath = () => window.location.pathname + window.location.search;
     const profileId = bootstrap.profile.activeProfile ?? "default";
-    const projectOrigin = resourceProjectOrigin.current;
-    if (projectOrigin === null) {
-      showToast("Wait for the project workspace to reconnect before creating a draft.", "info");
-      return false;
-    }
+    const projectOrigin = resourceProjectOrigin.current ?? undefined;
     const ownerAtStart = workspaceOwnerRef.current;
     const originAtStart = JSON.stringify(projectOrigin ?? null);
     const pending = resourceDraftPreviewStatus === "failed" && routePath() === "/chat/new"
@@ -652,6 +654,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
   const visibleWorkspaceProjects = useMemo(() => workspaceProjects.filter(item =>
     item.kind === "local" || item.project.teamId === projectsTeamId), [workspaceProjects, projectsTeamId]);
   const [resetHome, setResetHome] = useState(false);
+  const pickerSelection = useRef(0);
   const [projectList, setProjectList] = useState<{ owner: string; projectKey: string | null } | null>(null);
   const workspaceOwner = JSON.stringify([accountScopeKey, appDefaults.defaultTeamId, resourceWorkspaceId,
     bootstrap?.profile.activeProfile, bootstrap?.profile.repoPath, connectionQueryScope(connection)]);
@@ -668,21 +671,33 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
   });
   const membershipScope = projectMembershipScope(bootstrap?.account, bootstrap?.profile, resourceWorkspaceId);
   const membershipOwner = JSON.stringify(membershipScope);
+  const trainingProjects = useDesktopTrainingProjects(connection, membershipScope);
+  const [newHostedProjectOwner, setNewHostedProjectOwner] = useState<string | null>(null);
+  const openHostedProjectDialog = () => setNewHostedProjectOwner(workspaceOwner);
+  const hostedProjects = trainingProjects.catalog?.projects ?? [];
+  const hostedFolders = trainingProjects.catalog?.folders ?? [];
+  const [homeDestinationPreference, setHomeDestinationPreference] = useState<{ owner: string; id: string } | null>(null);
+  const homeDestination = hostedProjects.find(project =>
+    homeDestinationPreference?.owner === workspaceOwner && project.id === homeDestinationPreference.id && !project.archived)
+    ?? hostedProjects.find(project => project.id === trainingProjects.catalog?.personalProjectId);
   const sidebarProjectIdBySessionId = useMemo(() => {
     const projects = { ...assignedChatProjects };
     for (const session of sidebarSessions) {
-      if (!session.metadata?.resourceDraft) continue;
-      const origin = SessionResourceDraftSchema.safeParse(session.metadata.resourceDraft).data?.projectOrigin;
-      if (!origin || session.localProjectId || session.cloudProjectId) continue;
+      const origin = SessionResourceDraftSchema.safeParse(session.metadata?.resourceDraft).data?.projectOrigin ??
+        ProjectMembershipOriginSchema.safeParse(session.metadata?.desktopProjectOrigin).data;
+      if (!origin || !origin.projectKey.startsWith("training:") && (session.localProjectId || session.cloudProjectId)) continue;
       // Authoring has its own cwd. Its originating chat stays with the creating
       // project even if the resulting resource is shared with another one.
       delete projects[session.id];
       if (JSON.stringify(origin.scope) !== membershipOwner) continue;
       const source = visibleWorkspaceProjects.find(item => item.id === origin.projectKey);
-      if (source && (source.project.createdAt ?? null) === origin.projectCreatedAt) projects[session.id] = origin.projectKey;
+      const hosted = hostedProjects.find(item => `training:${item.id}` === origin.projectKey);
+      if (source && (source.project.createdAt ?? null) === origin.projectCreatedAt || hosted?.createdAt === origin.projectCreatedAt) {
+        projects[session.id] = origin.projectKey;
+      }
     }
     return projects;
-  }, [assignedChatProjects, sidebarSessions, membershipOwner, visibleWorkspaceProjects]);
+  }, [assignedChatProjects, sidebarSessions, membershipOwner, visibleWorkspaceProjects, hostedProjects]);
   const chatProjectKey = projectTarget.value !== "none" ? projectTarget.value
     : selectedSessionId ? sidebarProjectIdBySessionId[selectedSessionId] ?? null : null;
   const workspaceSelection = useDesktopWorkspaceSelection({
@@ -691,6 +706,8 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
       resourceWorkspaceId, bootstrap?.profile.activeProfile, bootstrap?.profile.repoPath, connection?.serverUrl]),
     chatProjectKey,
     projects: visibleWorkspaceProjects,
+    hostedProjects,
+    hostedCatalogResolved: trainingProjects.resolved,
     chatLinks: chatWorkspaceLinks,
     connection, models: scopedModelProjects, teamId: hostedModels?.teamId, actorId: hostedModels?.actorId,
     currentRoute: desktopRoute?.kind === "models" && view === "labs" ? desktopRoute.route : null,
@@ -702,8 +719,30 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
     if (openedProjectOwner === workspaceOwner && selectedProjectId) workspaceSelection.selectProject(selectedProjectId);
   }, [openedProjectOwner, workspaceOwner, selectedProjectId, workspaceSelection.selectProject]);
   const membershipProject = workspaceSelection.project;
+  const pairedSource = membershipProject?.kind === "local"
+    ? hostedFolders.find(folder => folder.localProjectKey === membershipProject.id) : undefined;
+  const pairedProject = hostedProjects.find(project => `training:${project.id}` === pairedSource?.projectKey);
+  const hostedDestination = workspaceSelection.hostedProject ?? pairedProject ?? (!membershipProject ? homeDestination : undefined);
+  const destinationCacheKey = account?.activeProfile?.handle
+    ? "openpond:draft-destination:v1:" + JSON.stringify([account.activeProfile, account.apiBaseUrl, appDefaults.defaultTeamId,
+      bootstrap?.profile.activeProfile, bootstrap?.profile.repoPath, connection?.serverUrl])
+    : null;
+  const retainedDestination = destinationCacheKey && !hostedDestination && !membershipProject &&
+    (trainingProjects.offline || account?.state === "signed_in" && !account.profile?.id)
+    ? readDraftDestination(destinationCacheKey) : null;
+  const offlineDestination = retainedDestination &&
+    (!workspaceSelection.pendingHostedKey || workspaceSelection.pendingHostedKey === retainedDestination.origin.projectKey) &&
+    (!membershipScope?.actorId || membershipScope.actorId === retainedDestination.origin.scope.actorId) &&
+    (!resourceWorkspaceId || resourceWorkspaceId === retainedDestination.origin.scope.teamId)
+    ? retainedDestination : null;
+  const hostedOrigin = hostedDestination && membershipScope && !workspaceSelection.pendingHostedKey
+    ? { projectKey: `training:${hostedDestination.id}`, projectCreatedAt: hostedDestination.createdAt, scope: membershipScope,
+      ...(pairedSource ? { sourceProjectKey: pairedSource.localProjectKey } : {}) }
+    : offlineDestination?.origin;
+  const destinationName = hostedDestination?.name ?? offlineDestination?.name ?? membershipProject?.project.name;
+  const destinationProjectKey = hostedOrigin?.projectKey ?? workspaceSelection.projectKey;
   const currentResourceDraftPreviewStatus = !selectedProjectId && !selectedSessionId && !selectedAppId &&
-    (membershipProject?.id ?? null) === resourceDraftPreview?.projectKey
+    destinationProjectKey === resourceDraftPreview?.projectKey
     ? resourceDraftPreviewStatus : null;
   // A pending setup must never borrow or overwrite the ordinary Home draft.
   const previewDraftKey = currentResourceDraftPreviewStatus ? resourceDraftPreview?.draftKey ?? null : null;
@@ -719,15 +758,31 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
     }
   }, [startup.ready, workspaceOwner, workspaceSelection.project, selectedSessionId, selectedAppId, selectedProjectId,
     currentResourceDraftPreviewStatus, setSelectedProjectId]);
-  preserveResourceProject.current = workspaceSelection.selectProject;
-  resourceProjectOrigin.current = !membershipProject ? undefined
-    : membershipScope && (membershipProject.kind === "local" || membershipProject.project.teamId === membershipScope.teamId)
+  preserveResourceProject.current = key => {
+    if (workspaceSelection.projectKey === key) workspaceSelection.selectProject(key);
+  };
+  resourceProjectOrigin.current = hostedOrigin ?? (membershipProject
+    ? membershipScope && (membershipProject.kind === "local" || membershipProject.project.teamId === membershipScope.teamId)
       ? { projectKey: membershipProject.id, projectCreatedAt: membershipProject.project.createdAt ?? null, scope: membershipScope }
-      : null;
+      : null
+    : undefined);
+  const currentOriginKey = JSON.stringify(hostedOrigin ?? null);
+  useEffect(() => {
+    if (!destinationCacheKey || !destinationName || trainingProjects.offline) return;
+    const origin = ProjectMembershipOriginSchema.safeParse(JSON.parse(currentOriginKey)).data;
+    if (origin) rememberDraftDestination(destinationCacheKey, { origin, name: destinationName });
+  }, [destinationCacheKey, destinationName, currentOriginKey, trainingProjects.offline]);
+  const submitProjectChatPrompt = useCallback((...args: Parameters<typeof sendPromptFromMainComposer>) => {
+    const [attachments, action, prompt, options] = args;
+    const origin = resourceProjectOrigin.current;
+    return sendPromptFromMainComposer(attachments, action, prompt, !selectedSessionId && origin?.projectKey.startsWith("training:")
+      ? { ...options, sessionMetadata: { ...options?.sessionMetadata, desktopProjectOrigin: origin } }
+      : options);
+  }, [selectedSessionId, sendPromptFromMainComposer]);
   const startProjectChat = useCallback(async (projectKey: string | null) => {
     const isCurrent = () => workspaceOwnerRef.current === workspaceOwner;
     if (!await navigateDesktopRoute({ kind: "chat", sessionId: null }, "push", isCurrent) || !isCurrent()) return false;
-    openHomeChat(projectKey);
+    openHomeChat(projectKey?.startsWith("training:") ? null : projectKey);
     return true;
   }, [openHomeChat, workspaceOwner]);
   const newChatProjectKey = workspaceSelection.project?.id ?? null;
@@ -737,7 +792,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
   }, [startProjectChat, newChatProjectKey]);
   const managedResourcesAvailable = bootstrap?.account.state === "signed_in";
   const learningCreationScope = JSON.stringify([
-    workspaceOwner, newChatProjectKey, resourceProjectOrigin.current === undefined ? "home" : resourceProjectOrigin.current,
+    workspaceOwner, destinationProjectKey, resourceProjectOrigin.current === undefined ? "home" : resourceProjectOrigin.current,
   ]);
   const [newLearningResource, setNewLearningResource] = useState<{
     scope: string;
@@ -758,8 +813,17 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
       }
     },
     managedAvailable: managedResourcesAvailable,
+    destinationName,
+    destinationId: hostedDestination?.id,
+    chooseDestination: !workspaceSelection.projectKey && trainingProjects.catalog ? {
+      choices: hostedProjects.filter(project => !project.archived).map(project => ({
+        id: project.id, name: project.name, ownerScope: project.ownerScope,
+      })),
+      select(id: string) { setHomeDestinationPreference({ owner: workspaceOwner, id }); },
+    } : undefined,
     renameResourceDraft,
-  }), [composerDraftStore, learningCreationScope, managedResourcesAvailable, newChatProjectKey, renameResourceDraft, startProjectChat]);
+  }), [composerDraftStore, learningCreationScope, managedResourcesAvailable, newChatProjectKey, renameResourceDraft, startProjectChat,
+    destinationName, hostedDestination?.id, workspaceSelection.projectKey, trainingProjects.catalog, hostedProjects, workspaceOwner]);
   const logProject = workspaceSelection.project;
   const logModelId = workspaceSelection.focus?.kind === "model" ? workspaceSelection.focus.route.modelId : null;
   const logModel = scopedModelProjects.find(item => item.id === logModelId);
@@ -771,15 +835,17 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
     return true;
   };
   const scopedHistoryProject = workspaceSelection.projectKey ?? undefined;
+  const scopedFolderKeys = new Set(hostedFolders.filter(folder => folder.projectKey === scopedHistoryProject).map(folder => folder.localProjectKey));
   const belongsToHistoryScope = (session: { id: string }) => scopedHistoryProject === undefined ||
-    (sidebarProjectIdBySessionId[session.id] ?? null) === scopedHistoryProject;
+    sidebarProjectIdBySessionId[session.id] === scopedHistoryProject ||
+    scopedFolderKeys.has(sidebarProjectIdBySessionId[session.id] ?? "");
   const bookmarkChat = useCallback((file: SidebarFileBookmark) => sidebarSessions.find(session =>
     (scopedHistoryProject === undefined || sidebarProjectIdBySessionId[session.id] === scopedHistoryProject) &&
     (file.sourceSessionId ? session.id === file.sourceSessionId : session.workspaceId === file.workspaceId)
   ), [scopedHistoryProject, sidebarProjectIdBySessionId, sidebarSessions]);
   const bookmarkInScope = (file: SidebarFileBookmark) => scopedHistoryProject === undefined ||
     (file.workspaceKind === "local"
-      ? projectSelectionKey("local", file.workspaceId) === scopedHistoryProject
+      ? projectSelectionKey("local", file.workspaceId) === scopedHistoryProject || scopedFolderKeys.has(projectSelectionKey("local", file.workspaceId))
       : Boolean(bookmarkChat(file)));
   const projectsForActiveTeam = useMemo(
     () =>
@@ -1021,16 +1087,16 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
     setDiffPanelOpen(false);
   }, [setDiffPanelExpanded, setDiffPanelOpen]);
   const openSidebarFile = useCallback(
-    (file: SidebarFileBookmark) => {
+    async (file: SidebarFileBookmark) => {
       let destinationConversationId: string;
       if (file.workspaceKind === "local") {
-        const projectId = projectSelectionKey("local", file.workspaceId);
-        destinationConversationId = `draft:${projectId}`;
-        setSelectedAppId(null);
-        setSelectedProjectId(projectId);
-        setSelectedSessionId(null);
-        expandProject(projectId);
-        setView("chat");
+        if (desktopRoute && !await navigateDesktopRoute(desktopRoute, "replace",
+          () => workspaceOwnerRef.current === workspaceOwner, true)) return;
+        destinationConversationId = browserConversationId;
+        const source = localProjectRows.find(item => item.kind === "local" && item.project.id === file.workspaceId);
+        if (!projectFolderFromWorkspaceId(file.workspaceId) && source?.kind === "local") {
+          file = { ...file, workspaceId: projectFolderWorkspaceId(source.project.id, source.project.workspacePath) };
+        }
       } else {
         const sourceSession = bookmarkChat(file);
         if (!sourceSession) {
@@ -1049,20 +1115,20 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
         id: Date.now(),
         conversationId: destinationConversationId,
         file,
+        browseOnly: file.workspaceKind === "local",
       });
       if (!file.available) showToast(`File unavailable: ${file.path}`, "error");
     },
     [
-      expandProject,
+      browserConversationId,
+      desktopRoute,
+      localProjectRows,
       openSessionInChat,
       setDiffPanelOpen,
       setRightPanelMode,
-      setSelectedAppId,
-      setSelectedProjectId,
-      setSelectedSessionId,
-      setView,
       showToast,
       bookmarkChat,
+      workspaceOwner,
     ]
   );
   useEffect(() => {
@@ -1195,16 +1261,19 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
   const platform = connection?.platform ?? navigator.platform;
   const isMac = desktopShell && isMacPlatform(platform);
   const openPickerHome = async () => {
+    const sequence = ++pickerSelection.current;
     if (!await navigateDesktopRoute({ kind: "chat", sessionId: null }, "push",
-      () => workspaceOwnerRef.current === workspaceOwner, Boolean(workspaceSelection.projectKey))) return;
-    workspaceSelection.followChat();
+      () => workspaceOwnerRef.current === workspaceOwner && pickerSelection.current === sequence,
+      Boolean(workspaceSelection.projectKey))) return;
+    workspaceSelection.selectProject(null);
     setProjectList(null);
     setResetHome(true);
     openHomeChat();
   };
   const selectWorkspaceProject = (id: string) => {
-    if (!visibleWorkspaceProjects.some(project => project.id === id)) return;
     workspaceSelection.selectProject(id);
+    if (id.startsWith("training:")) return;
+    if (!visibleWorkspaceProjects.some(project => project.id === id)) return;
     if (chatProjectKey !== id) {
       setModelContextRequest(null);
       // Never repoint an existing conversation at another working directory.
@@ -1215,8 +1284,25 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
     }
   };
   const openPickerProject = async (id: string | null) => {
+    const sequence = ++pickerSelection.current;
+    const isDefault = trainingProjects.catalog &&
+      (id === `training:${trainingProjects.catalog.personalProjectId}` || id === `training:${trainingProjects.catalog.sharedProjectId}`);
+    const isCurrent = () => workspaceOwnerRef.current === workspaceOwner && pickerSelection.current === sequence;
     if (!await navigateDesktopRoute({ kind: "view", view: "projects" }, "push",
-      () => workspaceOwnerRef.current === workspaceOwner, id !== null && id !== workspaceSelection.projectKey)) return;
+      isCurrent, id !== null && id !== workspaceSelection.projectKey)) return;
+    if (isDefault) {
+      try {
+        const status = await trainingProjects.assignDefaultResources(isCurrent);
+        if (!isCurrent()) return;
+        const blocked = Object.entries(status?.blocked ?? {});
+        if (blocked.length) showToast(
+          `Some existing resources still need a project. ${blocked.map(([code, count]) => `${count} ${code.replaceAll("_", " ")}`).join(", ")}.`, "info");
+      } catch (error) {
+        if (isCurrent()) showToast(error instanceof Error ? error.message : "Could not assign existing resources to their projects.", "error");
+        return;
+      }
+    }
+    if (!isCurrent()) return;
     if (id) selectWorkspaceProject(id);
     setProjectList(id ? null : { owner: workspaceOwner, projectKey: workspaceSelection.projectKey });
     setView("projects");
@@ -1277,7 +1363,9 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
   return (
     <AppToastProvider showToast={showToast}>
       <ProjectMembershipProvider connection={connection} scope={membershipScope}
-        projectKey={membershipProject?.id ?? null} collectionVisible={view === "projects"} scopedModelProjects={scopedModelProjects}>
+        projectKey={workspaceSelection.projectKey} trainingFolders={hostedFolders}
+        localProjects={visibleWorkspaceProjects.flatMap(item => item.kind === "local" ? [item.project] : [])}
+        collectionVisible={view === "projects"} scopedModelProjects={scopedModelProjects}>
       <DesktopNewContext.Provider value={desktopNewAction}>
       <HostedModelServingStatusProvider connection={connection} scope={hostedModels}
         actorId={bootstrap?.account.profile?.id ?? null} accountHandle={bootstrap?.account.activeProfile?.handle ?? null}>
@@ -1292,18 +1380,16 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
         resetHome={resetHome && !workspaceSelection.projectKey ? () => setResetHome(false) : undefined}
         trail={{
           workspace: projectsTeamName,
-          project: workspaceSelection.project?.project.name,
+          project: workspaceSelection.hostedProject?.name ?? workspaceSelection.project?.project.name,
           focus: workspaceSelection.focusLabel,
         }}
         workspaceHidden={view === "settings"}
-        logScope={connection && hostedModels?.actorId ? {
+        logScope={connection && hostedModels?.actorId && !workspaceSelection.pendingHostedKey ? {
           connection, teamId: hostedModels.teamId, actorId: hostedModels.actorId,
-          // Code project IDs are distinct from training inventory IDs. The log
-          // catalog admits runs using the same resource links as Results.
-          accountKey: workspaceOwner, projectId: null,
+          accountKey: workspaceOwner, projectId: workspaceSelection.hostedProject?.id ?? null,
           modelIds: logModelId ? { local: logModel?.id ?? null, hosted: logModel?.hostedProjectId ?? null } : undefined,
           benchmark: logBenchmark?.resourceId ? { id: logBenchmark.resourceId, location: logBenchmark.executionLocation ?? "hosted" } : undefined,
-          label: workspaceSelection.focusLabel ?? logProject?.project.name ?? projectOrganization?.displayName ?? "Workspace logs",
+          label: workspaceSelection.focusLabel ?? workspaceSelection.hostedProject?.name ?? logProject?.project.name ?? projectOrganization?.displayName ?? "Workspace logs",
         } : null}
         settings={settingsProps}
         researchRequest={researchRequest}
@@ -1398,7 +1484,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
         }}
         topBar={{
           accountScope: workspaceOwner,
-          projectActions: { addFolder: openExistingProjectPathDialog, createCloud: projectCloudDestination ? openCloudProjectDialog : undefined },
+          projectActions: { addFolder: openExistingProjectPathDialog, createCloud: trainingProjects.available ? openHostedProjectDialog : undefined },
           scopeActions: [
             { id: "follow-chat", label: "Follow chat project", active: !workspaceSelection.focus, action: workspaceSelection.followChat },
             ...(workspaceSelection.project ? [{
@@ -1431,10 +1517,14 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
           scopeControls: <DesktopWorkspaceScope
             key={workspaceOwner}
             activeProject={workspaceSelection.project}
-            projects={visibleWorkspaceProjects}
+            activeHostedProject={workspaceSelection.hostedProject}
+            projects={visibleWorkspaceProjects.filter(item => item.id === workspaceSelection.projectKey ||
+              !hostedFolders.some(folder => folder.localProjectKey === item.id))}
+            hostedProjects={hostedProjects}
             onOpen={openExistingProjectPathDialog}
             onHome={() => void openPickerHome()}
             onProject={id => void openPickerProject(id)}
+            onCreate={trainingProjects.available ? openHostedProjectDialog : undefined}
           />,
           backAction: labDetailNavigation.backAction,
           workspaceId: viewWorkspaceId,
@@ -1665,6 +1755,9 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
             account?.baseUrl ?? account?.activeProfile?.baseUrl ?? null,
           projectsTeamName,
           projectCloudDestination,
+          trainingProjects,
+          onNewHostedProject: openHostedProjectDialog,
+          onNewHostedProjectChat: id => void startProjectChat(`training:${id}`),
           projectDetailId: projectList?.owner === workspaceOwner && projectList.projectKey === workspaceSelection.projectKey
             ? null : workspaceSelection.projectKey,
           onProjectDetail: id => void openPickerProject(id),
@@ -1692,7 +1785,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
             setDiffPanelOpen(true);
           },
           onShowRightChatPanel: showRightChatPanel,
-          onAddRightChat: () => openRightChatPanel(null, { preserveView: true, draftProjectKey: workspaceSelection.projectKey }),
+          onAddRightChat: () => openRightChatPanel(null, { preserveView: true, draftProjectKey: workspaceSelection.project?.id ?? null }),
           onOpenRightChatForSession: (sessionId, providedSession) => {
             const session =
               providedSession ??
@@ -1756,7 +1849,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
           setMentionedAppId,
           showToast,
           onSaveTaskDraft: saveTaskDraft,
-          sendPrompt: sendPromptFromMainComposer,
+          sendPrompt: submitProjectChatPrompt,
           stopTurn: (reason) => stopTurn(undefined, reason),
           syncWorkspaceLocally,
           refreshWorkspaceDiff: refreshVisibleWorkspaceDiff,
@@ -1815,8 +1908,13 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
           submitCommitDialog,
           submitCreateWorkspaceBranch,
           submitNewProjectDialog: async collection => {
-            const opened = await submitNewProjectDialog(collection);
-            if (opened && workspaceOwnerRef.current === workspaceOwner) setOpenedProjectOwner(workspaceOwner);
+            const keepScope = newProjectMode === "existing-local" &&
+              (Boolean(selectedSessionId || workspaceSelection.projectKey) || view === "projects");
+            const opened = await submitNewProjectDialog(collection, !keepScope);
+            if (opened && workspaceOwnerRef.current === workspaceOwner) {
+              void trainingProjects.refresh();
+              if (!keepScope) setOpenedProjectOwner(workspaceOwner);
+            }
             return opened;
           },
         }}
@@ -1824,6 +1922,9 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
           ...toastPresentation,
         }}
       />
+      {newHostedProjectOwner === workspaceOwner && trainingProjects.available ? <DesktopHostedProjectDialog
+        key={newHostedProjectOwner} training={trainingProjects} onClose={() => setNewHostedProjectOwner(null)}
+        onSaved={project => { setNewHostedProjectOwner(null); void openPickerProject(`training:${project.id}`); }} /> : null}
       {newLearningResource?.scope === learningCreationScope ? <NewLearningResourceDialog key={newLearningResource.kind}
         kind={newLearningResource.kind} candidate={newLearningResource.candidate?.label}
         onClose={() => setNewLearningResource(null)}

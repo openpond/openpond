@@ -4,6 +4,7 @@ export type SidebarFileOpenRequest = {
   id: number;
   conversationId: string;
   file: SidebarFileBookmark;
+  browseOnly?: boolean;
 };
 
 export function sidebarFileOpenRequestMatchesConversation(

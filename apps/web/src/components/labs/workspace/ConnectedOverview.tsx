@@ -8,6 +8,7 @@ import { EvaluationStatus, EvaluationTime } from "./EvaluationPresentation";
 import { EvaluationTableState } from "./EvaluationTableState";
 import { createWorkspaceApi, type Inventory } from "./workspace-api";
 import { ConnectedHome } from "./ConnectedHome";
+import { RegisteredProjectFolders } from "../../projects/RegisteredProjectFolders";
 import { UnifiedExperimentCollection } from "./UnifiedExperimentCollection";
 import { modelsLocation, type ModelsRoute } from "../models-route";
 import { ModelProjectPageHeader } from "../ModelProjectPageHeader";
@@ -282,14 +283,14 @@ export function ConnectedOverview({
             </table>
           </div>
         </OverviewSection>
-        {!scope.projectKey ? <ConnectedHome
+        <RegisteredProjectFolders />
+        {!scope.projectKey || projectId ? <ConnectedHome
           connection={connection}
           teamId={teamId}
           actorId={actorId}
           accountKey={accountKey}
           projectId={projectId}
           embedded
-          onProjectChange={(id) => onNavigate({ ...route("home"), projectId: id })}
           onOpenSources={(id) => onNavigate({ ...route("datasets"), projectId: id })}
         /> : null}
       </div>

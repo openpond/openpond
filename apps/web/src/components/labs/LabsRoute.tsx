@@ -15,6 +15,7 @@ import { useProjectLearningScope } from "../../hooks/useProjectLearningScope";
 import { useProjectResourceLink } from "../../hooks/useProjectResourceLink";
 import { projectScopedTrainingState, projectTasksetLearningRefs } from "./project-training-scope";
 import { useErrorToast } from "../../app/AppToastContext";
+import { RegisteredProjectFolders } from "../projects/RegisteredProjectFolders";
 import { hostedModelScope } from "../../lib/hosted-model-scope";
 import { connectionQueryScope } from "../../lib/query-scope";
 import { buildHostedTrainingModelChatHandoff, buildTrainingModelChatHandoff } from "../../lib/training-model-chat-handoff";
@@ -342,6 +343,7 @@ export function LabsRoute(props: LabsRouteProps) {
             <button type="button" className="training-button secondary" onClick={() => open(modelsLocation("models"))}>Models</button>
             <button type="button" className="training-button secondary" onClick={() => open(modelsLocation("tasksets"))}>Local datasets</button>
           </div>
+          <RegisteredProjectFolders />
         </div>
       </main>
     );

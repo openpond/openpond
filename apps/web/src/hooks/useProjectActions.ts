@@ -75,14 +75,14 @@ export function useProjectActions({
     expandProject(projectKey);
   }
 
-  async function createProjectCollection(input: { name: string; sourceFolders: string[]; primaryFolder: string }): Promise<boolean> {
+  async function createProjectCollection(input: { name: string; sourceFolders: string[]; primaryFolder: string }, open = true): Promise<boolean> {
     if (!connection) return false;
     setError(null);
     try {
       const result = await api.createLocalProject(connection, input);
       applyBootstrapPayload(result.bootstrap);
-      openProject(result.project);
-      showToast(result.created === false ? `Opened ${result.project.name}` : `Created ${result.project.name}`, "success");
+      if (open) openProject(result.project);
+      showToast(open && result.created === false ? `Opened ${result.project.name}` : `Registered ${result.project.name}`, "success");
       return true;
     } catch (projectError) {
       const message = projectError instanceof Error ? projectError.message : String(projectError);

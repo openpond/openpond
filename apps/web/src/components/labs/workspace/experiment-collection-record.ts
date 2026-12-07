@@ -52,6 +52,7 @@ export type EvaluationExperimentCollectionRecord = {
   modelId: string;
   modelProjectId: string | null;
   sourceBenchmarkId?: string;
+  executionProjectId?: string | null;
   manifestHash: string;
   resultAvailable: boolean;
   error: string | null;
@@ -84,6 +85,7 @@ export function localExperimentRecord(
     total: Object.values(value.counts).reduce((sum, count) => sum + count, 0),
     modelId: value.model.modelId,
     modelProjectId: value.configuration.request.modelProjectId,
+    executionProjectId: value.configuration.request.project?.id ?? null,
     manifestHash: value.executionHash,
     resultAvailable: Boolean(value.completedAt && value.cleanupComplete),
     error: value.error,
@@ -131,6 +133,7 @@ export function hostedExperimentCatalogRecord(api: WorkspaceApi, value: HostedEx
     modelId: value.request.policy.modelId ?? "Fixtures",
     modelProjectId: value.summary.modelProjectId,
     sourceBenchmarkId: value.configuration.sourceExperimentId,
+    executionProjectId: value.request.project?.id ?? null,
     manifestHash: value.summary.manifestHash,
     resultAvailable: value.summary.resultAvailable,
     error: value.summary.error?.message ?? null,
@@ -143,6 +146,7 @@ export type TrainingExperimentCollectionRecord = {
   key: string;
   id: string;
   location: "hosted";
+  executionProjectId?: string | null;
   api: WorkspaceApi;
   name: string;
   dataset: TrainingExecutionSummary["dataset"];
@@ -310,6 +314,7 @@ export function draftExperimentRecord(
 export function trainingExperimentRecord(
   api: WorkspaceApi,
   execution: TrainingExecutionSummary,
+  executionProjectId?: string | null,
 ): TrainingExperimentCollectionRecord {
   const job = execution.job;
   return {
@@ -328,5 +333,6 @@ export function trainingExperimentRecord(
     completedAt: job.completedAt,
     error: job.terminalReason,
     execution,
+    executionProjectId,
   };
 }

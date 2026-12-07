@@ -867,6 +867,7 @@ export class OpenPondManagedTrainingAdapter implements TrainingEngineAdapter {
   ) {
     const saved = await createModelProjectHostingService({
       store: this.dependencies.store, resolveAccess: async () => access, fetch: this.fetchImpl,
+      resolveTrainingProject: this.dependencies.resolveModelTrainingProject,
     }).syncProject(project.id);
     if (saved.revision !== project.revision) throw new Error("Model changed before submission. Refresh the training plan before launching.");
     return saved;

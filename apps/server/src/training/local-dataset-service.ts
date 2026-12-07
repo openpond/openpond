@@ -1,6 +1,6 @@
 import {z} from "zod";
 import { contentHash } from "@openpond/harness";
-import { LocalDatasetRequestSchema, LocalDatasetRecordSchema, type LocalDatasetRecord, type ChatResourceSummary, type LocalDatasetCheck } from "@openpond/contracts";
+import { LocalDatasetRequestSchema, LocalDatasetRecordSchema, type LocalDatasetRecord, type ChatResourceSummary, type LocalDatasetCheck, type ProjectMembershipOrigin } from "@openpond/contracts";
 import { createTasksetDraft, createTasksetDraftWorkspace, saveTasksetDraftWorkspaceDocument, saveTasksetDraftWorkspaceFile, TasksetDraftSchema, type TasksetDraftWorkspace } from "openpond-sdk/taskset-drafts";
 import { TasksetDraftFileMutationSchema } from "openpond-sdk/model-taskset-authoring";
 import { compileTasksetDraftWorkspace } from "openpond-sdk/dataset-workspaces";
@@ -27,7 +27,7 @@ export function localDatasetSummary(record: LocalDatasetRecord | LocalDatasetLis
 }
 
 export function createLocalDatasetService(deps: {store:SqliteStore;home:string;onSaved?:(record:LocalDatasetRecord)=>void;
-  sourceAction?:(action:string,payload:Record<string,unknown>,ownerId:string)=>Promise<unknown>;
+  sourceAction?:(action:string,payload:Record<string,unknown>,ownerId:string,projectOrigin?:ProjectMembershipOrigin)=>Promise<unknown>;
   syncAction?:(action:string,record:LocalDatasetRecord,payload:Record<string,unknown>)=>Promise<LocalDatasetRecord>;
 }) {
   async function read(id:string, revision?:number) {
@@ -70,7 +70,7 @@ export function createLocalDatasetService(deps: {store:SqliteStore;home:string;o
     }
     return {record,package:value};
   }
-  async function request(raw:unknown,signal?:AbortSignal) {
+  async function request(raw:unknown,signal?:AbortSignal,projectOrigin?:ProjectMembershipOrigin) {
     const input = LocalDatasetRequestSchema.parse(raw), ownerId = await deps.store.localResourceOwnerId();
     if (input.action === "schema") {
       const section=z.enum(["task","grader","fixture","draft","file"]).parse(input.payload.kind ?? "task");
@@ -84,7 +84,7 @@ export function createLocalDatasetService(deps: {store:SqliteStore;home:string;o
     }
     if (input.action === "inspect_source" || input.action === "import_source") {
       if (!deps.sourceAction) throw new Error("This Dataset source adapter is unavailable.");
-      return deps.sourceAction(input.action,input.payload,ownerId);
+      return deps.sourceAction(input.action,input.payload,ownerId,projectOrigin);
     }
     if (input.action === "related_chats") {
       const kind=input.payload.kind;
@@ -104,7 +104,8 @@ export function createLocalDatasetService(deps: {store:SqliteStore;home:string;o
       const { check, grader } = await checkProposedGrader(current, prepared, signal);
       return { check, grader, previewHash: prepared.previewHash };
     }
-    const intentHash = contentHash(input);
+    const intentHash = contentHash(projectOrigin && (input.action === "create" || input.action === "import")
+      ? { ...input, projectOrigin } : input);
     if (["create","save","file","import","save_grader","check_sources"].includes(input.action)) {
       if (!input.operationId) throw new Error("A stable operationId is required. Reuse it after an uncertain response.");
       const prior = await deps.store.recoverLocalDatasetOperation(input.operationId,intentHash);
@@ -122,7 +123,7 @@ export function createLocalDatasetService(deps: {store:SqliteStore;home:string;o
           const draft = createTasksetDraft({profileId:ownerId,id,name:typeof input.payload.name === "string" ? input.payload.name : "",now:timestamp});
           workspace = createTasksetDraftWorkspace({schemaVersion:"openpond.tasksetDraftWorkspace.v1",draft:{...draft,...input.payload.draft as object,id,profileId:ownerId,modelScope:null,revision:1,status:"draft",publishedTasksetRef:null,createdAt:timestamp,updatedAt:timestamp},files:Array.isArray(input.payload.files) ? input.payload.files : []},Number.POSITIVE_INFINITY);
         }
-        record = LocalDatasetRecordSchema.parse({schemaVersion:"openpond.localDataset.v1",ownerId,projectId:typeof input.payload.projectId === "string" ? input.payload.projectId : null,workspace,checks:[],packageHash:null,sync:null});
+        record = LocalDatasetRecordSchema.parse({schemaVersion:"openpond.localDataset.v1",ownerId,projectId:typeof input.payload.projectId === "string" ? input.payload.projectId : null,projectOrigin,workspace,checks:[],packageHash:null,sync:null});
       } else if (input.action === "save_grader") {
         if (!input.id || input.expectedRevision === undefined) throw new Error("Editing requires a Dataset ID and expectedRevision.");
         const current = await read(input.id);
