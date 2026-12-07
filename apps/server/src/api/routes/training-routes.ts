@@ -520,7 +520,8 @@ export async function handleTrainingRoutes({
       else if (error instanceof DesktopCatalogAccessError || error instanceof DesktopCatalogReadError)
         sendJson(response, error.status, { error: error.message });
       else if (error instanceof OpenPondExperimentError || error instanceof OpenPondLearningError ||
-        error instanceof DatasetWorkspaceRequestError || error instanceof OpenPondTasksetCatalogError || error instanceof OpenPondTrainingApiError)
+        error instanceof DatasetWorkspaceRequestError || error instanceof OpenPondTasksetCatalogError ||
+        error instanceof OpenPondTrainingApiError || error instanceof OpenPondTrainingProjectError)
         sendJson(response, error.status, { code: error.code, error: error.message });
       else throw error;
     }
