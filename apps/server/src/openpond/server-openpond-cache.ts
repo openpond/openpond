@@ -227,7 +227,7 @@ export function createOpenPondCache(deps: {
   }
 
   async function loadOpenPondData(
-    options: { force?: boolean } = {}
+    options: { force?: boolean; resolveAccountProfile?: boolean } = {}
   ): Promise<OpenPondCachedData> {
     const context = await loadOpenPondAccountContext();
     const scope = openPondCacheScope(context.accountState);
@@ -235,20 +235,19 @@ export function createOpenPondCache(deps: {
       store.getCacheEntry<AccountState>("openpond.account", scope),
       store.getCacheEntry<OpenPondApp[]>("openpond.apps", scope),
     ]);
-    const hasAccountCache = Boolean(cachedAccount);
     const needsFreshAccountProfile = Boolean(
       context.token &&
         (!cachedAccount ||
           (cachedAccount.payload.state === "signed_in" &&
-            !cachedAccount.payload.avatarUrl &&
-            !cachedAccount.payload.profile))
+            !cachedAccount.payload.profile?.id))
     );
 
-    if (options.force) {
+    // Desktop startup needs a verified actor before it can restore a workspace layout.
+    if (options.force || (options.resolveAccountProfile && needsFreshAccountProfile)) {
       return refreshOpenPondCache(scope);
     }
 
-    if (context.token && (needsFreshAccountProfile || !hasAccountCache)) {
+    if (needsFreshAccountProfile) {
       refreshOpenPondCacheInBackground(scope);
     }
 

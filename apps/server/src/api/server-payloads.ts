@@ -917,6 +917,7 @@ export function createServerPayloads(deps: ServerPayloadDependencies) {
       refreshCloudProjects?: boolean;
       ensureProfile?: boolean;
       deferProviderDiscovery?: boolean;
+      resolveAccountProfile?: boolean;
     } = {}
   ): Promise<BootstrapPayload> {
     const [
@@ -938,7 +939,7 @@ export function createServerPayloads(deps: ServerPayloadDependencies) {
       store.recentRuntimeEventWindow(BOOTSTRAP_EVENT_WINDOW_LIMIT),
       store.recentDiagnostics(BOOTSTRAP_DIAGNOSTIC_LIMIT),
       store.pendingApprovals(),
-      loadOpenPondData({ force: bootstrapOptions.forceOpenPond }),
+      loadOpenPondData({ force: bootstrapOptions.forceOpenPond, resolveAccountProfile: bootstrapOptions.resolveAccountProfile }),
       loadAppPreferences(),
       loadPersonalizationSettings(store, storeDir),
       listLocalProjects(store),
