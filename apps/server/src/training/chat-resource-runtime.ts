@@ -29,6 +29,7 @@ import { chatExperimentContext, createChatExperimentScopes } from "./chat-experi
 import { localGraderSummaries } from "./local-grader-resources.js";
 import { event } from "../utils.js";
 import { listManagedSavedModelVersions } from "./managed-saved-model-discovery.js";
+import type { TrainingProject } from "openpond-sdk/training-projects";
 
 export async function createChatResourceRuntime(deps:{store:SqliteStore;home:string;ownerId:string;state:LocalInferenceState;
   codexStatus?:()=>Promise<import("@openpond/contracts").CodexStatus>;
@@ -39,8 +40,8 @@ export async function createChatResourceRuntime(deps:{store:SqliteStore;home:str
   teamExperiments:Parameters<typeof createChatTeamExperiments>[0]["service"];
   prepareProjectDraftLink?: (session: Session | null, kind: ProjectMembershipResource["kind"]) =>
     Promise<((resource: ProjectMembershipResource) => Promise<void>) | null>;
-  hostedProjectDestination?: (session: Session | null) => Promise<{ id: string; teamId: string } | null>;
-  resolveHostedOrigin?: Parameters<typeof createLocalDatasetSync>[0]["resolveHostedOrigin"];
+  hostedProjectDestination?: (session: Session | null) => Promise<TrainingProject | null>;
+  resolveHostedOrigin?: (origin: ProjectMembershipOrigin) => Promise<TrainingProject | null>;
   resolveInvocation:(token:string)=>Promise<{sessionId:string;turnId:string}>;
 }) {
   let profile:ReturnType<typeof createChatProfileExperiments>|null=null;
@@ -153,7 +154,11 @@ export async function createChatResourceRuntime(deps:{store:SqliteStore;home:str
         return team.inspect(linked.owner,linked.id);
       }
     }
-    if(envelope.action==="run_cloud")return cloud.run(envelope.payload);
+    if(envelope.action==="run_cloud") {
+      const project = origin ? await deps.resolveHostedOrigin?.(origin) : null;
+      if (origin && !project) throw new Error("Reopen the original project before starting this Experiment.");
+      return cloud.run(envelope.payload, project);
+    }
     if(envelope.action==="list") {const local=await experiments.request(envelope) as {items:unknown[];summaries:ChatResourceSummary[]};return {...local,summaries:[...local.summaries,...await cloud.list()]};}
     if(envelope.action==="compare") {
       const a=typeof envelope.payload.baselineId==="string" && await deps.store.readChatHostedExperiment(envelope.payload.baselineId),b=typeof envelope.payload.candidateId==="string" && await deps.store.readChatHostedExperiment(envelope.payload.candidateId);
@@ -287,9 +292,11 @@ export async function createChatResourceRuntime(deps:{store:SqliteStore;home:str
         revision: z.number().int().positive(), versionHash:z.string().regex(/^[a-f0-9]{64}$/).optional() }).strict().parse(input.payload);
       const { scope, owner } = await benchmarkOrigin(query.sessionId);
       const exactRevision = scope.draftRevision === query.revision;
-      const link = await prepareCreatedResourceLink("experiment", input.action, input.payload, await deps.store.getSession(query.sessionId));
+      const session = await deps.store.getSession(query.sessionId);
+      const link = await prepareCreatedResourceLink("experiment", input.action, input.payload, session);
+      const project = await deps.hostedProjectDestination?.(session);
       const result = await cloud.bindBenchmark({ ...query, owner, draft: exactRevision ? scope.draft : undefined,
-        versions: exactRevision ? scope.managedBenchmarkVersions : undefined });
+        versions: exactRevision ? scope.managedBenchmarkVersions : undefined, projectId: project?.id });
       await link?.(result);
       return result;
     }

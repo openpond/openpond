@@ -192,18 +192,18 @@ export function createProjectMemberships({
 
   function linkOrigin(access: ProjectMembershipAccess, origin: ProjectMembershipOrigin, draftId: string): ResourceLink {
     return async resource => {
+      const active = resource.location === "hosted" ? await authority.authorize(origin.scope) : access;
       if (origin.projectKey.startsWith("training:") && resource.location === "hosted") {
-        const hosted = await authority.authorize(origin.scope);
-        return mutate(hosted, async () => {
-          await verifyOrigin(hosted, origin);
+        return mutate(active, async () => {
+          await verifyOrigin(active, origin);
           const operationId = createHash("sha256").update(JSON.stringify([draftId, origin.projectKey, resource.kind, resource.id])).digest("hex");
-          await writeTrainingMembership(hosted, origin.projectKey, resource, "link", operationId);
+          await writeTrainingMembership(active, origin.projectKey, resource, "link", operationId);
           notify();
         });
       }
-      return mutate(access, async () => {
-        if (origin.projectKey.startsWith("cloud:")) await verifyOrigin(access, origin);
-        writePrivate(access, origin.projectKey, resource, "link", { draftId, projectCreatedAt: origin.projectCreatedAt });
+      return mutate(active, async () => {
+        if (!origin.projectKey.startsWith("training:")) await verifyOrigin(active, origin);
+        writePrivate(active, origin.projectKey, resource, "link", { draftId, projectCreatedAt: origin.projectCreatedAt });
       });
     };
   }

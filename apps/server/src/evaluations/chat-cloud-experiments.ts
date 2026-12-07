@@ -4,6 +4,7 @@ import {OpenPondDatasetWorkspaceClient} from "openpond-sdk/dataset-workspaces";
 import {OpenPondExperimentsClient,RunExperimentSchema,ExperimentRunDetailsSchema,type ExperimentRunDetails} from "openpond-sdk/experiments";
 import {createCandidateEvaluationClient} from "openpond-sdk/candidate-evaluations";
 import {createTrainingClient, canonicalJson, type ExperimentDraft} from "openpond-sdk/training";
+import type { TrainingProject } from "openpond-sdk/training-projects";
 import {BenchmarkRunPinSchema, type BenchmarkRunPin, type ManagedBenchmarkVersions} from "@openpond/contracts/resource-setup";
 import {hostedApiAuthHeaders} from "../openpond/hosted-api-access.js";
 import type {ExperimentResult} from "@openpond/evals/experiments";
@@ -51,7 +52,7 @@ export function createChatCloudExperiments(deps:{store:SqliteStore;datasets:Retu
   async function retain(pin:z.infer<typeof Pin>,datasetId:string,datasetRevision:number,details:ExperimentRunDetails, benchmark?:BenchmarkRunPin) {
     const record=Hosted.parse({pin,datasetId,datasetRevision,details,...(benchmark ? { benchmark } : {})});await deps.store.retainChatHostedExperiment(details.summary.id,contentHash(pin),details.configuration.configurationHash,record);return record;
   }
-  async function bindBenchmark(input:{sessionId:string;preparationId:string;revision:number;versionHash?:string;draft?:ExperimentDraft;owner?:z.infer<typeof Pin>;versions?:ManagedBenchmarkVersions}) {
+  async function bindBenchmark(input:{sessionId:string;preparationId:string;revision:number;versionHash?:string;draft?:ExperimentDraft;owner?:z.infer<typeof Pin>;versions?:ManagedBenchmarkVersions;projectId?:string}) {
     const operation=`benchmark-candidate:${input.preparationId}`;
     const previous=await deps.store.readChatExperimentGroup(operation);
     let recorded=previous ? CandidateBenchmark.parse(previous) : null;
@@ -71,6 +72,8 @@ export function createChatCloudExperiments(deps:{store:SqliteStore;datasets:Retu
     const prepared=await candidate.get(current.teamId,input.preparationId);
     if(prepared.ownerUserId!==current.actorId)throw new Error("The candidate evaluation owner changed.");
     const configuration=prepared.request.configuration;
+    if (input.projectId && configuration.request.project?.id !== input.projectId)
+      throw new Error("This preparation belongs to a different project.");
     if(!recorded) {
       const draft=input.draft, original=draft?.startingModel?.source==="trained" ? draft.startingModel.trainedVersion : null;
       if(!original || original.teamId!==current.teamId)
@@ -127,22 +130,25 @@ export function createChatCloudExperiments(deps:{store:SqliteStore;datasets:Retu
     return { benchmark:recorded.benchmark, summary:cloudExperimentSummary(retained) };
   }
   async function read(id:string) {const raw=await deps.store.readChatHostedExperiment(id);if(!raw)throw new Error("This cloud Experiment was not retained by this installation.");return Hosted.parse(raw);}
-  async function run(raw:unknown) {
+  async function run(raw:unknown, project?:TrainingProject | null) {
     const input=ChatExperimentRun.parse(raw);
     if(input.models.some(model=>model.providerId!=="openpond") || new Set(input.models.map(model=>model.modelId)).size!==input.models.length)throw new Error("Cloud execution requires distinct available OpenPond models.");
-    const owner=await deps.store.localResourceOwnerId(),requestHash=contentHash({owner,location:"cloud",input});
+    const owner=await deps.store.localResourceOwnerId(),requestHash=contentHash({owner,location:"cloud",input,
+      ...(project ? { projectId: project.id } : {})});
     let saved=await deps.store.readChatExperimentGroup(input.operationId,requestHash);
     if(!saved) {
       const published=await deps.datasets.request({action:"publish",id:input.datasetId,expectedRevision:input.revision}) as {record:LocalDatasetRecord};
       const link=published.record.sync;
       if(!link || link.acknowledgedHash!==published.record.workspace.contentHash || published.record.workspace.draft.revision!==input.revision || link.status!=="synced")throw new Error(link?.error ?? "The exact requested local revision has not been acknowledged and published.");
       const current=await access({actorId:link.actorId,teamId:link.teamId,apiOrigin:link.apiOrigin});
+      if (project && project.teamId !== current.teamId) throw new Error("Reopen the workspace that owns this Experiment's project.");
       const remote=await new OpenPondDatasetWorkspaceClient({baseUrl:current.apiBaseUrl,apiKey:current.token,teamId:current.teamId,fetch:transport}).version(link.datasetId,link.remoteRevision);
       if(remote.workspace.contentHash!==link.remoteHash || !remote.publication || contentHash(remote.publication.release)!==contentHash(remote.workspace.draft.publishedTasksetRef))throw new Error("The immutable cloud publication differs from the acknowledged version.");
       const budget=Math.floor(input.maximumCostUsd*1e6/input.models.length)/1e6;if(budget<1e-6)throw new Error("The requested total budget cannot allocate a positive ceiling to every model.");
       const configurations=input.models.map((model,index)=>{
         const operationId=input.operationId+":"+index;
         return RunExperimentSchema.parse({operationId,maximumCostUsd:budget,request:{schemaVersion:"openpond.modelTasksetRunRequest.v1",operationId,teamId:current.teamId,modelProjectId:null,name:`${published.record.workspace.draft.name}, ${model.modelId}`,
+          ...(project ? { project: { id: project.id, revision: project.revision, contentHash: contentHash(project.content), targetId: null } } : {}),
           taskset:remote.publication!.release,policy:{kind:"hosted_chat",modelId:model.modelId,maxOutputTokens:input.maxOutputTokens,temperature:0,topP:1},population:remote.workspace.draft.tasks.slice(0,input.taskLimit).map(task=>({receiptId:"case-"+contentHash([operationId,task.id,input.seed]).slice(0,40),taskId:task.id,seed:String(input.seed),fixtureId:null}))}});
       });
       saved=await deps.store.prepareChatExperimentGroup(input.operationId,requestHash,{location:"cloud",pin:current.pin,datasetId:input.datasetId,datasetRevision:input.revision,configurations});
