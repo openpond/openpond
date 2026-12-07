@@ -12,6 +12,7 @@ const SnapshotSchema = z.object({
     rightPanelMode: z.enum(["home", "changes", "browser", "goal", "chat", "training"]),
     rightChatPanels: z.array(z.object({
       id: z.string(), activationVersion: z.number(), sessionId: z.string().nullable(),
+      draftProjectKey: z.string().nullable().optional(),
       prompt: z.string(), provider: ChatProviderSchema, model: z.string(),
       scrollTop: z.number(), stickyToBottom: z.boolean(),
     })).max(100),

@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { AppStartupBoundary } from "./components/splash/AppStartupBoundary";
 import { isBenchmarkCollectionRoute, modelsRouteFromLocation } from "./components/labs/models-route";
+import { preloadDesktopBootstrap } from "./startup/desktop-bootstrap";
 import "./styles.css";
 
 const App = lazy(() => import("./App").then((module) => ({ default: module.App })));
@@ -26,9 +27,11 @@ window.addEventListener("unhandledrejection", (event) => {
   });
 });
 
+preloadDesktopBootstrap();
+
 if (isBenchmarkCollectionRoute(modelsRouteFromLocation(window.location))) {
   // A direct Benchmarks launch can load its view while App connects to Native.
-  void import("./components/app-shell/BenchmarkCollectionPane").catch(() => {
+  void import("./components/labs/LabsRoute").catch(() => {
     // The route's lazy boundary handles any import failure.
   });
 }

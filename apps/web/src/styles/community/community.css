@@ -749,8 +749,7 @@
   text-align: center;
 }
 
-.community-empty-card h1,
-.community-discovery-card > h1 {
+.community-empty-card h1 {
   margin: 0;
   color: var(--text-primary);
 }
@@ -869,3 +868,11 @@
     flex-direction: column;
   }
 }
+
+[data-workspace-panel] > .community-empty-page:has(.community-discovery-card) {
+  place-items: start stretch;
+  padding: 12px;
+}
+
+[data-workspace-panel] .community-discovery-card { width: 100%; align-items: stretch; gap: 8px; }
+[data-workspace-panel] .community-discovery-card > p { text-align: start; }

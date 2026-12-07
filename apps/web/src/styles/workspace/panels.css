@@ -1,0 +1,272 @@
+.desktop-panel-shell {
+  --workspace-gap: 6px;
+  --workspace-radius: 10px;
+  --workspace-inset: 12px;
+  --workspace-header-height: 40px;
+  --workspace-motion: 160ms ease;
+}
+
+.workspace-frame {
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid var(--border-default);
+  border-radius: var(--workspace-radius, 10px);
+  background: var(--surface-page);
+  container: workspace-panel / inline-size;
+}
+
+.workspace-header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: var(--workspace-header-height, 40px);
+  padding-inline: var(--workspace-inset, 12px);
+  border-bottom: 1px solid var(--border-default);
+  color: var(--text-primary);
+}
+
+.workspace-header-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: var(--ui-label);
+  font-weight: 600;
+}
+
+.workspace-header-title > :is(span, small) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workspace-header-title small {
+  color: var(--text-muted);
+  font-size: var(--ui-caption);
+  font-weight: 400;
+}
+
+.workspace-action-button {
+  display: inline-flex;
+  min-width: 28px;
+  min-height: 28px;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 2px 5px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  white-space: nowrap;
+}
+
+.workspace-action-button > span,
+.workspace-command-menu button > span:first-child:has(svg) {
+  display: grid;
+  place-items: center;
+}
+
+.workspace-action-button svg,
+.workspace-command-menu button svg { width: 16px; height: 16px; }
+.workspace-action-button:is(:hover, [aria-pressed="true"]):not(:disabled) { color: var(--text-primary); background: var(--state-hover); }
+.workspace-action-button:disabled, .workspace-command-menu button:disabled { opacity: 0.45; }
+.workspace-action-button:focus-visible, .workspace-command-menu button:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: -2px; }
+
+.workspace-command-anchor { display: flex; flex: 0 0 auto; min-width: 0; }
+.workspace-command-menu {
+  font-size: var(--ui-label);
+  position: fixed;
+  inset: var(--workspace-menu-top, 48px) auto auto var(--workspace-menu-left, 8px);
+  width: min(245px, calc(100vw - 16px));
+  max-height: calc(100dvh - var(--workspace-menu-top, 48px) - 8px);
+  overflow-y: auto;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--border-default);
+  border-radius: 8px;
+  background: var(--surface-floating);
+  color: var(--text-primary);
+  box-shadow: 0 8px 22px var(--shadow-color);
+}
+
+.workspace-command-menu button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+.workspace-command-menu button:is(:hover, [aria-checked="true"]):not(:disabled) { background: var(--state-hover); }
+
+.desktop-panel-shell > .app-titlebar {
+  grid-area: 1 / 1 / 2 / -1;
+  /* Same 40 px title row as the panel headers, with extra native hit area. */
+  height: 42px;
+}
+.desktop-panel-shell.app-shell { grid-template-rows: 42px minmax(0, 1fr); }
+.desktop-panel-shell.platform-macos .app-titlebar { padding-left: 82px; }
+.app-shell.desktop-panel-shell > :is(.desktop-navigation-rail, .content-shell) { grid-row: 2; }
+.desktop-panel-shell > .desktop-navigation-rail { padding-top: 4px; }
+.desktop-panel-shell > .content-shell {
+  grid-template-rows: minmax(0, 1fr);
+  container: workspace-content / inline-size;
+  margin-right: var(--workspace-gap);
+  margin-bottom: var(--workspace-gap);
+}
+.desktop-panel-shell .sidebar .sidebar-scroll { padding-inline: 6px; }
+.desktop-panel-shell .sidebar-scroll { min-width: 0; min-height: 0; }
+.desktop-panel-shell .sidebar-toolbar { height: var(--workspace-header-height); }
+.desktop-panel-shell .sidebar-resource-new { padding-inline: var(--workspace-inset); }
+.desktop-panel-shell .workspace-title-account .user-auth-trigger { min-width: 28px; }
+.desktop-panel-shell .app-titlebar .window-control { width: 28px; height: 28px; }
+.workspace-title-brand { display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; flex: 0 0 27px; width: 27px; height: 32px; }
+.workspace-title-brand img { display: block; width: 32px; height: 32px; }
+.desktop-panel-shell .titlebar-left { gap: 6px; }
+.workspace-title-account { flex: 0 0 auto; min-width: 28px; }
+.workspace-title-account .user-auth-footer { margin: 0; padding: 0; width: auto; }
+.workspace-title-account .user-auth-trigger {
+  display: inline-flex;
+  gap: 6px;
+  width: auto;
+  max-width: 144px;
+  min-height: 30px;
+  padding: 0 6px 0 4px;
+  border-radius: 6px;
+  font-size: var(--ui-label);
+}
+.workspace-title-account .user-auth-avatar { flex: 0 0 22px; width: 22px; height: 22px; }
+.workspace-title-account .user-auth-trigger-chevron { flex: 0 0 auto; color: var(--text-muted); }
+.workspace-title-account .user-auth-name { max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workspace-title-account .user-auth-menu { top: calc(100% + 4px); right: auto; bottom: auto; left: 0; z-index: 100; }
+.desktop-panel-shell > .app-titlebar { position: relative; z-index: 70; }
+.desktop-panel-shell .desktop-rail-destinations > .desktop-rail-destination { min-height: 44px; }
+.desktop-panel-shell .desktop-rail-destination > span:not(.desktop-rail-destination-icon) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+}
+.desktop-panel-shell .desktop-rail-destinations { scrollbar-width: none; }
+.desktop-panel-shell .sidebar-toolbar-actions { flex: 0 0 auto; margin: 0; }
+
+.desktop-panel-shell.app-shell,
+.desktop-panel-shell .sidebar,
+.desktop-panel-shell .main-pane,
+.desktop-panel-shell :is(.scheduled-work-view, .outputs-view) {
+  transition-duration: 160ms;
+  transition-timing-function: ease;
+}
+.desktop-panel-shell.diff-panel-resizing .main-pane { transition: none; }
+.desktop-panel-shell .guake-terminal-overlay.open .guake-terminal-panel { transition-duration: 160ms; }
+
+@container workspace-panel (width < 440px) {
+  .workspace-header-title small { display: none; }
+  .workspace-diff-topbar { gap: 4px; }
+  .workspace-diff-tabs { max-width: 100%; }
+}
+
+@container workspace-panel (width >= 760px) {
+  .workspace-header { column-gap: 8px; }
+}
+
+@media (max-width: 980px) {
+  .desktop-panel-shell .workspace-title-account :is(.user-auth-name, .user-auth-trigger-chevron) { display: none; }
+  .desktop-panel-shell .workspace-title-account .user-auth-trigger { padding-inline: 4px; }
+}
+@media (max-width: 680px) {
+  .desktop-panel-shell > .app-titlebar { gap: 6px; padding-right: 5px; }
+  .desktop-panel-shell .titlebar-left { gap: 3px; }
+  .desktop-panel-shell .workspace-command-trigger { font-size: var(--ui-caption); }
+  .desktop-panel-shell .desktop-workspace-scope { max-width: 55%; }
+  .desktop-panel-shell .desktop-workspace-scope .dropdown-trigger { max-width: min(100%, 145px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .desktop-panel-shell.app-shell,
+  .desktop-panel-shell .sidebar,
+  .desktop-panel-shell .main-pane,
+  .desktop-panel-shell :is(.scheduled-work-view, .outputs-view),
+  .desktop-panel-shell .guake-terminal-overlay .guake-terminal-panel { transition: none; }
+}
+
+.workspace-viewer { min-width: 0; min-height: 0; }
+.workspace-code-viewer {
+  border: 1px solid var(--border-default);
+  border-radius: 8px;
+  background: var(--surface-page);
+}
+.workspace-code-viewer > pre {
+  max-height: min(50vh, 420px);
+  padding: var(--workspace-inset, 12px);
+  margin: 0;
+  overflow: auto;
+  font-size: 12px;
+  line-height: 1.65;
+}
+.workspace-code-viewer > pre.wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
+.workspace-code-viewer > pre:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: -2px; }
+
+.workspace-tabs {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: var(--workspace-header-height, 40px);
+  overflow-x: auto;
+  scrollbar-width: thin;
+  gap: 4px;
+  padding-inline: var(--workspace-inset, 12px);
+}
+.workspace-tabs button { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.workspace-tabs button:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: -2px; }
+.workspace-tabs button[aria-selected="true"] { color: var(--text-primary); background: var(--state-hover); }
+.desktop-panel-shell .sidebar > .workspace-header { position: relative; z-index: 2; flex: 0 0 auto; }
+
+.desktop-panel-shell > .content-shell.terminal-visible {
+  grid-template-rows: minmax(0, 1fr) clamp(160px, 35%, 430px);
+  row-gap: var(--workspace-gap);
+}
+.desktop-panel-shell > .content-shell.terminal-visible > .guake-terminal-overlay {
+  height: 100%;
+}
+.desktop-panel-shell > .content-shell:not(.terminal-visible) > .guake-terminal-overlay {
+  display: none;
+}
+
+.workspace-command-menu button small { display: block; margin-top: 3px; color: var(--text-muted); }
+.workspace-main-pane .evaluation-workspace { container: evaluation-layout / inline-size; gap: var(--workspace-gap); }
+.workspace-main-pane .evaluation-workspace-main { padding: var(--workspace-inset); }
+.workspace-main-pane .evaluation-workspace-panel { padding-inline: var(--workspace-inset); }
+.workspace-main-pane .evaluation-panel-toolbar {
+  min-height: var(--workspace-header-height);
+  margin-inline: calc(-1 * var(--workspace-inset));
+  padding-inline: var(--workspace-inset);
+}
+@container evaluation-layout (width < 640px) {
+  .evaluation-workspace[data-panel-open="true"] > .evaluation-workspace-main { display: none; }
+  .evaluation-workspace > .evaluation-workspace-panel { width: 100%; }
+  .evaluation-workspace-panel > .evaluation-panel-resize { display: none; }
+  .evaluation-workspace-main > .evaluation-scope-bar,
+  .evaluation-workspace-main > .evaluation-workspace-header { grid-row: auto; grid-column: 1 / -1; }
+}
+
+.workspace-command-menu > input {
+  width: calc(100% - 8px);
+  margin: 4px;
+  padding: 6px 8px;
+  border: 1px solid var(--border-default);
+  border-radius: 5px;
+  background: var(--surface-input);
+  color: var(--text-primary);
+  font: inherit;
+}
+.workspace-command-empty { margin: 6px 8px; color: var(--text-muted); }
+.evaluation-workspace .workspace-code-viewer > pre:not(.wrap) { white-space: pre; overflow-wrap: normal; }

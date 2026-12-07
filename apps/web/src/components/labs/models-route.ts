@@ -22,6 +22,7 @@ export interface ModelsRoute {
   contentHash?: string;
   executionLocation?: "local" | "hosted";
   executionKind?: "recorded_evidence";
+  benchmarkId?: string;
 }
 
 export const MODELS_PAGE_LABELS: Record<ModelsPage, string> = {
@@ -29,6 +30,13 @@ export const MODELS_PAGE_LABELS: Record<ModelsPage, string> = {
 };
 export function isEvaluationInventoryPage(route: Pick<ModelsRoute, "page"> | null): boolean {
   return route?.page === "datasets" || route?.page === "graders" || route?.page === "experiments";
+}
+
+export function trainingStateProjection(route: ModelsRoute | null): "models" | "full" | null {
+  if (!route || isEvaluationInventoryPage(route) || route.page === "serving" && !route.modelId) return null;
+  if (["home", "inbox", "serving"].includes(route.page) || route.page === "models" && !route.modelId ||
+      route.page === "runs" && route.collection === "default" && (!route.resourceId || isNativeTrainingResource(route.resourceId))) return "models";
+  return "full";
 }
 
 export function isBenchmarkCollectionRoute(route: ModelsRoute | null): route is ModelsRoute & {
@@ -44,7 +52,7 @@ export function isNativeTrainingResource(id: string | null | undefined): boolean
   return Boolean(id && ["managed-modification:", "managed-engram:", "managed-decision:", "managed-alphaedit:", "managed-neuron-training:", "managed-weight-space:"].some(prefix => id.startsWith(prefix)));
 }
 const collections: Partial<Record<ModelsPage, readonly ModelsCollection[]>> = {
-  experiments: ["drafts"],
+  experiments: ["drafts", "results"],
   tasks: ["drafts"], tasksets: ["drafts", "formats", "batches"], rewards: ["scorers", "combined"], evaluations: ["results", "review", "comparisons"], runs: ["series", "new"],
 };
 const detailTabs: Partial<Record<ModelsPage, readonly string[]>> = {
@@ -66,10 +74,6 @@ function hasBenchmarkTasksRoute(route: Pick<ModelsRoute, "page" | "collection" |
 export function modelsLocation(page: ModelsPage = "models", modelId: string | null = null, detail: Partial<Omit<ModelsRoute, "page" | "modelId">> = {}): ModelsRoute {
   if (page === "evaluations" && detail.collection === "review") return modelsLocation("labeling", modelId, { ...detail, collection: "default" });
   return { page, modelId: ["get-started", "home", "inbox", "datasets", "graders", "experiments"].includes(page) ? null : modelId, collection: page === "evaluations" ? "results" : "default", resourceId: null, detailTab: null, query: "", after: null, ...detail };
-}
-
-export function hasResourceSidebar(page: ModelsPage) {
-  return ["home", "models", "runs", "versions", "evaluations", "tasks", "tasksets", "experiments", "datasets", "graders", "serving"].includes(page);
 }
 
 export function modelsRouteFromLocation(input: { pathname: string; search?: string }): ModelsRoute | null {
@@ -102,7 +106,7 @@ export function modelsRouteFromLocation(input: { pathname: string; search?: stri
   } else if (detailTab && !detailTabs[page]?.includes(detailTab)) return null;
   if (page === "serving" && detailTab) return null;
   const query = new URLSearchParams(input.search ?? "");
-  if ([...query.keys()].some((key) => !["model", "q", "after", "source", "project", "pass", "case", "dataset", "revision", "hash", "sort", "location", "kind", "setup", "review_source", "review_snapshot", "review_boundary", "review_revision"].includes(key)) || [...query.keys()].some((key) => query.getAll(key).length !== 1)) return null;
+  if ([...query.keys()].some((key) => !["model", "q", "after", "source", "project", "pass", "case", "dataset", "revision", "hash", "sort", "location", "kind", "benchmark", "setup", "review_source", "review_snapshot", "review_boundary", "review_revision"].includes(key)) || [...query.keys()].some((key) => query.getAll(key).length !== 1)) return null;
   const setup = query.get("setup");
   if (setup !== null && (setup !== "learning" || page !== "models" || !pathModelId)) return null;
   const reviewFields = ["review_source", "review_snapshot", "review_boundary", "review_revision"] as const;
@@ -125,6 +129,9 @@ export function modelsRouteFromLocation(input: { pathname: string; search?: stri
   const hostedTraining = nativeTraining || page === "runs" && Boolean(resourceId?.startsWith("hosted-run:") || resourceId?.startsWith("hosted-policy:"));
   const executionLocation=query.get("location");
   if(executionLocation!==null&&(!hosted||!["local","hosted"].includes(executionLocation)))return null;
+  const benchmarkId = query.get("benchmark");
+  if (benchmarkId !== null && (page !== "experiments" || collection !== "results" || resourceId ||
+    !executionLocation || !benchmarkId.trim() || benchmarkId.length > 200 || benchmarkId.includes("\u0000"))) return null;
   const executionKind=query.get("kind");
   if(executionKind!==null&&(page!=="experiments"||!resourceId||executionLocation==="local"||executionKind!=="recorded_evidence"))return null;
   if (encoded[0] === "console" && !hosted && page !== "runs" && page !== "serving") return null;
@@ -143,7 +150,7 @@ export function modelsRouteFromLocation(input: { pathname: string; search?: stri
   const search = query.get("q") ?? "";
   const after = query.get("after");
   if ((modelId !== null && (!modelId.trim() || modelId.length > 500)) || search.length > 1_000 || (after !== null && (!after.trim() || after.length > 2_000))) return null;
-  return modelsLocation(page, modelId, { ...(reviewSource ? { reviewSource } : {}), collection, resourceId, detailTab: setup ?? detailTab, query: search, after, ...(executionKind?{executionKind:"recorded_evidence" as const}:{}), ...(executionLocation?{executionLocation:executionLocation as "local"|"hosted"}:{}), ...(sort ? { sort: sort as "id" | "name" | "updated" } : {}), ...(revision !== undefined ? { revision, contentHash } : {}), ...(query.get("dataset") === "release" ? { datasetKind: "release" } : {}), ...(encoded[0] === "console" ? { area: "console" } : {}), ...((hosted || hostedTraining) ? { ...(query.has("project") ? { projectId } : {}), ...(query.has("pass") ? { passId } : {}) } : {}), ...(sourceId !== null ? { sourceId } : {}), ...(caseKey !== null ? { caseKey } : {}) });
+  return modelsLocation(page, modelId, { ...(reviewSource ? { reviewSource } : {}), collection, resourceId, detailTab: setup ?? detailTab, query: search, after, ...(executionKind?{executionKind:"recorded_evidence" as const}:{}), ...(executionLocation?{executionLocation:executionLocation as "local"|"hosted"}:{}), ...(benchmarkId ? { benchmarkId } : {}), ...(sort ? { sort: sort as "id" | "name" | "updated" } : {}), ...(revision !== undefined ? { revision, contentHash } : {}), ...(query.get("dataset") === "release" ? { datasetKind: "release" } : {}), ...(encoded[0] === "console" ? { area: "console" } : {}), ...((hosted || hostedTraining) ? { ...(query.has("project") ? { projectId } : {}), ...(query.has("pass") ? { passId } : {}) } : {}), ...(sourceId !== null ? { sourceId } : {}), ...(caseKey !== null ? { caseKey } : {}) });
 }
 
 export function modelsPath(route: ModelsRoute): string {
@@ -164,6 +171,7 @@ export function modelsPath(route: ModelsRoute): string {
     query.set("review_boundary", route.reviewSource.boundaryId); query.set("review_revision", route.reviewSource.boundaryRevisionHash);
   }
   if(route.executionLocation)query.set("location",route.executionLocation);
+  if (route.benchmarkId && route.page === "experiments" && route.collection === "results") query.set("benchmark", route.benchmarkId);
   if (route.projectId) query.set("project", route.projectId);
   else if (route.projectId === null && (["home", "inbox", "datasets", "graders", "experiments"].includes(route.page) || route.page === "runs" && isNativeTrainingResource(route.resourceId))) query.set("project", "all");
   if (route.page === "datasets" && route.resourceId && route.datasetKind === "release") query.set("dataset", "release");

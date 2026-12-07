@@ -19,7 +19,7 @@
   background: transparent;
   color: var(--text-secondary);
   padding: 0 7px;
-  font-size: 12px;
+  font-size: var(--ui-label);
 }
 
 .codex-model-trigger span {
@@ -79,7 +79,7 @@
   min-height: 34px;
   padding: 2px 7px;
   color: var(--text-primary);
-  font-size: 13px;
+  font-size: var(--ui-label);
 }
 
 .codex-model-menu-divider {
@@ -143,13 +143,13 @@
 .codex-model-menu-title {
   padding: 6px 7px 3px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--ui-row);
 }
 
 .codex-model-menu-empty {
   padding: 10px 8px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--ui-row);
 }
 
 .codex-model-menu button {
@@ -165,7 +165,7 @@
   color: var(--text-primary);
   padding: 5px 8px;
   text-align: left;
-  font-size: 13px;
+  font-size: var(--ui-label);
 }
 
 .codex-model-menu button span {

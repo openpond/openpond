@@ -1,14 +1,13 @@
 import { useState } from "react";
 import { DropdownSelect } from "../DropdownSelect";
 import { useErrorToast } from "../../app/AppToastContext";
-import { useAgentDialogFocus } from "../apps/useAgentDialogFocus";
+import { CreationDialog } from "../dialogs/CreationDialog";
 import { X } from "../icons";
 import { captureClientName, type FixItContext } from "./client";
 
 export function FixItSetup({ context, baseUrl, onClose }: { context: FixItContext; baseUrl: string; onClose(): void }) {
   const [client, setClient] = useState("claude_code"), [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const ref = useAgentDialogFocus(onClose);
   useErrorToast(error);
   async function copy() {
     try {
@@ -16,16 +15,14 @@ export function FixItSetup({ context, baseUrl, onClose }: { context: FixItContex
       setError(null); setCopied(true);
     } catch { setError("The setup prompt could not be copied. Please retry."); }
   }
-  return <div className="git-dialog-backdrop provider-dialog-backdrop" onMouseDown={onClose}>
-    <section ref={ref} className="git-dialog provider-details-dialog agent-setup-dialog" role="dialog" aria-modal="true" aria-label="Connect Fix-it" onMouseDown={event => event.stopPropagation()}>
-      <button className="git-dialog-close" aria-label="Close" onClick={onClose}><X size={16} /></button>
+  return <CreationDialog className="git-dialog provider-details-dialog agent-setup-dialog" ariaLabel="Connect Fix-it" onClose={onClose}>
+      <button type="button" className="git-dialog-close" aria-label="Close" onClick={onClose}><X size={16} /></button>
       <div className="provider-dialog-header"><div><h2>Connect Fix-it</h2><span>Tool capture to your saved dataset</span></div></div>
       <div className="provider-dialog-body">
       <div className="agent-sync-form">
-      <label>Coding agent<DropdownSelect label="Fix-it coding agent" value={client} onChange={value => { setClient(value); setCopied(false); }} options={[{ value: "claude_code", label: "Claude Code" }, { value: "opencode", label: "OpenCode" }, { value: "codex", label: "Codex CLI" }, { value: "openpond", label: "OpenPond" }]} /></label></div>
+      <label>Coding agent<DropdownSelect label="Fix-it coding agent" floating topLayer dialogAutoFocus value={client} onChange={value => { setClient(value); setCopied(false); }} options={[{ value: "claude_code", label: "Claude Code" }, { value: "opencode", label: "OpenCode" }, { value: "codex", label: "Codex CLI" }, { value: "openpond", label: "OpenPond" }]} /></label></div>
       {client === "codex" ? <p className="provider-dialog-note">Captures tasks launched through the installed Codex CLI skill. Existing desktop chats are outside this connection.</p> : null}
       <div className="settings-button-row"><button className="agent-connect-button" onClick={() => void copy()}>{copied ? "Setup prompt copied" : "Copy capture setup prompt"}</button></div>
       <p className="provider-dialog-note">Paste this into your agent in the workspace you want to connect. Captures stay in your saved dataset until removed. Training stays off.</p></div>
-    </section>
-  </div>;
+  </CreationDialog>;
 }

@@ -1,3 +1,4 @@
+import { ProjectMembershipError } from "../workspace/project-memberships.js";
 import { PersistenceError } from "@openpond/persistence";
 import { randomUUID } from "node:crypto";
 import { Buffer } from "node:buffer";
@@ -170,6 +171,10 @@ export function createHttpRequestHandler(
     })().catch((error) => {
       if (error instanceof HttpBodyError) {
         sendJson(response, error.status, { error: error.code, message: error.message });
+        return;
+      }
+      if (error instanceof ProjectMembershipError) {
+        sendJson(response, error.status, { error: error.message, code: error.code });
         return;
       }
       logger.error("http request failed", {

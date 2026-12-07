@@ -34,7 +34,7 @@ export function ConnectedAgentsView(props: {
   const teamId = props.payload?.preferences.defaultTeamId ?? account?.accounts.find(item => item.isActive)?.apiKeyAccess?.teamId;
   const baseUrl = account?.baseUrl ?? account?.activeProfile?.baseUrl;
   return <>
-    {props.connection && teamId && baseUrl && account?.state === "signed_in" ? <FixItConnections context={{ connection: props.connection, teamId, accountKey: JSON.stringify(account.activeProfile) }} baseUrl={baseUrl} /> : <section className="connected-agents-view"><h2>Fix-it</h2><p>Sign in and select a workspace to connect an agent.</p></section>}
+    {props.connection && teamId && baseUrl && account?.state === "signed_in" ? <FixItConnections context={{ connection: props.connection, teamId, accountKey: JSON.stringify(account.activeProfile) }} baseUrl={baseUrl} /> : <section className="connected-agents-view" aria-label="Fix-it connections"><p>Sign in and select a workspace to connect an agent.</p></section>}
     <div className="connected-agents-view"><button className="training-text-button" aria-expanded={history} onClick={() => setHistory(value => !value)}>{history ? "Hide history imports" : "History import tools"}</button></div>
     {history ? <ConnectedAgentsHistoryView {...props} /> : null}
   </>;

@@ -1,3 +1,4 @@
+import { TechnicalTableHead } from "../common/TechnicalTableHead";
 import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { LocalDatasetRecordSchema, type ChatResourceSummary, type LocalDatasetRecord, type TaskDataDraft, type TaskResourceContext } from "@openpond/contracts";
@@ -89,12 +90,12 @@ function TaskEditor({ record, connection, onSaved }: {
       }}>Remove task</button>
     </section> : <>
       <div className="training-table-wrap"><table className="training-data-table evaluation-workspace-table ponder-task-table ponder-task-table-with-reference">
-        <thead><tr><th>Task</th><th>Input</th><th>Reference</th><th><div className="ponder-split-heading">Split
+        <TechnicalTableHead><tr><th>Task</th><th>Input</th><th>Reference</th><th><div className="ponder-split-heading">Split
           <DropdownSelect label={`Filter tasks by split: ${splitLabel}`} tooltip={splitLabel} floating floatingMenuWidth={200}
             className={`ponder-split-filter${split !== "all" ? " filtered" : ""}`} value={split} options={splitOptions}
             triggerContent={<ListFilter size={14} aria-hidden="true" />}
             onChange={value => { setSplit(value); setPage(0); }} />
-        </div></th></tr></thead>
+        </div></th></tr></TechnicalTableHead>
         <tbody>{rows.slice(current * 20, current * 20 + 20).map(item => <tr key={item.id}>
           <td><button type="button" className="training-text-button" onClick={() => setSelected(item.id)}>{item.id}</button></td>
           <td><span className="ponder-task-preview">{(typeof item.input.prompt === "string" ? item.input.prompt : JSON.stringify(item.input)).slice(0, 160)}</span></td>

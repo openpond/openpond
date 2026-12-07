@@ -55,7 +55,7 @@ export function createHtmlPreviewService() {
     return { url: `http://127.0.0.1:${port}/${token}/${entryPath.split("/").map(encodeURIComponent).join("/")}${suffix}` };
   }
   return {
-    async open(repoPath: string, input: string, allowOutside: boolean): Promise<{ url: string }> {
+    async open(repoPath: string, input: string, allowOutside: boolean, authorize?: () => Promise<unknown>): Promise<{ url: string }> {
       const suffixIndex = input.search(/[?#]/);
       const filePath = suffixIndex < 0 ? input : input.slice(0, suffixIndex);
       const suffix = suffixIndex < 0 ? "" : input.slice(suffixIndex);
@@ -68,6 +68,7 @@ export function createHtmlPreviewService() {
       const root = contained(repo, file) ? repo : path.dirname(file);
       if (path.relative(root, file).split(path.sep).some((part) => part.startsWith(".")) || !(await fs.stat(file)).isFile()) throw new Error("Preview file unavailable");
       return grantUrl(path.relative(root, file).split(path.sep).join("/"), async (assetPath) => {
+        await authorize?.();
         const target = await fs.realpath(path.join(root, assetPath));
         const stat = await fs.stat(target);
         if (!contained(root, target) || path.relative(root, target).split(path.sep).some((part) => part.startsWith(".")) || !stat.isFile() || stat.size > 128 * 1024 * 1024) throw new Error("Unavailable");

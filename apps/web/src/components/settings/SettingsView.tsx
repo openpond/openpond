@@ -1,3 +1,6 @@
+import { DropdownSelect } from "../DropdownSelect";
+import "../../styles/settings/docked-settings.css";
+import { WorkspaceFrame } from "../workspace/ui/WorkspaceFrame";
 import { PonderSettingsSection } from "./PonderSettingsSection";
 import { AppearanceSettingsSection } from "./AppearanceSettingsSection";
 import { ConfigurationSettings } from "./ConfigurationSettings";
@@ -62,18 +65,19 @@ import { useProviderSettings } from "./useProviderSettings";
 import { useRemoteAccessSettings } from "./useRemoteAccessSettings";
 import { useDatasetStorageState } from "./useDatasetStorageState";
 import { useDatasetStorageSettings } from "./useDatasetStorageSettings";
-import { WindowControls, isDesktopShell, isMacPlatform } from "../app-shell/WindowControls";
+import { WindowControls, isDesktopShell, isMacPlatform } from "../navigation/WindowControls";
 import { PanelRight } from "../icons";
 import { navigateDesktopRoute } from "../labs/lab-primary-tab-state";
 import type { SkillSourceDocument } from "../app-shell/skill-source-document";
 
-const HARNESS_SECTIONS = new Set<SettingsSection>([
-  "harness",
-  "harness-refiner",
-  "harness-continuous-review",
-  "harness-contents",
-  "harness-releases",
-]);
+const HARNESS_PAGES = [
+  { value: "harness", label: "Overview" },
+  { value: "harness-refiner", label: "Refiner" },
+  { value: "harness-continuous-review", label: "Continuous Review" },
+  { value: "harness-contents", label: "Contents" },
+  { value: "harness-releases", label: "Releases" },
+] satisfies { value: SettingsSection; label: string }[];
+const HARNESS_SECTIONS = new Set<SettingsSection>(HARNESS_PAGES.map(page => page.value));
 
 function harnessPageForSection(section: SettingsSection) {
   if (section === "harness-refiner") return "refiner" as const;
@@ -114,6 +118,8 @@ export function SettingsView({
   onDiffPanelResizeStart,
   onDiffPanelExpandedChange,
   initialSection = "account",
+  embedded = false,
+  visible = true,
 }: {
   payload: BootstrapPayload | null;
   connection: ClientConnection | null;
@@ -142,6 +148,8 @@ export function SettingsView({
   onDiffPanelResizeStart: (event: ReactPointerEvent<HTMLDivElement>) => void;
   onDiffPanelExpandedChange: (expanded: boolean) => void;
   initialSection?: SettingsSection;
+  embedded?: boolean;
+  visible?: boolean;
 }) {
   const [section, setSection] = useState<SettingsSection>(initialSection);
   const [harnessDiffSelection, setHarnessDiffSelection] = useState<HarnessReleaseDiffSelection | null>(null);
@@ -235,9 +243,9 @@ export function SettingsView({
       setHarnessDiffOpen(false);
       onDiffPanelExpandedChange(false);
       setSection(nextSection);
-      navigateDesktopRoute({ kind: "settings", section: nextSection });
+      if (!embedded) void navigateDesktopRoute({ kind: "settings", section: nextSection });
     },
-    [confirmSubagentsNavigation, onDiffPanelExpandedChange, section],
+    [confirmSubagentsNavigation, embedded, onDiffPanelExpandedChange, section],
   );
   const goBack = useCallback(() => {
     if (!confirmSubagentsNavigation()) return;
@@ -275,31 +283,32 @@ export function SettingsView({
     payload?.preferences.defaultTeamId ?? null,
   ]);
 
+  const harnessDiffToggle = harnessSectionActive ? (
+    <button type="button" className={`topbar-diff-button ${harnessSidebarVisible ? "active" : ""}`}
+      title={`${harnessSidebarVisible ? "Hide" : "Show"} ${embedded ? "release diff" : "sidebar"}`}
+      aria-label={`${harnessSidebarVisible ? "Hide" : "Show"} ${embedded ? "release diff" : "sidebar"}`}
+      aria-pressed={Boolean(harnessSidebarVisible)} disabled={!harnessDiffSelection}
+      onClick={() => setHarnessDiffOpen(open => !open)}><PanelRight size={16} /></button>
+  ) : null;
+
   return (
     <div
-      className={`settings-shell ${isMac ? "platform-macos" : ""} ${harnessSidebarVisible ? "harness-diff-open" : ""} ${diffPanelExpanded ? "harness-diff-expanded" : ""} ${diffPanelResizing ? "diff-panel-resizing" : ""}`}
+      className={`settings-shell ${embedded ? "settings-docked" : ""} ${isMac ? "platform-macos" : ""} ${harnessSidebarVisible ? "harness-diff-open" : ""} ${diffPanelExpanded ? "harness-diff-expanded" : ""} ${diffPanelResizing ? "diff-panel-resizing" : ""}`}
       style={settingsStyle}
     >
-      <div className="settings-drag-region" aria-hidden="true" />
-      <div className="settings-window-controls">
-        {harnessSectionActive ? (
-          <button
-            type="button"
-            className={`topbar-diff-button ${harnessSidebarVisible ? "active" : ""}`}
-            title={`${harnessSidebarVisible ? "Hide" : "Show"} sidebar`}
-            aria-label={`${harnessSidebarVisible ? "Hide" : "Show"} sidebar`}
-            aria-pressed={Boolean(harnessSidebarVisible)}
-            disabled={!harnessDiffSelection}
-            onClick={() => setHarnessDiffOpen((open) => !open)}
-          >
-            <PanelRight size={16} />
-          </button>
-        ) : null}
+      {!embedded ? <div className="settings-drag-region" aria-hidden="true" /> : null}
+      {!embedded ? <div className="settings-window-controls">
+        {harnessDiffToggle}
         <WindowControls platform={connection?.platform} />
-      </div>
-      <SettingsNavigation section={section} onBack={goBack} onSectionChange={changeSection} />
-      <main className={`settings-content ${section === "profile" || harnessSectionActive ? "settings-content-wide" : ""}`}>
-        {section !== "configuration" ? <ConfigurationSettings connection={connection} bannerOnly onOpen={() => changeSection("configuration")} /> : null}
+      </div> : null}
+      {!embedded ? <SettingsNavigation section={section} onBack={goBack} onSectionChange={changeSection} /> : null}
+      <WorkspaceFrame as="main" panel={harnessSectionActive ? "harness" : section === "usage" ? "activity" : section} className={`settings-content ${section === "profile" || harnessSectionActive ? "settings-content-wide" : ""}`}>
+        {embedded && harnessSectionActive ? <div className="docked-settings-toolbar" role="group" aria-label="Harness controls">
+          <DropdownSelect label="Harness page" compact floating topLayer value={section} options={HARNESS_PAGES}
+            onChange={value => changeSection(value as SettingsSection)} />
+          {harnessDiffToggle}
+        </div> : null}
+        {!embedded && section !== "configuration" ? <ConfigurationSettings connection={connection} bannerOnly onOpen={() => changeSection("configuration")} /> : null}
         {section === "appearance" ? <AppearanceSettingsSection /> : section === "account" ? (
           <AccountSettingsSection
             payload={payload}
@@ -323,8 +332,10 @@ export function SettingsView({
           />
         ) : harnessSectionActive ? (
           <HarnessHistorySettingsSection
+            embedded={embedded}
             connection={connection}
-            enabled={harnessSectionActive}
+            scopeKey={remoteAccessScopeKey}
+            enabled={visible}
             onAcceptEvaluationReview={onAcceptEvaluationReview}
             onError={onError}
             onDefaultReleaseDiff={setHarnessDiffSelection}
@@ -365,6 +376,8 @@ export function SettingsView({
           />
         ) : section === "providers" ? (
           <ProviderSettingsSection
+            embedded={embedded}
+            visible={visible}
             onProvidersChanged={applyProviderSettings}
             connection={connection}
             account={payload?.account ?? null}
@@ -414,9 +427,10 @@ export function SettingsView({
         ) : section === "usage" ? (
           <Suspense fallback={<div className="usage-load-state">Loading activity…</div>}>
             <UsageSettingsSection
+              embedded={embedded}
               account={payload?.account ?? null}
               connection={connection}
-              enabled={section === "usage"}
+              enabled={visible}
               onError={onError}
               onOpenSourceSession={onOpenSourceSession}
             />
@@ -424,9 +438,9 @@ export function SettingsView({
         ) : section === "personalization" ? (
           <PersonalizationSettingsSection {...personalizationSettings} />
         ) : (
-          <DiagnosticsSettingsSection diagnostics={savedDiagnostics} {...diagnosticsSettings} />
+          <DiagnosticsSettingsSection embedded={embedded} diagnostics={savedDiagnostics} {...diagnosticsSettings} />
         )}
-      </main>
+      </WorkspaceFrame>
       {harnessSectionActive && connection && harnessSidebarVisible ? (
         <HarnessReleaseDiffSidebar
           connection={connection}

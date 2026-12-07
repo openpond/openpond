@@ -1,0 +1,78 @@
+/* Keep scrolling inside the table. Existing rich cells can grow past the
+   single-line target for controls, wrapped text and larger font settings. */
+:is(.training-table-wrap, .evaluation-table-scroll):has(> table > [data-technical-head]) {
+  min-width: 0;
+  max-width: 100%;
+  max-height: 65vh;
+  overflow: auto;
+}
+table:has(> [data-technical-head]) > :is(thead, tbody) > tr > :is(th, td) {
+  box-sizing: border-box;
+  height: 26px;
+  padding: 4px 8px;
+  font-size: var(--ui-row);
+  line-height: 1.4;
+  border-bottom: 1px solid var(--border-subtle);
+}
+table > thead[data-technical-head] > tr > th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  height: 28px;
+  background: var(--surface-raised);
+  box-shadow: inset 0 -1px var(--border-default);
+}
+table:has(> [data-technical-head]) > tbody > tr:is(.selected, [aria-selected="true"]) {
+  background: var(--state-selected);
+  box-shadow: inset 2px 0 var(--focus-ring);
+}
+table:has(> [data-technical-head]) :is(th, td).evaluation-numeric {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-family: var(--font-mono);
+}
+table[data-manual-columns] {
+  table-layout: fixed;
+  width: var(--manual-table-width) !important;
+  min-width: 0 !important;
+}
+table[data-manual-columns] > colgroup > col { width: auto !important; }
+table[data-manual-columns] > thead > tr > th {
+  width: var(--manual-column-width) !important;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+table[data-manual-columns] > tbody > tr > td {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+thead[data-technical-head] button.technical-column-grip {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 8px;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+}
+.technical-column-grip::after {
+  content: "";
+  position: absolute;
+  inset: 20% 1px 20% auto;
+  width: 1px;
+  background: var(--border-strong);
+}
+.technical-column-grip:is(:hover, :focus-visible, :active)::after {
+  width: 2px;
+  background: var(--focus-ring);
+}
+@media (pointer: coarse) {
+  thead[data-technical-head] button.technical-column-grip { width: 20px; }
+  table > thead[data-technical-head] > tr > th { padding-right: 22px; height: 40px; }
+}

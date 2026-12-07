@@ -1,4 +1,5 @@
 .composer-stack {
+  --composer-inset: max(16px, calc((100% - 1120px) / 2));
   position: relative;
   display: grid;
   min-width: 0;
@@ -13,7 +14,7 @@
   left: 0;
   box-sizing: border-box;
   width: 100%;
-  padding-inline: max(40px, calc((100% - 736px) / 2));
+  padding-inline: var(--composer-inset);
   /* Cover the transcript around the rounded composer and down to the pane edge. */
   background: var(--surface-page);
   margin: 0 auto;
@@ -22,7 +23,7 @@
 .composer-stack.start {
   position: relative;
   z-index: 20;
-  width: min(730px, calc(100% - 96px));
+  width: calc(100% - 2 * var(--composer-inset));
   margin: 0 auto;
 }
 

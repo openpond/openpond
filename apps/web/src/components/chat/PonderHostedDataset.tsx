@@ -1,3 +1,4 @@
+import { TechnicalTableHead } from "../common/TechnicalTableHead";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { assertLearningContentHash, learningRef, sameLearningRef } from "openpond-sdk/learning";
@@ -38,7 +39,7 @@ export function PonderHostedDataset({ api, release, tab, hostedEditor }: {
     <ErrorToast error={page.error ?? definition.error}>{page.error ? <button type="button" onClick={() => void page.refetch()}>Retry tasks</button> : definition.error ? <button type="button" onClick={() => void definition.refetch()}>Retry grader</button> : null}</ErrorToast>
     {page.isPending ? <p role="status">Loading published tasks…</p> : null}
     {tab === "dataset" ? <>
-      <div className="training-table-wrap"><table className="training-data-table evaluation-workspace-table ponder-task-table"><thead><tr><th>Task</th><th>Input</th><th>Split</th></tr></thead><tbody>
+      <div className="training-table-wrap"><table className="training-data-table evaluation-workspace-table ponder-task-table"><TechnicalTableHead><tr><th>Task</th><th>Input</th><th>Split</th></tr></TechnicalTableHead><tbody>
         {page.data?.items.map(item => <tr key={item.id}><td><button type="button" className="training-text-button" onClick={() => setTask(item.id)}>{item.id}</button></td><td><span className="ponder-task-preview">{"input" in item ? JSON.stringify(item.input).slice(0, 180) : ""}</span></td><td>{item.split}</td></tr>)}
       </tbody></table></div>
       {page.data && !page.data.items.length ? <p>No tasks in this dataset.</p> : null}

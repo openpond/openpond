@@ -24,7 +24,7 @@ export function restoreDesktopUpdateDrafts(storage?: Storage): Record<string, St
     if (Object.keys(parsed).length > 512) return {};
     const drafts: Record<string, StoredComposerDraft> = {};
     for (const [key, value] of Object.entries(parsed)) {
-      if (!/^(?:new-chat|(?:session|project|app):.+)$/.test(key)) continue;
+      if (!/^(?:new-chat|(?:session|project|app|setup):.+)$/.test(key)) continue;
       if (typeof value === "string") drafts[key] = value;
       else if (value && typeof value === "object" && !Array.isArray(value)) {
         const entry = value as Record<string, unknown>;

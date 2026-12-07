@@ -1,4 +1,5 @@
-import { useFilePreviewRequests, type FilePreviewOpenOptions } from "../../hooks/useFilePreviewRequests";
+import { useFilePreviewRequests } from "../../hooks/useFilePreviewRequests";
+import { useChatFileOpen } from "../../hooks/useChatFileOpen";
 import { ChatTimelineEntry } from "../chat/ChatTimelineEntry";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {
@@ -39,7 +40,7 @@ import type { RuntimeEventStore } from "../../lib/runtime-event-store";
 import { useRuntimeEventSession } from "../../hooks/useRuntimeEventSession";
 import { useSessionTurnCache } from "../../hooks/useSessionTurnCache";
 import { useChatContentScrollScheduler } from "../../hooks/useChatContentScrollScheduler";
-import type { WorkspaceTargetState, WorkspaceTargetValue } from "../../lib/workspace-location";
+import { isCloudWorkspaceKind, isHybridWorkspaceSession, type WorkspaceTargetState, type WorkspaceTargetValue } from "../../lib/workspace-location";
 import { ApprovalRequestCard } from "../chat/ApprovalRequestCard";
 import {
   Composer,
@@ -50,6 +51,8 @@ import type { ComposerProfileTargetState } from "../chat/ComposerControls";
 import type { ComposerCreateImproveActions } from "../chat/ComposerCreateImproveStrip";
 import { MessageRow } from "../chat/Messages";
 import type { RightChatPanelView, RightChatScrollState } from "./right-chat-panel-types";
+import { ChatFileResolutionDialog } from "../chat/ChatFileResolutionDialog";
+import type { WorkspaceDiffOpenFileRequest } from "../workspace-diff/workspace-diff-panel-model";
 
 export function RightChatPane({
   panel,
@@ -79,7 +82,7 @@ export function RightChatPane({
   onOpenPondCommandAccessModeChange,
   onModelChange,
   onOpenAttachmentInSidebar,
-  onOpenFileInSidebar,
+  onPreviewFile,
   onOpenProfileSettings,
   onOpenSession,
   onOpenPonder,
@@ -123,7 +126,7 @@ export function RightChatPane({
   onOpenPondCommandAccessModeChange: (mode: OpenPondCommandAccessMode) => void;
   onModelChange: (model: string) => void;
   onOpenAttachmentInSidebar: (attachment: ChatAttachmentSummary) => Promise<void>;
-  onOpenFileInSidebar: (path: string, options?: FilePreviewOpenOptions) => void;
+  onPreviewFile: (conversationId: string, request: WorkspaceDiffOpenFileRequest) => void;
   onOpenProfileSettings: () => void;
   onOpenSession?: (sessionId: string) => void;
   onOpenPonder?: () => void;
@@ -138,7 +141,7 @@ export function RightChatPane({
     decision: ResolveApprovalRequest["decision"],
     answers?: ResolveApprovalRequest["answers"],
   ) => Promise<void>;
-  onShowBrowserPanel: () => void;
+  onShowBrowserPanel: (conversationId: string) => void;
   onStop: () => Promise<boolean>;
   onSubmit: (
     attachments?: ChatAttachment[],
@@ -152,7 +155,6 @@ export function RightChatPane({
   const [chatProjector] = useState(() => new IncrementalChatProjector());
   const stickyToBottomRef = useRef(initialScrollState?.stickyToBottom ?? true);
   const initialScrollRestoredRef = useRef(false);
-  useFilePreviewRequests(runtimeEventStore, panel.runtimeSource === "live" ? panel.sessionId : null, onOpenFileInSidebar);
   const liveSessionSnapshot = useRuntimeEventSession(
     runtimeEventStore,
     panel.runtimeSource === "live" ? panel.sessionId : null,
@@ -226,20 +228,35 @@ export function RightChatPane({
     threadRef,
   });
 
+  const conversationId = panel.sessionId ?? `side-chat:${panel.id}`;
   const handleOpenBrowserLink = useCallback(
     (href: string, options?: { explicitFile?: boolean; newTab?: boolean }) => {
-      const conversationId = activePanelView.sessionId ?? `side-chat:${activePanelView.id}`;
       void openBrowserLink({
         conversationId,
         href,
         explicitFile: options?.explicitFile,
         newTab: options?.newTab,
       }).then((opened) => {
-        if (opened) onShowBrowserPanel();
-      });
+        if (opened && window.openpond?.browser) onShowBrowserPanel(conversationId);
+      }).catch(error => showToast(error instanceof Error ? error.message : "Could not open browser.", "error"));
     },
-    [activePanelView.id, activePanelView.sessionId, onShowBrowserPanel],
+    [conversationId, onShowBrowserPanel, showToast],
   );
+  const sandboxSource = isCloudWorkspaceKind(panel.session?.workspaceKind) && !isHybridWorkspaceSession(panel.session);
+  const { handleOpenFileInSidebar, fileResolution, dismissFileResolution, selectFileResolution } = useChatFileOpen({
+    conversationKey: conversationId,
+    connection,
+    handleOpenBrowserLink,
+    activeWorkspaceAppId: sandboxSource ? null : panel.activeWorkspaceAppId,
+    rightSidebarUsesSandbox: sandboxSource,
+    rightSidebarSandboxId: sandboxSource ? panel.session?.workspaceId ?? null : null,
+    onShowDiffPanel: () => undefined,
+    showToast,
+    workspaceRootPath: panel.workspaceRootPath,
+    setOpenDiffFileRequest: request => onPreviewFile(conversationId, request),
+    loadWorkspaceFiles: true,
+  });
+  useFilePreviewRequests(runtimeEventStore, panel.runtimeSource === "live" ? panel.sessionId : null, handleOpenFileInSidebar);
   const handleResolveUserQuestion = useCallback<NonNullable<
     import("react").ComponentProps<typeof MessageRow>["onResolveUserQuestion"]
   >>(async (_question, resolution) => {
@@ -263,6 +280,7 @@ export function RightChatPane({
       role="tabpanel"
       aria-labelledby={`right-chat-tab-${activePanelView.id}`}
     >
+      {fileResolution ? <ChatFileResolutionDialog resolution={fileResolution} onClose={dismissFileResolution} onSelect={selectFileResolution} /> : null}
       <div
         className="chat-thread right-chat-thread"
         ref={threadRef}
@@ -297,7 +315,7 @@ export function RightChatPane({
             codexRecoveryEnabled={row.message.turnId === latestMessage?.turnId}
             onOpenBrowserLink={handleOpenBrowserLink}
             onOpenAttachmentInSidebar={onOpenAttachmentInSidebar}
-            onOpenFileInSidebar={onOpenFileInSidebar}
+            onOpenFileInSidebar={handleOpenFileInSidebar}
             onOpenProfileSettings={onOpenProfileSettings}
             onResolveUserQuestion={handleResolveUserQuestion}
             onOpenSession={onOpenSession}
@@ -326,6 +344,7 @@ export function RightChatPane({
           busy={activePanelView.running}
           running={activePanelView.running}
           taskSessionId={panel.runtimeSource === "live" ? panel.sessionId : null}
+          chatTitle={activePanelView.session?.title}
           conversationId={panel.sessionId}
           goalSessionId={panel.sessionId}
           taskEvents={liveSessionSnapshot.events}

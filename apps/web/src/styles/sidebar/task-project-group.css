@@ -34,19 +34,6 @@
   border-radius: 7px;
 }
 
-.sidebar-workflow-group .sidebar-workflow-pin {
-  color: var(--text-muted);
-}
-
-.sidebar-workflow-group.is-pinned .sidebar-workflow-pin {
-  color: var(--text-primary);
-}
-
-.sidebar-workflow-group .sidebar-task-project-group-actions {
-  opacity: 1;
-  pointer-events: auto;
-}
-
 .sidebar-task-project-group-header-shell:is(:hover, :focus-within, :has(:popover-open), :has(> .is-selected)) {
   background: var(--state-hover);
 }

@@ -13,6 +13,21 @@ import type { LocalExperimentRecord } from "@openpond/contracts";
 import type { ExperimentRunDetails, ExperimentGraderPin } from "openpond-sdk/experiments";
 import type { WorkspaceApi } from "./workspace-api";
 
+type RunPolicy = ExperimentRunDetails["request"]["policy"];
+export type ExperimentHarnessSource = {
+  harnessRelease: { id: string; contentHash: string };
+  profileId?: string;
+  sourceRevision?: string;
+  target?: { kind: "workflow"; workflowId: string };
+};
+export type HostedExperimentCatalogRow = {
+  summary: ExperimentRunDetails["summary"];
+  request: Pick<ExperimentRunDetails["request"], "name" | "taskset" | "project"> & {
+    policy: { kind: RunPolicy["kind"]; modelId?: string; harness?: ExperimentHarnessSource; runtime?: string };
+  };
+  configuration: Pick<ExperimentRunDetails["configuration"], "maximumCostUsd" | "graders" | "sourceExperimentId">;
+};
+
 export type EvaluationExperimentCollectionRecord = {
   kind: "evaluation";
   name: string;
@@ -21,7 +36,10 @@ export type EvaluationExperimentCollectionRecord = {
   id: string;
   location: "local" | "hosted";
   api: WorkspaceApi;
-  request: ExperimentRunDetails["request"];
+  request?: ExperimentRunDetails["request"];
+  policyKind: RunPolicy["kind"];
+  harness?: ExperimentHarnessSource;
+  runtime?: string;
   graders: ExperimentGraderPin[];
   maximumCostUsd: number;
   packageHash?: string;
@@ -32,12 +50,14 @@ export type EvaluationExperimentCollectionRecord = {
   completed: number;
   total: number;
   modelId: string;
+  modelProjectId: string | null;
+  sourceBenchmarkId?: string;
   manifestHash: string;
   resultAvailable: boolean;
   error: string | null;
   raw:
     | { location: "local"; value: LocalExperimentRecord }
-    | { location: "hosted"; value: ExperimentRunDetails };
+    | { location: "hosted"; value: Pick<ExperimentRunDetails, "summary"> };
 };
 export function localExperimentRecord(
   api: WorkspaceApi,
@@ -52,6 +72,7 @@ export function localExperimentRecord(
     location: "local",
     api,
     request: value.configuration.request,
+    policyKind: value.configuration.request.policy.kind,
     graders: value.graders,
     maximumCostUsd: value.maximumCostUsd,
     packageHash: value.packageHash,
@@ -62,6 +83,7 @@ export function localExperimentRecord(
     completed: value.counts.completed,
     total: Object.values(value.counts).reduce((sum, count) => sum + count, 0),
     modelId: value.model.modelId,
+    modelProjectId: value.configuration.request.modelProjectId,
     manifestHash: value.executionHash,
     resultAvailable: Boolean(value.completedAt && value.cleanupComplete),
     error: value.error,
@@ -72,6 +94,18 @@ export function hostedExperimentRecord(
   api: WorkspaceApi,
   value: ExperimentRunDetails,
 ): EvaluationExperimentCollectionRecord {
+  const { policy } = value.request;
+  const source = policy.kind === "hosted_harness" ? policy.source : policy.kind === "hosted_chat" ? policy.harness : undefined;
+  const harness = source && { harnessRelease: source.harnessRelease, ...("profileId" in source ? {
+    profileId: source.profileId, sourceRevision: source.sourceRevision,
+    target: source.target?.kind === "workflow" ? source.target : undefined,
+  } : {}) };
+  return { ...hostedExperimentCatalogRecord(api, { ...value, request: { ...value.request,
+    policy: { kind: policy.kind, modelId: "modelId" in policy ? policy.modelId : undefined, harness } } }),
+    request: value.request };
+}
+
+export function hostedExperimentCatalogRecord(api: WorkspaceApi, value: HostedExperimentCatalogRow): EvaluationExperimentCollectionRecord {
   return {
     kind: "evaluation",
     name: value.request.name ?? value.summary.id,
@@ -80,7 +114,9 @@ export function hostedExperimentRecord(
     id: value.summary.id,
     location: "hosted",
     api,
-    request: value.request,
+    policyKind: value.request.policy.kind,
+    harness: value.request.policy.harness,
+    runtime: value.request.policy.runtime,
     graders: value.configuration.graders,
     maximumCostUsd: value.configuration.maximumCostUsd,
     status:
@@ -92,7 +128,9 @@ export function hostedExperimentRecord(
     completedAt: value.summary.completedAt,
     completed: value.summary.counts.completed,
     total: value.summary.totalCount,
-    modelId: "modelId" in value.request.policy ? value.request.policy.modelId : "Fixtures",
+    modelId: value.request.policy.modelId ?? "Fixtures",
+    modelProjectId: value.summary.modelProjectId,
+    sourceBenchmarkId: value.configuration.sourceExperimentId,
     manifestHash: value.summary.manifestHash,
     resultAvailable: value.summary.resultAvailable,
     error: value.summary.error?.message ?? null,

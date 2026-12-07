@@ -6,6 +6,7 @@ import { chatResourceRequest } from "../api/chat-resource-api";
 import type { ClientConnection } from "../api";
 import { connectionQueryScope } from "../lib/query-scope";
 import { ChatExperimentWorkspaceContext } from "../components/chat/ChatExperimentWorkspaceContext";
+import { useProjectLearningScope } from "./useProjectLearningScope";
 import { requestDesktopViewChange } from "../components/labs/lab-primary-tab-state";
 import type { ManagedBenchmarkReview } from "@openpond/contracts/resource-setup";
 import type { ModelSetupScope } from "../lib/resource-setup-prompt";
@@ -38,7 +39,7 @@ type PagedContextQuery<T> = {
 };
 type ContextSelectionOptions = { newExperiment?: boolean; configureDraft?: boolean; modelTrainingReview?: boolean;
   modelReviewOwner?: { actorId: string; teamId: string; apiOrigin: string }; benchmark?: ManagedBenchmarkReview };
-type ChatContextSelectionState = {
+export type ChatContextSelectionState = {
   associateTraining: (jobId: string, apiOrigin: string, draftId: string) => Promise<void>;
   selection: ChatContextSelection | null;
   selectionPending: boolean;
@@ -63,7 +64,11 @@ export function useChatContextSelection(connection: ClientConnection | null, ses
   const workspace = useContext(ChatExperimentWorkspaceContext);
   const hostedAvailable = Boolean(workspace?.actorId);
   const scope = `${connection ? connectionQueryScope(connection) : "disconnected"}:${scopeOverride ?? inheritedScope}`;
-  const key = `${scope}:${sessionId ?? "new"}`;
+  const project = useProjectLearningScope();
+  const { projectKey } = project;
+  // Unsent choices belong to the active project. Persisted chats keep their
+  // session identity when reached from Home or another project.
+  const key = sessionId ? `${scope}:${sessionId}` : JSON.stringify([scope, "new", projectKey]);
   const activeKey = useRef(key); activeKey.current = key;
   const queries = useQueryClient();
   const pendingDraftSave = useRef<{ key: string; target: ChatContextTarget; update: ExperimentDraftSave } | null>(null);
@@ -105,10 +110,20 @@ export function useChatContextSelection(connection: ClientConnection | null, ses
         ...(browseHostedDrafts ? catalogPages.data?.pages ?? [] : []),
       ].filter(page => page !== undefined);
       return pages.length ? {
-        options: [...new Map(pages.flatMap(page => page.options).map(option => [canonicalJson(option.target), option])).values()],
+        options: [...new Map(pages.flatMap(page => page.options).map(option => [canonicalJson(option.target), option])).values()]
+          .filter(({ target }) => {
+            if (!projectKey || (sessionId && target.sessionId === sessionId)) return true;
+            if (target.kind === "experiment" && target.sessionId && target.scopeId) {
+              return project.allowsChatBenchmark(target.sessionId, target.scopeId);
+            }
+            const kind = target.kind === "experiment" ? "benchmark" : target.kind;
+            if (kind !== "model" && kind !== "dataset" && kind !== "benchmark") return true;
+            return project.allows(kind, target.location === "cloud" || target.storedDraft ? "hosted" : "local",
+              target.id, target.revision);
+          }),
         warning: [...new Set(pages.map(page => page.warning).filter(Boolean))].join(" ") || null,
       } : undefined;
-    }, [localCatalog.data, modelCatalog.data, catalogPages.data, browseHostedModels, browseHostedDrafts]),
+    }, [localCatalog.data, modelCatalog.data, catalogPages.data, browseHostedModels, browseHostedDrafts, project, projectKey, sessionId]),
   };
   const retained = useQuery({ queryKey: ["chat-context-selection", key], enabled: Boolean(connection && sessionId && !selecting), refetchInterval: 10_000,
     queryFn: async ({ signal }) => {

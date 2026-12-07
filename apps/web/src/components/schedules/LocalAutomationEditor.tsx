@@ -4,7 +4,9 @@ import { useEffect, useRef, useState, type ComponentProps, type FormEvent } from
 import { api, type ClientConnection } from "../../api";
 import { localAutomationDrafts } from "../../api/local-automation-drafts";
 import { useErrorToast } from "../../app/AppToastContext";
+import { CreationDialog } from "../dialogs/CreationDialog";
 import { DropdownSelect } from "../DropdownSelect";
+import { X } from "../icons";
 import { registerDesktopNavigationGuard } from "../labs/lab-primary-tab-state";
 import { AutomationDraftSteps } from "./AutomationDraftSteps";
 import { checkOptions, checkPlan, deliveryOptions, initialSteps, inspectMissing, proposalSteps, publishedPlan, type DraftSteps } from "./local-automation-draft-fields";
@@ -186,22 +188,21 @@ export function LocalAutomationEditor({ connection, initialPrompt, sourceSession
     (steps.check !== "file" || Boolean(steps.file.trim())) && (steps.check !== "mcp" || checkReady));
   const cadence = frequencyOptions.find((option) => option.value === kind)?.label;
   const destination = needsMessage ? steps.destination || "Choose a destination" : deliveryOptions.find((option) => option.value === steps.delivery)?.label;
-  return (
-    <ScheduleDetailPanel {...panel} kind="workflow" label={workflow ? "Edit local automation" : "Automation draft"}>
+  const form = (
       <form onSubmit={publish}>
         <div className="scheduled-detail-header"><div className="scheduled-detail-title-row">
-          <h2>{name || (workflow ? "Edit local automation" : "Automation draft")}</h2>
-          {!workflow ? <span>Draft</span> : null}
+          <h2>{workflow ? name || "Edit local automation" : "New automation"}</h2>
         </div></div>
         {proposing ? <p role="status">Preparing the draft…</p> : <>
           {!editing ? <DetailSection title="Plan"><dl className="scheduled-detail-fields">
+            {!workflow && name ? <DetailField label="Name" value={name} /> : null}
             <DetailField label="Schedule" value={`${cadence ?? kind} at ${time}, ${timeZone}`} />
             <DetailField label="Check" value={steps.file || checkOptions.find((option) => option.value === steps.check)?.label || ""} />
             <DetailField label="Delivery" value={destination ?? ""} />
           </dl><pre className="scheduled-prompt">{prompt}</pre></DetailSection> : null}
           {editing ? <fieldset className="scheduled-automation-fields" disabled={locked}>
             <DetailSection title="Work setup">
-              {workflow ? <p>{workflow.sessionTitle}</p> : <DropdownSelect label="Source Work conversation" searchable value={source}
+              {workflow ? <p>{workflow.sessionTitle}</p> : <DropdownSelect label="Source Work conversation" searchable floating topLayer dialogAutoFocus value={source}
                 onChange={(value) => { setSource(value); setPreview(undefined); if (initialPrompt && !name) setProposalSource(value); }}
                 options={[{ value: "", label: "Choose a Work conversation" }, ...sessions.filter(supportsDraft).map((session) => ({
                   value: session.id, label: `${session.title} (${session.modelRef?.modelId ?? session.provider})`,
@@ -210,7 +211,7 @@ export function LocalAutomationEditor({ connection, initialPrompt, sourceSession
               <label className="scheduled-field"><span>Work prompt</span><textarea maxLength={20_000} value={prompt} onChange={(event) => { setPrompt(event.target.value); setPreview(undefined); }} /></label>
             </DetailSection>
             <DetailSection title="Schedule">
-              <DropdownSelect label="Repeat" options={frequencyOptions} value={kind} onChange={setKind} />
+              <DropdownSelect label="Repeat" options={frequencyOptions} value={kind} onChange={setKind} floating topLayer />
               <div className="scheduled-field-grid">
                 <label className="scheduled-field"><span>Start date</span><input type="date" value={date} onChange={(event) => setDate(event.target.value)} /></label>
                 <label className="scheduled-field"><span>Time</span><input type="time" value={time} onChange={(event) => setTime(event.target.value)} /></label>
@@ -237,12 +238,20 @@ export function LocalAutomationEditor({ connection, initialPrompt, sourceSession
             </> : null}
           </DetailSection>
           <div className="scheduled-detail-actions">
+            {!workflow ? <button disabled={busy === "enable"} onClick={panel.onClose} type="button">Cancel</button> : null}
             <button disabled={locked} onClick={() => setEditing(!editing)} type="button">{editing ? "Review draft" : "Edit"}</button>
             <button disabled={!canPreview || locked} onClick={() => void runPreview()} type="button">Run preview</button>
             <button disabled={missing.length > 0 || locked} type="submit">{workflow ? "Save automation" : "Enable automation"}</button>
           </div>
         </>}
       </form>
-    </ScheduleDetailPanel>
+  );
+  return workflow ? (
+    <ScheduleDetailPanel {...panel} kind="workflow" label="Edit local automation">{form}</ScheduleDetailPanel>
+  ) : (
+    <CreationDialog ariaLabel="New automation" className="scheduled-automation-creation" dismissDisabled={busy === "enable"} onClose={panel.onClose}>
+      <button type="button" className="git-dialog-close" aria-label="Close new automation" disabled={busy === "enable"} onClick={panel.onClose}><X size={16} /></button>
+      {form}
+    </CreationDialog>
   );
 }

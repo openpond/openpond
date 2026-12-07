@@ -11,10 +11,12 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { PanelRight } from "lucide-react";
+import { CreationDialog } from "../../dialogs/CreationDialog";
 const PanelBody = createContext(false);
 export const useWorkspacePanelBody = () => useContext(PanelBody);
 export const WorkspacePanelHost = createContext<HTMLElement | null>(null);
 export const InlineWorkspaceAction = createContext<string | null>(null);
+export const ExperimentCreationDialog = createContext(false);
 export const WorkspaceResourceName = createContext<(name: string | null) => void>(() => {});
 export function useWorkspaceResourceName(name: string | null) {
   const report = useContext(WorkspaceResourceName);
@@ -23,7 +25,7 @@ export function useWorkspaceResourceName(name: string | null) {
   }, [name, report]);
 }
 export type EvaluationSidebarControl = { open: boolean; toggle: () => void };
-export type WorkspaceAction = { id: string; label: string; onSelect: () => void };
+export type WorkspaceAction = { id: string; label: string; onSelect: () => void; dialog?: boolean };
 const Controls = createContext<{
   open: boolean;
   width: number;
@@ -87,6 +89,7 @@ export function WorkspacePanelControls({
   const select = useCallback(
     (action: WorkspaceAction) => {
       action.onSelect();
+      if (action.dialog) return;
       const retained = [...panels.current].reverse().find((id) => id.startsWith(`${action.id}:`));
       if (retained) show(retained);
       else {
@@ -137,7 +140,7 @@ export function useWorkspaceActions(actions: WorkspaceAction[]) {
   const owner = useId();
   const latest = useRef(actions);
   latest.current = actions;
-  const signature = actions.map((action) => `${action.id}:${action.label}`).join("|");
+  const signature = actions.map((action) => `${action.id}:${action.label}:${Boolean(action.dialog)}`).join("|");
   useEffect(() => {
     if (!register) return;
     return register(
@@ -191,26 +194,30 @@ export function WorkspacePanel({
   children,
   label,
   action,
+  dialog = false,
   onRequestClose,
   visible=true,
 }: {
   children: ReactNode;
   label: string;
   action?: string;
+  dialog?: boolean;
   onRequestClose?: () => void;
   visible?:boolean;
 }) {
   const host = useContext(WorkspacePanelHost);
   const inlineAction = useContext(InlineWorkspaceAction);
+  const experimentDialog = useContext(ExperimentCreationDialog);
   const inline = Boolean(action && action === inlineAction);
+  const modal = !inline && (dialog || (experimentDialog && (action === "experiment" || action === "advanced-refiner")));
   const controls = useWorkspacePanelControls();
   const id = useId();
   const panelId = action ? `${action}:${id}` : id;
-  const show = inline ? undefined : controls?.show;
-  const close = inline ? undefined : controls?.close;
+  const show = inline || modal ? undefined : controls?.show;
+  const close = inline || modal ? undefined : controls?.close;
   const latestClose = useRef(onRequestClose);
   latestClose.current = onRequestClose;
-  const registerClose = inline ? undefined : controls?.registerClose;
+  const registerClose = inline || modal ? undefined : controls?.registerClose;
   useEffect(() => {
     if (!registerClose || !onRequestClose) return;
     return registerClose(panelId, () => latestClose.current?.());
@@ -221,6 +228,11 @@ export function WorkspacePanel({
     return () => close?.(panelId);
   }, [show, close, panelId,visible]);
   if (inline) return <section aria-label={label} hidden={!visible} className="evaluation-inline-panel">{children}</section>;
+  if (modal) return visible ? (
+    <CreationDialog ariaLabel={label} className="evaluation-creation-dialog" dismissDisabled={!onRequestClose} onClose={() => latestClose.current?.()}>
+      <PanelBody.Provider value>{children}</PanelBody.Provider>
+    </CreationDialog>
+  ) : null;
   return host
     ? createPortal(
         <section aria-label={label} hidden={!visible||Boolean(controls && controls.active !== panelId)}>

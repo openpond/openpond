@@ -40,5 +40,11 @@ export function HostedDatasetEditor({ api, existing, onClose, onSaved }: { api: 
   const writing = busy && ["createDraft", "saveDraft", "saveDraftFile", "publishDraft", "connectedPublishDataset"].includes(busy);
   const authoring: TasksetDraftAuthoringClient = { payload: { tasksetDrafts: draft ? [draft] : [], modelProjects: [] }, busyAction: writing ? `taskset-draft:${busy}` : null, actions, refresh: async () => { if (!receipt.current) return null; const value = await api.request<DatasetWorkspaceReceipt>("dataset", { id: receipt.current.datasetId }); receipt.current = value; setDraft(value.workspace.draft); return { tasksetDrafts: [value.workspace.draft], modelProjects: [] }; } };
   const defaultModel: ChatModelRef = { providerId: "openpond", modelId: "openpond-chat" };
-  return <WorkspacePanel action="dataset" label="Dataset editor" onRequestClose={() => editor.current?.requestClose()}><header><h2>{existing ? "Edit dataset draft" : "Create dataset"}</h2></header>{error ? <ErrorToast error={error} /> : null}<TasksetDraftEditor closeRef={editor} owner="hosted" draftId={existing?.datasetId} defaultModel={defaultModel} training={authoring} onBack={() => onClose(receipt.current?.datasetId)} onPublished={() => { if (receipt.current) onSaved(receipt.current.datasetId); }} /></WorkspacePanel>;
+  const title = existing ? "Edit dataset draft" : "Create dataset";
+  const close = () => editor.current?.requestClose();
+  return <WorkspacePanel dialog label={title} onRequestClose={close}>
+    <header><h2>{title}</h2><button type="button" onClick={close}>Close editor</button></header>
+    {error ? <ErrorToast error={error} /> : null}
+    <TasksetDraftEditor closeRef={editor} owner="hosted" draftId={existing?.datasetId} defaultModel={defaultModel} training={authoring} onBack={() => onClose(receipt.current?.datasetId)} onPublished={() => { if (receipt.current) onSaved(receipt.current.datasetId); }} />
+  </WorkspacePanel>;
 }

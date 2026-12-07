@@ -1,3 +1,4 @@
+import { TechnicalTableHead } from "../../common/TechnicalTableHead";
 import { useState, type ReactNode } from "react";
 import type { ActivationReferenceRequest, ActivationReferenceResult } from "openpond-sdk/training";
 import { DropdownSelect } from "../../DropdownSelect";
@@ -100,12 +101,12 @@ export function ActivationCaptureResult({
       <EvaluationCard title="Generated token comparison">
         <div className="evaluation-table-scroll">
           <table className="training-data-table evaluation-workspace-table">
-            <thead>
+            <TechnicalTableHead>
               <tr>
                 <th>Variant</th>
                 <th>Generated token IDs</th>
               </tr>
-            </thead>
+            </TechnicalTableHead>
             <tbody>
               {request.variants.map((item) => {
                 const output = result.outcomes.find(
@@ -131,7 +132,7 @@ export function ActivationCaptureResult({
         </p>
         <div className="evaluation-table-scroll evaluation-table-frame">
           <table className="training-data-table evaluation-workspace-table">
-            <thead>
+            <TechnicalTableHead>
               <tr>
                 <th>Token index</th>
                 <th>Token ID</th>
@@ -139,7 +140,7 @@ export function ActivationCaptureResult({
                 <th>After</th>
                 <th>Delta</th>
               </tr>
-            </thead>
+            </TechnicalTableHead>
             <tbody>
               {captures.slice((currentPage - 1) * 10, currentPage * 10).map((row) => (
                 <tr key={row.tokenIndex}>

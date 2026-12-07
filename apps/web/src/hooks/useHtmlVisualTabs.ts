@@ -1,18 +1,18 @@
 import { useCallback, useEffect, useState } from "react";
 import type { HtmlVisualReference } from "@openpond/contracts/html-visuals";
 
-export function useHtmlVisualTabs(conversationId: string) {
+export function useHtmlVisualTabs(conversationId: string, followReveal = true) {
   const [state, setState] = useState<{ tabs: HtmlVisualReference[]; activeId: string | null }>({ tabs: [], activeId: null });
 
   useEffect(() => {
     setState({ tabs: [], activeId: null });
   }, [conversationId]);
 
-  useEffect(() => window.openpond?.browser?.onRevealRequest?.(request => {
+  useEffect(() => !followReveal ? undefined : window.openpond?.browser?.onRevealRequest?.(request => {
     if (request.conversationId === conversationId) {
       setState(current => ({ ...current, activeId: null }));
     }
-  }), [conversationId]);
+  }), [conversationId, followReveal]);
 
   const open = useCallback((visual: HtmlVisualReference) => {
     setState(current => ({

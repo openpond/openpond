@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { PageChromeContent } from "../app-shell/PageChrome";
 
 export type ModelProjectPageMetric = {
   label: string;
@@ -37,7 +36,7 @@ export function ModelProjectPageHeader({
           ))}
         </dl>
       ) : null;
-  return <PageChromeContent title={<div className="model-project-page-title-row"><h1>{title}</h1>{titleAside}</div>} actions={<>{status}{actions}</>} fallback={
+  return (
     <header className={`model-project-page-header model-project-page-header-${layout}`}>
       <div className="model-project-page-heading">
         <div>
@@ -46,11 +45,11 @@ export function ModelProjectPageHeader({
             {titleAside}
             {status}
           </div>
-          <p>{description}</p>
+          {description ? <p>{description}</p> : null}
         </div>
         {actions ? <div className="model-project-page-actions">{actions}</div> : null}
       </div>
       {metricContent}
     </header>
-  }>{metricContent}</PageChromeContent>;
+  );
 }

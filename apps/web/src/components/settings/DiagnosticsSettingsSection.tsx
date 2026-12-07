@@ -9,6 +9,7 @@ type DiagnosticsStatus = {
 } | null;
 
 type DiagnosticsSettingsSectionProps = {
+  embedded?: boolean;
   diagnostics: RuntimeEvent[];
   diagnosticsAvailable: boolean;
   diagnosticsBusy: "logs" | "copy" | "export" | null;
@@ -29,6 +30,7 @@ type DiagnosticsSettingsSectionProps = {
 };
 
 export function DiagnosticsSettingsSection({
+  embedded = false,
   diagnostics,
   diagnosticsAvailable,
   diagnosticsBusy,
@@ -54,8 +56,8 @@ export function DiagnosticsSettingsSection({
     .map(formatSavedDiagnostic);
   const openpond = typeof window === "undefined" ? undefined : window.openpond;
   return (
-    <section className="account-settings">
-      <h1>Diagnostics</h1>
+    <section className="account-settings" aria-label={embedded ? "Desktop diagnostics" : undefined}>
+      {!embedded ? <h1>Diagnostics</h1> : null}
       <div className="diagnostics-log-panel">
         <div className="account-list-heading">
           <span>Recent errors</span>

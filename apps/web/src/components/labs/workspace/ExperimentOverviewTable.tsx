@@ -3,6 +3,7 @@ import type { ModelsRoute } from "../models-route";
 import { experimentRecordRoute } from "./experiment-record-route";
 import { EvaluationStatus, EvaluationTime } from "./EvaluationPresentation";
 import { EvaluationTableState } from "./EvaluationTableState";
+import { useProjectLearningScope } from "../../../hooks/useProjectLearningScope";
 
 export function ExperimentOverviewTable({
   rows,
@@ -15,6 +16,7 @@ export function ExperimentOverviewTable({
   route: ModelsRoute;
   navigate(route: ModelsRoute): void;
 }) {
+  const { projectKey } = useProjectLearningScope();
   return (
     <div className="training-table-wrap">
       <table className="training-data-table overview-experiments-table">
@@ -62,7 +64,7 @@ export function ExperimentOverviewTable({
             </tr>
           ))}
           <EvaluationTableState columns={3} loading={loading} empty={!rows.length}>
-            Your benchmark drafts and runs will appear here.
+            {projectKey ? "No linked benchmarks match this project view." : "Your benchmark drafts and runs will appear here."}
           </EvaluationTableState>
         </tbody>
       </table>

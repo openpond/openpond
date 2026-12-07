@@ -1,3 +1,4 @@
+import { TechnicalTableHead } from "../../common/TechnicalTableHead";
 import { ErrorToast } from "../../common/ErrorToast";
 import {DatasetAssignments} from "../../human-review/DatasetAssignments";
 import { DatasetExperiments } from "./DatasetExperiments";
@@ -111,7 +112,7 @@ export function LocalProfileDatasetPage({
       </nav>
       <div hidden={tab !== "tasks"}>
         <table className="training-data-table evaluation-workspace-table">
-          <thead>
+          <TechnicalTableHead>
             <tr>
               <th>
                 {release ? (
@@ -126,7 +127,7 @@ export function LocalProfileDatasetPage({
               <th>Input</th>
               <th>Split</th>
             </tr>
-          </thead>
+          </TechnicalTableHead>
           <tbody>
             {page.data?.items.map((task) => (
               <tr key={task.id} tabIndex={0} onClick={() => inspectTask(task)}

@@ -57,6 +57,7 @@ export function createHostedTrainingRunDetail(input: {
   actorId: string;
   access: { apiBaseUrl: string; token: string };
   currentIdentity: () => Promise<{ teamId: string; actorId: string; apiOrigin: string; token?: string } | null>;
+  signal?: AbortSignal;
 }) {
   async function fence() {
     const current = await input.currentIdentity();
@@ -69,6 +70,7 @@ export function createHostedTrainingRunDetail(input: {
       throw new Error("The active account changed. Reload this training run.");
   }
   async function request(path: string, init?: RequestInit, maxBytes = 4_194_304) {
+    input.signal?.throwIfAborted();
     await fence();
     const headers = hostedApiAuthHeaders(input.access.token);
     headers.set("x-openpond-team-id", input.teamId);
@@ -76,11 +78,12 @@ export function createHostedTrainingRunDetail(input: {
       headers.set("Accept", OPENPOND_TRAINING_MEDIA_TYPE);
       if (init?.body) headers.set("Content-Type", OPENPOND_TRAINING_MEDIA_TYPE);
     }
+    const timeout = AbortSignal.timeout(20_000);
     const response = await fetch(`${input.access.apiBaseUrl.replace(/\/+$/, "")}${path}`, {
       ...init,
       headers,
       redirect: "error",
-      signal: AbortSignal.timeout(20_000),
+      signal: input.signal ? AbortSignal.any([input.signal, timeout]) : timeout,
     });
     const reader = response.body?.getReader();
     if (!reader) throw new Error("Training evidence returned no body.");
@@ -119,6 +122,13 @@ export function createHostedTrainingRunDetail(input: {
     return value;
   }
   const path = (id: string) => `/v1/training/jobs/${encodeURIComponent(Id.parse(id))}`;
+  async function summary(id: string) {
+    const result = await request(path(id));
+    const job = TrainingJobSchema.parse(result.job);
+    if (job.id !== id || job.teamId !== input.teamId)
+      throw new Error("Training summary belongs to another run.");
+    return job;
+  }
   async function readFlow(id: string) {
     Id.parse(id);
     const raw = await request(
@@ -387,16 +397,15 @@ export function createHostedTrainingRunDetail(input: {
         throw new Error("Grader feedback belongs to another run or attempt.");
       return result;
     },
-    async summary(id: string) {
-      const result = await request(path(id));
-      const job = TrainingJobSchema.parse(result.job);
-      if (job.id !== id || job.teamId !== input.teamId)
-        throw new Error("Training summary belongs to another run.");
-      return job;
-    },
-    async logs(id: string) {
+    summary,
+    async logs(id: string, expected?: { manifestHash: string; modelProjectId: string }) {
       Id.parse(id);
-      const raw = await request(`/v1/managed-rl/jobs/${encodeURIComponent(id)}/logs`);
+      const [raw, job] = await Promise.all([
+        request(`/v1/managed-rl/jobs/${encodeURIComponent(id)}/logs`),
+        expected ? summary(id) : undefined,
+      ]);
+      if (expected && (!job || job.submissionHash !== expected.manifestHash || job.modelProjectId !== expected.modelProjectId))
+        throw new Error("Training logs belong to another submission or workspace.");
       const entries = z
         .object({
           entries: z

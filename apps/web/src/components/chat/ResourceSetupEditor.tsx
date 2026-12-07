@@ -1,3 +1,4 @@
+import { useProjectMemberships } from "../../hooks/useProjectMemberships";
 import { lazy, Suspense, useContext, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -116,6 +117,7 @@ export function ResourceSetupEditor({ draft, configureTarget, editorRef, instruc
   onAttachDataset(reference: NonNullable<ResourceSetupDraft["datasetRef"]>): Promise<boolean>;
   onChange(current: ResourceSetupDraft, next: ResourceSetupDraft): void;
 }) {
+  const { linkDraftResource } = useProjectMemberships();
   const desktopNew = useContext(DesktopNewContext);
   const saveName = (field: ResourceSetupField, value: string) => {
     if (field === "name" && (draft.kind === "model" || draft.kind === "benchmark") && sessionId) desktopNew?.renameResourceDraft?.(sessionId, value);
@@ -660,11 +662,11 @@ export function ResourceSetupEditor({ draft, configureTarget, editorRef, instruc
     {benchmarkUnavailable ? <p>{benchmarkAccountMessage}</p> : <ResourcePromptInput
       editorRef={editorRef} parts={editableResourceParts(visibleDraft, instructions)} template={parts}
       disabled={busy} renderField={inlineField} fieldLabel={part => resourceSetupLabel(part, visibleDraft)} onEdit={onEditBody} onSubmit={onSubmit} onPasteFiles={onPasteFiles} />}
-    {configureTarget ? createPortal(<button type="button" className="training-text-button resource-setup-configure" disabled={busy || benchmarkUnavailable} onClick={() => {
+    {configureTarget ? createPortal(<button type="button" className="training-text-button resource-setup-configure" aria-label="Configure" title="Configure" disabled={busy || benchmarkUnavailable} onClick={() => {
       setField(parts.find((part): part is Exclude<ResourceSetupPart, string> => typeof part !== "string")?.field ?? "name");
       setConfigureOpen(true);
     }}>
-      <SlidersHorizontal size={13} aria-hidden="true" /> Configure
+      <SlidersHorizontal size={15} aria-hidden="true" /><span>Configure</span>
     </button>, configureTarget) : null}
     {configureOpen && !benchmarkUnavailable ? createPortal(<AppDialog ariaLabel={title} className="training-dialog resource-setup-dialog"
       backdropClassName="resource-setup-dialog-backdrop" initialFocusKey={shownField}
@@ -724,7 +726,7 @@ export function ResourceSetupEditor({ draft, configureTarget, editorRef, instruc
         sessionId={sessionId} busy={busy} managedAvailable={managedAvailable} activeField={activeSection.fields.includes("preview") ? "preview" : shownField}
         onChange={onChange} onAttach={onAttachDataset} onBusy={setAuthoringBusy} />}
       {draft.kind === "grader" && (draft.values.graderType === "Exact answer" || draft.values.graderType === "Code grader") && <GraderSetupReview
-        draft={draft} connection={connection} busy={busy}
+        draft={draft} connection={connection} sessionId={sessionId} busy={busy}
         active={activeSection.fields.includes("cases") || activeSection.fields.includes("criterion") && draft.values.graderType === "Code grader"} managedAvailable={managedAvailable}
         onChange={onChange} onAttach={onAttachDataset} onBusy={setAuthoringBusy} />}
       {workspaceGraderMethod ? <div className="resource-setup-fields">
@@ -744,6 +746,9 @@ export function ResourceSetupEditor({ draft, configureTarget, editorRef, instruc
         scope={graderScope} method={workspaceGraderMethod} selection={visibleDraft.managedGrader}
         name={draft.values.name} criterion={draft.values.criterion}
         onChange={(pin, values) => {
+          if (sessionId && pin.release) void linkDraftResource(sessionId, {
+            kind: "grader", location: "hosted", id: pin.release.id, label: values?.name,
+          }).catch(setBenchmarkError);
           const current = latestDraft.current;
           const criterion = ResourceSetupDraftSchema.shape.values.shape.criterion.safeParse(values?.criterion ?? current.values.criterion);
           onChange(current, {

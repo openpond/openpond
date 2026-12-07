@@ -53,11 +53,11 @@ export function ConfigureSavedBenchmark({ context, sessionId, disabled, showToas
 }) {
   const selected = context.selection;
   if (!selected?.localDraft || selected.draft?.operationType !== "evaluate" || selected.target.sessionId !== sessionId) return null;
-  return <button type="button" className="training-text-button resource-setup-configure"
+  return <button type="button" className="training-text-button resource-setup-configure" aria-label="Configure" title="Configure"
     disabled={disabled || context.selecting}
     onClick={() => void context.select(selected.target, { configureDraft: true })
       .catch(error => showToast(error instanceof Error ? error.message : String(error), "error"))}>
-    <SlidersHorizontal size={13} aria-hidden="true" /> Configure
+    <SlidersHorizontal size={15} aria-hidden="true" /><span>Configure</span>
   </button>;
 }
 

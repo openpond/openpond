@@ -206,7 +206,7 @@ export function EngramExperimentSetupPanel({ api, visible, onClose, onSaveDraft 
     models.unshift({value: modelValue, label: setup.startingModel?.label ?? base?.modelId ?? "Saved starting model", disabled: true});
   return <>
     <div hidden={dataOpen} inert={dataOpen}>
-      <WorkspacePanel label="Experiment setup" action="experiment" onRequestClose={() => void guard.requestLeave(onClose)}>
+      <WorkspacePanel label="Experiment setup" action="experiment" visible={visible} onRequestClose={() => void guard.requestLeave(onClose)}>
         <header><h2>Run Experiment</h2><button type="button" disabled={busy} onClick={() => void guard.requestLeave(onClose)}>Close setup</button></header>
         <ErrorToast error={error ?? inputs.error ?? capability.error ?? context.error} />
         <form noValidate onSubmit={event => {event.preventDefault(); void save();}}>
@@ -253,7 +253,7 @@ export function EngramExperimentSetupPanel({ api, visible, onClose, onSaveDraft 
       </WorkspacePanel>
     </div>
     {dataOpen ? <Suspense fallback={<p role="status">Opening training data…</p>}>
-      <ExperimentTrainingDataWorkspace api={api} method="engram_adapter" navigation={navigation} onClose={() => setDataOpen(false)} onUseBatch={useBatch}
+      <ExperimentTrainingDataWorkspace visible={visible} api={api} method="engram_adapter" navigation={navigation} onClose={() => setDataOpen(false)} onUseBatch={useBatch}
         beforeImport={async () => {fence(); if (locked) throw new Error("Finish the original operation before importing data."); await saveSnapshot(draftSnapshot()); fence();}} />
     </Suspense> : null}
   </>;

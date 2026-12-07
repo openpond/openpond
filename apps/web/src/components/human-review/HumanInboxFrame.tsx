@@ -6,7 +6,7 @@ import "../../styles/labs/evaluation-workspace.css";
  * Experiment workspace, including collapse, keyboard and pointer resizing. */
 export function HumanInboxFrame({children}:{children:ReactNode}){
  const panel=useWorkspacePanelControls(),[host,setHost]=useState<HTMLDivElement|null>(null);
- return <section className="evaluation-workspace" data-panel-open={Boolean(panel?.open)}
+ return <section className="evaluation-workspace human-inbox-workspace" data-panel-open={Boolean(panel?.open)}
   style={{"--evaluation-panel-width":`${panel?.width??440}px`} as CSSProperties}>
   <WorkspacePanelHost.Provider value={host}>
    <div className="evaluation-workspace-main">{children}</div>

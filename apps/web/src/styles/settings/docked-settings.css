@@ -1,0 +1,14 @@
+.docked-settings-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.settings-docked .settings-content > .docked-settings-toolbar { margin-bottom: 8px; }
+.settings-docked .account-settings.usage-settings { gap: 12px; }
+.settings-docked .usage-activity-overview { gap: 10px; }
+.settings-docked .harness-page-title { margin: 0; }
+.settings-docked .harness-page-header-actions { flex-wrap: wrap; }
+.settings-docked .provider-connections-panel { min-width: 0; }

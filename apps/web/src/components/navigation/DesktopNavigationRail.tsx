@@ -1,0 +1,98 @@
+import { useRef } from "react";
+import { CircleAlert } from "lucide-react";
+import { useConnectionStatus } from "../../hooks/useConnectionStatus";
+import { navigateDesktopRoute } from "../labs/lab-primary-tab-state";
+import { useInboxActionCount } from "../human-review/InboxControl";
+import { DesktopToolsMenu } from "./DesktopToolsMenu";
+import type { DockRailSide } from "../workspace/dock/layout-record";
+import { useWorkspaceDock } from "../workspace/dock/workspace-dock-context";
+import { toolForModelRoute, workspaceTool, type WorkspaceToolId } from "../workspace/dock/workspace-tools";
+import { PlanUsageControl } from "./PlanUsageControl";
+import type { SidebarProps } from "../sidebar/Sidebar.types";
+import "../../styles/navigation/desktop-navigation.css";
+
+export function DesktopNavigationRail({ sidebar, side = "left" }: { sidebar: SidebarProps; side?: DockRailSide }) {
+  const dock = useWorkspaceDock();
+  const connectionStatus = useConnectionStatus(side === "left" ? sidebar.connection : null);
+  const actorId = sidebar.account?.profile?.id;
+  const scope = sidebar.resourceWorkspaceId;
+  const inboxShortcut = dock.tools.includes("inbox") && dock.railSide("inbox") === side && (dock.pinned("inbox") || dock.isOpen("inbox"));
+  const count = useInboxActionCount(sidebar.connection && scope && actorId && inboxShortcut
+    ? { connection: sidebar.connection, scope, actorId, location: "hosted" } : null, !dock.isVisible("inbox"));
+  const hint = useRef<HTMLDivElement>(null);
+  const railTools = dock.tools.filter(id => dock.railSide(id) === side && (dock.pinned(id) || dock.isOpen(id)));
+  const utilities = railTools.filter(id => id === "terminal" || id === "logs");
+  const shortcuts = railTools.filter(id => id !== "terminal" && id !== "logs");
+  const pinned = shortcuts.filter(dock.pinned);
+  const temporary = shortcuts.filter(id => !dock.pinned(id));
+  const choices = (id: WorkspaceToolId) => (sidebar.relatedWorkspaceTools ?? []).filter(link => toolForModelRoute(link.route) === id);
+  function showHint(button: HTMLElement, text: string) {
+    const node = hint.current;
+    if (!node) return;
+    const bounds = button.getBoundingClientRect();
+    node.style.left = side === "left" ? bounds.right + 8 + "px" : "auto";
+    node.style.right = side === "right" ? window.innerWidth - bounds.left + 8 + "px" : "auto";
+    node.style.top = bounds.top + bounds.height / 2 + "px";
+    node.textContent = text;
+    if (!node.matches(":popover-open")) node.showPopover();
+  }
+  function hideHint() { hint.current?.hidePopover(); }
+  function shortcut(id: WorkspaceToolId) {
+    const { label, Icon } = workspaceTool(id);
+    const links = choices(id);
+    const attention = links.length && !dock.isVisible(id) ? `${links.length} related ${label.toLowerCase()} available` : "";
+    const badge = id === "inbox" && count ? count : 0;
+    const reason = badge ? `${badge} inbox actions` : attention;
+    const description = [label, reason].filter(Boolean).join(" · ");
+    return <button key={id} type="button" className="desktop-rail-destination"
+      data-workspace-shortcut={id} data-pinned={dock.pinned(id) || undefined}
+      aria-label={label} aria-description={reason || undefined} aria-pressed={dock.isOpen(id)}
+      data-active={dock.isActive(id) || undefined}
+      onMouseEnter={event => { if (!event.buttons) showHint(event.currentTarget, description); }}
+      onMouseLeave={hideHint} onBlur={hideHint}
+      onFocus={event => { if (event.currentTarget.matches(":focus-visible")) showHint(event.currentTarget, description); }}
+      onPointerDown={event => { hideHint(); if (event.button === 0) dock.startDrag(event, id, "rail"); }}
+      onContextMenu={event => { event.preventDefault(); hideHint(); dock.openToolMenu(event, id); }}
+      onKeyDown={event => {
+        if (event.key === "Escape") hideHint();
+        if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+          event.preventDefault();
+          hideHint();
+          dock.openToolMenu(event, id);
+        } else if (event.altKey && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) {
+          event.preventDefault();
+          if (event.key === "ArrowLeft" || event.key === "ArrowRight") dock.moveShortcutToRail(id, event.key === "ArrowLeft" ? "left" : "right");
+          else dock.moveShortcut(id, event.key === "ArrowUp" ? -1 : 1);
+        }
+      }}
+      onClick={() => { hideHint(); dock.toggle(id); }}>
+      <span className="desktop-rail-destination-icon">
+        <Icon size={20} aria-hidden />
+        {attention ? <span className="desktop-rail-context-dot" aria-hidden /> : null}
+        {badge ? <span className="desktop-rail-inbox-count" aria-hidden>{badge > 99 ? "99+" : badge}</span> : null}
+      </span>
+    </button>;
+  }
+  return <nav className="desktop-navigation-rail" aria-label={side === "left" ? "Left tools rail" : "Right tools rail"} data-workspace-rail={side}>
+    <div className="desktop-rail-destinations" onScroll={hideHint}>
+      {pinned.length > 0 && <div className="desktop-rail-section" role="group" aria-label="Pinned tools">{pinned.map(shortcut)}</div>}
+      {Boolean(pinned.length && temporary.length) && <hr className="desktop-rail-divider" />}
+      {temporary.length > 0 && <div className="desktop-rail-section" role="group" aria-label="Open tools">{temporary.map(shortcut)}</div>}
+      {side === "left" && <DesktopToolsMenu label="Tools" triggerClassName="desktop-rail-button" />}
+    </div>
+    {utilities.length > 0 && <div className="desktop-rail-utilities" role="group" aria-label="Console tools">
+      {utilities.map(shortcut)}
+    </div>}
+    <div ref={hint} popover="manual" className="workspace-rail-hint" aria-hidden />
+    {side === "left" && <div className="desktop-rail-account">
+      {connectionStatus.error ? <button type="button" className="desktop-rail-button desktop-connection-error"
+        aria-label="OpenPond connection interrupted" aria-description={`${connectionStatus.error} Retrying every 5 seconds.`}
+        data-rail-tooltip={`${connectionStatus.error} Retrying every 5 seconds.`}
+        onClick={() => void navigateDesktopRoute({ kind: "settings", section: "diagnostics" })}>
+        <CircleAlert size={18} />
+      </button> : null}
+      <PlanUsageControl connection={sidebar.connection}
+        onOpenProviders={() => void navigateDesktopRoute({ kind: "settings", section: "providers" })} />
+    </div>}
+  </nav>;
+}

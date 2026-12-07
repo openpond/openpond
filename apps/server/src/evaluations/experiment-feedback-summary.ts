@@ -2,16 +2,55 @@ import { compareExperiments, type verifyExperimentEvidence } from "@openpond/eva
 import type { ExperimentGraderPinSchema } from "openpond-sdk/experiments";
 import type {z} from "zod";
 /** Aggregate only sealed authorized evidence. Case bytes never enter the reply. */
-export function experimentFeedbackSummary(input:{experimentId:string;executionManifestHash:string;total:number;graders:z.infer<typeof ExperimentGraderPinSchema>[];evidence:ReturnType<typeof verifyExperimentEvidence>}) {
-  const metrics=compareExperiments(input.evidence,input.evidence).metrics;
-  return {experimentId:input.experimentId,executionManifestHash:input.executionManifestHash,
-    manifest:{id:input.evidence.manifest.id,contentHash:input.evidence.manifest.contentHash},resultHash:input.evidence.result.contentHash,
-    graders:input.graders.map(grader=> {
-      const metric=metrics.find(item=>item.feedbackKey===grader.feedbackKey),complete=metric?.eligibleCount===input.total;
-      return {id:grader.id,name:grader.name??null,feedbackKey:grader.feedbackKey,release:grader.release,
-        status:complete&&metric?.baseline!==null?"available" as const:"unavailable" as const,
-        mean:complete?metric?.baseline??null:null,count:metric?.eligibleCount??0,total:input.total};
-    })};
+export function experimentFeedbackSummary(input: {
+  experimentId: string;
+  executionManifestHash: string;
+  total: number;
+  graders: z.infer<typeof ExperimentGraderPinSchema>[];
+  evidence: ReturnType<typeof verifyExperimentEvidence>;
+}) {
+  const { cases, metrics } = compareExperiments(input.evidence, input.evidence);
+  const gradersByKey = new Map(input.graders.map(grader => [grader.feedbackKey, { passed: 0, graded: 0 }]));
+  let passed = 0;
+  let graded = 0;
+  for (const item of cases) {
+    let casePassed = true;
+    let caseGraded = 0;
+    for (const feedback of item.feedback) {
+      const grader = gradersByKey.get(feedback.feedbackKey);
+      if (!grader || feedback.baselinePassed === null) continue;
+      grader.graded++;
+      caseGraded++;
+      if (feedback.baselinePassed) grader.passed++;
+      else casePassed = false;
+    }
+    if (caseGraded > 0 && caseGraded === gradersByKey.size) {
+      graded++;
+      if (casePassed) passed++;
+    }
+  }
+  return {
+    experimentId: input.experimentId,
+    executionManifestHash: input.executionManifestHash,
+    manifest: { id: input.evidence.manifest.id, contentHash: input.evidence.manifest.contentHash },
+    resultHash: input.evidence.result.contentHash,
+    caseVerdicts: { passed, graded, total: input.total },
+    graders: input.graders.map(grader => {
+      const metric = metrics.find(item => item.feedbackKey === grader.feedbackKey);
+      const mean = metric?.eligibleCount === input.total ? metric?.baseline ?? null : null;
+      return {
+        id: grader.id,
+        name: grader.name ?? null,
+        feedbackKey: grader.feedbackKey,
+        release: grader.release,
+        status: mean !== null ? "available" as const : "unavailable" as const,
+        mean,
+        count: metric?.eligibleCount ?? 0,
+        total: input.total,
+        verdicts: gradersByKey.get(grader.feedbackKey)!,
+      };
+    }),
+  };
 }
 
 /** Bound retained reads across collection rows; failed reads are never cached. */

@@ -12,6 +12,7 @@ import { revealLocalFile } from "../lib/desktop-files";
 export function useProjectTargetActions({
   appDispatch,
   connection,
+  scopeKey,
   selectedSession,
   setSessions,
   setWorkspaceBusy,
@@ -43,6 +44,7 @@ export function useProjectTargetActions({
 }: {
   appDispatch: Dispatch<AppAction>;
   connection: ClientConnection | null;
+  scopeKey: string;
   selectedSession: Session | null;
   setSessions: Dispatch<SetStateAction<Session[]>>;
   setWorkspaceBusy: Dispatch<SetStateAction<boolean>>;
@@ -72,8 +74,8 @@ export function useProjectTargetActions({
   showToast: ShowAppToast;
   workspaceBusy: boolean;
 }) {
-  const assignmentScope = useRef({ connection, sessionId: selectedSession?.id });
-  assignmentScope.current = { connection, sessionId: selectedSession?.id };
+  const assignmentScope = useRef({ connection, scopeKey, sessionId: selectedSession?.id });
+  assignmentScope.current = { connection, scopeKey, sessionId: selectedSession?.id };
   const changeProjectTarget = useCallback(
     async (target: string) => {
       const needsNativeFolderRepair = selectedSession?.nativeAgent && selectedSession.nativeAgent.cwd !== selectedSession.cwd;
@@ -126,12 +128,18 @@ export function useProjectTargetActions({
           showToast("Imported native history cannot change its project. Start a new task in that project.", "error");
           return;
         }
+        const draft = SessionResourceDraftSchema.safeParse(selectedSession.metadata?.resourceDraft).data;
+        if (draft?.kind === "model" || draft?.kind === "benchmark") {
+          showToast("This setup keeps its original working folder. Use the title-bar project picker to browse another project.", "info");
+          return;
+        }
         setWorkspaceBusy(true);
         try {
           const updated = await api.patchSession(connection, selectedSession.id,
             sessionProjectAssignment(selectedSession, project, kind, [...cloudProjectById.values()]));
+          if (assignmentScope.current.connection !== connection || assignmentScope.current.scopeKey !== scopeKey) return;
           setSessions(current => current.map(session => session.id === updated.id ? updated : session));
-          if (assignmentScope.current.connection !== connection || assignmentScope.current.sessionId !== selectedSession.id) return;
+          if (assignmentScope.current.sessionId !== selectedSession.id) return;
           const projectKey = projectSelectionKey(kind, project.id);
           appDispatch({ type: "selectSession", sessionId: updated.id, appId: updated.appId, projectId: projectKey });
           expandProject(projectKey);
@@ -172,6 +180,7 @@ export function useProjectTargetActions({
     [
       appDispatch,
       connection,
+      scopeKey,
       selectedSession,
       setSessions,
       setWorkspaceBusy,

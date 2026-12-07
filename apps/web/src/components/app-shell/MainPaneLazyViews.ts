@@ -9,9 +9,6 @@ export const AppTerminalPanel = lazy(() =>
 export const RightSidebarHomePanel = lazy(() =>
   import("./RightSidebarHomePanel").then((module) => ({ default: module.RightSidebarHomePanel })),
 );
-export const WorkSidebarPanel = lazy(() =>
-  import("./WorkSidebarPanel").then((module) => ({ default: module.WorkSidebarPanel })),
-);
 export const CollaborationTabs = lazy(() =>
   import("../collaboration/CollaborationTabs").then((module) => ({ default: module.CollaborationTabs })),
 );
@@ -61,4 +58,18 @@ export const TeamAgentConversationPanel = lazy(() =>
   import("../team-chat/TeamChatView").then((module) => ({
     default: module.TeamAgentConversationPanel,
   })),
+);
+
+export const ChatDatasetSidebar = lazy(() =>
+  import("../chat/ChatDatasetSidebar").then((module) => ({ default: module.ChatDatasetSidebar }))
+);
+export const TrainingDraftPanel = lazy(() =>
+  import("../training/TrainingDraftPanel").then((module) => ({
+    default: module.TrainingDraftPanel,
+  }))
+);
+export const TrainingCreationPanel = lazy(() =>
+  import("../training/TrainingCreationPanel").then((module) => ({
+    default: module.TrainingCreationPanel,
+  }))
 );

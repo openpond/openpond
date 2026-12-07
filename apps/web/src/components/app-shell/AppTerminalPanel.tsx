@@ -36,11 +36,12 @@ export function AppTerminalPanel({
     if (open) setLoaded(true);
   }, [open]);
 
-  if (!loaded) return null;
+  if (!open && !loaded) return null;
 
   return (
     <Suspense fallback={null}>
       <TerminalOverlay
+        autoStart={false}
         open={open}
         connection={connection}
         scope={scope}

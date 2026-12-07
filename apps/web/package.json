@@ -21,6 +21,7 @@
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
     "dayjs": "^1.11.23",
+    "dockview-react": "8.11.1",
     "docx-preview": "0.4.1",
     "katex": "^0.18.5",
     "lucide-react": "^0.561.0",

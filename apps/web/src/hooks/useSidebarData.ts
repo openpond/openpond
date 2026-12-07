@@ -26,10 +26,7 @@ import {
   runtimeEventsForSession,
   type RuntimeIndexes,
 } from "../lib/runtime-indexes";
-import {
-  confirmedLinkedCloudProject,
-  localProjectCloudLinkWarning,
-} from "../lib/cloud-link-trust";
+import { localProjectCloudLinkWarning } from "../lib/cloud-link-trust";
 
 type UseSidebarDataInput = {
   localProjects: LocalProject[];
@@ -40,7 +37,6 @@ type UseSidebarDataInput = {
   appPreferences: SidebarAppPreferences;
   selectedSessionId: string | null;
   selectedProjectId: string | null;
-  archivedChatsOpen: boolean;
   projectsExpanded: boolean;
   chatRowsVisibleCount: number;
   sidebarFileBookmarks: SidebarFileBookmark[];
@@ -55,7 +51,6 @@ export function useSidebarData({
   appPreferences,
   selectedSessionId,
   selectedProjectId,
-  archivedChatsOpen,
   projectsExpanded,
   chatRowsVisibleCount,
   sidebarFileBookmarks = [],
@@ -139,20 +134,6 @@ export function useSidebarData({
       ),
     [activeSessions, sidebarProjectIdBySessionId]
   );
-  const archivedChatSessions = useMemo(
-    () =>
-      archivedSessions.filter(
-        (session) =>
-          !session.appId &&
-          !sidebarProjectKeyForSession(
-            session,
-            localProjectIds,
-            projectPathIndex,
-            cloudProjectIds
-          )
-      ),
-    [archivedSessions, cloudProjectIds, localProjectIds, projectPathIndex]
-  );
   const projectSessionRowsByProjectId = useMemo(() => {
     const rows: Record<string, Session[]> = {};
     for (const session of activeSessions) {
@@ -228,31 +209,14 @@ export function useSidebarData({
         .sort(sortSidebarProjectRows),
     [appPreferences, cloudProjects, teamId]
   );
-  const linkedCloudProjectIds = useMemo(
-    () =>
-      new Set(
-        visibleLocalProjects
-          .map(
-            (project) =>
-              confirmedLinkedCloudProject(project, cloudProjects)?.id ?? null
-          )
-          .filter((projectId): projectId is string => Boolean(projectId))
-      ),
-    [cloudProjects, visibleLocalProjects]
-  );
-  const cloudOnlyProjectRows = useMemo(
-    () =>
-      cloudProjectRows.filter(
-        (item) => !linkedCloudProjectIds.has(item.project.id)
-      ),
-    [cloudProjectRows, linkedCloudProjectIds]
-  );
+  // An upload receipt does not replace the cloud project. Both destinations
+  // stay selectable because their chats and execution directories differ.
   const allProjectRows = useMemo<SidebarProjectItem[]>(
     () =>
-      [...localProjectRows, ...cloudOnlyProjectRows].sort(
+      [...localProjectRows, ...cloudProjectRows].sort(
         sortSidebarProjectRows
       ),
-    [cloudOnlyProjectRows, localProjectRows]
+    [cloudProjectRows, localProjectRows]
   );
   const pinnedProjects = useMemo(
     () => allProjectRows.filter((item) => item.pinned),
@@ -324,20 +288,13 @@ export function useSidebarData({
       }),
     [pinnedFiles, pinnedProjects, pinnedSessions]
   );
-  const chatRows = useMemo(
-    () =>
-      archivedChatsOpen
-        ? [...chatSessions, ...archivedChatSessions]
-        : chatSessions,
-    [archivedChatsOpen, archivedChatSessions, chatSessions]
-  );
   const visibleChatRows = useMemo(
     () =>
-      chatRows.slice(
+      chatSessions.slice(
         0,
         Math.max(SIDEBAR_TASK_INITIAL_LIMIT, chatRowsVisibleCount)
       ),
-    [chatRows, chatRowsVisibleCount]
+    [chatSessions, chatRowsVisibleCount]
   );
   const sessionEvents = useMemo(
     () => runtimeEventsForSession(runtimeIndexes, selectedSessionId),
@@ -373,11 +330,10 @@ export function useSidebarData({
     projectRows,
     localProjectRows,
     visibleProjectRows,
-    cloudProjectRows: cloudOnlyProjectRows,
+    cloudProjectRows,
     projectSessionRowsByProjectId,
     childSessionRowsByParentId,
     sidebarProjectIdBySessionId,
-    chatRows,
     visibleChatRows,
     sessionEvents,
     chatMessages,

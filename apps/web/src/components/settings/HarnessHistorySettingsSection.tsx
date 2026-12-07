@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
   HarnessEvaluationReviewReceipt,
   HarnessEvaluationReviewSchedule,
@@ -11,6 +12,8 @@ import type {
 } from "@openpond/contracts";
 
 import { api, type ClientConnection } from "../../api";
+import { ApiRequestError } from "../../api/api-client";
+import { connectionQueryScope } from "../../lib/query-scope";
 import { ConfirmDialog, useConfirmDialog } from "../common/ConfirmDialog";
 import { AppDialog } from "../dialogs/AppDialog";
 import { Check, Columns2, Eye, MessageSquare, RotateCcw, X } from "../icons";
@@ -21,7 +24,9 @@ import { RefinerProfileSettings } from "./RefinerProfileSettings";
 export type HarnessSettingsPage = "overview" | "refiner" | "continuous-review" | "contents" | "releases";
 
 type Props = {
+  embedded?: boolean;
   connection: ClientConnection | null;
+  scopeKey: string;
   enabled: boolean;
   page: HarnessSettingsPage;
   onError: (message: string | null) => void;
@@ -432,7 +437,9 @@ function ReleasesPage({
 }
 
 export function HarnessHistorySettingsSection({
+  embedded = false,
   connection,
+  scopeKey,
   enabled,
   onAcceptEvaluationReview,
   onError,
@@ -443,10 +450,31 @@ export function HarnessHistorySettingsSection({
   onToast,
   page,
 }: Props) {
-  const [history, setHistory] = useState<HarnessHistoryPayload | null>(null);
-  const [refinerHistory, setRefinerHistory] = useState<RefinerHistoryPayload | null>(null);
+  const queryClient = useQueryClient();
+  const connectionKey = connectionQueryScope(connection);
+  const historyKey = useMemo(() => ["desktop-harness-history", connectionKey, scopeKey], [connectionKey, scopeKey]);
+  const refinerKey = useMemo(() => ["desktop-refiner-history", connectionKey, scopeKey], [connectionKey, scopeKey]);
+  const historyQuery = useQuery({
+    queryKey: historyKey, enabled, retry: false,
+    queryFn: connection ? ({ signal }) => api.harnessHistory(connection, signal) : skipToken,
+  });
+  const refinerQuery = useQuery({
+    queryKey: refinerKey, enabled: enabled && page === "refiner", retry: false,
+    queryFn: connection ? ({ signal }) => api.refinerHistory(connection, signal) : skipToken,
+  });
+  const history = accessDenied(historyQuery.error) ? null : historyQuery.data ?? null;
+  const refinerHistory = accessDenied(refinerQuery.error) ? null : refinerQuery.data ?? null;
+  const loading = historyQuery.isLoading || (page === "refiner" && refinerQuery.isLoading);
+  const readError = historyQuery.error ?? (page === "refiner" ? refinerQuery.error : null);
+  const setHistory = useCallback((payload: HarnessHistoryPayload) => {
+    void queryClient.cancelQueries({ queryKey: historyKey, exact: true });
+    queryClient.setQueryData(historyKey, payload);
+  }, [queryClient, historyKey]);
+  const setRefinerHistory = useCallback((payload: RefinerHistoryPayload) => {
+    void queryClient.cancelQueries({ queryKey: refinerKey, exact: true });
+    queryClient.setQueryData(refinerKey, payload);
+  }, [queryClient, refinerKey]);
   const [refinerRollbackHash, setRefinerRollbackHash] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
   const [rollbackHash, setRollbackHash] = useState<string | null>(null);
   const [reviewingProposalId, setReviewingProposalId] = useState<string | null>(null);
   const [savingLoopSettings, setSavingLoopSettings] = useState(false);
@@ -467,32 +495,18 @@ export function HarnessHistorySettingsSection({
     setContinuousReviewDraftEnabled(continuousReviewEnabled);
   }, [continuousReviewEnabled]);
 
-  const refresh = useCallback(async () => {
-    if (!connection) return;
-    setLoading(true);
-    try {
-      const [payload, refinerPayload] = await Promise.all([
-        api.harnessHistory(connection),
-        api.refinerHistory(connection),
-      ]);
-      setHistory(payload);
-      setRefinerHistory(refinerPayload);
-      const currentIndex = payload.releases.findIndex((release) => release.current);
-      const currentRelease = currentIndex >= 0 ? payload.releases[currentIndex] : null;
-      if (payload.workspace && currentRelease) {
-        onDefaultReleaseDiff(releaseDiffSelection(payload.workspace.id, payload.releases[currentIndex + 1] ?? null, currentRelease));
-      }
-      onError(null);
-    } catch (error) {
-      onError(error instanceof Error ? error.message : String(error));
-    } finally {
-      setLoading(false);
+  useEffect(() => {
+    if (!enabled) return;
+    const index = history?.releases.findIndex(release => release.current) ?? -1;
+    const release = history?.releases[index];
+    if (history?.workspace && release) {
+      onDefaultReleaseDiff(releaseDiffSelection(history.workspace.id, history.releases[index + 1] ?? null, release));
     }
-  }, [connection, onDefaultReleaseDiff, onError]);
+  }, [enabled, history, onDefaultReleaseDiff]);
 
   useEffect(() => {
-    if (enabled) void refresh();
-  }, [enabled, page, refresh]);
+    if (enabled && !loading) onError(readError?.message ?? null);
+  }, [enabled, loading, readError, onError]);
 
   const reviewEvaluation = useCallback(async (maxEstimatedCostUsd: number) => {
     if (!connection || !history?.workspace) return;
@@ -507,7 +521,7 @@ export function HarnessHistorySettingsSection({
     } finally {
       setReviewingEvaluation(false);
     }
-  }, [connection, history, onError, onToast]);
+  }, [connection, history, onError, onToast, setHistory]);
 
   const saveLoopSettings = useCallback(async (
     scope: "refiner" | "continuous-review",
@@ -543,7 +557,7 @@ export function HarnessHistorySettingsSection({
     } finally {
       setSavingLoopSettings(false);
     }
-  }, [connection, history, onError, onToast]);
+  }, [connection, history, onError, onToast, setHistory]);
 
   const acceptEvaluationReview = useCallback(async (review: HarnessEvaluationReviewReceipt) => {
     if (!history?.workspace) return;
@@ -584,7 +598,7 @@ export function HarnessHistorySettingsSection({
     } finally {
       setRollbackHash(null);
     }
-  }, [connection, history?.workspace, onError, onToast]);
+  }, [connection, history?.workspace, onError, onToast, setHistory]);
 
   const requestRollback = useCallback(async (release: HarnessHistoryReleaseSummary) => {
     const confirmed = await confirmAction({
@@ -620,7 +634,7 @@ export function HarnessHistorySettingsSection({
     } finally {
       setRefinerRollbackHash(null);
     }
-  }, [confirmAction, connection, onError, onToast]);
+  }, [confirmAction, connection, onError, onToast, setRefinerHistory]);
 
   const reviewProposal = useCallback(async (review: HarnessHistoryPendingReview, decision: "approve" | "decline") => {
     if (!connection || !history?.workspace) return;
@@ -635,7 +649,7 @@ export function HarnessHistorySettingsSection({
     } finally {
       setReviewingProposalId(null);
     }
-  }, [connection, history?.workspace, onError, onToast]);
+  }, [connection, history?.workspace, onError, onToast, setHistory]);
 
   const currentRelease = history?.releases.find((release) => release.current) ?? history?.releases[0] ?? null;
   const currentIndex = currentRelease ? history?.releases.indexOf(currentRelease) ?? -1 : -1;
@@ -648,9 +662,10 @@ export function HarnessHistorySettingsSection({
   const showLoopActions = page === "refiner" || page === "continuous-review";
 
   return (
-    <section className="account-settings harness-history-settings" aria-labelledby="harness-history-title">
-      <div className="account-settings-title harness-page-title">
-        <div><h1 id="harness-history-title">{copy.title}</h1><p>{copy.description}</p></div>
+    <section className="account-settings harness-history-settings" aria-label={embedded ? copy.title : undefined}
+      aria-labelledby={embedded ? undefined : "harness-history-title"}>
+      {(!embedded || history?.workspace && showLoopActions) ? <div className="account-settings-title harness-page-title">
+        {!embedded ? <div><h1 id="harness-history-title">{copy.title}</h1><p>{copy.description}</p></div> : null}
         {history?.workspace && showLoopActions ? (
           <div className="harness-page-header-actions">
             {page === "continuous-review" ? <button className="settings-secondary compact" disabled={reviewingEvaluation} onClick={() => void reviewEvaluation(history.evaluationReviewSchedule.maxEstimatedCostUsd)} type="button">{reviewingEvaluation ? "Reviewing…" : "Review now"}</button> : null}
@@ -670,10 +685,15 @@ export function HarnessHistorySettingsSection({
             <button className="settings-primary compact" disabled={savingLoopSettings || !loopSettingsDirty} onClick={() => void saveLoopSettings(page, refinerDraftEnabled, continuousReviewDraftEnabled)} type="button">{savingLoopSettings ? "Applying…" : "Apply changes"}</button>
           </div>
         ) : null}
-      </div>
+      </div> : null}
 
       {!connection ? <div className="harness-empty">Connect to the Local OpenPond server to inspect the Harness.</div> : null}
-      {connection && loading && !history ? <div className="harness-empty">Loading Harness history…</div> : null}
+      {connection && loading && (!history || page === "refiner" && !refinerHistory)
+        ? <div className="harness-empty" role="status">Loading Harness history…</div> : null}
+      {readError ? <button type="button" className="settings-secondary" onClick={() => {
+        if (historyQuery.error) void historyQuery.refetch();
+        if (page === "refiner" && refinerQuery.error) void refinerQuery.refetch();
+      }}>Retry history</button> : null}
       {history && !history.workspace ? <div className="harness-empty">No Personal Harness workspace has been created yet.</div> : null}
 
       {history?.workspace && page === "overview" ? <OverviewPage history={history} onReviewProposal={reviewProposal} reviewingProposalId={reviewingProposalId} /> : null}
@@ -701,4 +721,8 @@ export function HarnessHistorySettingsSection({
       <ConfirmDialog onResolve={resolveConfirmDialog} state={confirmDialog} />
     </section>
   );
+}
+
+function accessDenied(error: unknown) {
+  return error instanceof ApiRequestError && (error.status === 401 || error.status === 403);
 }

@@ -1,7 +1,10 @@
+import { inspectKey } from "./ResultInspection";
+import { TechnicalTableHead } from "../../common/TechnicalTableHead";
 import { experimentCaseKey } from "@openpond/evals/experiments";
 import type { ExperimentGraderPin } from "openpond-sdk/experiments";
 import { useMemo, useState } from "react";
 import { DropdownSelect } from "../../DropdownSelect";
+import { experimentElapsed } from "./ExperimentIdentity";
 import { EvaluationStatus } from "./EvaluationPresentation";
 import { EvaluationTableState } from "./EvaluationTableState";
 import { ExperimentGraderLabel } from "./ExperimentGraderLabel";
@@ -21,13 +24,18 @@ function outputPreview(output: unknown) {
   return String(output).slice(0, 320) || "Empty output";
 }
 
-export function BenchmarkTaskTable({ evidence, graders, onOpenGrader, onInspect }: {
+export function BenchmarkTaskTable({ evidence, graders, onOpenGrader, onInspect, preview, onPreview }: {
   evidence: ExperimentEvidence;
   graders: ExperimentGraderPin[];
   onOpenGrader?: (release: NonNullable<ExperimentGraderPin["release"]>) => void;
+  preview: string | null;
+  onPreview: (key: string | null) => void;
   onInspect: (key: string) => void;
 }) {
   const [filter, setFilter] = useState("all");
+  const [search, setSearch] = useState("");
+  const [grader, setGrader] = useState("");
+  const [descending, setDescending] = useState(false);
   const cases = evidence.result.cases;
   const evaluators = evidence.manifest.evaluators;
   const graderPins = useMemo(() => new Map(graders.map(pin => [pin.feedbackKey, pin])), [graders]);
@@ -39,7 +47,8 @@ export function BenchmarkTaskTable({ evidence, graders, onOpenGrader, onInspect 
       let scored = 0;
       for (const value of feedback.values()) {
         if (value.status !== "scored") continue;
-        const aggregate = coverage.get(value.feedbackKey)!;
+        const aggregate = coverage.get(value.feedbackKey);
+        if (!aggregate) continue;
         aggregate.scored++;
         scored++;
         failedCheck ||= value.passed === false;
@@ -52,20 +61,26 @@ export function BenchmarkTaskTable({ evidence, graders, onOpenGrader, onInspect 
     });
     return { rows, coverage };
   }, [cases, evaluators]);
-  const visible = rows.filter(({ row, failedCheck, incomplete }) => {
+  const visible = rows.filter(({ row, feedback, failedCheck, incomplete }) => {
+    if (!row.identity.caseId.toLowerCase().includes(search.trim().toLowerCase())) return false;
+    const picked = grader ? feedback.get(grader) : undefined;
     switch (filter) {
       case "failed-execution": return row.status === "failed";
-      case "failed-check": return failedCheck;
+      case "failed-check": return grader ? picked?.status === "scored" && picked.passed === false : failedCheck;
       case "cancelled": return row.status === "cancelled";
-      case "unscored": return incomplete || row.status === "unavailable";
+      case "unscored": return (grader ? picked?.status !== "scored" : incomplete) || row.status === "unavailable";
       default: return true;
     }
-  });
+  }).sort(({ row: a }, { row: b }) => (descending ? -1 : 1) * a.identity.caseId.localeCompare(b.identity.caseId));
+  const shown = evaluators.filter(item => !grader || item.feedbackKey === grader);
   const totalTasks = evidence.manifest.population.length;
 
   return <>
     <div className="evaluation-workspace-scope">
-      <DropdownSelect label="Filter tasks" compact floating value={filter} options={taskFilters} onChange={setFilter} />
+      <input type="search" aria-label="Search tasks" placeholder="Search tasks" value={search} onChange={event => {setSearch(event.target.value); onPreview(null);}} />
+      {evaluators.length > 1 && <DropdownSelect label="Grader" compact floating value={grader} onChange={setGrader}
+        options={[{value:"",label:"All graders"}, ...evaluators.map(item => ({value:item.feedbackKey,label:graderPins.get(item.feedbackKey)?.name ?? item.feedbackKey}))]} />}
+      <DropdownSelect label="Filter tasks" compact floating value={filter} options={taskFilters} onChange={value => {setFilter(value); onPreview(null);}} />
       <span role="status">{visible.length} of {totalTasks} tasks</span>
     </div>
     <div className="training-table-wrap" role="region" aria-label="Benchmark results" tabIndex={0}>
@@ -74,16 +89,19 @@ export function BenchmarkTaskTable({ evidence, graders, onOpenGrader, onInspect 
           <col className="benchmark-task-column" />
           <col className="benchmark-output-column" />
           <col className="benchmark-status-column" />
-          {evaluators.length ? <col className="benchmark-grader-column" span={evaluators.length} /> : null}
+          {shown.length ? <col className="benchmark-grader-column" span={shown.length} /> : null}
           <col className="benchmark-count-column" />
           <col className="benchmark-spend-column" />
+          <col className="benchmark-count-column" />
         </colgroup>
-        <thead>
+        <TechnicalTableHead>
           <tr>
-            <th scope="col">Task</th>
+            <th scope="col" aria-sort={descending ? "descending" : "ascending"}>
+              <button type="button" onClick={() => setDescending(value => !value)}>Task {descending ? "↓" : "↑"}</button>
+            </th>
             <th scope="col">Output</th>
             <th scope="col">Status</th>
-            {evaluators.map(({ feedbackKey }) => {
+            {shown.map(({ feedbackKey }) => {
               const pin = graderPins.get(feedbackKey);
               const aggregate = coverage.get(feedbackKey)!;
               return <th key={feedbackKey} scope="col">
@@ -94,25 +112,24 @@ export function BenchmarkTaskTable({ evidence, graders, onOpenGrader, onInspect 
                 </small>
               </th>;
             })}
-            <th scope="col">Tokens</th>
-            <th scope="col">Spend</th>
+            <th scope="col" className="evaluation-numeric">Tokens</th>
+            <th scope="col" className="evaluation-numeric">Spend</th>
+            <th scope="col" className="evaluation-numeric">Duration</th>
           </tr>
-        </thead>
+        </TechnicalTableHead>
         <tbody>
           {visible.map(({ row, feedback }) => {
             const key = experimentCaseKey(row.identity);
-            return <tr key={key} tabIndex={0} onClick={() => onInspect(key)} onKeyDown={event => {
-              if (event.key !== "Enter" && event.key !== " ") return;
-              event.preventDefault();
-              onInspect(key);
-            }}>
+            return <tr key={key} tabIndex={0} aria-selected={preview === key}
+              onClick={() => onPreview(key)} onDoubleClick={() => onInspect(key)}
+              onKeyDown={event => inspectKey(event, () => onPreview(key), () => onInspect(key))}>
               <td>
                 <span className="evaluation-task-name" title={row.identity.caseId}>{row.identity.caseId}</span>
                 <small className="evaluation-task-grade-coverage">Seed {row.identity.seed}</small>
               </td>
               <td><span className="evaluation-task-output">{outputPreview(row.output)}</span></td>
               <td><EvaluationStatus status={row.status} /></td>
-              {evaluators.map(({ feedbackKey }) => {
+              {shown.map(({ feedbackKey }) => {
                 const value = feedback.get(feedbackKey);
                 return <td key={feedbackKey}>
                   {value?.status === "scored" ? <>
@@ -121,11 +138,14 @@ export function BenchmarkTaskTable({ evidence, graders, onOpenGrader, onInspect 
                   </> : value?.status === "failed" ? "Grader error" : "Unscored"}
                 </td>;
               })}
-              <td>{row.usage.totalTokens ?? "Unknown"}</td>
-              <td>{row.usage.costUsd === null ? "Unknown" : `$${Number(row.usage.costUsd).toFixed(6)}`}</td>
+              <td className="evaluation-numeric">{row.usage.totalTokens ?? "Unknown"}</td>
+              <td className="evaluation-numeric">{row.usage.costUsd === null ? "Unknown" : `$${Number(row.usage.costUsd).toFixed(6)}`}</td>
+              <td className="evaluation-numeric">{row.usage.latencyMs !== null
+                ? `${(row.usage.latencyMs / 1000).toFixed(2)} s`
+                : row.startedAt && row.completedAt ? experimentElapsed(row.startedAt, row.completedAt, 0) : "Unavailable"}</td>
             </tr>;
           })}
-          <EvaluationTableState columns={5 + evaluators.length} empty={!visible.length}>
+          <EvaluationTableState columns={6 + shown.length} empty={!visible.length}>
             {filter === "all" ? "No retained tasks." : "No tasks match this filter."}
           </EvaluationTableState>
         </tbody>

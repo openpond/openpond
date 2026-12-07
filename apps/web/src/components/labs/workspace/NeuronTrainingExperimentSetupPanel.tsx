@@ -378,6 +378,7 @@ export function NeuronTrainingExperimentSetupPanel({
         <WorkspacePanel
           label="Experiment setup"
           action="experiment"
+          visible={visible}
           onRequestClose={() => void guard.requestLeave(onClose)}
         >
           <header>
@@ -697,6 +698,7 @@ export function NeuronTrainingExperimentSetupPanel({
       {dataOpen ? (
         <Suspense fallback={<p role="status">Opening training data…</p>}>
           <ExperimentTrainingDataWorkspace
+            visible={visible}
             api={api}
             method="selective_neuron_training"
             navigation={navigation}

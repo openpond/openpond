@@ -9,17 +9,22 @@ import { createWorkspaceApi, type Inventory } from "../labs/workspace/workspace-
 import { WorkspacePanelControls, type EvaluationSidebarControl } from "../labs/workspace/WorkspacePanel";
 import { HumanInboxFrame } from "./HumanInboxFrame";
 import { InboxWorkspace } from "./InboxWorkspace";
+import { useCatalogVisible } from "../labs/workspace/catalog-visibility";
+import { connectionQueryScope } from "../../lib/query-scope";
 
 export function InboxRoute({ connection, teamId, actorId, route, onNavigate, onSidebarControl }: {
   connection: ClientConnection | null; teamId: string | null; actorId: string | null; route: ModelsRoute;
   onNavigate: (route: ModelsRoute) => void; onSidebarControl?: (control: EvaluationSidebarControl | null) => void;
 }) {
-  const scopeKey=JSON.stringify([connection?.serverUrl,teamId,actorId,route.executionLocation??"hosted"]);
+  const active = useCatalogVisible();
+  const connectionKey = connectionQueryScope(connection);
+  const scopeKey=JSON.stringify([connectionKey,teamId,actorId,route.executionLocation??"hosted"]);
   const [retainedAssignment,setAssignment] = useState<{scopeKey:string;review:HumanReviewView}|null>(null);
   const assignment=retainedAssignment?.scopeKey===scopeKey?retainedAssignment.review:null;
   const api = connection && teamId && actorId ? createWorkspaceApi(connection, { teamId, actorId, projectId: null, accountKey: actorId }) : null;
   const projects = useInfiniteQuery({
-    queryKey: ["human-inbox-projects", api?.key], enabled: Boolean(api),
+    queryKey: ["human-inbox-projects", connectionKey, api?.key], enabled: active && Boolean(api),
+    retry: false,
     initialPageParam: undefined as string | undefined,
     queryFn: ({ signal, pageParam }) => api!.request<Inventory["projects"]>("projects", pageParam ? { cursor: pageParam } : {}, signal),
     getNextPageParam: page => page.nextCursor ?? undefined,

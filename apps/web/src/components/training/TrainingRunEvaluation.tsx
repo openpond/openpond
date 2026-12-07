@@ -1,3 +1,4 @@
+import { TechnicalTableHead } from "../common/TechnicalTableHead";
 import type { TrainingEvaluationGrade, TrainingRunDetail } from "@openpond/contracts";
 
 export function TrainingRunEvaluation({
@@ -30,7 +31,7 @@ export function TrainingRunEvaluation({
       {evaluation.trained.count > 0 && evaluation.trained.scoredCount === 0 ? <p className="training-muted">Outputs were captured, but the grader was unavailable, so this run has no evaluation score.</p> : null}
       <div className="training-table-wrap">
         <table className="training-data-table training-evaluation-table">
-          <thead><tr><th>Test example</th><th>Base</th><th>Trained</th><th>Result</th></tr></thead>
+          <TechnicalTableHead><tr><th>Test example</th><th>Base</th><th>Trained</th><th>Result</th></tr></TechnicalTableHead>
           <tbody>{evaluation.examples.map((example) => (
             <tr key={example.taskId}>
               <td><details><summary>{example.taskId}</summary><OutputComparison input={example.input} baseOutput={example.baseOutput} trainedOutput={example.trainedOutput} baseGrade={example.baseGrade} trainedGrade={example.trainedGrade}/></details></td>

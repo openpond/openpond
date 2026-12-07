@@ -24,8 +24,10 @@ import {
 } from "../icons";
 import { api, type ClientConnection } from "../../api";
 import { normalizeOpenPondOrganization } from "../../lib/cloud-project-utils";
-import { implicitOrganization, resolveProjectAgentSetup } from "../../lib/project-agent-setup";
+import { resolveProjectAgentSetup } from "../../lib/project-agent-setup";
 import type { OpenPondOrganization } from "../../lib/organization-types";
+import { projectWorkspaceOrganization, requireProjectWorkspaceAccess } from "../../lib/project-workspace";
+import { connectionQueryScope } from "../../lib/query-scope";
 import type { SandboxAgent, SandboxProject, SandboxRecord } from "../../lib/sandbox-types";
 import {
   finishSandboxPreviewPopup,
@@ -159,6 +161,7 @@ export function WorkspaceEnvironmentMenu({
   selectedProject,
   workspaceBusy,
   defaultTeamId,
+  accountScope,
   workspaceDiff,
   managedWorkspace,
   showDiffControls,
@@ -182,6 +185,7 @@ export function WorkspaceEnvironmentMenu({
   selectedProject?: LocalProject | null;
   workspaceBusy?: boolean;
   defaultTeamId?: string | null;
+  accountScope?: string;
   workspaceDiff?: WorkspaceDiffSummary | null;
   managedWorkspace?: boolean;
   showDiffControls?: boolean;
@@ -208,9 +212,17 @@ export function WorkspaceEnvironmentMenu({
   const [agentSetupBusy, setAgentSetupBusy] = useState(false);
   const [agentSetupLoading, setAgentSetupLoading] = useState(false);
   const [agentSetupError, setAgentSetupError] = useState<string | null>(null);
-  const [organizations, setOrganizations] = useState<OpenPondOrganization[]>([]);
-  const [sandboxProjects, setSandboxProjects] = useState<SandboxProject[]>([]);
-  const [sandboxAgents, setSandboxAgents] = useState<SandboxAgent[]>([]);
+  const setupScope = JSON.stringify([connectionQueryScope(connection ?? null), accountScope, defaultTeamId, selectedProject?.id]);
+  const setupScopeRef = useRef(setupScope);
+  setupScopeRef.current = setupScope;
+  const [catalog, setCatalog] = useState<{
+    scope: string;
+    organizations: OpenPondOrganization[];
+    projects: SandboxProject[];
+    agents: SandboxAgent[];
+  } | null>(null);
+  const activeCatalog = catalog?.scope === setupScope ? catalog : null;
+  const organizations = activeCatalog?.organizations ?? [];
   const [sandboxChangeState, setSandboxChangeState] = useState<SandboxChangeState>({
     status: "idle",
     changedFiles: 0,
@@ -257,11 +269,11 @@ export function WorkspaceEnvironmentMenu({
   const agentSetup = resolveProjectAgentSetup({
     localProject: selectedProject,
     organizations,
-    projects: sandboxProjects,
-    agents: sandboxAgents,
+    projects: activeCatalog?.projects ?? [],
+    agents: activeCatalog?.agents ?? [],
     defaultTeamId,
   });
-  const implicitTeam = implicitOrganization(organizations, defaultTeamId);
+  const implicitTeam = projectWorkspaceOrganization(organizations, defaultTeamId);
   const canPublishProject =
     isProjectWorkspace && projectSandboxTemplate && !projectHasStoredOpenPondLink;
   const canCreateSandboxProject =
@@ -285,6 +297,13 @@ export function WorkspaceEnvironmentMenu({
     if (!needle) return branchNames;
     return branchNames.filter((branch) => branch.toLowerCase().includes(needle));
   }, [branchNames, branchQuery]);
+
+  useEffect(() => {
+    setOpen(false);
+    setAgentSetupDialog(null);
+    setAgentSetupLoading(false);
+    setAgentSetupError(null);
+  }, [setupScope]);
 
   useEffect(() => {
     if (!open) return;
@@ -319,16 +338,17 @@ export function WorkspaceEnvironmentMenu({
           .map(normalizeOpenPondOrganization)
           .filter((organization): organization is OpenPondOrganization => Boolean(organization))
           .filter((organization) => organization.status === "active");
-        setOrganizations(organizations);
-        const organization = implicitOrganization(organizations, defaultTeamId);
-        if (!organization) return;
+        const organization = projectWorkspaceOrganization(organizations, defaultTeamId);
+        if (!organization) {
+          setCatalog({ scope: setupScope, organizations, projects: [], agents: [] });
+          return;
+        }
         const [projectPayload, agentPayload] = await Promise.all([
           api.listSandboxProjects(connection, { teamId: organization.teamId }),
           api.listSandboxAgents(connection, { teamId: organization.teamId }),
         ]);
         if (cancelled) return;
-        setSandboxProjects(projectPayload.projects);
-        setSandboxAgents(agentPayload.agents);
+        setCatalog({ scope: setupScope, organizations, projects: projectPayload.projects, agents: agentPayload.agents });
       })
       .catch((caught) => {
         if (!cancelled) setAgentSetupError(errorMessage(caught));
@@ -339,7 +359,7 @@ export function WorkspaceEnvironmentMenu({
     return () => {
       cancelled = true;
     };
-  }, [connection, defaultTeamId, isProjectWorkspace, open]);
+  }, [connection, defaultTeamId, isProjectWorkspace, open, setupScope]);
 
   useEffect(() => {
     if (!open || !isSandboxWorkspace || !connection || !sandboxWorkspaceId) {
@@ -549,13 +569,14 @@ export function WorkspaceEnvironmentMenu({
   }
 
   async function refreshAgentSetup(teamId = implicitTeam?.teamId) {
-    if (!connection || !teamId) return;
+    if (!connection || !teamId || !activeCatalog || teamId !== implicitTeam?.teamId) return;
     const [projectPayload, agentPayload] = await Promise.all([
       api.listSandboxProjects(connection, { teamId }),
       api.listSandboxAgents(connection, { teamId }),
     ]);
-    setSandboxProjects(projectPayload.projects);
-    setSandboxAgents(agentPayload.agents);
+    if (setupScopeRef.current === setupScope) {
+      setCatalog({ ...activeCatalog, projects: projectPayload.projects, agents: agentPayload.agents });
+    }
   }
 
   async function submitAgentConfig(input: AgentConfigDialogInput) {
@@ -580,11 +601,13 @@ export function WorkspaceEnvironmentMenu({
   }
 
   async function submitConnectProject(input: ConnectProjectDialogInput) {
-    if (!connection || !selectedProject || !onBootstrap) return;
+    if (!connection || !selectedProject || !onBootstrap || input.teamId !== implicitTeam?.teamId) return;
     const teamId = input.teamId;
     setAgentSetupBusy(true);
     setAgentSetupError(null);
     try {
+      await requireProjectWorkspaceAccess(connection, teamId);
+      if (setupScopeRef.current !== setupScope) return;
       const sourceParts = parseProjectSourceValue(input.sourceType, input.sourceIdentity);
       let project = (
         await api.upsertSandboxProject(connection, {
@@ -625,8 +648,9 @@ export function WorkspaceEnvironmentMenu({
           linkedAt: new Date().toISOString(),
         },
       });
+      if (setupScopeRef.current !== setupScope) return;
       onBootstrap(payload.bootstrap);
-      setSandboxProjects((current) => [project, ...current.filter((candidate) => candidate.id !== project.id)]);
+      await refreshAgentSetup(teamId);
       setAgentSetupDialog(null);
     } catch (caught) {
       setAgentSetupError(errorMessage(caught));
@@ -641,6 +665,8 @@ export function WorkspaceEnvironmentMenu({
     setAgentSetupBusy(true);
     setAgentSetupError(null);
     try {
+      await requireProjectWorkspaceAccess(connection, project.teamId);
+      if (setupScopeRef.current !== setupScope) return;
       const synced = (await api.syncSandboxProject(connection, project.id, { teamId: project.teamId })).project;
       const payload = await api.updateLocalProjectAgentSetup(connection, selectedProject.id, {
         linkedSandboxProject: {
@@ -658,8 +684,9 @@ export function WorkspaceEnvironmentMenu({
           linkedAt: selectedProject.linkedSandboxProject?.linkedAt ?? new Date().toISOString(),
         },
       });
+      if (setupScopeRef.current !== setupScope) return;
       onBootstrap(payload.bootstrap);
-      setSandboxProjects((current) => [synced, ...current.filter((candidate) => candidate.id !== synced.id)]);
+      await refreshAgentSetup(project.teamId);
       setAgentSetupDialog(null);
     } catch (caught) {
       setAgentSetupError(errorMessage(caught));
@@ -674,6 +701,8 @@ export function WorkspaceEnvironmentMenu({
     setAgentSetupBusy(true);
     setAgentSetupError(null);
     try {
+      await requireProjectWorkspaceAccess(connection, project.teamId);
+      if (setupScopeRef.current !== setupScope) return;
       const agent = (
         await api.upsertSandboxAgent(connection, {
           teamId: project.teamId,
@@ -689,7 +718,7 @@ export function WorkspaceEnvironmentMenu({
       ).agent;
       let sandbox: SandboxRecord | null = null;
       let sandboxId: string | null = null;
-      if (input.createTestRun) {
+      if (input.createTestRun && setupScopeRef.current === setupScope) {
         const runPayload = await api.runSandboxAgent(connection, agent.id, {
           teamId: project.teamId,
           triggerType: "manual",
@@ -701,8 +730,9 @@ export function WorkspaceEnvironmentMenu({
       const payload = await api.updateLocalProjectAgentSetup(connection, selectedProject.id, {
         preferredSandboxAgentId: agent.id,
       });
+      if (setupScopeRef.current !== setupScope) return;
       onBootstrap(payload.bootstrap);
-      setSandboxAgents((current) => [agent, ...current.filter((candidate) => candidate.id !== agent.id)]);
+      await refreshAgentSetup(project.teamId);
       setAgentSetupDialog(null);
       if (sandboxId) {
         await onOpenSandboxWorkspace?.({
@@ -718,7 +748,7 @@ export function WorkspaceEnvironmentMenu({
   }
 
   async function submitRunAgent() {
-    if (!connection || !agentSetup.agent) return;
+    if (!connection || !agentSetup.agent || !activeCatalog || setupScopeRef.current !== setupScope) return;
     setAgentSetupBusy(true);
     setAgentSetupError(null);
     try {

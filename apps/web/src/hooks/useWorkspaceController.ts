@@ -36,8 +36,7 @@ export function useWorkspaceController({
   const [workspaceBusy, setWorkspaceBusy] = useState(false);
   const [diffBusy, setDiffBusy] = useState(false);
   const requestedWorkspaceStatusAppIds = useRef<Set<string>>(new Set());
-  const inFlightSidebarWorkspaceStatusAppIds = useRef<Set<string>>(new Set());
-  const refreshCoordinatorRef = useRef(createWorkspaceRefreshCoordinator());
+  const [refreshCoordinator] = useState(createWorkspaceRefreshCoordinator);
 
   const visibleWorkspaceState =
     activeWorkspaceAppId
@@ -62,7 +61,7 @@ export function useWorkspaceController({
         return null;
       }
       setWorkspaceBusy(true);
-      const request = refreshCoordinatorRef.current.request(
+      const request = refreshCoordinator.request(
         workspaceStatusRefreshKey(connection, appId, ensure),
         (signal) => api.workspaceStatus(connection, appId, ensure, { signal }),
       );
@@ -85,7 +84,7 @@ export function useWorkspaceController({
         setWorkspaceBusy(false);
       }
     },
-    [connection, rememberWorkspaceState, setError]
+    [connection, refreshCoordinator, rememberWorkspaceState, setError]
   );
 
   const refreshWorkspaceDiff = useCallback(
@@ -98,7 +97,7 @@ export function useWorkspaceController({
         return null;
       }
       if (!options.silent) setDiffBusy(true);
-      const request = refreshCoordinatorRef.current.request(
+      const request = refreshCoordinator.request(
         workspaceDiffRefreshKey(connection, appId),
         (signal) => api.workspaceDiff(connection, appId, { signal }),
       );
@@ -116,7 +115,7 @@ export function useWorkspaceController({
         if (!options.silent) setDiffBusy(false);
       }
     },
-    [activeWorkspaceAppId, connection, setError]
+    [activeWorkspaceAppId, connection, refreshCoordinator, setError]
   );
 
   useEffect(() => {
@@ -127,7 +126,7 @@ export function useWorkspaceController({
       return;
     }
     let cancelled = false;
-    const statusRequest = refreshCoordinatorRef.current.request(
+    const statusRequest = refreshCoordinator.request(
       workspaceStatusRefreshKey(connection, activeWorkspaceAppId, false),
       (signal) => api.workspaceStatus(connection, activeWorkspaceAppId, false, { signal }),
     );
@@ -157,6 +156,7 @@ export function useWorkspaceController({
   }, [
     activeWorkspaceAppId,
     connection,
+    refreshCoordinator,
     rememberWorkspaceState,
     setError,
     shouldTrackActiveWorkspace,
@@ -189,49 +189,42 @@ export function useWorkspaceController({
 
   useEffect(() => {
     if (!connection || sidebarWorkspaceAppIds.length === 0) return undefined;
-    const pendingIds = sidebarWorkspaceAppIds.filter(
-      (appId) =>
-        !requestedWorkspaceStatusAppIds.current.has(appId) &&
-        !inFlightSidebarWorkspaceStatusAppIds.current.has(appId),
-    );
-    if (pendingIds.length === 0) return undefined;
-    pendingIds.forEach((appId) => inFlightSidebarWorkspaceStatusAppIds.current.add(appId));
+    const sidebarConnection = connection;
     let cancelled = false;
-    const requests = pendingIds.map((appId) =>
-      ({
-        appId,
-        request: refreshCoordinatorRef.current.request(
-          workspaceStatusRefreshKey(connection, appId, false),
-          (signal) => api.workspaceStatus(connection, appId, false, { signal }),
-        ),
-      })
-    );
-    void Promise.all(
-      requests.map(({ appId, request }) =>
-        request.promise
-          .then((state) => ({ appId, state }))
-          .catch(() => ({ appId, state: null }))
-          .finally(() => {
-            request.release();
-            inFlightSidebarWorkspaceStatusAppIds.current.delete(appId);
-          })
-      )
-    ).then((results) => {
-      if (cancelled) return;
-      for (const result of results) {
-        if (result.state) rememberWorkspaceState(result.state);
+    let release: (() => void) | undefined;
+    async function loadSidebarStatuses() {
+      if (release) return;
+      for (const appId of sidebarWorkspaceAppIds) {
+        if (cancelled || document.hidden) return;
+        if (requestedWorkspaceStatusAppIds.current.has(appId)) continue;
+        const request = refreshCoordinator.request(
+          workspaceStatusRefreshKey(sidebarConnection, appId, false),
+          (signal) => api.workspaceStatus(sidebarConnection, appId, false, { signal }),
+        );
+        release = request.release;
+        try {
+          const state = await request.promise;
+          if (!cancelled) rememberWorkspaceState(state);
+        } catch {
+          // The active workspace read reports its own errors.
+        } finally {
+          request.release();
+          release = undefined;
+        }
       }
-    });
+    }
+    const onVisible = () => { if (!document.hidden) void loadSidebarStatuses(); };
+    const initial = window.setTimeout(onVisible, 1_250);
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       cancelled = true;
-      requests.forEach(({ appId, request }) => {
-        request.release();
-        inFlightSidebarWorkspaceStatusAppIds.current.delete(appId);
-      });
+      release?.();
+      window.clearTimeout(initial);
+      document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [connection, rememberWorkspaceState, sidebarWorkspaceAppIds]);
+  }, [connection, refreshCoordinator, rememberWorkspaceState, sidebarWorkspaceAppIds]);
 
-  useEffect(() => () => refreshCoordinatorRef.current.cancelAll(), []);
+  useEffect(() => () => refreshCoordinator.cancelAll(), [refreshCoordinator]);
 
   return {
     workspaceState,

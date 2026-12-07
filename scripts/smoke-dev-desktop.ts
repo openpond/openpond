@@ -307,50 +307,19 @@ async function verifyDesktopNavigation(cdp: CdpClient): Promise<{
     DEFAULT_TIMEOUT_MS,
     "First-run setup did not dismiss."
   );
-  // Exercise destination changes with real keyboard input. The rail replaced
-  // the old product menu; successful navigation must still reveal usable views.
-  await selectDesktopDestination(cdp, "Apps", { inMore: true });
-  await waitFor(
-    () => evaluateValue<boolean>(cdp,
-      `Boolean(document.querySelector("[role='tablist'][aria-label='Apps pages']"))`),
-    DEFAULT_TIMEOUT_MS,
-    "Apps did not render after keyboard navigation."
-  );
-  await selectDesktopDestination(cdp, "Models");
-  await waitFor(
-    () => evaluateValue<boolean>(cdp,
-      `location.pathname === "/models" && [...document.querySelectorAll("h1, h2")].some(heading => heading.textContent?.trim() === "Models")`),
-    DEFAULT_TIMEOUT_MS,
-    "The Models collection did not render after keyboard navigation."
-  );
-  await selectDesktopDestination(cdp, "Chat", { inMore: true });
-  await waitFor(
-    () => evaluateValue<boolean>(cdp,
-      `Boolean(document.querySelector(".composer-inline-input[role='textbox']"))`),
-    DEFAULT_TIMEOUT_MS,
-    "Chat did not render the thread composer after keyboard navigation."
-  );
+  // Tools can coexist in the dock. Verify visible content after keyboard activation.
+  await openTool(cdp, "Connected apps", '[role="tablist"][aria-label="Apps pages"]');
+  await openTool(cdp, "Models", 'section[aria-label="Models"]');
+  await openTool(cdp, "Chat", '.composer-inline-input[role="textbox"]');
   return { gettingStartedDismissed: true, keyboardNavigationPassed: true, composerAvailable: true };
 }
-
-const desktopNav = 'nav[aria-label="Desktop destinations"]';
-const desktopMore = `${desktopNav} [aria-label="More destinations"]`;
 
 async function verifyResourceDrafts(cdp: CdpClient, connection: { serverUrl: string; token: string }) {
   const drafts: Array<{ kind: string; sessionId: string }> = [];
   for (const [kind, label] of [["model", "Model"], ["benchmark", "Benchmark"]]) {
-    await pressDesktopDestination(cdp, ".sidebar-desktop-new .desktop-new-trigger");
-    await waitFor(
-      () => evaluateValue<boolean>(cdp, `(() => {
-        const option = [...document.querySelectorAll('.desktop-new-popover:popover-open button')]
-          .find(button => button.textContent?.trim() === ${JSON.stringify(label)});
-        if (!option) return false;
-        option.click();
-        return true;
-      })()`),
-      5_000,
-      `New did not expose ${label}.`
-    );
+    await pressDesktopDestination(cdp, ".desktop-new-trigger");
+    await chooseCommand(cdp, "New", label);
+    await pressDesktopDestination(cdp, `[role="dialog"][aria-label="New ${kind}"] button[type="submit"]`);
     const previous = drafts.at(-1)?.sessionId ?? null;
     const sessionId = await waitFor(
       () => evaluateValue<string | null>(cdp, `(() => {
@@ -384,28 +353,26 @@ async function verifyResourceDrafts(cdp: CdpClient, connection: { serverUrl: str
   return { model: true, benchmark: true, separateFolders: true, turnsStarted: 0 };
 }
 
-async function selectDesktopDestination(cdp: CdpClient, label: string, { inMore = false } = {}): Promise<void> {
-  if (inMore) {
-    await pressDesktopDestination(cdp, `${desktopNav} button[aria-label="More"]`);
-    await waitFor(
-      () => evaluateValue<boolean>(cdp, `Boolean(document.querySelector(${JSON.stringify(`${desktopMore}:popover-open`)}))`),
-      5_000,
-      "The More destinations menu did not open."
-    );
-  }
-  const selector = `${inMore ? desktopMore : desktopNav} button[aria-label="${label}"]`;
-  await pressDesktopDestination(cdp, selector);
+async function openTool(cdp: CdpClient, label: string, content: string): Promise<void> {
+  await pressDesktopDestination(cdp, 'nav[aria-label="Left tools rail"] button[aria-label="Tools"]');
+  await chooseCommand(cdp, "Tools", label);
   await waitFor(
-    () => evaluateValue<boolean>(cdp, `document.querySelector(${JSON.stringify(selector)})?.getAttribute("aria-current") === "page"`),
-    5_000,
-    `${label} did not become the active destination.`
+    () => evaluateValue<boolean>(cdp, `Boolean(document.querySelector(${JSON.stringify(content)})?.getClientRects().length)`),
+    DEFAULT_TIMEOUT_MS,
+    `${label} did not render after keyboard navigation.`
   );
 }
 
-async function pressDesktopDestination(cdp: CdpClient, selector: string): Promise<void> {
+async function chooseCommand(cdp: CdpClient, menu: string, label: string): Promise<void> {
+  await pressDesktopDestination(cdp, `[role="menu"][aria-label="${menu}"]:popover-open button[role="menuitem"]`, label);
+}
+
+async function pressDesktopDestination(cdp: CdpClient, selector: string, label?: string): Promise<void> {
   await waitFor(
     () => evaluateValue<boolean>(cdp, `(() => {
-      const button = document.querySelector(${JSON.stringify(selector)});
+      const label = ${JSON.stringify(label ?? null)};
+      const button = [...document.querySelectorAll(${JSON.stringify(selector)})]
+        .find(item => item.getClientRects().length && (!label || item.textContent.trim() === label));
       if (!(button instanceof HTMLButtonElement)) return false;
       button.focus();
       return document.activeElement === button;

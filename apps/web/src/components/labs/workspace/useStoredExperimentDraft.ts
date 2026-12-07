@@ -2,12 +2,14 @@ import { useEffect, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { canonicalJson, type ExperimentDraft, type ExperimentDraftRecord, type ExperimentDraftSave } from "openpond-sdk/training";
 import { useAppToast } from "../../../app/AppToastContext";
+import { useProjectResourceLink } from "../../../hooks/useProjectResourceLink";
 import { experimentDraftApi } from "./experiment-draft-api";
 import { useEvaluationSetup } from "./EvaluationSetupState";
 import type { WorkspaceApi } from "./workspace-api";
 
 export function useStoredExperimentDraft(api: WorkspaceApi) {
   const setup = useEvaluationSetup(), queries = useQueryClient(), toast = useAppToast();
+  const linkProjectResource = useProjectResourceLink();
   const current = useRef<ExperimentDraftRecord | null>(setup.storedRecord);
   const pending = useRef<ExperimentDraftSave | null>(null);
   const writing = useRef(false);
@@ -44,6 +46,10 @@ export function useStoredExperimentDraft(api: WorkspaceApi) {
       fence();
       if (latest.contentHash !== current.current.contentHash)
         throw new Error("This draft changed elsewhere. Your edits are retained here. Reopen the saved draft to load its current revision.");
+      if (draft.operationType === "evaluate") {
+        await linkProjectResource({ kind: "benchmark", location: "hosted", id: latest.id });
+        fence();
+      }
       setup.acceptSaved(latest);
       void queries.invalidateQueries({ queryKey: ["unified-experiments"] });
       toast?.("Experiment draft saved.", "success");

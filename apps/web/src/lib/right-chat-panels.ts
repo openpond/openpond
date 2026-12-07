@@ -3,6 +3,7 @@ import type { RightChatPanel } from "../app/app-state";
 
 export function createRightChatPanel(input: {
   sessionId: string | null;
+  draftProjectKey?: string | null;
   provider: RightChatPanel["provider"];
   model: string;
   prompt?: string;
@@ -11,6 +12,7 @@ export function createRightChatPanel(input: {
     id: `right-chat-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     activationVersion: 1,
     sessionId: input.sessionId,
+    draftProjectKey: input.draftProjectKey,
     prompt: input.prompt ?? "",
     provider: input.provider,
     model: input.model,

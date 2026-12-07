@@ -1,3 +1,8 @@
+import { WorkspaceFrame } from "../workspace/ui/WorkspaceFrame";
+import { Code2 } from "lucide-react";
+import { contentHash } from "@openpond/harness/common";
+import { WorkspaceActionButton } from "../workspace/ui/WorkspaceFrame";
+import { useOpenWorkspaceSource } from "../workspace-diff/workspace-source-context";
 import { ErrorToast } from "../common/ErrorToast";
 import { useEffect, useState, type PointerEvent as ReactPointerEvent } from "react";
 import type { SkillSourceFile } from "@openpond/contracts";
@@ -31,6 +36,7 @@ export function LabSkillSidebar({
   onToggleExpanded: () => void;
 }) {
   const selectionKey = `${selection.scope}:${selection.name}`;
+  const openSource = useOpenWorkspaceSource();
   const [selectedFile, setSelectedFile] = useState({
     selectionKey,
     path: selection.files[0] ?? "SKILL.md",
@@ -73,7 +79,7 @@ export function LabSkillSidebar({
   const fileName = selectedPath.split("/").at(-1) ?? selectedPath;
 
   return (
-    <aside
+    <WorkspaceFrame as="aside" panel="skill-source"
       className={`workspace-diff-panel native-skill-sidebar lab-skill-sidebar ${expanded ? "expanded" : ""}`}
       aria-label={`Skill package source: ${selection.name}`}
     >
@@ -94,6 +100,12 @@ export function LabSkillSidebar({
           </button>
         </div>
         <div className="workspace-diff-toolbar-actions">
+          {openSource && source && source.path === selectedPath && !source.isBinary && source.content != null ?
+            <WorkspaceActionButton label="Open skill file in Editor" icon={<Code2 />} action={() => {
+              const content = source.content!;
+              openSource({ owner: `skill/${selection.scope}/${selection.packagePath}/${contentHash(content)}`,
+                path: selectedPath, content });
+            }} /> : null}
           <button
             className="diff-icon-button"
             type="button"
@@ -156,7 +168,7 @@ export function LabSkillSidebar({
           )}
         </div>
       </div>
-    </aside>
+    </WorkspaceFrame>
   );
 }
 

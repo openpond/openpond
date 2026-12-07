@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import type { BootstrapPayload } from "@openpond/contracts";
 import type { ClientConnection } from "../../api";
-import { isDesktopShell } from "../app-shell/WindowControls";
+import { isDesktopShell } from "../navigation/WindowControls";
 import { ONBOARDING_STORAGE_KEY, OPEN_ONBOARDING_EVENT, scheduleGettingStarted } from "./onboarding-lifecycle";
 import { clientChoiceStorage, useHydratedClientChoice } from "../../lib/client-choice-storage";
 

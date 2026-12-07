@@ -1,4 +1,5 @@
 import { loadOpenPondAccountContext } from "@openpond/runtime";
+import { ProfileRevisionUnavailable } from "../../harness/local-profile-workflow-runtime.js";
 import { readJson, sendJson } from "../http.js";
 import type { HttpRouteContext } from "../http-route-types.js";
 import { isDesktopLocalRequest } from "../local-human-authority.js";
@@ -100,7 +101,12 @@ export async function handleCoreRoutes({
     return true;
   }
   if (request.method === "GET" && requestUrl.pathname === "/v1/profile/workflows") {
-    sendJson(response, 200, await profileWorkflowsPayload());
+    // Automations also lists schedules that work without a committed Profile.
+    const catalog = await profileWorkflowsPayload().catch((error: unknown) => {
+      if (requestUrl.searchParams.get("optional") === "true" && error instanceof ProfileRevisionUnavailable) return null;
+      throw error;
+    });
+    sendJson(response, 200, catalog);
     return true;
   }
   if (request.method === "GET" && requestUrl.pathname === "/v1/profile/evaluations") {

@@ -309,3 +309,17 @@
 
 .agent-connections-actions { flex-shrink: 0; }
 .agent-connections-actions button { white-space: nowrap; }
+
+[data-dock-tool="apps"] .apps-page-tabs {
+  margin: 8px 12px 0;
+  width: auto;
+  gap: 4px;
+}
+
+[data-dock-tool="apps"] .apps-page-tabs button { padding: 4px 8px; font-size: 12px; }
+
+[data-dock-tool="apps"] .connected-agents-view { width: calc(100% - 24px); margin: 12px auto; gap: 8px; }
+[data-dock-tool="apps"] .agent-connections-actions { justify-content: start; flex-wrap: wrap; gap: 6px; }
+.fix-it-destination { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 12px; font-size: 12px; }
+.fix-it-destination strong span { margin-inline-start: 6px; color: var(--text-muted); font-weight: 400; }
+.fix-it-destination p { margin: 0; }

@@ -1,36 +1,33 @@
+import { useDockedBrowser } from "./useDockedBrowser";
+import { useDockedFilePanes } from "./useDockedFilePanes";
+import { MainConversationPane } from "./MainConversationPane";
+import { DockedResearchPanes } from "./DockedResearchPanes";
+import { DockedWorkspacePages } from "./DockedWorkspacePages";
+import { useMainComposerSubmit } from "./useMainComposerSubmit";
+import { useWorkspaceSourceRequests, useAttachmentPreview } from "./useWorkspaceSourceRequests";
+import { WorkspaceSourceContext } from "../workspace-diff/workspace-source-context";
+import { WorkspaceDockBody } from "../workspace/dock/WorkspaceDock";
+import { useWorkspaceDock } from "../workspace/dock/workspace-dock-context";
+import type { WorkspaceToolId } from "../workspace/dock/workspace-tools";
+import type { DesktopRoute, ModelsRoute } from "../labs/lab-primary-tab-state";
 import { useFilePreviewRequests } from "../../hooks/useFilePreviewRequests";
 import { PonderAgentsView } from "../ponder/PonderAgentsView";
 import { AGENTS_OVERVIEW_TAB_ID } from "../workspace-diff/workspace-diff-panel-model";
 import { useTrainingSidebarContext } from "../../hooks/useTrainingSidebarContext";
 import { ChatContextAccountScope } from "../../hooks/useChatContextSelection";
 import { rememberChatSelection } from "../../lib/chat-selection-preference";
-import { captureSubmittedDraftClear } from "../../lib/composer-draft-store";
-import type { HtmlVisualReference } from "@openpond/contracts/html-visuals";
 import { OpenHtmlVisualContext, SelectHtmlResourceContext } from "../visuals/html-visual-context";
-import { chatResourceRequest } from "../../api/chat-resource-api";
-import { sessionApi } from "../../api/session-api";
-import type { ChatResourceFocus } from "../../hooks/useChatResourceFocus";
-import type { HtmlVisualResourceSelection } from "@openpond/contracts/html-visuals";
-import { SendTurnRequestSchema, SessionResourceDraftSchema } from "@openpond/contracts/requests";
+import { SessionResourceDraftSchema } from "@openpond/contracts/requests";
 import { ownsHostedBenchmarkVersion } from "@openpond/contracts/resource-setup";
-import { useHtmlVisualTabs } from "../../hooks/useHtmlVisualTabs";
-import { htmlContentPreviewUrl, isHtmlFilePath } from "../../lib/html-preview";
 import {
-  lazy,
-  Suspense,
-  useEffect,
-  useCallback,
-  useMemo,
-  useRef,
-  useState,
+    Suspense,
+    useEffect,
+    useCallback,
+    useMemo,
+    useRef,
+    useState
 } from "react";
-import type {
-  ChatAttachment,
-  ChatAttachmentSummary,
-  ChatProvider,
-  SidebarFileBookmark,
-  WorkspaceDiffFile,
-} from "@openpond/contracts";
+import { projectFolderFromWorkspaceId, type ChatProvider, type SidebarFileBookmark } from "@openpond/contracts";
 import { api } from "../../api";
 import { normalizePreferences } from "../../lib/app-models";
 import { isCodexHistorySessionId } from "../../lib/sidebar-session-projects";
@@ -39,280 +36,204 @@ import { mergeRuntimeEventLists } from "../../lib/runtime-event-lists";
 import { appendPendingUserChatMessage } from "../../lib/pending-chat-messages";
 import { useRuntimeEventSession } from "../../hooks/useRuntimeEventSession";
 import type { SandboxActionCatalogEntry } from "../../lib/sandbox-types";
-import type { ComposerSubmitOptions } from "../chat/Composer";
-import { DraftBoundComposer } from "../chat/DraftBoundComposer";
-import { ModelTrainingStarterCards } from "../chat/ModelTrainingStarterCards";
 import type {
-  ComposerCreateImproveActions,
-  ComposerCreateImproveRuntime,
+    ComposerCreateImproveActions,
+    ComposerCreateImproveRuntime,
 } from "../chat/ComposerCreateImproveStrip";
-import { ApprovalRequestCard } from "../chat/ApprovalRequestCard";
 import type { CreateImproveReviewActionInput } from "../chat/create-pipeline-types";
-import { openBrowserLink } from "../../lib/browser-sidebar-links";
 import { resolveChatWorkspaceRootPath } from "../../lib/chat-file-links";
-import { ChatFileResolutionDialog } from "../chat/ChatFileResolutionDialog";
 import { useChatFileOpen } from "../../hooks/useChatFileOpen";
 import { shouldShowThinkingIndicator } from "../../lib/chat-timeline-rows";
 import {
-  composerSlashCommandAllowedInExperience,
-  parseComposerSlashCommandPrompt,
-  type ComposerSlashCommand,
-} from "../../lib/composer-slash-commands";
-import {
-  buildOpenPondProfileActionCatalog,
-  buildOpenPondProfileActionCommand,
-  isOpenPondProfileAction,
+    buildOpenPondProfileActionCatalog,
+    buildOpenPondProfileActionCommand,
+    isOpenPondProfileAction,
 } from "../../lib/openpond-action-run";
 import {
-  resolveRightSidebarFileSource,
-  type RightSidebarFileSource,
+    resolveRightSidebarFileSource,
+    type RightSidebarFileSource,
 } from "../../lib/right-sidebar-file-source";
-import {
-  buildSubmitIssueSlashPrompt,
-  hasGitHubIssueSubmitConnection,
-} from "../../lib/submit-issue-command";
 import { isCloudWorkspaceKind } from "../../lib/workspace-location";
-import { skillPromptForComposer } from "../../lib/profile-skill-composer";
 import {
-  composerSkillsForProfile,
-  openPondProfileRefFromKey,
-  profileStateForRef,
+    composerSkillsForProfile,
+    openPondProfileRefFromKey,
+    profileStateForRef,
 } from "../../lib/profile-selection";
 import { selectComposerProfileTransaction } from "../../lib/profile-selection-transaction";
 import { trainingCreationForSession } from "../training/training-flow";
-import type { TrainingLaunchRequest } from "../training/training-workspace-types";
 import type { TrainingSidebarSummary } from "../training/TrainingRunSidebarSummary";
 import type {
-  WorkspaceDiffOpenFileRequest,
-  WorkspaceFileSourceSwitcher,
+    WorkspaceDiffOpenFileRequest,
+    WorkspaceFileSourceSwitcher,
 } from "../workspace-diff/workspace-diff-panel-model";
 import { useLabCandidateReview } from "../../hooks/useLabCandidateReview";
-import { useLabAgentAuthoring } from "../../hooks/useLabAgentAuthoring";
 import {
-  billingTargetForContext,
-  latestCreatePipelineRuntime,
-  promptForAppSlashCommand,
-  sandboxIdFromWorkspaceName,
-  shouldSubmitComposerSlashCommandToChat,
-  usageAttributionForComposerSlashCommand,
+    billingTargetForContext,
+    latestCreatePipelineRuntime, sandboxIdFromWorkspaceName
 } from "./main-pane-helpers";
 import {
-  ActiveTrainingChatHandoffBar,
-  WorkspaceSyncButton,
-  mainPaneViewClass,
-  shouldShowRightSidebarHomePanel,
+    ActiveTrainingChatHandoffBar,
+    shouldShowRightSidebarHomePanel,
 } from "./MainPaneControls";
 import type { MainPaneProps } from "./main-pane-types";
 import {
-  sidebarFileOpenRequestMatchesConversation,
-  type ComposerAttachmentRequest,
+    sidebarFileOpenRequestMatchesConversation,
+    type ComposerAttachmentRequest,
 } from "../../lib/sidebar-files";
 import type { LabSkillSourceSelection } from "../labs/lab-skill-source";
-import { ConversationSurface } from "../chat/ConversationSurface";
 import { MainPanePonder } from "./MainPanePonder";
 import { mainPaneAccountScopeKey } from "./main-pane-account-scope";
 import { RightSidebarHomeActions } from "./RightSidebarHomePanel";
 import { RightSidebarOverview } from "./RightSidebarOverview";
 import { ChatExperimentWorkspaceContext } from "../chat/ChatExperimentWorkspaceContext";
 import { activeRun } from "../chat/dataset-workspace-data";
-import { useBrowserSidebar } from "../../hooks/useBrowserSidebar";
-import { BrowserTabButtons } from "../browser/BrowserTabs";
 
 import {
-  AppsView,
-  AppTerminalPanel,
-  BrowserSidebar,
-  GetStartedView,
-  LabsRoute,
-  LabSkillSidebar,
-  NativeSkillSidebar,
-  OutputsPage,
-  ProjectsPage,
-  RightSidebarHomePanel,
-  ScheduledWorkPage,
-  RightChatPanelStack,
-  TeamAiThreadPanel,
-  TeamAgentConversationPanel,
-  TeamChatProView,
-  TeamChatView,
-  CollaborationTabs,
-  CommunityView,
-  WorkspaceDiffPanel,
+    ChatDatasetSidebar, TrainingDraftPanel,
+    LabSkillSidebar,
+    NativeSkillSidebar,
+    RightSidebarHomePanel,
+    RightChatPanelStack,
+    TeamAiThreadPanel,
+    TeamAgentConversationPanel,
 } from "./MainPaneLazyViews";
 
-const ChatDatasetSidebar = lazy(() =>
-  import("../chat/ChatDatasetSidebar").then((module) => ({ default: module.ChatDatasetSidebar }))
-);
-const TrainingDraftPanel = lazy(() =>
-  import("../training/TrainingDraftPanel").then((module) => ({
-    default: module.TrainingDraftPanel,
-  }))
-);
-const TrainingCreationPanel = lazy(() =>
-  import("../training/TrainingCreationPanel").then((module) => ({
-    default: module.TrainingCreationPanel,
-  }))
-);
-export function MainPane({
-  hideForBenchmarkCollection = false,
-  ponderNavigationVersion = 0,
-  ponderMode = null,
-  onPonderModeChange,
-  experience,
-  view,
-  resourceWorkspaceId,
-  resourceDraftPreviewStatus,
-  modelContextRequest,
-  teamChat,
-  community,
-  bootstrap,
-  runtimeEvents: suppliedRuntimeEvents,
-  chatMessages: suppliedChatMessages,
-  pendingUserMessage,
-  contextWindowStatus,
-  goalRuntime,
-  subagentRuntime,
-  selectedSessionId,
-  composerDraftStore,
-  mainComposerFocusRequestId,
-  labCloseDetailRequestId,
-  labCloseDetailKind,
-  onOpenChatTrainingSetup,
-  onOpenModelStarter,
-  mentionApps,
-  connectedAppMentions,
-  profileSkills,
-  selectedMentionAppId,
-  busy,
-  turnRunning,
-  activeProvider,
-  activeModel,
-  codexPermissionMode,
-  codexReasoningEffort,
-  openPondCommandAccessMode,
-  pendingApproval,
-  activeWorkspaceAppId,
-  activeWorkspaceId,
-  activeWorkspaceKind,
-  projectTarget,
-  actionCatalog,
-  workspaceTarget,
-  connection,
-  workspaceName,
-  workspaceState,
-  workspaceDiff,
-  workspaceBusy,
-  diffBusy,
-  forceChatThread = false,
-  diffPanelOpen,
-  diffPanelExpanded,
-  rightPanelMode,
-  rightPanelTabRequest,
-  rightChatPanels,
-  runtimeEventStore,
-  nativeSkillSidebar,
-  extensionSkillSidebar,
-  workspaceDiffPanelViewState,
-  sidebarFileOpenRequest,
-  sidebarFileBookmarks,
-  onSetSidebarFileStatus,
-  browserConversationId,
-  terminalScope,
-  terminalTabs,
-  terminalCwd,
-  pendingTerminalCommand,
-  terminalOpen,
-  onToggleTerminal,
-  onWorkspaceDiffPanelViewStateChange,
-  training,
-  trainingSessions,
-  trainingChatHandoff,
-  trainingDetailTasksetId,
-  onTrainingDetailTasksetIdChange,
-  onTrainingChatTaskSelect,
-  onTrainingChatHandoffDismiss,
-  onOpenSession,
-  onOpenBenchmarkSetup,
-  benchmarkReviewRequest,
-  cloudProjects,
-  projects,
-  projectsAccountBaseUrl,
-  projectsTeamName,
-  projectTaskCounts,
-  onNewCloudProject,
-  onNewLocalProject,
-  onNewProjectTask,
-  onToggleProjectPinned,
-  onUploadLocalProject,
-  chatHistoryHasMore = false,
-  chatHistoryLoading = false,
-  onDiffPanelResizeStart,
-  canSyncWorkspace,
-  startMessage,
-  onPayload,
-  onError,
-  setView,
-  onOpenProfileSettings,
-  onOpenProviderSettings,
-  onOpenTrainingSettings,
-  onOpenDatasetStorageSettings,
-  changeDraftProvider,
-  changeProjectTarget,
-  changeWorkspaceTarget,
-  setDraftProvider,
-  setDraftModel,
-  onBeginNewChatWithModel,
-  changeCodexPermissionMode,
-  changeCodexReasoningEffort,
-  changeOpenPondCommandAccessMode,
-  resolveApproval,
-  answerCreateImproveQuestion,
-  approveCreateImproveRun,
-  applyCreateImproveCandidate,
-  cancelCreateImproveRun,
-  openCreateImprovePullRequest,
-  pauseCreateImproveRun,
-  reconcileCreateImprovePullRequest,
-  rejectCreateImproveCandidate,
-  resumeCreateImproveRun,
-  reviseCreateImproveRun,
-  setMentionedAppId,
-  showToast,
-  onSaveTaskDraft,
-  sendPrompt,
-  stopTurn,
-  syncWorkspaceLocally,
-  refreshWorkspaceDiff,
-  onToggleDiffPanelExpanded,
-  onShowDiffPanel,
-  onShowFilePreview,
-  onShowBrowserPanel,
-  onShowTrainingDraftPanel,
-  onShowFilesPanel,
-  onShowExperimentsPanel,
-  onShowAgentsPanel,
-  onShowRightChatPanel,
-  onAddRightChat,
-  onOpenRightChatForSession,
-  onLabDetailOpenChange,
-  evaluationSidebarActive,
-  onEvaluationSidebarControl,
-  scheduledDetailOpen,
-  onScheduledDetailOpenChange,
-  onTerminalTabsChange,
-  onCloseRightChatPanel,
-  onCloseNativeSkillSidebar,
-  onActivateRightChatPanel,
-  onRightChatModelChange,
-  onRightChatPromptChange,
-  onRightChatScrollStateChange,
-  onRightChatProviderChange,
-  onSubmitRightChat,
-  onStopRightChat,
-  onCloseTerminal,
-  onLoadMoreChatHistory,
-}: MainPaneProps & { hideForBenchmarkCollection?: boolean }) {
-  const sidebarBrowser = useBrowserSidebar(browserConversationId);
+type DockedMainPaneProps = MainPaneProps & {
+  forgetModelRoute: (tool: WorkspaceToolId, route: ModelsRoute) => void;
+  dockedModelRoutes: Partial<Record<WorkspaceToolId, ModelsRoute>>;
+  activeDockRoute: DesktopRoute | null;
+  workspaceHidden?: boolean;
+  onResearchSetup: (tool: "models" | "benchmarks") => void;
+};
+
+export function MainPane(pane: DockedMainPaneProps) {
+  const {
+    dockedModelRoutes,
+    forgetModelRoute,
+    activeDockRoute,
+    workspaceHidden,
+    onResearchSetup,
+    ponderNavigationVersion = 0,
+    ponderMode = null,
+    onPonderModeChange,
+    experience,
+    view,
+    resourceWorkspaceId,
+    resourceDraftPreviewStatus,
+    modelContextRequest,
+    teamChat,
+    bootstrap,
+    runtimeEvents: suppliedRuntimeEvents,
+    chatMessages: suppliedChatMessages,
+    pendingUserMessage,
+    contextWindowStatus,
+    goalRuntime,
+    subagentRuntime,
+    selectedSessionId,
+    composerDraftStore,
+    mainComposerFocusRequestId,
+    onOpenChatTrainingSetup,
+    onOpenModelStarter,
+    mentionApps,
+    connectedAppMentions,
+    profileSkills,
+    selectedMentionAppId,
+    busy,
+    turnRunning,
+    activeProvider,
+    activeModel,
+    codexPermissionMode,
+    codexReasoningEffort,
+    openPondCommandAccessMode,
+    pendingApproval,
+    activeWorkspaceAppId,
+    activeWorkspaceId,
+    activeWorkspaceKind,
+    projectTarget,
+    actionCatalog,
+    workspaceTarget,
+    connection,
+    workspaceName,
+    workspaceState,
+    workspaceBusy,
+    forceChatThread = false,
+    diffPanelOpen,
+    diffPanelExpanded,
+    terminalOpen,
+    rightPanelMode,
+    rightPanelTabRequest,
+    rightChatPanels,
+    runtimeEventStore,
+    nativeSkillSidebar,
+    extensionSkillSidebar,
+    sidebarFileOpenRequest,
+    browserConversationId,
+    onToggleTerminal,
+    training,
+    trainingSessions,
+    trainingChatHandoff,
+    onTrainingChatTaskSelect,
+    onTrainingChatHandoffDismiss,
+    onOpenSession,
+    benchmarkReviewRequest,
+    cloudProjects,
+    projectsAccountBaseUrl,
+    chatHistoryHasMore = false,
+    chatHistoryLoading = false,
+    onDiffPanelResizeStart,
+    canSyncWorkspace,
+    startMessage,
+    onPayload,
+    onError,
+    setView,
+    onOpenProfileSettings,
+    onOpenProviderSettings,
+    changeDraftProvider,
+    changeProjectTarget,
+    changeWorkspaceTarget,
+    setDraftProvider,
+    setDraftModel,
+    changeCodexPermissionMode,
+    changeCodexReasoningEffort,
+    changeOpenPondCommandAccessMode,
+    resolveApproval,
+    answerCreateImproveQuestion,
+    approveCreateImproveRun,
+    applyCreateImproveCandidate,
+    cancelCreateImproveRun,
+    openCreateImprovePullRequest,
+    pauseCreateImproveRun,
+    reconcileCreateImprovePullRequest,
+    rejectCreateImproveCandidate,
+    resumeCreateImproveRun,
+    reviseCreateImproveRun,
+    setMentionedAppId,
+    showToast,
+    onSaveTaskDraft,
+    sendPrompt,
+    stopTurn,
+    syncWorkspaceLocally,
+    onToggleDiffPanelExpanded,
+    onShowDiffPanel,
+    onShowFilePreview,
+    onShowBrowserPanel,
+    onShowTrainingDraftPanel,
+    onShowFilesPanel,
+    onShowExperimentsPanel,
+    onShowAgentsPanel,
+    onAddRightChat,
+    onCloseRightChatPanel,
+    onCloseNativeSkillSidebar,
+    onActivateRightChatPanel,
+    onRightChatModelChange,
+    onRightChatPromptChange,
+    onRightChatScrollStateChange,
+    onRightChatProviderChange,
+    onSubmitRightChat,
+    onStopRightChat,
+    onLoadMoreChatHistory,
+  } = pane;
+  const dock = useWorkspaceDock();
   const [agentSelectionRequest, setAgentSelectionRequest] = useState<{sessionId:string; version:number} | undefined>();
   const [chatProjector] = useState(() => new IncrementalChatProjector());
   const seenWorkspaceRun = useRef<{sessionId:string|null;eventId:string|null}|null>(null);
@@ -338,7 +259,6 @@ export function MainPane({
   const [composerAttachmentRequest, setComposerAttachmentRequest] =
     useState<ComposerAttachmentRequest | null>(null);
   const [chatSubmissionVersion, setChatSubmissionVersion] = useState(0);
-  const [starterFocusVersion, setStarterFocusVersion] = useState(0);
   const currentComposerSubmissionScopeKeyRef = useRef("");
   const getCurrentComposerSubmissionScopeKey = useCallback(
     () => currentComposerSubmissionScopeKeyRef.current,
@@ -346,13 +266,10 @@ export function MainPane({
   );
   const [openDiffFileRequest, setOpenDiffFileRequest] =
     useState<WorkspaceDiffOpenFileRequest | null>(null);
-  const htmlVisualTabs = useHtmlVisualTabs(browserConversationId);
   const [rightSidebarSourceOverride, setRightSidebarSourceOverride] =
     useState<RightSidebarFileSource | null>(null);
   const [labSkillSource, setLabSkillSource] =
     useState<LabSkillSourceSelection | null>(null);
-  const [trainingLaunchRequest, setTrainingLaunchRequest] =
-    useState<TrainingLaunchRequest | null>(null);
   const [selectedTrainingTasksetId, setSelectedTrainingTasksetId] = useState<
     string | null
   >(null);
@@ -382,6 +299,11 @@ export function MainPane({
     bootstrap?.profileLibrary?.lastUsed ??
     null;
   const accountTeamScopeKey = mainPaneAccountScopeKey(bootstrap, resourceWorkspaceId);
+  const browser = useDockedBrowser(pane, accountTeamScopeKey, workspaceHidden);
+  const { handleOpenBrowserLink } = browser;
+  const { sourceRequestId, openWorkspaceSource, requestWorkspaceSource } = useWorkspaceSourceRequests(
+    accountTeamScopeKey, activeDockRoute, setOpenDiffFileRequest, showToast,
+  );
   const experimentTeamId = resourceWorkspaceId;
   const experimentAccount = bootstrap?.account;
   const experimentActorId = experimentAccount?.state === "signed_in" ? experimentAccount.profile?.id ?? null : null;
@@ -470,7 +392,9 @@ export function MainPane({
       return;
     }
     const { file, id } = sidebarFileOpenRequest;
-    setOpenDiffFileRequest({ id, path: file.path });
+    dock.reveal("editor");
+    setOpenDiffFileRequest({ id, path: file.path,
+      projectFolderWorkspaceId: projectFolderFromWorkspaceId(file.workspaceId) ? file.workspaceId : undefined });
     if (!connection) return;
     let cancelled = false;
     const loadFile =
@@ -670,16 +594,6 @@ export function MainPane({
     [bootstrap?.preferences]
   );
   const trainingPreferences = appPreferences.training;
-  const { createAgentFromLab, improveAgentFromLab } = useLabAgentAuthoring({
-    activeModel,
-    activeProvider,
-    bootstrap,
-    codexPermissionMode,
-    codexReasoningEffort,
-    connection,
-    onOpenRightChatForSession,
-    onPayload,
-  });
   const activeTrainingTasksetId = useMemo(() => {
     const tasksets = training.payload?.tasksets ?? [];
     return tasksets.some((taskset) => taskset.id === selectedTrainingTasksetId)
@@ -782,7 +696,9 @@ export function MainPane({
           ? {
               value: rightSidebarSource,
               options: rightSidebarSourceState.options,
-              onChange: setRightSidebarSourceOverride,
+              onChange: value => {
+                if (value === "local" || value === "sandbox") setRightSidebarSourceOverride(value);
+              },
             }
           : null,
       [rightSidebarSource, rightSidebarSourceState.options]
@@ -843,18 +759,6 @@ export function MainPane({
       showTeamAiThreadPanel ||
       showTeamAgentConversationPanel,
   });
-  const showRightPanel = !evaluationSidebarActive && (
-    showDiffPanel ||
-    showLabSkillPanel ||
-    showBrowserPanel ||
-    showRightChatPanel ||
-    showTrainingDraftPanel ||
-    showNativeSkillPanel ||
-    showTeamAiThreadPanel ||
-    showTeamAgentConversationPanel ||
-    showRightHomePanel);
-  const rightPanelExpanded =
-    showRightPanel && rightPanelMode !== "chat" && diffPanelExpanded;
   const accountBaseUrl =
     bootstrap?.account.baseUrl ??
     bootstrap?.account.activeProfile?.baseUrl ??
@@ -921,149 +825,10 @@ export function MainPane({
           }
         : null;
     }, [createImproveActions, latestCreateRuntime]);
-  const viewClass = mainPaneViewClass(view, showChatThread);
-  const submitComposerPrompt = useCallback(
-    async (
-      attachments: ChatAttachment[] = [],
-      action: SandboxActionCatalogEntry | null = null,
-      selectedCommand: ComposerSlashCommand | null = null,
-      options: ComposerSubmitOptions = {}
-    ) => {
-      if (!selectedSessionId && resourceDraftPreviewStatus) {
-        showToast(resourceDraftPreviewStatus === "saving"
-          ? "The draft is still saving. Try sending again in a moment."
-          : "Choose the same resource from New to retry saving this draft.", "info");
-        return false;
-      }
-      const promptForSubmit =
-        options.promptOverride ?? composerDraftStore.getSnapshot();
-      const clearSubmittedDraft = captureSubmittedDraftClear(composerDraftStore);
-      const clearMainPrompt = () => {
-        if (options.preservePrompt) return;
-        if (clearSubmittedDraft()) setMentionedAppId(null);
-      };
-      if (!action) {
-        const command = selectedCommand
-          ? { command: selectedCommand.id, args: promptForSubmit.trim() }
-          : parseComposerSlashCommandPrompt(promptForSubmit);
-        if (command) {
-          const commandAllowed = composerSlashCommandAllowedInExperience(
-            { id: command.command },
-            experience,
-          );
-          if (!commandAllowed) {
-            showToast(
-              `/${command.command} isn't available in ${experience}.`,
-              "info"
-            );
-            return false;
-          }
-          if (command.command === "train") {
-            if (attachments.length > 0) {
-              showToast(
-                "/train uses the selected chat without attachments.",
-                "error"
-              );
-              return false;
-            }
-            const opened = await onOpenChatTrainingSetup(command.args.trim() || null, selectedSessionId);
-            if (opened) clearMainPrompt();
-            return opened;
-          }
-          if (
-            !command.args &&
-            command.command !== "skill" &&
-            command.command !== "workflow" &&
-            command.command !== "sync-cloud"
-          ) {
-            showToast(`Add instructions after /${command.command}.`, "info");
-            return false;
-          }
-          if (attachments.length > 0) {
-            showToast(
-              `/${command.command} tasks do not accept attachments yet. Add file context in the task thread.`,
-              "error"
-            );
-            return false;
-          }
-          if (command.command === "submit-issue") {
-            if (!hasGitHubIssueSubmitConnection(connectedAppMentions)) {
-              showToast(
-                "Connect the GitHub app before using /submit-issue.",
-                "error"
-              );
-              return false;
-            }
-            setChatSubmissionVersion((version) => version + 1);
-            return sendPrompt(
-              [],
-              null,
-              buildSubmitIssueSlashPrompt(command.args),
-              {
-                clearPrompt: clearMainPrompt,
-                usageAttribution: usageAttributionForComposerSlashCommand(
-                  command,
-                  selectedCommand ? "composer_selection" : "prompt_parse"
-                ),
-              }
-            );
-          }
-          if (shouldSubmitComposerSlashCommandToChat(command)) {
-            const skillPrompt =
-              command.command === "skill"
-                ? skillPromptForComposer(
-                    command.args,
-                    activeProvider,
-                    bootstrap?.profile.sourcePath ?? null
-                  )
-                : promptForAppSlashCommand(command);
-            setChatSubmissionVersion((version) => version + 1);
-            return sendPrompt([], null, skillPrompt, {
-              clearPrompt: clearMainPrompt,
-              usageAttribution: usageAttributionForComposerSlashCommand(
-                command,
-                selectedCommand ? "composer_selection" : "prompt_parse"
-              ),
-            });
-          }
-          setChatSubmissionVersion((version) => version + 1);
-          return sendPrompt([], null, promptForAppSlashCommand(command), {
-            clearPrompt: clearMainPrompt,
-            usageAttribution: usageAttributionForComposerSlashCommand(
-              command,
-              selectedCommand ? "composer_selection" : "prompt_parse"
-            ),
-          });
-        }
-      }
-      setChatSubmissionVersion((version) => version + 1);
-      return sendPrompt(attachments, action, options.promptOverride, {
-        clearPrompt: clearMainPrompt,
-        displayPrompt: options.displayPrompt,
-        turnMetadata: options.turnMetadata,
-        sessionMetadata: options.sessionMetadata,
-        onSessionCreated: options.onSessionCreated,
-      });
-    },
-    [
-      activeModel,
-      activeProvider,
-      activeWorkspaceKind,
-      bootstrap?.profile,
-      connectedAppMentions,
-      composerDraftStore,
-      experience,
-      onOpenChatTrainingSetup,
-      resourceDraftPreviewStatus,
-      sendPrompt,
-      selectedSessionId,
-      setMentionedAppId,
-      setView,
-      showToast,
-      training,
-      view,
-    ]
-  );
+  const submitComposerPrompt = useMainComposerSubmit({
+    activeProvider, bootstrap, connectedAppMentions, composerDraftStore, experience, onOpenChatTrainingSetup,
+    resourceDraftPreviewStatus, sendPrompt, selectedSessionId, setMentionedAppId, showToast, setChatSubmissionVersion,
+  });
   const changeMainComposerModel = useCallback(
     (model: string) => {
       if (trainingChatHandoff && model !== trainingChatHandoff.model.modelId) {
@@ -1093,22 +858,6 @@ export function MainPane({
     },
     [changeDraftProvider, onTrainingChatHandoffDismiss, trainingChatHandoff]
   );
-  const handleOpenBrowserLink = useCallback(
-    (href: string, options?: { explicitFile?: boolean; newTab?: boolean }) => {
-      void openBrowserLink({
-        conversationId: browserConversationId,
-        href,
-        explicitFile: options?.explicitFile,
-        newTab: options?.newTab,
-      }).then((opened) => {
-        if (opened && window.openpond?.browser) {
-          htmlVisualTabs.showBrowser();
-          onShowBrowserPanel();
-        }
-      }).catch((error) => showToast(error instanceof Error ? error.message : "Could not open browser.", "error"));
-    },
-    [browserConversationId, htmlVisualTabs.showBrowser, onShowBrowserPanel, showToast]
-  );
   const workspaceRootPath = resolveChatWorkspaceRootPath({
     projectTargetDetail: projectTarget.detail,
     projectTargetValue: projectTarget.value,
@@ -1128,68 +877,9 @@ export function MainPane({
     setOpenDiffFileRequest,
   });
   useFilePreviewRequests(runtimeEventStore, view === "chat" ? liveSessionId : null, handleOpenFileInSidebar);
-  const handleOpenAttachmentInSidebar = useCallback(
-    async (attachment: ChatAttachmentSummary) => {
-      if (
-        !connection ||
-        (!attachment.filePreview && !attachment.imagePreview)
-      ) {
-        showToast("File content is not available for this attachment.", "error");
-        return;
-      }
-      try {
-        const displayName =
-          attachment.name.trim().replace(/[\\/]+/g, "-") || "attachment.txt";
-        const attachmentId = attachment.id.replace(/[^a-zA-Z0-9._-]+/g, "-");
-        const path = `Attachments/${attachmentId || "file"}/${displayName}`;
-        const file: WorkspaceDiffFile = {
-          path,
-          status: "",
-          additions: 0,
-          deletions: 0,
-          patch: "",
-          content: null,
-        };
-        let imageUrl: string | undefined;
-        let htmlUrl: string | undefined;
-        if (attachment.filePreview) {
-          const payload = await api.chatAttachmentFile(
-            connection,
-            attachment.filePreview,
-          );
-          file.content = payload.content;
-          if (isHtmlFilePath(displayName)) {
-            htmlUrl = await htmlContentPreviewUrl(connection, displayName, payload.content);
-          }
-        } else if (attachment.imagePreview) {
-          const payload = await api.signChatAttachmentImageUrl(
-            connection,
-            attachment.imagePreview,
-          );
-          imageUrl = payload.url;
-        }
-        if (htmlUrl) handleOpenBrowserLink(htmlUrl);
-        else onShowFilePreview();
-        setOpenDiffFileRequest({
-          id: Date.now(),
-          path,
-          source: Boolean(htmlUrl),
-          file,
-          ...(imageUrl ? { imageUrl } : {}),
-        });
-      } catch (error) {
-        showToast(
-          error instanceof Error
-            ? error.message
-            : "Could not open this attachment.",
-          "error",
-        );
-      }
-    },
-    [connection, handleOpenBrowserLink, onShowFilePreview, showToast],
+  const handleOpenAttachmentInSidebar = useAttachmentPreview(
+    connection, handleOpenBrowserLink, onShowFilePreview, setOpenDiffFileRequest, showToast,
   );
-  const workspaceStatusLoading =
-    workspaceBusy && Boolean(activeWorkspaceAppId) && !workspaceState;
   useEffect(()=>{
     const event=runtimeEvents.filter(item=>item.sessionId===selectedSessionId&&item.source==="server"&&item.name==="workspace_action_result").at(-1);
     const id=event?`${selectedSessionId}:${event.id}`:null;
@@ -1201,9 +891,6 @@ export function MainPane({
       onShowExperimentsPanel();
     }
   },[runtimeEvents,selectedSessionId,view,diffPanelOpen,onShowExperimentsPanel]);
-  const candidateSidebarId = labCandidateReview.selection
-    ? `candidate:${labCandidateReview.selection.runId}:${labCandidateReview.selection.candidateId}`
-    : null;
   const workPanel = view === "chat" ? (openFile: () => void, tabId: number) => {
     if (tabId === AGENTS_OVERVIEW_TAB_ID && connection) return <PonderAgentsView selectionRequest={ponderMode ? agentSelectionRequest : undefined} connection={connection} accountScopeKey={accountTeamScopeKey} ponder={Boolean(ponderMode)} parentSessionId={selectedSessionId} sessions={trainingSessions} onOpenChat={onOpenSession}/>;
     if (tabId === -1) return <ChatDatasetSidebar connection={connection} sessionId={selectedSessionId} events={runtimeEvents}
@@ -1219,158 +906,13 @@ export function MainPane({
   const workOutputsTabRequest = useMemo(() =>
     rightPanelMode === "home" && view === "chat" ? { id: -1, tab: "outputs" as const, overview: "new" as const } : rightPanelTabRequest,
     [view, rightPanelMode, rightPanelTabRequest]);
-  const diffPanel = showDiffPanel ? (
-    <WorkspaceDiffPanel
-      appId={
-        showLabCandidateDiffPanel
-          ? candidateSidebarId
-          : rightSidebarUsesSandbox
-          ? null
-          : activeWorkspaceAppId
-      }
-      workspaceId={
-        showLabCandidateDiffPanel
-          ? candidateSidebarId
-          : rightSidebarUsesSandbox
-          ? rightSidebarSandboxId
-          : activeWorkspaceAppId
-      }
-      workspaceKind={
-        showLabCandidateDiffPanel
-          ? "local_project"
-          : rightSidebarUsesSandbox
-          ? null
-          : "local_project"
-      }
-      connection={connection}
-      runtimeEvents={runtimeEvents}
-      diff={
-        showLabCandidateDiffPanel
-          ? labCandidateReview.diff
-          : rightSidebarUsesSandbox
-          ? null
-          : workspaceDiff
-      }
-      fileRootPath={
-        showLabCandidateDiffPanel
-          ? labCandidateReview.selection?.fileRootPath ?? null
-          : rightSidebarUsesSandbox
-          ? null
-          : trainingTasksetRootPath
-      }
-      filesWithPreview={showLabCandidateDiffPanel}
-      editorPreferences={bootstrap?.preferences.editor ?? null}
-      loading={
-        showLabCandidateDiffPanel
-          ? labCandidateReview.loading
-          : rightSidebarUsesSandbox
-          ? workspaceBusy
-          : diffBusy || workspaceStatusLoading
-      }
-      openFileRequest={
-        showLabCandidateDiffPanel
-          ? labCandidateReview.openFileRequest
-          : rightPanelMode === "home" ? null : openDiffFileRequest
-      }
-      sidebarFileBookmarks={sidebarFileBookmarks}
-      sidebarFileSourceSessionId={selectedSessionId}
-      onSetSidebarFileStatus={onSetSidebarFileStatus}
-      readOnly={showLabCandidateDiffPanel}
-      sideChatTabs={rightChatPanels.map((panel) => ({
-        id: panel.id,
-        title: panel.title,
-        running: panel.running,
-      }))}
-      sourceSwitcher={
-        showLabCandidateDiffPanel ? null : rightSidebarSourceSwitcher
-      }
-      tabRequest={workOutputsTabRequest}
-      additionalTabs={view === "chat" ? <BrowserTabButtons tabs={sidebarBrowser.state.tabs} activeTabId={null} onSelectTab={id=>{void sidebarBrowser.selectTab(id);htmlVisualTabs.showBrowser();onShowBrowserPanel();}} onCloseTab={id=>void sidebarBrowser.closeTab(id)}/> : undefined}
-      renderOutputs={workPanel ?? undefined}
-      outputsLabel={trainingLabel}
-      viewState={workspaceDiffPanelViewState}
-      workspaceName={
-        showLabCandidateDiffPanel
-          ? labCandidateReview.selection?.title ?? "Change"
-          : rightSidebarUsesSandbox
-          ? workspaceName ?? "Sandbox"
-          : workspaceName
-      }
-      workspaceInitialized={
-        showLabCandidateDiffPanel
-          ? true
-          : rightSidebarUsesSandbox
-          ? Boolean(rightSidebarSandboxId)
-          : Boolean(workspaceState?.initialized)
-      }
-      workspaceError={
-        showLabCandidateDiffPanel
-          ? labCandidateReview.error
-          : rightSidebarUsesSandbox
-          ? null
-          : workspaceState?.error ?? workspaceDiff?.error ?? null
-      }
-      expanded={diffPanelExpanded}
-      onResizeStart={onDiffPanelResizeStart}
-      onRefresh={(options) =>
-        void (showLabCandidateDiffPanel
-          ? labCandidateReview.refresh(options)
-          : refreshWorkspaceDiff(options))
-      }
-      onToggleExpanded={onToggleDiffPanelExpanded}
-      onOpenBrowser={onShowBrowserPanel}
-      onOpenBrowserUrl={handleOpenBrowserLink}
-      onViewStateChange={onWorkspaceDiffPanelViewStateChange}
-      onCloseSideChat={onCloseRightChatPanel}
-      onOpenSideChat={view === "chat" ? onAddRightChat : undefined}
-      onSelectSideChat={(panelId) => {
-        onActivateRightChatPanel(panelId);
-        onShowRightChatPanel();
-      }}
-      goalDetails={{
-        active: rightPanelMode === "goal",
-        createRuntime: createImproveRuntime,
-        goalRuntime,
-        subagentRuntime,
-      }}
-      sandboxFileSource={
-        rightSidebarUsesSandbox
-          ? {
-              sandboxId: rightSidebarSandboxId,
-              emptyMessage: "No sandbox filesystem yet.",
-            }
-          : null
-      }
-      trainingSummary={trainingSidebarSummary}
-    />
-  ) : null;
-  const openHtmlVisual = useCallback((visual: HtmlVisualReference) => {
-    htmlVisualTabs.open(visual);
-    onShowBrowserPanel();
-  }, [htmlVisualTabs.open, onShowBrowserPanel]);
-  const selectHtmlResource = useCallback(async (visual:HtmlVisualReference,resource:HtmlVisualResourceSelection,operationId:string) => {
-    if(!connection || visual.sessionId!==selectedSessionId)throw new Error("Open the originating conversation to select this resource.");
-    const context=await chatResourceRequest<{focus:ChatResourceFocus}>(connection,"dataset",{action:"context",payload:{sessionId:visual.sessionId}});
-    const focus=await chatResourceRequest<ChatResourceFocus>(connection,"dataset",{action:"set_focus",payload:{sessionId:visual.sessionId,kind:resource.kind,id:resource.id,
-      ...resource.revision ? {revision:resource.revision} : {},operationId,visualPublicationId:visual.publicationId,
-      expectedSelectionVersion:context.focus.scopeContext?.selectionVersion}});
-    const selected=resource.kind==="dataset" ? focus.dataset : focus.experiment;
-    if(!selected)throw new Error("Selected resource is unavailable.");
-    const message=`Selected ${resource.kind}: ${selected.name}${resource.kind==="dataset" ? ` V${selected.revision}` : ""}.`;
-    await sessionApi.queueTaskInput(connection,visual.sessionId,SendTurnRequestSchema.parse({prompt:message,
-      metadata:{chatExperimentScopeId:focus.scopeContext?.activeScopeId,chatExperimentSelectionVersion:focus.scopeContext?.selectionVersion,chatResourceFocus:{dataset:focus.dataset,experiment:focus.experiment},resourceSelection:{kind:resource.kind,id:selected.id,revision:selected.revision,visualPublicationId:visual.publicationId}}}),operationId);
-    window.dispatchEvent(new CustomEvent("openpond-resource-focus-changed",{detail:{sessionId:visual.sessionId}}));
-    return message;
-  },[connection,selectedSessionId]);
-  const browserPanel = showBrowserPanel ? (
-    <BrowserSidebar
-      conversationId={browserConversationId}
-      connection={connection}
-      visualTabs={htmlVisualTabs}
-      expanded={diffPanelExpanded}
-      onResizeStart={onDiffPanelResizeStart}
-    />
-  ) : null;
+  const filePanes = useDockedFilePanes({
+    pane, workspaceHidden, accountTeamScopeKey, runtimeEvents, openDiffFileRequest, setOpenDiffFileRequest,
+    rightSidebarSourceState, rightSidebarSandboxId, rightSidebarSourceSwitcher, setRightSidebarSourceOverride,
+    showLabCandidateDiffPanel, labCandidateReview, trainingTasksetRootPath, trainingSidebarSummary, trainingLabel,
+    createImproveRuntime, onOpenBrowserUrl: handleOpenBrowserLink,
+    browserTabs: browser.tabs,
+  });
   const teamAiThreadPanel = showTeamAiThreadPanel ? (
     <TeamAiThreadPanel
       {...teamChat}
@@ -1385,7 +927,7 @@ export function MainPane({
       onResizeStart={onDiffPanelResizeStart}
     />
   ) : null;
-  const rightChatPanel = showRightChatPanel ? (
+  const rightChatPanel = rightChatPanels.length ? (
     <RightChatPanelStack
       panels={rightChatPanels}
       runtimeEventStore={runtimeEventStore}
@@ -1420,7 +962,13 @@ export function MainPane({
       onOpenPondCommandAccessModeChange={changeOpenPondCommandAccessMode}
       onModelChange={onRightChatModelChange}
       onOpenAttachmentInSidebar={handleOpenAttachmentInSidebar}
-      onOpenFileInSidebar={handleOpenFileInSidebar}
+      onPreviewFile={(conversationId, request) => {
+        if (!request.file || !browser.hasSideConversation(conversationId)) return;
+        const filename = request.path.split(/[\\/]/).at(-1) ?? "file";
+        const path = `openpond-source:/${encodeURIComponent(JSON.stringify([conversationId, request.path]))}/${filename}`;
+        setOpenDiffFileRequest({ ...request, id: ++sourceRequestId.current, path, file: { ...request.file, path } });
+        dock.reveal("editor");
+      }}
       onOpenProfileSettings={onOpenProfileSettings}
       onOpenSession={onOpenSession}
       onOpenPonder={() => onPonderModeChange?.("clean")}
@@ -1435,7 +983,7 @@ export function MainPane({
       onResolveApproval={resolveApproval}
       onResizeStart={onDiffPanelResizeStart}
       onSelectFiles={onShowFilesPanel}
-      onShowBrowserPanel={onShowBrowserPanel}
+      onShowBrowserPanel={browser.showSideBrowser}
       onStop={onStopRightChat}
       onSubmit={onSubmitRightChat}
       onWorkspaceTargetChange={(target) => void changeWorkspaceTarget(target)}
@@ -1501,63 +1049,15 @@ export function MainPane({
         onToggleExpanded={onToggleDiffPanelExpanded}
       />
     ) : null;
-  const rightPanel =
-    teamAgentConversationPanel ??
-    teamAiThreadPanel ??
-    rightChatPanel ??
-    nativeSkillPanel ??
-    extensionSkillPanel ??
-    labSkillPanel ??
-    diffPanel ??
-    browserPanel ??
-    trainingDraftPanel ??
-    homePanel;
-  const loadingResourceReview = showDiffPanel && workOutputsTabRequest?.tab === "outputs" &&
-    workOutputsTabRequest.overview === "experiments";
-  const rightPanelContent = (
-    <Suspense fallback={loadingResourceReview ? (
-      <aside className={`workspace-diff-panel${diffPanelExpanded ? " expanded" : ""}`} aria-label="Resource review" aria-busy="true">
-        <div className="workspace-diff-empty" role="status">Loading resource review…</div>
-      </aside>
-    ) : null}>
-      {rightPanel}
-    </Suspense>
-  );
-  const terminalPanel = (
-    <Suspense fallback={null}>
-      <AppTerminalPanel
-        open={terminalOpen}
-        connection={connection}
-        scope={terminalScope}
-        tabs={terminalTabs}
-        onTabsChange={onTerminalTabsChange}
-        cwd={terminalCwd}
-        appId={activeWorkspaceAppId}
-        workspaceName={workspaceName}
-        queuedCommand={pendingTerminalCommand}
-        onClose={onCloseTerminal}
-      />
-    </Suspense>
-  );
-  if (hideForBenchmarkCollection) return null;
-
-  return (
-    <ChatContextAccountScope.Provider value={accountTeamScopeKey}><ChatExperimentWorkspaceContext.Provider value={experimentWorkspaceScope}><OpenHtmlVisualContext.Provider value={openHtmlVisual}><SelectHtmlResourceContext.Provider value={selectHtmlResource}>
-    <main tabIndex={-1} data-thread-session={view === "chat" && !ponderMode ? selectedSessionId ?? undefined : undefined}
-      className={`main-pane ${viewClass} ${
-        terminalOpen ? "terminal-open" : ""
-      } ${showRightPanel ? "diff-open" : ""} ${
-        rightPanelExpanded ? "diff-expanded" : ""
-      }`}
-    >
-      {fileResolution ? <ChatFileResolutionDialog resolution={fileResolution} onClose={dismissFileResolution} onSelect={selectFileResolution} /> : null}
-      {view === "team" || view === "community" ? (
-        <Suspense fallback={null}>
-          <CollaborationTabs onSelect={setView} view={view} />
-        </Suspense>
-      ) : null}
-      {view === "chat" && ponderMode && connection && bootstrap ? (
-        <><MainPanePonder navigationVersion={ponderNavigationVersion} messageContext={{accountBaseUrl,activeWorkspaceAppId,
+  const content = <>
+    <MainConversationPane
+      session={selectedNativeSession}
+      sessionId={selectedSessionId}
+      onOpenSession={onOpenSession}
+      focusRequestId={mainComposerFocusRequestId}
+      ponderMode={Boolean(ponderMode)}
+      ponder={ponderMode && connection && bootstrap ? (
+        <MainPanePonder navigationVersion={ponderNavigationVersion} messageContext={{accountBaseUrl,activeWorkspaceAppId,
           billingOrganizationSlug:billingTarget.organizationSlug,billingTeamId:billingTarget.teamId,
           onOpenBrowserLink:handleOpenBrowserLink,onOpenAttachmentInSidebar:handleOpenAttachmentInSidebar,
           onOpenFileInSidebar:handleOpenFileInSidebar,onOpenProfileSettings,workspaceRootPath}}
@@ -1573,409 +1073,151 @@ export function MainPane({
           onCodexReasoningEffortChange: changeCodexReasoningEffort,
           onOpenPondCommandAccessModeChange: changeOpenPondCommandAccessMode,
           showToast,
-        }} accountBaseUrl={projectsAccountBaseUrl} onOpenBrowserLink={handleOpenBrowserLink} onOpenLocalWork={onOpenSession} />{terminalPanel}{rightPanelContent}</>
-      ) : view === "apps" ? (
-        <Suspense fallback={null}>
-          <AppsView
-            payload={bootstrap}
-            onPayload={onPayload}
-            account={bootstrap?.account ?? null}
-            connection={connection}
-            defaultTeamId={bootstrap?.preferences.defaultTeamId ?? null}
-            onToast={showToast}
-          />
-        </Suspense>
-      ) : view === "team" ? (
-        <Suspense fallback={null}>
-          {teamChat.teamId ? (
-            <TeamChatView {...teamChat} />
-          ) : (
-            <TeamChatProView />
-          )}
-          {showRightPanel ? rightPanel : null}
-        </Suspense>
-      ) : view === "community" ? (
-        <Suspense fallback={null}>
-          <CommunityView {...community} />
-        </Suspense>
-      ) : view === "get-started" ? (
-        <Suspense fallback={null}>
-          <GetStartedView />
-        </Suspense>
-      ) : view === "scheduled" ? (
-        <Suspense fallback={null}>
-          <ScheduledWorkPage
-            key={accountTeamScopeKey}
-            connection={connection}
-            hostedAvailable={bootstrap?.account.state === "signed_in"}
-            selectedProfileKey={selectedProfileRef ? JSON.stringify(selectedProfileRef) : null}
-            onOpenSession={onOpenSession}
-            detailOpen={scheduledDetailOpen}
-            detailExpanded={diffPanelExpanded}
-            onDetailOpenChange={onScheduledDetailOpenChange}
-            onDetailResizeStart={onDiffPanelResizeStart}
-            onToggleDetailExpanded={onToggleDiffPanelExpanded}
-          />
-        </Suspense>
-      ) : view === "outputs" ? (
-        <Suspense fallback={null}>
-          <OutputsPage connection={connection} onViewChat={onOpenSession} />
-        </Suspense>
-      ) : view === "projects" ? (
-        <Suspense fallback={null}>
-          <ProjectsPage
-            key={accountTeamScopeKey}
-            accountBaseUrl={projectsAccountBaseUrl}
-            connection={connection}
-            onNewCloudProject={onNewCloudProject}
-            onNewLocalProject={onNewLocalProject}
-            onNewTask={onNewProjectTask}
-            onTogglePinned={onToggleProjectPinned}
-            onUploadLocalProject={onUploadLocalProject}
-            projects={projects}
-            taskCountByProjectId={projectTaskCounts}
-            teamName={projectsTeamName}
-          />
-        </Suspense>
-      ) : view === "labs" ? (
-        rightPanelExpanded ? rightPanelContent : (
-          <>
-            <Suspense fallback={<p className="labs-table-empty" role="status">Loading workspace…</p>}>
-              <LabsRoute
-                resourceSessions={trainingSessions}
-                onOpenResourceChat={onOpenBenchmarkSetup}
-                account={bootstrap?.account ?? null}
-                closeDetailRequestId={labCloseDetailRequestId}
-                closeDetailKind={labCloseDetailKind}
-                onNewModel={(initialTasksetId, learnedPreferenceReward, initialModelId) => {
-                  setTrainingLaunchRequest({
-                    id: Date.now(),
-                    objective: null,
-                    initialTasksetId,
-                    learnedPreferenceReward,
-                    initialModelId,
-                  });
-                }}
-                onUseAgent={handleUseAgent}
-                onCreateAgent={createAgentFromLab}
-                onImproveAgent={improveAgentFromLab}
-                onDetailOpenChange={onLabDetailOpenChange}
-                onEvaluationSidebarControl={onEvaluationSidebarControl}
-                onSkillSelectionChange={handleLabSkillSelectionChange}
-                onOpenRunConversation={onOpenRightChatForSession}
-                onAnswerQuestion={answerCreateImproveQuestion}
-                onApplyCandidate={applyCreateImproveCandidate}
-                onApprove={approveCreateImproveRun}
-                onCancel={cancelCreateImproveRun}
-                candidateReview={{
-                  diff: labCandidateReview.diff,
-                  error: labCandidateReview.error,
-                  loading: labCandidateReview.loading,
-                }}
-                onCandidateReviewChange={handleLabCandidateReviewChange}
-                onOpenPullRequest={openCreateImprovePullRequest}
-                onOpenCandidateFiles={handleOpenLabCandidateFiles}
-                onPause={pauseCreateImproveRun}
-                onReconcilePullRequest={reconcileCreateImprovePullRequest}
-                onRejectCandidate={rejectCreateImproveCandidate}
-                onResume={resumeCreateImproveRun}
-                onRevise={reviseCreateImproveRun}
-                profileView={{
-                  payload: bootstrap,
-                  connection,
-                  onPayload,
-                  onError,
-                  onToast: showToast,
-                  onSkillCommand: openProfileSkillCommand,
-                }}
-                training={{
-                  training,
-                  sessions: trainingSessions,
-                  localProjects: bootstrap?.localProjects ?? [],
-                  connection,
-                  defaultModel: {
-                    providerId: activeProvider,
-                    modelId: activeModel,
-                  },
-                  onError,
-                  onToast: showToast,
-                  onSettingsPreferences: (payload) => {
-                    if (bootstrap)
-                      onPayload({
-                        ...bootstrap,
-                        preferences: payload.preferences,
-                      });
-                  },
-                  onOpenTrainingSettings,
-                  onOpenProviderSettings,
-                  onOpenDatasetStorageSettings,
-                  onOpenChat: onOpenSession,
-                  onChatWithModel: onBeginNewChatWithModel,
-                  onOpenTasksetFiles: onShowFilesPanel,
-                  launchRequest: trainingLaunchRequest,
-                  onLaunchHandled: (id) => {
-                    setTrainingLaunchRequest((current) =>
-                      current?.id === id ? null : current
-                    );
-                  },
-                  preferences: trainingPreferences,
-                  workspaceTeamId: resourceWorkspaceId,
-                  providerSettings: bootstrap?.providers ?? null,
-                  reasoningEffort: codexReasoningEffort,
-                  selectedTasksetId: activeTrainingTasksetId,
-                  onSelectedTasksetIdChange: setSelectedTrainingTasksetId,
-                  onSelectedTrainingJobIdChange: setSelectedTrainingJobId,
-                  detailTasksetId: trainingDetailTasksetId,
-                  onDetailTasksetIdChange: onTrainingDetailTasksetIdChange,
-                }}
-              />
-            </Suspense>
-            {terminalPanel}
-            {showRightPanel ? rightPanelContent : null}
-          </>
-        )
-      ) : rightPanelExpanded ? (
-        rightPanelContent
-      ) : showChatThread ? (
-        <>
-          <ConversationSurface hasApproval={Boolean(pendingApproval)} scroll={{
-            browserConversationId, chatSubmissionVersion, chatHistoryHasMore, chatHistoryLoading, chatMessages,
-            onLoadMoreChatHistory, pendingApproval, showChatThread, showThinkingIndicator, turnRunning, view,
-          }} thread={{formalReviewTeamId: appPreferences.defaultTeamId ?? null,
-                formalReviewActorId: bootstrap?.account.profile?.id ?? null,
-                formalReviewScopeKey: accountTeamScopeKey,
-                onFormalReviewOpen: () => setView("labs"),
-                accountBaseUrl: accountBaseUrl,
-                activeWorkspaceAppId: activeWorkspaceAppId,
-                billingOrganizationSlug: billingTarget.organizationSlug,
-                billingTeamId: billingTarget.teamId,
-                connection: connection,
-                creation: selectedTrainingCreation,
-                onOpenBrowserLink: handleOpenBrowserLink,
-                onOpenAttachmentInSidebar: handleOpenAttachmentInSidebar,
-                onOpenFileInSidebar: handleOpenFileInSidebar,
-                onOpenProfileSettings: onOpenProfileSettings,
-                onResolveUserQuestion: async (_question, resolution) => {
-                  const displayPrompt =
-                    resolution.action === "answer"
-                      ? resolution.text
-                      : "Dismiss this question";
-                  const sent = await sendPrompt([], null, displayPrompt, {
-                    clearPrompt: () => undefined,
-                    displayPrompt,
-                    turnMetadata: { userQuestionResolution: resolution },
-                  });
-                  if (!sent)
-                    throw new Error("The question response could not be sent.");
-                },
-                onOpenSession: onOpenSession,
-                onOpenPonder: () => onPonderModeChange?.("clean"),
-                userAttachmentDisplay: activeProvider === "codex" ? "compact" : "full",
-                workspaceRootPath: workspaceRootPath}} composerPrefix={<>
-              {selectedTrainingCreation ? (
-                <Suspense fallback={null}>
-                  <TrainingCreationPanel
-                    compact
-                    creation={selectedTrainingCreation}
-                    training={training}
-                    onOpenTraining={() => setView("labs")}
-                  />
-                </Suspense>
-              ) : null}
-              {trainingChatHandoffBar}
-              <ApprovalRequestCard connection={connection} showToast={showToast}
-                approval={pendingApproval}
-                onResolve={resolveApproval}
-              />
-            </>} composer={
-              <DraftBoundComposer
-                experience={experience}
-                readOnlyReason={typeof selectedNativeSession?.metadata?.nativeReadOnlyReason === "string" ? selectedNativeSession.metadata.nativeReadOnlyReason : null}
-                readOnlySession={selectedNativeSession}
-                onOpenNativeParent={onOpenSession}
-                draftStore={composerDraftStore}
-                attachmentRequest={composerAttachmentRequest}
-                mode="dock"
-                focusRequestId={mainComposerFocusRequestId}
-                mentionApps={repositoryWork ? mentionApps : []}
-                connectedAppMentions={connectedAppMentions}
-                profileSkills={
-                  activeProvider === "codex"
-                    ? bootstrap?.codexPersonalSkills ?? []
-                    : selectedProfileSkills
-                }
-                selectedMentionAppId={selectedMentionAppId}
-                contextWindowStatus={contextWindowStatus}
-                goalRuntime={goalRuntime}
-                subagentRuntime={
-                  subagentRuntime
-                }
-                createImproveRuntime={
-                  repositoryWork ? createImproveRuntime : null
-                }
-                busy={turnRunning}
-                running={turnRunning}
-                taskSessionId={liveSessionId}
-                conversationId={selectedSessionId}
-                draftResourceKind={draftResourceKind}
-                draftResourceName={selectedNativeSession?.title}
-                goalSessionId={selectedSessionId}
-                taskEvents={runtimeEvents}
-                submissionScopeKey={composerSubmissionScopeKey}
-                composerDraftStore={composerDraftStore}
-                getCurrentSubmissionScopeKey={
-                  getCurrentComposerSubmissionScopeKey
-                }
-                voiceInputChannelKey={`main-composer:${composerSubmissionScopeKey}`}
-                showProjectFooter
-                connection={connection}
-                providerSettings={bootstrap?.providers ?? null}
-                provider={activeProvider}
-                model={activeModel}
-                projectTarget={projectTarget}
-                profileTarget={null}
-                actionCatalog={composerActionCatalog}
-                requestedAction={requestedComposerAction}
-                workspaceTarget={workspaceTarget}
-                codexPermissionMode={codexPermissionMode}
-                codexReasoningEffort={codexReasoningEffort}
-                openPondCommandAccessMode={openPondCommandAccessMode}
-                onProviderChange={changeMainComposerProvider}
-                onProviderSetupOpen={onOpenProviderSettings}
-                onProjectTargetChange={changeProjectTarget}
-                onProfileTargetChange={(value) =>
-                  void changeComposerProfile(value)
-                }
-                onWorkspaceTargetChange={(target) =>
-                  void changeWorkspaceTarget(target)
-                }
-                onModelChange={changeMainComposerModel}
-                onCodexPermissionModeChange={changeCodexPermissionMode}
-                onCodexReasoningEffortChange={changeCodexReasoningEffort}
-                onOpenPondCommandAccessModeChange={
-                  changeOpenPondCommandAccessMode
-                }
-                onMentionAppSelect={setMentionedAppId}
-                onSaveTaskDraft={onSaveTaskDraft}
-                showToast={showToast}
-                onSubmit={submitComposerPrompt}
-                onStop={stopTurn}
-              />
-            }/>
-          {terminalPanel}
-          {rightPanelContent}
-        </>
-      ) : (
-        <>
-          <section className="start-panel">
-            <div className="start-welcome">
-              <h1>{startMessage}</h1>
-              {canSyncWorkspace && (
-                <WorkspaceSyncButton
-                  busy={workspaceBusy}
-                  onSync={() => void syncWorkspaceLocally()}
-                />
-              )}
-            </div>
-            <ModelTrainingStarterCards
-              draftStore={composerDraftStore}
-              scopeKey={composerDraftStore.getScopeKey()}
-              submissionScopeKey={composerSubmissionScopeKey}
-              getCurrentSubmissionScopeKey={getCurrentComposerSubmissionScopeKey}
-              disabled={turnRunning}
-              resourceKind={selectedResourceDraft?.kind}
-              onOpenModel={onOpenModelStarter}
-              onFocus={() => setStarterFocusVersion(current => current + 1)}
-            />
-            <div className="composer-stack start">
-              {trainingChatHandoffBar}
-              <ApprovalRequestCard connection={connection} showToast={showToast}
-                approval={pendingApproval}
-                onResolve={resolveApproval}
-              />
-              <DraftBoundComposer
-                experience={experience}
-                draftStore={composerDraftStore}
-                attachmentRequest={composerAttachmentRequest}
-                mode="start"
-                autoFocus
-                focusRequestId={mainComposerFocusRequestId + starterFocusVersion}
-                mentionApps={repositoryWork ? mentionApps : []}
-                connectedAppMentions={connectedAppMentions}
-                profileSkills={
-                  activeProvider === "codex"
-                    ? bootstrap?.codexPersonalSkills ?? []
-                    : selectedProfileSkills
-                }
-                selectedMentionAppId={selectedMentionAppId}
-                contextWindowStatus={contextWindowStatus}
-                goalRuntime={goalRuntime}
-                subagentRuntime={
-                  subagentRuntime
-                }
-                createImproveRuntime={
-                  repositoryWork ? createImproveRuntime : null
-                }
-                busy={turnRunning}
-                running={turnRunning}
-                taskSessionId={liveSessionId}
-                conversationId={selectedSessionId}
-                draftResourceKind={draftResourceKind}
-                draftResourceName={selectedNativeSession?.title}
-                goalSessionId={selectedSessionId}
-                taskEvents={runtimeEvents}
-                submissionScopeKey={composerSubmissionScopeKey}
-                composerDraftStore={composerDraftStore}
-                getCurrentSubmissionScopeKey={
-                  getCurrentComposerSubmissionScopeKey
-                }
-                voiceInputChannelKey={`main-composer:${composerSubmissionScopeKey}`}
-                connection={connection}
-                providerSettings={bootstrap?.providers ?? null}
-                provider={activeProvider}
-                model={activeModel}
-                showProjectFooter
-                projectTarget={projectTarget}
-                profileTarget={null}
-                actionCatalog={composerActionCatalog}
-                requestedAction={requestedComposerAction}
-                workspaceTarget={workspaceTarget}
-                codexPermissionMode={codexPermissionMode}
-                codexReasoningEffort={codexReasoningEffort}
-                openPondCommandAccessMode={openPondCommandAccessMode}
-                onProviderChange={changeMainComposerProvider}
-                onProviderSetupOpen={onOpenProviderSettings}
-                onProjectTargetChange={changeProjectTarget}
-                onProfileTargetChange={(value) =>
-                  void changeComposerProfile(value)
-                }
-                onWorkspaceTargetChange={(target) =>
-                  void changeWorkspaceTarget(target)
-                }
-                onModelChange={changeMainComposerModel}
-                onCodexPermissionModeChange={changeCodexPermissionMode}
-                onCodexReasoningEffortChange={changeCodexReasoningEffort}
-                onOpenPondCommandAccessModeChange={
-                  changeOpenPondCommandAccessMode
-                }
-                onMentionAppSelect={setMentionedAppId}
-                onSaveTaskDraft={onSaveTaskDraft}
-                showToast={showToast}
-                onSubmit={submitComposerPrompt}
-                onStop={stopTurn}
-              />
-            </div>
-          </section>
-          {terminalPanel}
-          {rightPanelContent}
-        </>
-      )}
-    </main>
-    </SelectHtmlResourceContext.Provider></OpenHtmlVisualContext.Provider></ChatExperimentWorkspaceContext.Provider></ChatContextAccountScope.Provider>
+        }} accountBaseUrl={projectsAccountBaseUrl} onOpenBrowserLink={handleOpenBrowserLink} onOpenLocalWork={onOpenSession} />
+      ) : null}
+      conversation={{
+        scroll: {
+          browserConversationId, chatSubmissionVersion, chatHistoryHasMore, chatHistoryLoading, chatMessages,
+          onLoadMoreChatHistory, pendingApproval, showChatThread, showThinkingIndicator, turnRunning, view,
+        },
+        thread: {
+          formalReviewTeamId: appPreferences.defaultTeamId ?? null,
+          formalReviewActorId: bootstrap?.account.profile?.id ?? null,
+          formalReviewScopeKey: accountTeamScopeKey,
+          onFormalReviewOpen: () => setView("labs"),
+          accountBaseUrl,
+          activeWorkspaceAppId,
+          billingOrganizationSlug: billingTarget.organizationSlug,
+          billingTeamId: billingTarget.teamId,
+          connection,
+          creation: selectedTrainingCreation,
+          onOpenBrowserLink: handleOpenBrowserLink,
+          onOpenAttachmentInSidebar: handleOpenAttachmentInSidebar,
+          onOpenFileInSidebar: handleOpenFileInSidebar,
+          onOpenProfileSettings,
+          onResolveUserQuestion: async (_question, resolution) => {
+            const displayPrompt =
+              resolution.action === "answer"
+                ? resolution.text
+                : "Dismiss this question";
+            const sent = await sendPrompt([], null, displayPrompt, {
+              clearPrompt: () => undefined,
+              displayPrompt,
+              turnMetadata: { userQuestionResolution: resolution },
+            });
+            if (!sent)
+              throw new Error("The question response could not be sent.");
+          },
+          onOpenSession,
+          onOpenPonder: () => onPonderModeChange?.("clean"),
+          userAttachmentDisplay: activeProvider === "codex" ? "compact" : "full",
+          workspaceRootPath,
+        },
+      }}
+      composer={{
+        experience,
+        draftStore: composerDraftStore,
+        attachmentRequest: composerAttachmentRequest,
+        mentionApps: repositoryWork ? mentionApps : [],
+        connectedAppMentions,
+        profileSkills: activeProvider === "codex" ? bootstrap?.codexPersonalSkills ?? [] : selectedProfileSkills,
+        selectedMentionAppId,
+        contextWindowStatus,
+        goalRuntime,
+        subagentRuntime,
+        createImproveRuntime: repositoryWork ? createImproveRuntime : null,
+        busy: turnRunning,
+        running: turnRunning,
+        taskSessionId: liveSessionId,
+        chatTitle: selectedNativeSession?.title,
+        conversationId: selectedSessionId,
+        draftResourceKind,
+        draftResourceName: selectedNativeSession?.title,
+        goalSessionId: selectedSessionId,
+        taskEvents: runtimeEvents,
+        submissionScopeKey: composerSubmissionScopeKey,
+        composerDraftStore,
+        getCurrentSubmissionScopeKey: getCurrentComposerSubmissionScopeKey,
+        voiceInputChannelKey: `main-composer:${composerSubmissionScopeKey}`,
+        showProjectFooter: true,
+        connection,
+        providerSettings: bootstrap?.providers ?? null,
+        provider: activeProvider,
+        model: activeModel,
+        projectTarget,
+        profileTarget: null,
+        actionCatalog: composerActionCatalog,
+        requestedAction: requestedComposerAction,
+        workspaceTarget,
+        codexPermissionMode,
+        codexReasoningEffort,
+        openPondCommandAccessMode,
+        onProviderChange: changeMainComposerProvider,
+        onProviderSetupOpen: onOpenProviderSettings,
+        onProjectTargetChange: changeProjectTarget,
+        onProfileTargetChange: (value) => void changeComposerProfile(value),
+        onWorkspaceTargetChange: (target) => void changeWorkspaceTarget(target),
+        onModelChange: changeMainComposerModel,
+        onCodexPermissionModeChange: changeCodexPermissionMode,
+        onCodexReasoningEffortChange: changeCodexReasoningEffort,
+        onOpenPondCommandAccessModeChange: changeOpenPondCommandAccessMode,
+        onMentionAppSelect: setMentionedAppId,
+        onSaveTaskDraft,
+        showToast,
+        onSubmit: submitComposerPrompt,
+        onStop: stopTurn,
+      }}
+      fileResolution={fileResolution ? { resolution: fileResolution, onClose: dismissFileResolution, onSelect: selectFileResolution } : null}
+      creation={selectedTrainingCreation ? { creation: selectedTrainingCreation, training, onOpenTraining: () => setView("labs") } : null}
+      approval={{ connection, showToast, approval: pendingApproval, onResolve: resolveApproval }}
+      trainingHandoff={trainingChatHandoffBar}
+      start={{
+        message: startMessage,
+        sync: canSyncWorkspace ? { busy: workspaceBusy, onSync: () => void syncWorkspaceLocally() } : null,
+        resourceKind: selectedResourceDraft?.kind,
+        onOpenModel: onOpenModelStarter,
+      }}
+    />
+    <DockedWorkspacePages pane={pane} workspaceHidden={workspaceHidden}
+      accountTeamScopeKey={accountTeamScopeKey} projectFileActions={filePanes.projectFileActions} />
+    <DockedResearchPanes pane={pane} dockedModelRoutes={dockedModelRoutes} activeDockRoute={activeDockRoute}
+      workspaceHidden={workspaceHidden} forgetModelRoute={forgetModelRoute} onResearchSetup={onResearchSetup}
+      liveSessionId={liveSessionId} selectedNativeSession={selectedNativeSession} activeTrainingTasksetId={activeTrainingTasksetId}
+      onSelectedTrainingTasksetIdChange={setSelectedTrainingTasksetId} onSelectedTrainingJobIdChange={setSelectedTrainingJobId}
+      trainingPreferences={trainingPreferences} onUseAgent={handleUseAgent} onSkillSelectionChange={handleLabSkillSelectionChange}
+      onSkillCommand={openProfileSkillCommand} candidateReview={{
+        candidateReview: { diff: labCandidateReview.diff, error: labCandidateReview.error, loading: labCandidateReview.loading },
+        onCandidateReviewChange: handleLabCandidateReviewChange, onOpenCandidateFiles: handleOpenLabCandidateFiles,
+      }} />
+
+    {filePanes.panes}
+    <WorkspaceDockBody tool="agents">
+      <Suspense fallback={null}>{connection ? <PonderAgentsView docked
+        selectionRequest={ponderMode ? agentSelectionRequest : undefined} connection={connection}
+        accountScopeKey={accountTeamScopeKey} ponder={Boolean(ponderMode)} parentSessionId={selectedSessionId}
+        sessions={trainingSessions} onOpenChat={onOpenSession} /> : null}</Suspense>
+    </WorkspaceDockBody>
+    {browser.pane}
+    <WorkspaceDockBody tool="beside"><Suspense fallback={null}>{rightChatPanel ?? <div className="workspace-empty-tool"><p>Open another conversation alongside Chat.</p><button className="training-button" onClick={onAddRightChat}>New chat</button></div>}</Suspense></WorkspaceDockBody>
+    <WorkspaceDockBody tool="details">
+      <Suspense fallback={null}>
+        {teamAgentConversationPanel ?? teamAiThreadPanel ?? nativeSkillPanel ?? extensionSkillPanel ?? labSkillPanel ??
+          trainingDraftPanel ?? (showDiffPanel ? filePanes.renderDetails(workOutputsTabRequest, workPanel ?? undefined) : homePanel) ?? <p className="workspace-empty-tool">Select a source, draft or review in Chat to see its details here.</p>}
+      </Suspense>
+    </WorkspaceDockBody>
+  </>;
+  return (
+    <WorkspaceSourceContext.Provider value={{ open: openWorkspaceSource, request: requestWorkspaceSource }}>
+      <ChatContextAccountScope.Provider value={accountTeamScopeKey}>
+        <ChatExperimentWorkspaceContext.Provider value={experimentWorkspaceScope}>
+          <OpenHtmlVisualContext.Provider value={browser.openHtmlVisual}>
+            <SelectHtmlResourceContext.Provider value={browser.selectHtmlResource}>{content}</SelectHtmlResourceContext.Provider>
+          </OpenHtmlVisualContext.Provider>
+        </ChatExperimentWorkspaceContext.Provider>
+      </ChatContextAccountScope.Provider>
+    </WorkspaceSourceContext.Provider>
   );
 }
-
-export { shouldShowRightSidebarHomePanel };
 
 function sidebarFileMediaType(file: SidebarFileBookmark): string {
   const lowerPath = file.path.toLowerCase();

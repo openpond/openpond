@@ -32,6 +32,12 @@
   justify-content: flex-end;
 }
 
+.outputs-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 .outputs-filter {
   display: flex;
   align-items: center;

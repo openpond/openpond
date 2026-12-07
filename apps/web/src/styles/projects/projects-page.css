@@ -159,6 +159,7 @@
 }
 
 .projects-name-copy strong,
+.projects-name-copy small,
 .projects-location {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -168,6 +169,11 @@
 .projects-name-copy strong {
   font-size: 13px;
   font-weight: 600;
+}
+
+.projects-name-copy small {
+  color: var(--text-muted);
+  font-size: 11px;
 }
 
 .projects-location {
@@ -458,16 +464,6 @@
   text-decoration: underline;
 }
 
-.project-source-folder-list {
-  margin: 0;
-  padding-left: 18px;
-  overflow-wrap: anywhere;
-}
-
-.project-source-folder-list li + li {
-  margin-top: 4px;
-}
-
 .project-detail-table code {
   color: var(--text-primary);
   font-family: var(--font-mono);
@@ -590,4 +586,158 @@
   .project-detail-actions {
     justify-content: flex-start;
   }
+}
+
+.project-resources {
+  display: grid;
+  gap: 28px;
+  min-width: 0;
+}
+
+.project-resources-heading,
+.project-resource-picker-controls,
+.project-resource-picker-footer,
+.project-folder-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.project-resources-heading {
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.project-resources-heading h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.project-resources .project-detail-empty {
+  margin: 0;
+}
+
+.project-checkout-description {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+}
+
+.project-checkout-description .projects-name-button {
+  width: auto;
+  font-size: 13px;
+}
+
+.project-checkout-description p,
+.project-scope-description {
+  margin: 0 0 10px;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.project-checkout-description p {
+  margin: 0;
+}
+
+.project-resource-dialog > .project-scope-description {
+  margin: 8px 0 0;
+}
+
+.project-resource-table {
+  min-width: 420px;
+}
+
+.project-resource-table th:first-child,
+.project-resource-table:not(.actions) td:first-child {
+  width: auto;
+  color: var(--text-primary);
+}
+
+.project-resource-table th:first-child {
+  color: var(--text-muted);
+}
+
+.project-resource-table td:last-child {
+  text-align: right;
+}
+
+.project-resource-table td:not(:first-child) {
+  white-space: nowrap;
+}
+
+.project-folder-actions {
+  justify-content: flex-end;
+}
+
+.project-resource-folder-path {
+  overflow-wrap: anywhere;
+}
+
+.project-resource-name {
+  display: grid;
+  gap: 3px;
+  overflow-wrap: anywhere;
+}
+
+.project-resource-name small {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.project-resource-dialog {
+  --creation-width: 620px;
+  width: min(620px, calc(100% - 32px));
+}
+
+.project-resource-dialog h2 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.project-resource-picker-controls {
+  margin: 14px 0 10px;
+}
+
+.project-resource-picker-controls input,
+.project-folder-path-field input {
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  border: 1px solid var(--border-default);
+  border-radius: 7px;
+  background: var(--surface-input);
+  color: var(--text-primary);
+  padding: 0 9px;
+  font-size: 12px;
+}
+
+.project-resource-picker-table {
+  max-height: min(50vh, 390px);
+  overflow: auto;
+}
+
+.project-resource-picker-footer {
+  justify-content: flex-end;
+  margin-top: 14px;
+}
+
+.project-folder-dialog {
+  --creation-width: 460px;
+  max-width: 460px;
+}
+
+.project-folder-dialog p,
+.project-folder-path-field {
+  margin: 12px 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.project-folder-path-field {
+  display: grid;
+  gap: 5px;
 }

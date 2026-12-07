@@ -1,0 +1,122 @@
+.desktop-navigation-rail { grid-column: 1; grid-row: 1; z-index: 25; min-height: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 4px; background: var(--surface-navigation); }
+.platform-macos > .desktop-navigation-rail { padding-top: 53px; }
+.desktop-rail-destinations { display: flex; flex: 1 1 auto; min-height: 0; flex-direction: column; align-items: stretch; gap: 4px; width: 100%; overflow-y: auto; scrollbar-width: thin; }
+.desktop-rail-button { width: 36px; height: 36px; border: 0; border-radius: 9px; display: grid; place-items: center; color: var(--text-muted); background: transparent; }
+.desktop-rail-button:hover, .desktop-rail-button.active { background: var(--state-hover); color: var(--text-primary); }
+.desktop-rail-button:focus-visible { outline: 2px solid var(--text-primary); outline-offset: 2px; }
+.desktop-rail-destination {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  flex: 0 0 auto;
+  min-height: 54px;
+  padding: 3px 1px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 10px;
+  line-height: 1.2;
+}
+.desktop-rail-destination:hover,
+.desktop-rail-destination[data-active] { color: var(--text-primary); }
+.desktop-rail-destination:focus-visible { outline: 2px solid var(--text-primary); outline-offset: -2px; }
+.desktop-rail-destination-icon { display: grid; place-items: center; width: 36px; height: 32px; border-radius: 8px; }
+.desktop-rail-destination:hover .desktop-rail-destination-icon { background: var(--state-hover); }
+.desktop-rail-destination[data-active] .desktop-rail-destination-icon { background: var(--state-selected); }
+.desktop-navigation-rail [data-rail-tooltip] { position: relative; }
+.desktop-navigation-rail [data-rail-tooltip]::after {
+  content: attr(data-rail-tooltip);
+  position: absolute;
+  z-index: 60;
+  left: calc(100% + 12px);
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 7px 10px;
+  border: 1px solid var(--border-default);
+  border-radius: 7px;
+  background: var(--surface-panel);
+  color: var(--text-primary);
+  box-shadow: 0 4px 16px var(--shadow-color);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 100ms ease, visibility 100ms ease;
+}
+.desktop-navigation-rail [data-rail-tooltip]:hover::after,
+.desktop-navigation-rail [data-rail-tooltip]:focus-visible::after { opacity: 1; visibility: visible; }
+.desktop-rail-account { flex: 0 0 auto; width: 36px; display: flex; flex-direction: column; gap: 7px; }
+.desktop-rail-button.desktop-connection-error { color: var(--status-danger); margin-bottom: 7px; }
+
+.app-shell.desktop-panel-shell:has(> [data-workspace-rail]) { --desktop-rail-width: 44px; }
+.desktop-panel-shell [data-workspace-rail] .desktop-rail-destinations {
+  align-items: center;
+  gap: 2px;
+  scrollbar-width: none;
+}
+.desktop-panel-shell [data-workspace-rail] [data-workspace-shortcut] {
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0;
+  touch-action: none;
+  user-select: none;
+}
+[data-workspace-shortcut][data-section-start] { margin-top: 14px; }
+.desktop-rail-utilities { display: grid; gap: 2px; }
+[data-workspace-shortcut] .desktop-rail-destination-icon { position: relative; height: 36px; }
+.desktop-rail-inbox-count {
+  position: absolute;
+  right: 0;
+  top: 0;
+  min-width: 14px;
+  padding: 1px 3px;
+  border-radius: 8px;
+  background: var(--text-primary);
+  color: var(--surface-page);
+  font-size: 10px;
+}
+.workspace-rail-hint {
+  position: fixed;
+  inset: auto;
+  transform: translateY(-50%);
+  margin: 0;
+  padding: 5px 8px;
+  pointer-events: none;
+  border: 1px solid var(--border-default);
+  border-radius: 5px;
+  color: var(--text-primary);
+  background: var(--surface-floating);
+  font-size: 12px;
+}
+.workspace-command-row { display: flex; align-items: center; }
+.workspace-command-menu .workspace-shortcut-toggle { flex: 0 0 32px; justify-content: center; }
+[data-workspace-shortcut] .desktop-rail-context-dot { right: 2px; top: 3px; }
+@media (pointer: coarse) {
+  /* Vertical swipes scroll short rails. Start a dock drag toward the workspace. */
+  .desktop-panel-shell [data-workspace-rail] [data-workspace-shortcut] { touch-action: pan-y; }
+}
+
+.desktop-rail-section {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+}
+
+.desktop-rail-divider {
+  flex: 0 0 auto;
+  width: 24px;
+  margin: 5px 0;
+  border: 0;
+  border-top: 1px solid var(--border-default);
+}

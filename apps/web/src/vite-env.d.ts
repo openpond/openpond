@@ -253,6 +253,10 @@ type BrowserDiagnostics = {
 
 interface Window {
   openpond?: {
+    workspaceLayouts?: {
+      read(scope: string): Promise<{ value: string; revision: number } | null>;
+      save(request: { scope: string; expected: number | null; value: string; preserve: boolean }): Promise<number | null>;
+    };
     analytics?: {
       account: (value: { state: import("@openpond/contracts").AccountState["state"]; userId: string | null; baseUrl: string | null }, loginSucceeded: boolean) => Promise<void>;
     };

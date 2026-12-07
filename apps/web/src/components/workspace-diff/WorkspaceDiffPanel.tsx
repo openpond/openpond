@@ -1,7 +1,11 @@
+import { registerDesktopNavigationGuard } from "../labs/lab-primary-tab-state";
+import { Code2 } from "lucide-react";
+import { WorkspaceActionButton, WorkspaceFrame, WorkspaceHeader } from "../workspace/ui/WorkspaceFrame";
 import { ErrorToast } from "../common/ErrorToast";
 import { htmlContentPreviewUrl, htmlPreviewUrl, isHtmlFilePath } from "../../lib/html-preview";
 import { useHydratedClientChoice } from "../../lib/client-choice-storage";
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode, type RefObject, type PointerEvent as ReactPointerEvent } from "react";
+import { createPortal } from "react-dom";
 import type { RuntimeEvent, SidebarFileBookmark, SidebarFileStatus, SubagentLifecycleAction, WorkspaceDiffFile, WorkspaceDiffSummary, WorkspaceEditorPreferences, WorkspaceKind, WorkspaceLspActionResponse, WorkspaceLspDiagnostic, WorkspaceLspServerStatus } from "@openpond/contracts";
 import { normalizeSidebarFilePath, sidebarFileBookmarkId } from "@openpond/contracts";
 import { api, type ClientConnection } from "../../api";
@@ -16,6 +20,8 @@ import { GoalDetailsView, type GoalDetailsCreateRuntime } from "../goal/GoalDeta
 import { SandboxWorkspaceSummary } from "./SandboxWorkspaceSummary";
 import { TrainingRunSidebarSummary, type TrainingSidebarSummary } from "../training/TrainingRunSidebarSummary";
 import { WorkspaceDiffFiles } from "./WorkspaceDiffFiles";
+import { WorkspaceFileExplorer } from "./WorkspaceFileExplorer";
+import { EditorDocumentProvider } from "./EditorDocuments";
 import { WorkspaceDiffTabs, WorkspaceDiffToolbar } from "./WorkspaceDiffPanelChrome";
 import { FileLoadTracker } from "./file-load-tracker";
 import { WorkspaceFileRefresh } from "./WorkspaceFileRefresh";
@@ -53,6 +59,19 @@ const SANDBOX_FILE_TREE_MAX_ENTRIES = 2_000;
 const EMPTY_WORKSPACE_DIFF_FILES: WorkspaceDiffFile[] = [];
 const EMPTY_REPO_FILES: string[] = [];
 
+type FileDockSurfaces = {
+  explorer: HTMLElement | null;
+  editor: HTMLElement | null;
+  editorVisible: boolean;
+  owner: string;
+  revealExplorer: () => void;
+  revealEditor: () => void;
+  sourceChangeGuard?: RefObject<(() => boolean) | null>;
+  checkoutDrafts?: Map<string, Record<string, FileDraft>>;
+  recoveryKey?: string;
+  captureCheckoutDrafts?: boolean;
+};
+
 export function WorkspaceDiffPanel({
   appId,
   workspaceId,
@@ -66,6 +85,10 @@ export function WorkspaceDiffPanel({
   workspaceInitialized,
   workspaceError,
   expanded,
+  visible = true,
+  onHide,
+  dockTool,
+  dockSurfaces,
   fileRootPath,
   filesWithPreview = false,
   openFileRequest,
@@ -81,6 +104,7 @@ export function WorkspaceDiffPanel({
   onResizeStart,
   onToggleExpanded,
   onOpenBrowser,
+  onOpenSource,
   onOpenBrowserUrl,
   onViewStateChange,
   onCloseSideChat,
@@ -92,6 +116,8 @@ export function WorkspaceDiffPanel({
   sidebarFileBookmarks = [],
   sidebarFileSourceSessionId = null,
   onSetSidebarFileStatus,
+  onManageProject,
+  scopedProjectFolder = false,
 }: {
   appId: string | null;
   workspaceId: string | null;
@@ -105,6 +131,10 @@ export function WorkspaceDiffPanel({
   workspaceInitialized: boolean;
   workspaceError: string | null;
   expanded: boolean;
+  visible?: boolean;
+  onHide?: () => void;
+  dockTool?: "files" | "changes" | "details";
+  dockSurfaces?: FileDockSurfaces;
   fileRootPath?: string | null;
   filesWithPreview?: boolean;
   openFileRequest?: WorkspaceDiffOpenFileRequest | null;
@@ -120,6 +150,7 @@ export function WorkspaceDiffPanel({
   onResizeStart: (event: ReactPointerEvent<HTMLDivElement>) => void;
   onToggleExpanded: () => void;
   onOpenBrowser?: () => void;
+  onOpenSource?: (path: string) => void;
   onOpenBrowserUrl: (href: string, options?: { newTab?: boolean }) => void;
   onViewStateChange?: (state: WorkspaceDiffPanelViewState) => void;
   onCloseSideChat?: (panelId: string) => void;
@@ -134,6 +165,8 @@ export function WorkspaceDiffPanel({
     file: SidebarFileBookmark,
     status: "pinned" | "saved_for_later" | "none",
   ) => void;
+  onManageProject?: () => void;
+  scopedProjectFolder?: boolean;
 }) {
   return (
     <WorkspaceDiffPanelInner
@@ -149,6 +182,10 @@ export function WorkspaceDiffPanel({
       workspaceInitialized={workspaceInitialized}
       workspaceError={workspaceError}
       expanded={expanded}
+      visible={visible}
+      onHide={onHide}
+      dockTool={dockTool}
+      dockSurfaces={dockSurfaces}
       fileRootPath={fileRootPath ?? null}
       filesWithPreview={filesWithPreview}
       openFileRequest={openFileRequest}
@@ -164,6 +201,7 @@ export function WorkspaceDiffPanel({
       onResizeStart={onResizeStart}
       onToggleExpanded={onToggleExpanded}
       onOpenBrowser={onOpenBrowser}
+      onOpenSource={onOpenSource}
       onOpenBrowserUrl={onOpenBrowserUrl}
       onViewStateChange={onViewStateChange}
       onCloseSideChat={onCloseSideChat}
@@ -175,6 +213,8 @@ export function WorkspaceDiffPanel({
       sidebarFileBookmarks={sidebarFileBookmarks}
       sidebarFileSourceSessionId={sidebarFileSourceSessionId}
       onSetSidebarFileStatus={onSetSidebarFileStatus}
+      onManageProject={onManageProject}
+      scopedProjectFolder={scopedProjectFolder}
     />
   );
 }
@@ -282,6 +322,10 @@ function WorkspaceDiffPanelInner({
   workspaceInitialized,
   workspaceError,
   expanded,
+  visible,
+  onHide,
+  dockTool,
+  dockSurfaces,
   fileRootPath,
   filesWithPreview,
   openFileRequest,
@@ -297,6 +341,7 @@ function WorkspaceDiffPanelInner({
   onResizeStart,
   onToggleExpanded,
   onOpenBrowser,
+  onOpenSource,
   onOpenBrowserUrl,
   onViewStateChange,
   onCloseSideChat,
@@ -308,6 +353,8 @@ function WorkspaceDiffPanelInner({
   sidebarFileBookmarks,
   sidebarFileSourceSessionId,
   onSetSidebarFileStatus,
+  onManageProject,
+  scopedProjectFolder,
 }: {
   appId: string | null;
   workspaceId: string | null;
@@ -321,6 +368,10 @@ function WorkspaceDiffPanelInner({
   workspaceInitialized: boolean;
   workspaceError: string | null;
   expanded: boolean;
+  visible: boolean;
+  onHide?: () => void;
+  dockTool?: "files" | "changes" | "details";
+  dockSurfaces?: FileDockSurfaces;
   fileRootPath: string | null;
   filesWithPreview: boolean;
   openFileRequest?: WorkspaceDiffOpenFileRequest | null;
@@ -336,6 +387,7 @@ function WorkspaceDiffPanelInner({
   onResizeStart: (event: ReactPointerEvent<HTMLDivElement>) => void;
   onToggleExpanded: () => void;
   onOpenBrowser?: () => void;
+  onOpenSource?: (path: string) => void;
   onOpenBrowserUrl: (href: string, options?: { newTab?: boolean }) => void;
   onViewStateChange?: (state: WorkspaceDiffPanelViewState) => void;
   onCloseSideChat?: (panelId: string) => void;
@@ -350,8 +402,15 @@ function WorkspaceDiffPanelInner({
     file: SidebarFileBookmark,
     status: "pinned" | "saved_for_later" | "none",
   ) => void;
+  onManageProject?: () => void;
+  scopedProjectFolder: boolean;
 }) {
   const initialViewState = viewState ?? defaultWorkspaceDiffPanelViewState();
+  const recoveryKey = dockSurfaces?.recoveryKey;
+  const checkoutDrafts = dockSurfaces?.checkoutDrafts;
+  const [recoveredDrafts] = useState(() => recoveryKey ? checkoutDrafts?.get(recoveryKey) : undefined);
+  const preserveCheckoutDrafts = Boolean(dockSurfaces?.captureCheckoutDrafts || recoveredDrafts);
+  const lastRecoveryCopy = useRef(recoveredDrafts);
   const [filesTabOpen, setFilesTabOpen] = useState(!renderOutputs || tabRequest?.tab === "files" || initialViewState.filesTabOpen);
   const [overviewTabs, setOverviewTabs] = useState<number[]>(initialViewState.overviewTabs);
   const [activeOverviewId, setActiveOverviewId] = useState(initialViewState.activeOverviewId);
@@ -362,12 +421,12 @@ function WorkspaceDiffPanelInner({
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-  const [openFilePaths, setOpenFilePaths] = useState<string[]>(() => [...initialViewState.openFilePaths]);
-  const [selectedPath, setSelectedPath] = useState<string | null>(initialViewState.selectedPath);
+  const [openFilePaths, setOpenFilePaths] = useState<string[]>(() => recoveredDrafts ? Object.keys(recoveredDrafts) : [...initialViewState.openFilePaths]);
+  const [selectedPath, setSelectedPath] = useState<string | null>(() => recoveredDrafts ? Object.keys(recoveredDrafts)[0] ?? null : initialViewState.selectedPath);
   const [wordWrap, setWordWrap] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
-  const [loadFullFiles, setLoadFullFiles] = useState(false);
-  const [renderMarkdown, setRenderMarkdown] = useState(true);
+  const [loadFullFiles, setLoadFullFiles] = useState(Boolean(dockSurfaces));
+  const [renderMarkdown, setRenderMarkdown] = useState(!dockSurfaces);
   const [editorControlsVisible, setEditorControlsVisible] = useState(readEditorControlsVisible);
   useHydratedClientChoice(() => setEditorControlsVisible(readEditorControlsVisible()));
   const [wordDiffs, setWordDiffs] = useState(false);
@@ -382,7 +441,27 @@ function WorkspaceDiffPanelInner({
   const [providedImageUrlsByPath, setProvidedImageUrlsByPath] = useState<
     Record<string, string>
   >({});
-  const [fileDrafts, setFileDrafts] = useState<Record<string, FileDraft>>({});
+  const [fileDrafts, setRenderedFileDrafts] = useState<Record<string, FileDraft>>(() => recoveredDrafts ?? {});
+  const fileDraftsRef = useRef(fileDrafts);
+  const setFileDrafts = useCallback((update: (current: Record<string, FileDraft>) => Record<string, FileDraft>) => {
+    const current = fileDraftsRef.current;
+    const next = update(current);
+    if (next === current) return;
+    fileDraftsRef.current = next;
+    setRenderedFileDrafts(next);
+    // A save from a closed editor can finish after another panel recovers the same folder.
+    if (preserveCheckoutDrafts && checkoutDrafts && recoveryKey && checkoutDrafts.get(recoveryKey) === lastRecoveryCopy.current) {
+      const dirty = Object.entries(next).filter(([, draft]) => draft.content !== draft.savedContent);
+      if (dirty.length) {
+        const copy = Object.fromEntries(dirty);
+        checkoutDrafts.set(recoveryKey, copy);
+        lastRecoveryCopy.current = copy;
+      } else {
+        checkoutDrafts.delete(recoveryKey);
+        lastRecoveryCopy.current = undefined;
+      }
+    }
+  }, [checkoutDrafts, preserveCheckoutDrafts, recoveryKey]);
   const [expandedFileTreeFolders, setExpandedFileTreeFolders] = useState<Set<string>>(() => new Set());
   const [sandboxDiff, setSandboxDiff] = useState<WorkspaceDiffSummary | null>(null);
   const [sandboxLoading, setSandboxLoading] = useState(false);
@@ -544,6 +623,22 @@ function WorkspaceDiffPanelInner({
     }
     return paths;
   }, [fileDrafts]);
+  const hasUnsavedFiles = dirtyFilePaths.size > 0;
+  const sourceChangeGuard = dockSurfaces?.sourceChangeGuard;
+  const confirmSourceChange = useCallback(() => !hasUnsavedFiles ||
+    window.confirm("Switch file sources with unsaved edits? The current editor tabs will close."), [hasUnsavedFiles]);
+  useEffect(() => {
+    if (!sourceChangeGuard) return;
+    sourceChangeGuard.current = confirmSourceChange;
+    return () => { if (sourceChangeGuard.current === confirmSourceChange) sourceChangeGuard.current = null; };
+  }, [sourceChangeGuard, confirmSourceChange]);
+  useEffect(() => {
+    if (dirtyFilePaths.size === 0) return;
+    return registerDesktopNavigationGuard((destination, changingProject) => {
+      if (!changingProject && destination === `${location.pathname}${location.search}${location.hash}`) return true;
+      return window.confirm("Leave with unsaved file changes? Changes can be lost when this workspace closes.");
+    });
+  }, [dirtyFilePaths]);
   const filteredFiles = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     const paths = repoFiles;
@@ -566,10 +661,6 @@ function WorkspaceDiffPanelInner({
   useEffect(() => {
     loadedFilesRef.current = loadedFiles;
   }, [loadedFiles]);
-
-  useEffect(() => {
-    savingPathRef.current = savingPath;
-  }, [savingPath]);
 
   useEffect(() => {
     setFileDrafts((current) => {
@@ -606,8 +697,12 @@ function WorkspaceDiffPanelInner({
     refreshRef.current = onRefresh;
   }, [onRefresh]);
 
+  // The initial file request and layout hydration can run in the same commit.
+  // Keep the request authoritative through effect replay until its tabs mount.
+  const openingProvidedFile = Boolean(visible && openFileRequest?.file &&
+    lastOpenFileRequestIdRef.current !== openFileRequest.id);
   useEffect(() => {
-    if (!viewState) return;
+    if (!viewState || openingProvidedFile) return;
     const next = normalizeWorkspaceDiffPanelViewState(viewState, workspaceRootPath);
     if (providedFilePaths.size > 0) {
       appliedViewStateRef.current = next;
@@ -625,19 +720,19 @@ function WorkspaceDiffPanelInner({
     setActiveOverviewId(next.activeOverviewId);
     setTabOrder(next.tabOrder);
     nextOverviewId.current = Math.max(0, ...next.overviewTabs) + 1;
-  }, [viewState, workspaceRootPath, tabRequest?.tab, providedFilePaths]);
+  }, [viewState, workspaceRootPath, tabRequest?.tab, providedFilePaths, openingProvidedFile]);
 
   useEffect(() => {
-    if (providedFilePaths.size > 0) return;
+    if (openingProvidedFile || providedFilePaths.size > 0) return;
     if (workspaceDiffPanelViewStatesEqual(reportedViewStateRef.current, currentViewState)) return;
     const next = cloneWorkspaceDiffPanelViewState(currentViewState);
     reportedViewStateRef.current = next;
     appliedViewStateRef.current = next;
     onViewStateChange?.(next);
-  }, [currentViewState, onViewStateChange, providedFilePaths]);
+  }, [currentViewState, onViewStateChange, providedFilePaths, openingProvidedFile]);
 
   useEffect(() => {
-    if (readOnly || sandboxMode || !connection || !appId || !workspaceInitialized || diff || workspaceError) return;
+    if (!visible || readOnly || sandboxMode || !connection || !appId || !workspaceInitialized || diff || workspaceError) return;
     if (refreshBusyRef.current) return;
 
     refreshBusyRef.current = true;
@@ -648,7 +743,7 @@ function WorkspaceDiffPanelInner({
       .finally(() => {
         refreshBusyRef.current = false;
       });
-  }, [appId, connection, diff, readOnly, sandboxMode, workspaceError, workspaceInitialized]);
+  }, [appId, connection, diff, readOnly, sandboxMode, visible, workspaceError, workspaceInitialized]);
 
   useEffect(() => {
     if (previousSourceKeyRef.current !== sourceKey) {
@@ -665,7 +760,7 @@ function WorkspaceDiffPanelInner({
       setProvidedSandboxIds(current => Object.fromEntries(Object.entries(current).filter(([path]) => retained.has(path))));
       providedLoads.current.retain(retained);
       setProvidedImageUrlsByPath(current => Object.fromEntries(Object.entries(current).filter(([path]) => retained.has(path))));
-      setFileDrafts({});
+      setFileDrafts(() => ({}));
       setExpandedFileTreeFolders(new Set());
       setSandboxDiff(null);
       setSandboxError(null);
@@ -677,6 +772,7 @@ function WorkspaceDiffPanelInner({
       setFileError(null);
       setFileReloadRequest(null);
       setFileSaveErrors({});
+      savingPathRef.current = null;
       setSavingPath(null);
       setPreviewImagePath(null);
       setTemplateConfigPath(null);
@@ -688,7 +784,7 @@ function WorkspaceDiffPanelInner({
   }, [sourceKey]);
 
   useEffect(() => {
-    if (!openFileRequest || lastOpenFileRequestIdRef.current === openFileRequest.id) return;
+    if (!visible || !openFileRequest || lastOpenFileRequestIdRef.current === openFileRequest.id) return;
     if (!openFileRequest.file && !canOpenRequestedFile) return;
     lastOpenFileRequestIdRef.current = openFileRequest.id;
     if (openFileRequest.file) {
@@ -696,10 +792,10 @@ function WorkspaceDiffPanelInner({
       return;
     }
     openFile(openFileRequest.path, { source: openFileRequest.source });
-  }, [canOpenRequestedFile, openFileRequest]);
+  }, [canOpenRequestedFile, openFileRequest, visible]);
 
   useEffect(() => {
-    if (!sandboxMode) return undefined;
+    if (!visible || !sandboxMode) return undefined;
     void refreshSandboxWorkspace();
     if (!connection || !sandboxId) return undefined;
 
@@ -728,10 +824,10 @@ function WorkspaceDiffPanelInner({
       window.clearInterval(intervalId);
       window.removeEventListener("focus", refreshOnFocus);
     };
-  }, [connection, refreshSandboxWorkspace, sandboxId, sandboxMode]);
+  }, [connection, refreshSandboxWorkspace, sandboxId, sandboxMode, visible]);
 
   useEffect(() => {
-    if (readOnly || sandboxMode || !connection || !appId || !workspaceInitialized) return undefined;
+    if (!visible || readOnly || sandboxMode || !connection || !appId || !workspaceInitialized) return undefined;
 
     let disposed = false;
     async function refresh() {
@@ -760,7 +856,7 @@ function WorkspaceDiffPanelInner({
       window.clearInterval(intervalId);
       window.removeEventListener("focus", refreshOnFocus);
     };
-  }, [appId, connection, readOnly, sandboxMode, workspaceInitialized]);
+  }, [appId, connection, readOnly, sandboxMode, visible, workspaceInitialized]);
 
   useEffect(() => {
     if (sandboxMode || !connection || !appId || workspaceKind === "local_project") {
@@ -937,6 +1033,7 @@ function WorkspaceDiffPanelInner({
     }
     const normalizedPath = normalizeWorkspaceDiffPath(path, workspaceRootPath);
     if (!normalizedPath) return;
+    dockSurfaces?.revealEditor();
     providedLoads.current.close(normalizedPath);
     setProvidedSandboxIds(current => {
       if (!Object.hasOwn(current, normalizedPath)) return current;
@@ -987,6 +1084,7 @@ function WorkspaceDiffPanelInner({
     const completing = loadAction === "complete";
     if (completing && !filesWithPreview && !openFilePaths.includes(normalizedPath)) return;
     if (!completing) {
+      dockSurfaces?.revealEditor();
       replaceNewTab(filesWithPreview ? "files" : normalizedPath);
       if (filesWithPreview) setFilesTabOpen(true);
     }
@@ -1065,7 +1163,7 @@ function WorkspaceDiffPanelInner({
 
   const refreshLspDiagnostics = useCallback(
     async (path: string, options: { content?: string; waitForDiagnostics?: boolean } = {}) => {
-      if (sandboxMode) return;
+      if (sandboxMode || scopedProjectFolder) return;
       if (!connection || !appId || isWorkspaceImagePath(path)) return;
       const file = fileForPath(path);
       const content = options.content ?? fileDrafts[path]?.content ?? file.content ?? undefined;
@@ -1104,7 +1202,7 @@ function WorkspaceDiffPanelInner({
         }
       }
     },
-    [appId, connection, currentDiffFileByPath, displayDiffFileByPath, fileDrafts, loadedFiles, sandboxMode],
+    [appId, connection, currentDiffFileByPath, displayDiffFileByPath, fileDrafts, loadedFiles, sandboxMode, scopedProjectFolder],
   );
 
   const runLspAction = useCallback(
@@ -1117,9 +1215,9 @@ function WorkspaceDiffPanelInner({
 
   const saveFile = useCallback(
     async (path: string) => {
-      if (!connection || (!appId && !sandboxId)) return;
-      if (savingPathRef.current === path) return;
-      const draft = fileDrafts[path];
+      if (readOnly || providedFilePaths.has(path) || !connection || (!appId && !sandboxId)) return;
+      if (savingPathRef.current) return;
+      const draft = fileDraftsRef.current[path];
       if (!draft || draft.content === draft.savedContent) return;
 
       const contentToSave = draft.content;
@@ -1134,6 +1232,12 @@ function WorkspaceDiffPanelInner({
       });
 
       try {
+        if (dockSurfaces) {
+          const current = sandboxMode
+            ? await readSandboxFile(connection, sandboxId!, path)
+            : await api.workspaceFile(connection, appId!, path);
+          if (current.content !== draft.savedContent) throw new Error("This file changed on disk. Reload its current version before saving.");
+        }
         const savedFile = sandboxMode
           ? await saveSandboxFile(connection, sandboxId!, path, contentToSave)
           : await api.saveWorkspaceFile(connection, appId!, {
@@ -1173,7 +1277,9 @@ function WorkspaceDiffPanelInner({
       activeEditorPreferences.languageServers,
       appId,
       connection,
-      fileDrafts,
+      dockSurfaces,
+      providedFilePaths,
+      readOnly,
       onRefresh,
       refreshLspDiagnostics,
       refreshSandboxWorkspace,
@@ -1228,14 +1334,15 @@ function WorkspaceDiffPanelInner({
   useEffect(() => {
     function handleSaveShortcut(event: KeyboardEvent) {
       if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "s") return;
-      if (activeTab !== "file" || !selectedPath) return;
+      if (event.defaultPrevented || readOnly || !visible || activeTab !== "file" || !selectedPath) return;
+      if (dockSurfaces && (!dockSurfaces.editorVisible || !dockSurfaces.editor?.contains(document.activeElement))) return;
       event.preventDefault();
-      if (dirtyFilePaths.has(selectedPath)) void saveFile(selectedPath);
+      void saveFile(selectedPath);
     }
 
     window.addEventListener("keydown", handleSaveShortcut);
     return () => window.removeEventListener("keydown", handleSaveShortcut);
-  }, [activeTab, dirtyFilePaths, saveFile, selectedPath]);
+  }, [activeTab, dockSurfaces, readOnly, saveFile, selectedPath, visible]);
 
   const handleEditorSave = useCallback(() => {
     if (!selectedPath) return;
@@ -1342,6 +1449,10 @@ function WorkspaceDiffPanelInner({
         return next;
       });
     }
+    if (dockSurfaces) {
+      dockSurfaces.revealExplorer();
+      return;
+    }
     setActiveTab("files");
     setAddMenuOpen(false);
     setSearchOpen(false);
@@ -1354,7 +1465,8 @@ function WorkspaceDiffPanelInner({
   }
 
   const hasChangedFiles = files.length > 0;
-  const hasRepoFiles = repoFiles.length > 0;
+  const treeFiles = dockTool === "changes" ? files.map(file => file.path) : repoFiles;
+  const hasRepoFiles = treeFiles.length > 0;
   const hasOpenFiles = openFilePaths.length > 0;
   const hasPanelContent = hasGoalDetails || summaryAvailable || hasChangedFiles || hasRepoFiles || hasOpenFiles;
   const visibleTab: DiffTab =
@@ -1378,6 +1490,7 @@ function WorkspaceDiffPanelInner({
   }, [overviewTabs.length, visibleTab]);
 
   const initializedLocalEmptyMessage = visibleTab === "files" ? "No files to show" : "No local changes";
+  const missingWorkspace = Boolean(dockTool && workspaceKind === "local_project" && !appId && !workspaceInitialized);
   const waitingForLocalWorkspace = workspaceKind === "local_project" && !workspaceInitialized && !workspaceError;
   const panelLoading = sandboxMode ? sandboxLoading : loading;
   const panelError = sandboxMode ? sandboxError : workspaceError;
@@ -1397,6 +1510,8 @@ function WorkspaceDiffPanelInner({
       ? "Workspace files are unavailable"
       : sandboxMode && !sandboxId
         ? sandboxFileSource?.emptyMessage ?? "No sandbox filesystem is available."
+      : missingWorkspace
+        ? "Open a chat with a project folder to inspect its files and changes."
       : waitingForLocalWorkspace
         ? "Loading workspace files"
         : workspaceInitialized
@@ -1443,7 +1558,7 @@ function WorkspaceDiffPanelInner({
   const activeServers = selectedPath ? lspServersByPath[selectedPath] ?? null : null;
   const editorDiagnosticsChecking = Boolean(selectedPath && lspCheckingPath === selectedPath);
   const showEditorCommandBar = editorControlsVisible && selectedFileIsEditableSource;
-  const editorLspEnabled = !readOnly && !selectedFileReadOnly && !sandboxMode && activeEditorPreferences.languageServers !== "off";
+  const editorLspEnabled = !readOnly && !selectedFileReadOnly && !sandboxMode && !scopedProjectFolder && activeEditorPreferences.languageServers !== "off";
   const editorDiagnosticStatus = useMemo(
     () =>
       resolveEditorDiagnosticStatus({
@@ -1530,15 +1645,15 @@ function WorkspaceDiffPanelInner({
   const canManageSidebarFiles = Boolean(
     sidebarFileWorkspaceKind && onSetSidebarFileStatus && (workspaceId || (sidebarFileWorkspaceKind==="local" && openFilePaths.some(path=>localFileWorkspaceId(path)))),
   );
-  const sidebarFileHeaderActions = selectedPath && canManageSidebarFiles && !selectedFileReadOnly ? (
-    <WorkspaceFileBookmarkActions
-      currentStatus={getSidebarFileStatus(selectedPath)}
-      onSetStatus={(status) => setSidebarFileStatusForPath(selectedPath, status)}
-    />
-  ) : null;
+  const sidebarFileHeaderActions = selectedPath && !selectedFileReadOnly ? <>
+    {onOpenSource ? <WorkspaceActionButton label="Open in Editor" icon={<Code2 />}
+      action={() => onOpenSource(selectedPath)} /> : null}
+    {canManageSidebarFiles ? <WorkspaceFileBookmarkActions currentStatus={getSidebarFileStatus(selectedPath)}
+      onSetStatus={(status) => setSidebarFileStatusForPath(selectedPath, status)} /> : null}
+  </> : null;
   const selectedFilePreview = selectedPath ? (
     <div className="workspace-active-file-preview">
-    <WorkspaceFileRefresh key={`${sourceKey}:${providedSandboxIds[selectedPath] ?? "local"}:${selectedPath}`} file={fileForPath(selectedPath)} connection={connection}
+    {!selectedFileReadOnly ? <WorkspaceFileRefresh key={`${sourceKey}:${providedSandboxIds[selectedPath] ?? "local"}:${selectedPath}`} file={fileForPath(selectedPath)} connection={connection}
       workspaceId={appId} sandboxId={Object.hasOwn(providedSandboxIds, selectedPath) ? providedSandboxIds[selectedPath]! : sandboxMode ? sandboxId : null} dirty={dirtyFilePaths.has(selectedPath)}
       onReload={(file, imageUrl) => {
         setLoadedFiles(current => ({ ...current, [selectedPath]: { ...file, path: selectedPath } }));
@@ -1546,8 +1661,11 @@ function WorkspaceDiffPanelInner({
         if (imageUrl) setProvidedImageUrlsByPath(current => ({ ...current, [selectedPath]: imageUrl }));
         setFileError(null);
         if (!isDocumentPath(selectedPath) && !isWorkspaceImagePath(selectedPath)) setLoadFullFiles(true);
-      }} />
+      }} /> : null}
     <FilePreview
+      compactHeading={Boolean(dockSurfaces)}
+      monacoReadOnly={Boolean(dockSurfaces && !selectedFileIsEditableSource)}
+      modelScope={dockSurfaces?.owner}
       diagnostics={editorLspEnabled ? lspDiagnosticsByPath[selectedPath] ?? [] : []}
       draftContent={fileDrafts[selectedPath]?.content}
       editorRef={editorHandleRef}
@@ -1618,24 +1736,8 @@ function WorkspaceDiffPanelInner({
             onToggleWordWrap={() => setWordWrap((value) => !value)}
           />
   ) : null;
-  return (
-    <>
-    <aside
-      className={`workspace-diff-panel ${visibleTab === "outputs" ? "workspace-diff-overview" : ""} ${expanded ? "expanded" : ""}`}
-      id="right-sidebar-files-panel"
-      role="tabpanel"
-      aria-label="Workspace diffs"
-    >
-      {!expanded && (
-        <div
-          className="workspace-diff-resize-handle"
-          role="separator"
-          aria-orientation="vertical"
-          aria-label="Resize diff panel"
-          onPointerDown={onResizeStart}
-        />
-      )}
-      <WorkspaceDiffTabs
+  const tabStrip = <WorkspaceDiffTabs
+        dockEditor={Boolean(dockSurfaces)}
         addMenuOpen={addMenuOpen}
         expanded={expanded}
         filteredFiles={filteredFiles}
@@ -1648,13 +1750,13 @@ function WorkspaceDiffPanelInner({
         sideChatTabs={sideChatTabs}
         summaryAvailable={summaryAvailable}
         onSelectOutputs={renderOutputs ? () => { setOverviewTabs(current=>current.includes(-1)?current:[...current,-1]);setActiveOverviewId(-1);setTabOrder(current=>current.includes("overview--1")?current:[...current,"overview--1"]);setActiveTab("outputs"); setAddMenuOpen(false); setSearchOpen(false); } : undefined}
-        sourceStatus={sourceStatus}
-        sourceSwitcher={sourceSwitcher}
+        sourceStatus={dockSurfaces ? null : sourceStatus}
+        sourceSwitcher={dockSurfaces ? null : sourceSwitcher}
         visibleTab={visibleTab}
         additionalTabs={additionalTabs}
         toolbarActions={fileToolbar}
         tabOrder={tabOrder}
-        filesTabOpen={filesTabOpen}
+        filesTabOpen={!dockSurfaces && filesTabOpen}
         onCloseFilesTab={renderOutputs ? () => {
           setFilesTabOpen(false);
           setTabOrder(current => current.filter(key => key !== "files"));
@@ -1717,12 +1819,16 @@ function WorkspaceDiffPanelInner({
             : undefined
         }
         onSearchQueryChange={setSearchQuery}
-        onSetFileBookmarkStatus={canManageSidebarFiles ? setSidebarFileStatusForPath : undefined}
+        onSetFileBookmarkStatus={!dockSurfaces && canManageSidebarFiles ? setSidebarFileStatusForPath : undefined}
         onSelectFile={(path) => {
           setSelectedPath(path);
           setActiveTab("file");
         }}
-        onSelectFiles={openFilesTab}
+        onSelectFiles={dockSurfaces ? () => {
+          setAddMenuOpen(false);
+          setSearchOpen(false);
+          dockSurfaces.revealExplorer();
+        } : openFilesTab}
         onSelectGoal={() => setActiveTab("goal")}
         onSelectSummary={() => {
           setActiveTab("summary");
@@ -1735,8 +1841,52 @@ function WorkspaceDiffPanelInner({
           setSearchOpen(false);
         }}
         onToggleExpanded={onToggleExpanded}
-      />
+      />;
+  const imagePreview = <ImageLightbox open={Boolean(previewImageSrc)} src={previewImageSrc}
+    title={previewImagePath ?? ""} onClose={() => setPreviewImagePath(null)} />;
+  if (dockSurfaces) return <>
+    {dockSurfaces.explorer ? createPortal(<WorkspaceFileExplorer
+      diff={displayDiff} fileRootPath={fileRootPath} workspaceName={workspaceName}
+      sourceSwitcher={sourceSwitcher ? { ...sourceSwitcher, onChange: source => {
+        if (source === sourceSwitcher.value || !confirmSourceChange()) return;
+        sourceSwitcher.onChange(source);
+      } } : null}
+      status={sourceStatus} busy={panelLoading} emptyMessage={emptyMessage} paths={repoFiles} expandedFolders={expandedFileTreeFolders}
+      selectedPath={selectedPath} dirtyFilePaths={dirtyFilePaths}
+      onToggleFolder={toggleFileTreeFolder} onCollapseFolders={() => setExpandedFileTreeFolders(new Set())}
+      getFileBookmarkStatus={canManageSidebarFiles ? getSidebarFileStatus : undefined}
+      onSetFileBookmarkStatus={canManageSidebarFiles ? setSidebarFileStatusForPath : undefined}
+      onOpenFile={path => openFile(path, { source: true })}
+      onPreviewFile={path => openFile(path)}
+      onRefresh={() => void (sandboxMode ? refreshSandboxWorkspace() : onRefresh())}
+      onManageProject={onManageProject}
+    />, dockSurfaces.explorer) : null}
+    {dockSurfaces.editor ? createPortal(
+      <EditorDocumentProvider owner={dockSurfaces.owner} paths={openFilePaths}><WorkspaceFrame as="section" panel="editor" className="workspace-diff-panel workspace-editor-panel"
+        aria-label="Editor" hidden={!dockSurfaces.editorVisible} inert={!dockSurfaces.editorVisible}>
+        {tabStrip}
+        {visibleTab === "file" && selectedFilePreview ? selectedFilePreview :
+          <div className="workspace-diff-empty">Open a file from Files.</div>}
+      </WorkspaceFrame></EditorDocumentProvider>, dockSurfaces.editor) : null}
+    {htmlPreviewError ? <ErrorToast error={htmlPreviewError} /> : null}
+    {imagePreview}
+  </>;
 
+  return (
+    <>
+    <WorkspaceFrame as="aside" panel="files-and-changes" hidden={!visible} inert={!visible}
+      className={`workspace-diff-panel${onHide ? " workspace-diff-has-header" : ""} ${visibleTab === "outputs" ? "workspace-diff-overview" : ""} ${expanded ? "expanded" : ""}`}
+      id="right-sidebar-files-panel"
+      role="tabpanel"
+      aria-label="Workspace diffs"
+    >
+      {!expanded && (
+        <div className="workspace-diff-resize-handle" role="separator" aria-orientation="vertical"
+          aria-label="Resize diff panel" onPointerDown={onResizeStart} />
+      )}
+      {dockTool && workspaceName ? <small className="dock-file-scope" title={workspaceName}>{workspaceName}</small> :
+        onHide ? <WorkspaceHeader title={visibleTab === "summary" ? "Changes" : "Workspace files"} scope={workspaceName} onHide={onHide} /> : null}
+      {tabStrip}
       {htmlPreviewError && <ErrorToast error={htmlPreviewError} />}
       {renderOutputs ? overviewTabs.map(id=><div key={id} className="workspace-diff-tool-view" hidden={visibleTab!=="outputs"||activeOverviewId!==id} inert={visibleTab!=="outputs"||activeOverviewId!==id}>
         {renderOutputs(()=>{setSearchOpen(true);setAddMenuOpen(false);},id)}
@@ -1750,6 +1900,8 @@ function WorkspaceDiffPanelInner({
         />
       ) : visibleTab === "summary" && summaryAvailable ? (
         trainingSummary ? <TrainingRunSidebarSummary summary={trainingSummary}/> : <SandboxWorkspaceSummary sandboxId={sandboxId} connection={connection}/>
+      ) : dockTool === "changes" && visibleTab === "files" && !hasRepoFiles ? (
+        <div className="workspace-diff-empty"><span>{panelLoading || panelError || waitingForLocalWorkspace || (sandboxMode && !sandboxId) ? emptyMessage : "No changes in this workspace."}</span></div>
       ) : !hasPanelContent ? (
         <div className="workspace-diff-empty">
           <span>{emptyMessage}</span>
@@ -1764,7 +1916,7 @@ function WorkspaceDiffPanelInner({
                 diff={displayDiff}
                 expandedFolderPaths={expandedFileTreeFolders}
                 rootPath={fileRootPath}
-                repoFiles={repoFiles}
+                repoFiles={treeFiles}
                 selectedPath={selectedPath}
                 getFileBookmarkStatus={canManageSidebarFiles ? getSidebarFileStatus : undefined}
                 onOpenFile={openFile}
@@ -1780,7 +1932,7 @@ function WorkspaceDiffPanelInner({
               diff={displayDiff}
               expandedFolderPaths={expandedFileTreeFolders}
               rootPath={fileRootPath}
-              repoFiles={repoFiles}
+              repoFiles={treeFiles}
               selectedPath={selectedPath}
               getFileBookmarkStatus={canManageSidebarFiles ? getSidebarFileStatus : undefined}
               onOpenFile={openFile}
@@ -1793,13 +1945,8 @@ function WorkspaceDiffPanelInner({
           )}
         </>
       )}
-    </aside>
-    <ImageLightbox
-      open={Boolean(previewImageSrc)}
-      src={previewImageSrc}
-      title={previewImagePath ?? ""}
-      onClose={() => setPreviewImagePath(null)}
-    />
+    </WorkspaceFrame>
+    {imagePreview}
     </>
   );
 }

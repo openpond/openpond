@@ -1,3 +1,4 @@
+import { readOptionalHistory } from "./result-reads";
 import { useManagedWeightSpaceClient } from "./managed-weight-space-api";
 import { useManagedAlphaEditClient } from "./managed-alphaedit-api";
 import { useManagedNeuronTrainingClient } from "./managed-neuron-training-api";
@@ -11,23 +12,30 @@ import {
 } from "openpond-sdk/training";
 import { ErrorToast } from "../../common/ErrorToast";
 import { useEffect, useMemo } from "react";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { createPortal } from "react-dom";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { hostedExperimentCatalogQuery, localExperimentCatalogQuery } from "./experiment-catalog-queries";
 import { workspaceApiForLocation, type WorkspaceApi } from "./workspace-api";
 import { experimentDraftApi } from "./experiment-draft-api";
 import { modificationRecordingApi } from "./modification-recording-api";
 import { useManagedModificationClient } from "./managed-modification-api";
 import { ExperimentCollectionTable } from "./ExperimentCollectionTable";
+import { CollectionNextPage } from "../../workspace/ui/CollectionNextPage";
+import { CatalogRefreshButton } from "./CatalogRefreshButton";
+import { catalogAccessDenied, catalogStatus } from "./workspace-transport";
+import { useCatalogVisible } from "./catalog-visibility";
 import { ExperimentOverviewTable } from "./ExperimentOverviewTable";
 import {
   managedModificationExperimentRecord,
   draftExperimentRecord,
-  hostedExperimentRecord,
+  hostedExperimentCatalogRecord,
   localExperimentRecord,
   modificationExperimentRecord,
   trainingExperimentRecord,
 } from "./experiment-collection-record";
 import type { ModelsRoute } from "../models-route";
+import { useProjectLearningScope } from "../../../hooks/useProjectLearningScope";
+import { isProjectExperiment } from "./project-experiment-scope";
 
 export function UnifiedExperimentCollection({
   api,
@@ -37,6 +45,7 @@ export function UnifiedExperimentCollection({
   datasetId,
   previewLimit,
   showRunEvidence,
+  refreshTarget,
 }: {
   api: WorkspaceApi;
   route: ModelsRoute;
@@ -45,18 +54,25 @@ export function UnifiedExperimentCollection({
   datasetId?: string;
   previewLimit?: number;
   showRunEvidence?: boolean;
+  refreshTarget?: HTMLElement | null;
 }) {
-  const benchmarksOnly = route.page === "experiments";
-  const showManagedTraining = !benchmarksOnly && !datasetHash && !datasetId;
+  const results = route.page === "experiments" && route.collection === "results";
+  const queries = useQueryClient();
+  const scope = useProjectLearningScope();
+  const active = useCatalogVisible();
+  const benchmarksOnly = route.page === "experiments" && !results;
+  const showManagedTraining = !scope.projectKey && !benchmarksOnly && !datasetHash && !datasetId;
+  const readManagedTraining = active && showManagedTraining;
   const localApi = useMemo(() => workspaceApiForLocation(api, "local"), [api]);
   const hostedApi = useMemo(() => workspaceApiForLocation(api, "hosted"), [api]);
   const showObservations = showManagedTraining && Boolean(localApi.actorId);
-  const catalogRead = { search: route.query, datasetHash };
+  const catalogRead = { search: route.query, datasetHash, enabled: active };
   const local = useInfiniteQuery(localExperimentCatalogQuery(localApi, catalogRead));
   const hosted = useInfiniteQuery(hostedExperimentCatalogQuery(hostedApi, catalogRead));
   const training = useInfiniteQuery({
     queryKey: ["unified-experiments", hostedApi.key, "training", datasetHash, route.query],
-    enabled: !benchmarksOnly,
+    enabled: active && !benchmarksOnly,
+    structuralSharing: false,
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page: TrainingExecutionPage) => page.nextCursor ?? undefined,
     refetchInterval: (query) =>
@@ -68,9 +84,8 @@ export function UnifiedExperimentCollection({
       )
         ? 2000
         : false,
-    queryFn: async ({ signal, pageParam }) =>
-      TrainingExecutionPageSchema.parse(
-        await hostedApi.request(
+    queryFn: ({ signal, pageParam }) =>
+        hostedApi.readCatalog(
           "trainingExecutions",
           {
             limit: 30,
@@ -79,11 +94,12 @@ export function UnifiedExperimentCollection({
             ...(pageParam ? { cursor: pageParam } : {}),
           },
           signal,
+          TrainingExecutionPageSchema.parse,
         ),
-      ),
   });
   const drafts = useInfiniteQuery({
     queryKey: ["unified-experiments", hostedApi.key, "drafts", route.query],
+    enabled: active && !results,
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page: ExperimentDraftPage) => page.nextCursor ?? undefined,
     queryFn: ({ signal, pageParam }) =>
@@ -100,7 +116,7 @@ export function UnifiedExperimentCollection({
       "modification-recordings",
       route.query,
     ],
-    enabled: showObservations,
+    enabled: active && showObservations,
     retry: false,
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (
@@ -112,19 +128,20 @@ export function UnifiedExperimentCollection({
         ...(pageParam ? { cursor: pageParam } : {}),
       }),
   });
-  const modificationClient = useManagedModificationClient(hostedApi, showManagedTraining);
+  const modificationClient = useManagedModificationClient(hostedApi, readManagedTraining);
   const modifications = useInfiniteQuery({
     queryKey: ["unified-experiments", hostedApi.key, hostedApi.actorId, "managed-modifications"],
-    enabled: showManagedTraining && Boolean(modificationClient.data),
+    enabled: readManagedTraining && Boolean(modificationClient.data),
     retry: false,
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page: ManagedModificationExecutionPage) => page.nextCursor ?? undefined,
     queryFn: ({ signal, pageParam }) => {
-      if (!modificationClient.data) throw new Error("Load the execution account first.");
-      return modificationClient.data.list(
+      const client = modificationClient.data;
+      if (!client) throw new Error("Load the execution account first.");
+      return readOptionalHistory(() => client.list(
         { limit: 25, ...(pageParam ? { cursor: pageParam } : {}) },
         signal,
-      );
+      ), signal);
     },
     refetchInterval: (query) =>
       query.state.error
@@ -137,20 +154,21 @@ export function UnifiedExperimentCollection({
           ? 3000
           : false,
   });
-  const decisionClient = useManagedDecisionClient(hostedApi, showManagedTraining);
+  const decisionClient = useManagedDecisionClient(hostedApi, readManagedTraining);
   const decisions = useInfiniteQuery({
     queryKey: ["unified-experiments", hostedApi.key, hostedApi.actorId, "managed-decisions"],
-    enabled: showManagedTraining && Boolean(decisionClient.data),
+    enabled: readManagedTraining && Boolean(decisionClient.data),
     retry: false,
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page: import("openpond-sdk/training").ManagedDecisionExecutionPage) =>
       page.nextCursor ?? undefined,
     queryFn: ({ signal, pageParam }) => {
-      if (!decisionClient.data) throw new Error("Load the execution account first.");
-      return decisionClient.data.list(
+      const client = decisionClient.data;
+      if (!client) throw new Error("Load the execution account first.");
+      return readOptionalHistory(() => client.list(
         { limit: 25, ...(pageParam ? { cursor: pageParam } : {}) },
         signal,
-      );
+      ), signal);
     },
     refetchInterval: (query) =>
       query.state.error
@@ -163,20 +181,21 @@ export function UnifiedExperimentCollection({
           ? 3000
           : false,
   });
-  const engramClient = useManagedEngramClient(hostedApi, showManagedTraining);
+  const engramClient = useManagedEngramClient(hostedApi, readManagedTraining);
   const engrams = useInfiniteQuery({
     queryKey: ["unified-experiments", hostedApi.key, hostedApi.actorId, "managed-engrams"],
-    enabled: showManagedTraining && Boolean(engramClient.data),
+    enabled: readManagedTraining && Boolean(engramClient.data),
     retry: false,
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page: import("openpond-sdk/training").ManagedEngramExecutionPage) =>
       page.nextCursor ?? undefined,
     queryFn: ({ signal, pageParam }) => {
-      if (!engramClient.data) throw new Error("Load the execution account first.");
-      return engramClient.data.list(
+      const client = engramClient.data;
+      if (!client) throw new Error("Load the execution account first.");
+      return readOptionalHistory(() => client.list(
         { limit: 25, ...(pageParam ? { cursor: pageParam } : {}) },
         signal,
-      );
+      ), signal);
     },
     refetchInterval: (query) =>
       query.state.error
@@ -189,20 +208,21 @@ export function UnifiedExperimentCollection({
           ? 3000
           : false,
   });
-  const alphaEditsClient = useManagedAlphaEditClient(hostedApi, showManagedTraining);
+  const alphaEditsClient = useManagedAlphaEditClient(hostedApi, readManagedTraining);
   const alphaEdits = useInfiniteQuery({
     queryKey: ["unified-experiments", hostedApi.key, hostedApi.actorId, "managed-alphaedit"],
-    enabled: showManagedTraining && Boolean(alphaEditsClient.data),
+    enabled: readManagedTraining && Boolean(alphaEditsClient.data),
     retry: false,
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page: import("openpond-sdk/training").ManagedAlphaEditExecutionPage) =>
       page.nextCursor ?? undefined,
     queryFn: ({ signal, pageParam }) => {
-      if (!alphaEditsClient.data) throw new Error("Load the execution account first.");
-      return alphaEditsClient.data.list(
+      const client = alphaEditsClient.data;
+      if (!client) throw new Error("Load the execution account first.");
+      return readOptionalHistory(() => client.list(
         { limit: 25, ...(pageParam ? { cursor: pageParam } : {}) },
         signal,
-      );
+      ), signal);
     },
     refetchInterval: (query) =>
       query.state.error
@@ -217,21 +237,22 @@ export function UnifiedExperimentCollection({
   });
   const neuronTrainingsClient = useManagedNeuronTrainingClient(
     hostedApi,
-    showManagedTraining,
+    readManagedTraining,
   );
   const neuronTrainings = useInfiniteQuery({
     queryKey: ["unified-experiments", hostedApi.key, hostedApi.actorId, "managed-neuron-training"],
-    enabled: showManagedTraining && Boolean(neuronTrainingsClient.data),
+    enabled: readManagedTraining && Boolean(neuronTrainingsClient.data),
     retry: false,
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page: import("openpond-sdk/training").ManagedNeuronTrainingExecutionPage) =>
       page.nextCursor ?? undefined,
     queryFn: ({ signal, pageParam }) => {
-      if (!neuronTrainingsClient.data) throw new Error("Load the execution account first.");
-      return neuronTrainingsClient.data.list(
+      const client = neuronTrainingsClient.data;
+      if (!client) throw new Error("Load the execution account first.");
+      return readOptionalHistory(() => client.list(
         { limit: 25, ...(pageParam ? { cursor: pageParam } : {}) },
         signal,
-      );
+      ), signal);
     },
     refetchInterval: (query) =>
       query.state.error
@@ -246,21 +267,22 @@ export function UnifiedExperimentCollection({
   });
   const weightSpacesClient = useManagedWeightSpaceClient(
     hostedApi,
-    showManagedTraining,
+    readManagedTraining,
   );
   const weightSpaces = useInfiniteQuery({
     queryKey: ["unified-experiments", hostedApi.key, hostedApi.actorId, "managed-weight-space"],
-    enabled: showManagedTraining && Boolean(weightSpacesClient.data),
+    enabled: readManagedTraining && Boolean(weightSpacesClient.data),
     retry: false,
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page: import("openpond-sdk/training").WeightSpaceExecutionPage) =>
       page.nextCursor ?? undefined,
     queryFn: ({ signal, pageParam }) => {
-      if (!weightSpacesClient.data) throw new Error("Load the execution account first.");
-      return weightSpacesClient.data.list(
+      const client = weightSpacesClient.data;
+      if (!client) throw new Error("Load the execution account first.");
+      return readOptionalHistory(() => client.list(
         { limit: 25, ...(pageParam ? { cursor: pageParam } : {}) },
         signal,
-      );
+      ), signal);
     },
     refetchInterval: (query) =>
       query.state.error
@@ -352,19 +374,20 @@ export function UnifiedExperimentCollection({
         ...(local.data?.pages.flatMap((page) => page.items) ?? []).map((item) =>
           localExperimentRecord(localApi, item),
         ),
-        ...(hosted.data?.pages.flatMap((page) => page.items) ?? []).map((item) =>
-          hostedExperimentRecord(hostedApi, item),
+        ...(catalogAccessDenied(hosted.error) ? [] : hosted.data?.pages.flatMap((page) => page.items) ?? []).map((item) =>
+          hostedExperimentCatalogRecord(hostedApi, item),
         ),
-        ...(training.data?.pages.flatMap((page) => page.items) ?? []).map((item) =>
+        ...(catalogAccessDenied(training.error) ? [] : training.data?.pages.flatMap((page) => page.items) ?? []).map((item) =>
           trainingExperimentRecord(hostedApi, item),
         ),
       ].map((row) => [row.key, row]),
     ).values(),
   ].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.key.localeCompare(b.key));
+  const scopedRows = rows.filter(row => isProjectExperiment(scope, row));
   const collection = benchmarksOnly
-    ? rows.filter(row => row.kind === "evaluation" ||
+    ? scopedRows.filter(row => row.kind === "evaluation" ||
         (row.kind === "draft" && row.record.draft.operationType === "evaluate"))
-    : rows;
+    : results ? scopedRows.filter(row => row.kind !== "draft") : scopedRows;
   const matching = datasetHash
     ? collection.filter((row) => row.dataset?.contentHash === datasetHash)
     : collection;
@@ -377,7 +400,7 @@ export function UnifiedExperimentCollection({
       )
     : matching;
   useEffect(() => {
-    if (!datasetId && !datasetHash) return;
+    if (!active || !datasetId && !datasetHash) return;
     if (drafts.hasNextPage && !drafts.isFetchingNextPage && !drafts.isFetchNextPageError)
       void drafts.fetchNextPage();
     if (local.hasNextPage && !local.isFetchingNextPage && !local.isFetchNextPageError)
@@ -387,6 +410,7 @@ export function UnifiedExperimentCollection({
     if (training.hasNextPage && !training.isFetchingNextPage && !training.isFetchNextPageError)
       void training.fetchNextPage();
   }, [
+    active,
     datasetId,
     datasetHash,
     drafts.hasNextPage,
@@ -412,11 +436,50 @@ export function UnifiedExperimentCollection({
     return <>
       <ErrorToast error={error} />
       {error ? <button className="training-text-button" type="button" onClick={() => { for (const source of sources) if (source.error) void source.refetch(); }}>Retry benchmarks</button> : null}
-      <ExperimentOverviewTable rows={visible.slice(0, previewLimit)} loading={!visible.length && sources.some(source => source.isLoading)} route={route} navigate={navigate} />
+      <ExperimentOverviewTable rows={visible.slice(0, previewLimit)} loading={!visible.length && (scope.loading || sources.some(source => source.isLoading))} route={route} navigate={navigate} />
     </>;
+  }
+  const sources = [
+    local, hosted,
+    ...(!benchmarksOnly ? [training] : []),
+    ...(!results ? [drafts] : []),
+    ...(showObservations ? [observations] : []),
+    ...(showManagedTraining ? [modifications, alphaEdits, neuronTrainings, weightSpaces, engrams, decisions] : []),
+  ].filter(source => source.hasNextPage);
+  const available = sources.filter(source => !source.isFetchNextPageError);
+  const nextPage = {
+    hasNextPage: sources.length > 0,
+    isFetching: sources.some(source => source.isFetchingNextPage) || sources.every(source => source.isFetching),
+    isFetchNextPageError: !available.length && sources.length > 0,
+    fetchNextPage: () => Promise.all((available.length ? available : sources)
+      .filter(source => !source.isFetching)
+      .map(source => source.fetchNextPage({ cancelRefetch: false }))),
+  };
+  // These clients share one workspace identity query. Retry that once before
+  // attempting any dependent lists, and keep partial history usable.
+  const optionalHistory = showManagedTraining ? [
+    alphaEdits, neuronTrainings, weightSpaces, decisions, engrams, modifications,
+    ...(showObservations ? [observations] : []),
+  ] : [];
+  const failedHistory = optionalHistory.filter(query => query.error && !query.isFetchNextPageError);
+  const identityError = showManagedTraining ? modificationClient.error : null;
+  async function retryHistory() {
+    if (identityError && (await modificationClient.refetch()).error) return;
+    await Promise.all(failedHistory.map(query => query.refetch()));
   }
   return (
     <>
+      {refreshTarget ? createPortal(<CatalogRefreshButton label={benchmarksOnly ? "benchmarks" : "results"}
+        snapshots={[catalogStatus(hosted.data?.pages[0]), ...(!benchmarksOnly ? [catalogStatus(training.data?.pages[0])] : [])]}
+        fetching={local.isFetching || hosted.isFetching || (!benchmarksOnly && training.isFetching)}
+        error={Boolean(local.error || hosted.error || (!benchmarksOnly && training.error))}
+        onRefresh={() => {
+          hostedApi.refreshCatalog("experiments");
+          if (!benchmarksOnly) hostedApi.refreshCatalog("trainingExecutions");
+          void queries.invalidateQueries({ queryKey: ["unified-experiments"],
+            predicate: ({ queryKey }) => queryKey[1] === localApi.key || queryKey[1] === hostedApi.key });
+          if (identityError) void retryHistory();
+        }} />, refreshTarget) : null}
       {local.error ? (
         <ErrorToast error={local.error} prefix={benchmarksOnly ? "Desktop benchmarks" : "Desktop experiments"}>
           <button className="training-text-button" onClick={() => void local.refetch()}>
@@ -445,97 +508,28 @@ export function UnifiedExperimentCollection({
           </button>
         </ErrorToast>
       ) : null}
-      {showManagedTraining ? <>
-      <ErrorToast error={alphaEdits.error ?? alphaEditsClient.error} prefix="AlphaEdit experiments">
-        <button
-          className="training-text-button"
-          onClick={() => {
-            void alphaEditsClient.refetch();
-            void alphaEdits.refetch();
-          }}
-        >
-          Retry AlphaEdit history
+      <ErrorToast error={identityError ?? failedHistory[0]?.error} prefix="Some run history is unavailable">
+        <button type="button" className="training-text-button" onClick={() => void retryHistory()}>
+          Retry missing history
         </button>
       </ErrorToast>
-      <ErrorToast
-        error={neuronTrainings.error ?? neuronTrainingsClient.error}
-        prefix="Neuron training experiments"
-      >
-        <button
-          className="training-text-button"
-          onClick={() => {
-            void neuronTrainingsClient.refetch();
-            void neuronTrainings.refetch();
-          }}
-        >
-          Retry neuron training history
-        </button>
-      </ErrorToast>
-      <ErrorToast
-        error={weightSpaces.error ?? weightSpacesClient.error}
-        prefix="Weight-space programming experiments"
-      >
-        <button
-          className="training-text-button"
-          onClick={() => {
-            void weightSpacesClient.refetch();
-            void weightSpaces.refetch();
-          }}
-        >
-          Retry weight-space history
-        </button>
-      </ErrorToast>
-      <ErrorToast error={decisions.error ?? decisionClient.error} prefix="Decision experiments">
-        <button
-          className="training-text-button"
-          onClick={() => {
-            void decisionClient.refetch();
-            void decisions.refetch();
-          }}
-        >
-          Retry Decision history
-        </button>
-      </ErrorToast>
-      <ErrorToast error={engrams.error ?? engramClient.error} prefix="Engram experiments">
-        <button
-          className="training-text-button"
-          onClick={() => {
-            void engramClient.refetch();
-            void engrams.refetch();
-          }}
-        >
-          Retry Engram history
-        </button>
-      </ErrorToast>
-      <ErrorToast
-        error={modifications.error ?? modificationClient.error}
-        prefix="Hosted activation experiments"
-      >
-        <button
-          className="training-text-button"
-          onClick={() => {
-            void modificationClient.refetch();
-            void modifications.refetch();
-          }}
-        >
-          Retry activation history
-        </button>
-      </ErrorToast>
-      </> : null}
-      {showObservations ? <ErrorToast error={observations.error} prefix="Local observations">
-        <button className="training-text-button" onClick={() => void observations.refetch()}>
-          Retry observations
-        </button>
-      </ErrorToast> : null}
       <ExperimentCollectionTable
         rows={visible}
         showRunEvidence={showRunEvidence}
+        historySources={results ? {
+          local: localApi,
+          hosted: hostedApi,
+          deniedLocal: [local, observations].some(query => catalogAccessDenied(query.error ?? query.failureReason)),
+          deniedHosted: [hosted, training, modifications, alphaEdits, neuronTrainings, weightSpaces, engrams, decisions]
+            .some(query => catalogAccessDenied(query.error ?? query.failureReason)),
+        } : undefined}
+        pagination={<CollectionNextPage query={nextPage} label={results ? "runs" : benchmarksOnly ? "benchmarks" : "experiments"} />}
         loading={
           !visible.length &&
-          (local.isPending ||
+          (scope.loading || local.isPending ||
             hosted.isPending ||
             (!benchmarksOnly && training.isPending) ||
-            drafts.isPending ||
+            (!results && drafts.isPending) ||
             (showObservations && observations.isLoading) ||
             modifications.isLoading ||
             alphaEdits.isLoading ||
@@ -553,105 +547,6 @@ export function UnifiedExperimentCollection({
         route={route}
         navigate={navigate}
       />
-      {showManagedTraining && alphaEdits.hasNextPage ? (
-        <button
-          className="training-button secondary evaluation-more"
-          disabled={alphaEdits.isFetchingNextPage}
-          onClick={() => void alphaEdits.fetchNextPage()}
-        >
-          More AlphaEdit experiments
-        </button>
-      ) : null}
-      {showManagedTraining && neuronTrainings.hasNextPage ? (
-        <button
-          className="training-button secondary evaluation-more"
-          disabled={neuronTrainings.isFetchingNextPage}
-          onClick={() => void neuronTrainings.fetchNextPage()}
-        >
-          More neuron training experiments
-        </button>
-      ) : null}
-      {showManagedTraining && weightSpaces.hasNextPage ? (
-        <button
-          className="training-button secondary evaluation-more"
-          disabled={weightSpaces.isFetchingNextPage}
-          onClick={() => void weightSpaces.fetchNextPage()}
-        >
-          More weight-space programming experiments
-        </button>
-      ) : null}
-      {showManagedTraining && decisions.hasNextPage ? (
-        <button
-          className="training-button secondary evaluation-more"
-          disabled={decisions.isFetchingNextPage}
-          onClick={() => void decisions.fetchNextPage()}
-        >
-          More Decision experiments
-        </button>
-      ) : null}
-      {showManagedTraining && engrams.hasNextPage ? (
-        <button
-          className="training-button secondary evaluation-more"
-          disabled={engrams.isFetchingNextPage}
-          onClick={() => void engrams.fetchNextPage()}
-        >
-          More Engram experiments
-        </button>
-      ) : null}
-      {showManagedTraining && modifications.hasNextPage ? (
-        <button
-          className="training-button secondary evaluation-more"
-          disabled={modifications.isFetchingNextPage}
-          onClick={() => void modifications.fetchNextPage()}
-        >
-          More hosted activation experiments
-        </button>
-      ) : null}
-      {showObservations && observations.hasNextPage ? (
-        <button
-          className="training-button secondary evaluation-more"
-          disabled={observations.isFetchingNextPage}
-          onClick={() => void observations.fetchNextPage()}
-        >
-          More observations
-        </button>
-      ) : null}
-      {drafts.hasNextPage ? (
-        <button
-          className="training-button secondary evaluation-more"
-          disabled={drafts.isFetchingNextPage}
-          onClick={() => void drafts.fetchNextPage()}
-        >
-          {benchmarksOnly ? "More benchmark drafts" : "More experiment drafts"}
-        </button>
-      ) : null}
-      {local.hasNextPage ? (
-        <button
-          className="training-button secondary evaluation-more"
-          disabled={local.isFetchingNextPage}
-          onClick={() => void local.fetchNextPage()}
-        >
-          {benchmarksOnly ? "More Desktop benchmarks" : "More Desktop experiments"}
-        </button>
-      ) : null}
-      {hosted.hasNextPage ? (
-        <button
-          className="training-button secondary evaluation-more"
-          disabled={hosted.isFetchingNextPage}
-          onClick={() => void hosted.fetchNextPage()}
-        >
-          {benchmarksOnly ? "More hosted benchmarks" : "More Hosted experiments"}
-        </button>
-      ) : null}
-      {!benchmarksOnly && training.hasNextPage ? (
-        <button
-          className="training-button secondary evaluation-more"
-          disabled={training.isFetchingNextPage}
-          onClick={() => void training.fetchNextPage()}
-        >
-          More training experiments
-        </button>
-      ) : null}
     </>
   );
 }

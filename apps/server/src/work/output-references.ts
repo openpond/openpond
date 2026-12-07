@@ -1,4 +1,11 @@
-import { FileOutputRefSchema, type FileOutputRef, type RuntimeEvent } from "@openpond/contracts";
+import { FileOutputRefSchema, WorkOutputsResponseSchema, type FileOutputRef, type RuntimeEvent } from "@openpond/contracts";
+
+export function workOutputCatalog(eventGroups: RuntimeEvent[][]) {
+  return WorkOutputsResponseSchema.parse({
+    outputs: eventGroups.flatMap(activeFileOutputRefs)
+      .sort((left, right) => right.createdAt.localeCompare(left.createdAt)),
+  });
+}
 
 export function activeFileOutputRefs(events: RuntimeEvent[]): FileOutputRef[] {
   const accumulator = createOutputReferenceAccumulator();
@@ -34,17 +41,16 @@ function fileOutputRevisionKey(output: FileOutputRef): string {
 }
 
 export function fileOutputRefs(value: unknown, depth = 0): FileOutputRef[] {
-  if (depth > 8 || value == null) return [];
-  const parsed = FileOutputRefSchema.safeParse(value);
-  if (parsed.success) return [parsed.data];
+  if (depth > 8 || !value || typeof value !== "object") return [];
   if (Array.isArray(value)) {
     return value.flatMap((item) => fileOutputRefs(item, depth + 1));
   }
-  const record = asRecord(value);
+  const record = value as Record<string, unknown>;
+  if (record.kind === "file") {
+    const parsed = FileOutputRefSchema.safeParse(record);
+    if (parsed.success) return [parsed.data];
+  }
   return Object.values(record).flatMap((child) =>
     fileOutputRefs(child, depth + 1)
   );
 }
-
-
-function asRecord(value: unknown): Record<string, unknown> { return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {}; }

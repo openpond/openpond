@@ -1,8 +1,10 @@
+import { WorkspaceFrame } from "../workspace/ui/WorkspaceFrame";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import "../../styles/terminal/terminal-overlay.css";
 import type { TerminalScope } from "@openpond/contracts";
 import { ChevronDown, Plus, X } from "../icons";
 import { terminalWebSocketProtocols, terminalWebSocketUrl, type ClientConnection } from "../../api";
+import { TerminalActions } from "./TerminalActions";
 import { TerminalPane } from "./TerminalPane";
 import { terminalQueuedCommandAppliesToScope, terminalScopeKey, terminalScopesEqual, terminalTabsForScope } from "./terminal-state";
 import {
@@ -36,6 +38,7 @@ export const TerminalOverlay = memo(function TerminalOverlay({
   queuedCommand,
   setupCommand,
   background = false,
+  autoStart = true,
   onOutput,
   setupInput,
   onClose,
@@ -52,6 +55,7 @@ export const TerminalOverlay = memo(function TerminalOverlay({
   queuedCommand: TerminalQueuedCommand | null;
   setupCommand?: TerminalSetupCommand;
   background?: boolean;
+  autoStart?: boolean;
   onOutput?: (data: string) => void;
   setupInput?: { id: number; data: string };
   onClose: () => void;
@@ -64,6 +68,7 @@ export const TerminalOverlay = memo(function TerminalOverlay({
   const nextTabIndexRef = useRef(1);
   const terminalsRef = useRef<Map<string, TerminalHandle>>(new Map());
   const startedTabsRef = useRef<Set<string>>(new Set());
+  const requested = useRef(new Set<string>());
   const pendingInputRef = useRef<Map<string, string[]>>(new Map());
   const successResetTimeoutsRef = useRef<Map<string, number>>(new Map());
   const socketRef = useRef<WebSocket | null>(null);
@@ -135,14 +140,15 @@ export const TerminalOverlay = memo(function TerminalOverlay({
     [clearSuccessReset, onTabsChange]
   );
 
-  const addTab = useCallback(() => {
+  const addTab = useCallback((interpreter?: string) => {
     const index = nextTabIndexRef.current++;
     const id = createTerminalId();
     const now = Date.now();
     const nextTab: TerminalTab = {
       id,
       scope,
-      title: `Terminal ${index}`,
+      interpreter,
+      title: interpreter ? `Python ${index}` : `Terminal ${index}`,
       cwd,
       appId,
       status: "connecting",
@@ -161,6 +167,7 @@ export const TerminalOverlay = memo(function TerminalOverlay({
     (terminalId: string) => {
       sendMessage({ type: "kill", terminalId });
       clearSuccessReset(terminalId);
+      requested.current.delete(terminalId);
       startedTabsRef.current.delete(terminalId);
       terminalsRef.current.delete(terminalId);
       pendingInputRef.current.delete(terminalId);
@@ -202,6 +209,7 @@ export const TerminalOverlay = memo(function TerminalOverlay({
   const sendInput = useCallback(
     (terminalId: string, data: string) => {
       if (sendMessage({ type: "input", terminalId, data })) return;
+      if (requested.current.has(terminalId)) return;
       const pending = pendingInputRef.current.get(terminalId) ?? [];
       pending.push(data);
       pendingInputRef.current.set(terminalId, pending);
@@ -226,7 +234,9 @@ export const TerminalOverlay = memo(function TerminalOverlay({
         rows: DEFAULT_TERMINAL_ROWS,
       };
       return sendMessage({
-        type: "start",
+        type: tab.interpreter ? "start_python" : "start",
+        interpreter: tab.interpreter,
+        attachOnly: tab.attached || requested.current.has(tab.id),
         terminalId: tab.id,
         scope: tab.scope,
         cwd: tab.cwd,
@@ -256,6 +266,7 @@ export const TerminalOverlay = memo(function TerminalOverlay({
             ? {
                 ...tab,
                 cwd: message.cwd,
+                attached: true,
                 status: "running",
                 shell: message.shell,
                 detail: `${labelForCwd(message.cwd)}, pid ${message.pid}`,
@@ -385,11 +396,14 @@ export const TerminalOverlay = memo(function TerminalOverlay({
       setSocketOpen(true);
     });
     socket.addEventListener("message", (event) => {
+      if (socketRef.current !== socket) return;
       const payload = parseServerMessage(String(event.data));
       if (payload) handleServerMessage(payload);
     });
     socket.addEventListener("close", () => {
-      if (socketRef.current === socket) socketRef.current = null;
+      if (socketRef.current !== socket) return;
+      socketRef.current = null;
+      pendingInputRef.current.clear();
       startedTabsRef.current.clear();
       setSocketOpen(false);
       if (closedByCleanup) return;
@@ -421,7 +435,10 @@ export const TerminalOverlay = memo(function TerminalOverlay({
       if (disposeOnUnmount && socket.readyState === WebSocket.OPEN) {
         for (const terminalId of startedTabsRef.current) socket.send(JSON.stringify({ type: "kill", terminalId }));
       }
-      if (socketRef.current === socket) socketRef.current = null;
+      if (socketRef.current === socket) {
+        pendingInputRef.current.clear();
+        socketRef.current = null;
+      }
       socket.close();
     };
   }, [connectionKey, disposeOnUnmount, handleServerMessage, hasTabs, onTabsChange, socketRetryKey]);
@@ -430,7 +447,10 @@ export const TerminalOverlay = memo(function TerminalOverlay({
     if (!socketOpen) return;
     for (const tab of tabs) {
       if (startedTabsRef.current.has(tab.id) || tab.status === "exited") continue;
-      if (startTab(tab)) startedTabsRef.current.add(tab.id);
+      if (startTab(tab)) {
+        requested.current.add(tab.id);
+        startedTabsRef.current.add(tab.id);
+      }
     }
   }, [socketOpen, startTab, tabs]);
 
@@ -441,9 +461,10 @@ export const TerminalOverlay = memo(function TerminalOverlay({
     }
     const openedNow = !wasOpenRef.current;
     wasOpenRef.current = true;
-    if (!openedNow || !connection || scopedTabs.length > 0) return;
+    const hasQueuedCommand = queuedCommand && queuedCommandIdRef.current !== queuedCommand.id && terminalQueuedCommandAppliesToScope(queuedCommand, scope);
+    if (!connection || scopedTabs.length > 0 || (!hasQueuedCommand && (!autoStart || !openedNow))) return;
     addTab();
-  }, [addTab, background, connection, open, scopedTabs.length]);
+  }, [addTab, autoStart, background, connection, open, queuedCommand, scope, scopedTabs.length]);
 
   useEffect(() => {
     if (scopedTabs.length === 0) return;
@@ -468,11 +489,17 @@ export const TerminalOverlay = memo(function TerminalOverlay({
     // The opening effect owns initial tab creation; queuing a command must not create a second tab.
     if (scopedTabs.length === 0 || !activeTabId) return;
     const activeTab = scopedTabs.find((tab) => tab.id === activeTabId);
+    if (activeTab?.interpreter) {
+      const shell = scopedTabs.find(tab => !tab.interpreter && (tab.status === "running" || tab.status === "connecting"));
+      if (shell) setActiveScopeTabId(shell.id);
+      else addTab();
+      return;
+    }
     if (!activeTab || activeTab.status !== "running") return;
     if (sendMessage({ type: "input", terminalId: activeTab.id, data: `${queuedCommand.command}\n`, waitForPrompt: true })) {
       queuedCommandIdRef.current = queuedCommand.id;
     }
-  }, [activeTabId, open, queuedCommand, scope, scopedTabs, sendMessage]);
+  }, [activeTabId, open, queuedCommand, scope, scopedTabs, sendMessage, addTab, setActiveScopeTabId]);
 
   useEffect(() => {
     if (!setupInput || setupInputIdRef.current === setupInput.id || !activeTabId) return;
@@ -482,7 +509,7 @@ export const TerminalOverlay = memo(function TerminalOverlay({
 
   return (
     <div className={`guake-terminal-overlay ${open ? "open" : ""}`} aria-hidden={!open} inert={open ? undefined : true}>
-      <section className="guake-terminal-panel" aria-label="Terminal">
+      <WorkspaceFrame panel="terminal" className="guake-terminal-panel" aria-label="Terminal">
         <div className="guake-terminal-tabs">
           <div className="guake-terminal-tab-list" role="tablist" aria-label="Terminal tabs">
             {scopedTabs.map((tab) => (
@@ -513,9 +540,11 @@ export const TerminalOverlay = memo(function TerminalOverlay({
               </div>
             ))}
           </div>
-          {!setupCommand ? <button type="button" className="guake-terminal-icon-button" title="New terminal tab" onClick={addTab}>
+          {!setupCommand ? <button type="button" className="guake-terminal-icon-button" title="New terminal tab" onClick={() => addTab()}>
             <Plus size={15} />
           </button> : null}
+          {!setupCommand && open && <TerminalActions key={JSON.stringify([activeScopeKey,activeTabId])} active={activeTab} connected={socketOpen}
+            start={addTab} close={closeTab} input={(terminalId,data)=>sendMessage({type:"input",terminalId,data})} />}
           <div className="guake-terminal-spacer" />
           {activeTab?.detail && <div className="guake-terminal-cwd">{activeTab.detail}</div>}
           <button type="button" className="guake-terminal-icon-button" title="Hide terminal" onClick={onClose}>
@@ -540,13 +569,13 @@ export const TerminalOverlay = memo(function TerminalOverlay({
             />
           ))}
           {scopedTabs.length === 0 ? (
-            <button type="button" className="guake-terminal-empty" onClick={addTab}>
+            <button type="button" className="guake-terminal-empty" onClick={() => addTab()}>
               <Plus size={16} />
               <span>New terminal tab</span>
             </button>
           ) : null}
         </div>
-      </section>
+      </WorkspaceFrame>
     </div>
   );
 });

@@ -24,6 +24,8 @@ import { DESKTOP_PERSONAL_HARNESS_OWNER_ID } from "./local-harness-selection.js"
 import { ensureExplicitProfileHarnessSource } from "./local-explicit-profile-source.js";
 import { PROFILE_HARNESS_WORKSPACE_PREFIX } from "./profile-harness-workspace-identity.js";
 
+export class ProfileRevisionUnavailable extends Error {}
+
 type ProfileWorkflowsResult = Awaited<ReturnType<typeof loadProfileWorkflows>>;
 const profileLoads = new WeakMap<HarnessStateStore, Map<string, Promise<ProfileWorkflowsResult>>>();
 
@@ -35,10 +37,11 @@ export async function ensureLocalProfileWorkflows(input: {
   reloadProfile?: () => Promise<OpenPondProfileState>;
 }) {
   const { profile, ref } = input;
-  if (profile.mode !== "local" || !profile.sourcePath || profile.error ||
-      profile.activeProfile !== ref.profileId || !profile.git?.head || profile.git.dirty) {
-    throw new Error("Select a clean, committed Profile before loading its workflows.");
+  const message = "Select a clean, committed Profile before loading its workflows.";
+  if (profile.mode !== "local" || !profile.sourcePath || profile.error || profile.activeProfile !== ref.profileId) {
+    throw new Error(message);
   }
+  if (!profile.git?.head || profile.git.dirty) throw new ProfileRevisionUnavailable(message);
   const workspaceId = `${PROFILE_HARNESS_WORKSPACE_PREFIX}${contentHash({ ref, sourceRevision: profile.git.head }).slice(0, 24)}`;
   let pending = profileLoads.get(input.store);
   if (!pending) {

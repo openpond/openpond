@@ -3,6 +3,8 @@ import { ChatResourceSummarySchema, LocalExperimentRecordPageSchema, LocalDatase
 import { contentHash } from "@openpond/harness";
 import { useQuery } from "@tanstack/react-query";
 import type { Inventory, WorkspaceApi } from "./workspace-api";
+import { connectionQueryScope } from "../../../lib/query-scope";
+import { useCatalogVisible } from "./catalog-visibility";
 
 export const LocalLearningCatalogSchema = z.array(z.object({
   summary: ChatResourceSummarySchema,
@@ -36,16 +38,19 @@ export function localMetadataGraders(record: z.infer<typeof LocalDatasetMetadata
 
 export type LocalLearningDataset = z.infer<typeof LocalLearningCatalogSchema>[number];
 
-export function useLocalLearningCatalog(api: WorkspaceApi) {
-  return useQuery({ queryKey: ["installation-learning-catalog", api.connection.serverUrl, api.accountKey, api.actorId],
-    queryFn: async ({ signal }) => LocalLearningCatalogSchema.parse(await api.localDatasets("list", { view: "catalog" }, undefined, signal)),
+export function useLocalLearningCatalog(api: WorkspaceApi | null, enabled = true) {
+  const visible = useCatalogVisible();
+  return useQuery({ queryKey: ["installation-learning-catalog", connectionQueryScope(api?.connection ?? null), api?.accountKey, api?.actorId],
+    enabled: visible && Boolean(api && enabled),
+    queryFn: async ({ signal }) => LocalLearningCatalogSchema.parse(await api!.localDatasets("list", { view: "catalog" }, undefined, signal)),
   });
 }
 
 
 export function useProjectLocalProfiles(api: WorkspaceApi) {
-  return useQuery({ queryKey: ["local-project-profile-associations", api.connection.serverUrl, api.accountKey, api.actorId, api.teamId, api.projectId],
-    enabled: Boolean(api.projectId),
+  const visible = useCatalogVisible();
+  return useQuery({ queryKey: ["local-project-profile-associations", api.key],
+    enabled: visible && Boolean(api.projectId),
     queryFn: async ({ signal }) => {
       const profiles = new Set<string>();
       let afterId: string | undefined;

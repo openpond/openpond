@@ -7,9 +7,9 @@ export function readScheduledWorkViewMode(
   storage: Pick<Storage, "getItem"> | null = browserStorage(),
 ): ScheduledWorkViewMode {
   try {
-    return storage?.getItem(STORAGE_KEY) === "list" ? "list" : "calendar";
+    return storage?.getItem(STORAGE_KEY) === "calendar" ? "calendar" : "list";
   } catch {
-    return "calendar";
+    return "list";
   }
 }
 

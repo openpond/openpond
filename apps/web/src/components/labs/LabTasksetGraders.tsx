@@ -1,3 +1,4 @@
+import { TechnicalTableHead } from "../common/TechnicalTableHead";
 import { useEffect, useState } from "react";
 import type { Taskset, TasksetGraderDetailsResponse } from "@openpond/contracts";
 
@@ -31,7 +32,7 @@ export function LabTasksetGraders({ taskset, training }: {
       </p>
       <div className="training-table-wrap">
         <table className="training-data-table labs-taskset-grader-table">
-          <thead><tr><th>Grader</th><th>Kind</th><th>Version</th><th>Weight</th><th>Use</th></tr></thead>
+          <TechnicalTableHead><tr><th>Grader</th><th>Kind</th><th>Version</th><th>Weight</th><th>Use</th></tr></TechnicalTableHead>
           <tbody>{graders.map((grader) => (
             <tr key={grader.id}>
               <td><strong>{grader.label}</strong><small>{grader.id}</small></td>

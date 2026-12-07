@@ -4,6 +4,10 @@ export class ApiRequestError extends Error {
   constructor(message: string, readonly status: number, readonly code?: string, readonly retryable?: boolean) { super(message); this.name = "ApiRequestError"; }
 }
 
+export function isApiAccessDenied(error: unknown): boolean {
+  return error instanceof ApiRequestError && (error.status === 401 || error.status === 403);
+}
+
 export type ClientConnection = {
   serverUrl: string;
   token: string;

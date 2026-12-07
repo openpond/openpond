@@ -1,3 +1,4 @@
+import { WorkspaceFrame } from "../workspace/ui/WorkspaceFrame";
 import type { ComponentProps, PointerEvent as ReactPointerEvent } from "react";
 import {
   Clipboard,
@@ -48,7 +49,7 @@ export function RightSidebarHomePanel({
   onToggleTerminal: () => void;
 }) {
   return (
-    <aside className={`workspace-diff-panel right-sidebar-home-panel ${expanded ? "expanded" : ""}`} aria-label="Right sidebar">
+    <WorkspaceFrame as="aside" panel="tool-launcher" className={`workspace-diff-panel right-sidebar-home-panel ${expanded ? "expanded" : ""}`} aria-label="Right sidebar">
       {!expanded ? (
         <div
           className="workspace-diff-resize-handle"
@@ -83,7 +84,7 @@ export function RightSidebarHomePanel({
           onOpenSideChat={onOpenSideChat} onOpenTrainingDraft={onOpenTrainingDraft}
           trainingDraftAvailable={trainingDraftAvailable} onToggleTerminal={onToggleTerminal} />
       </div>
-    </aside>
+    </WorkspaceFrame>
   );
 }
 

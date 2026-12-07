@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import type { ClientConnection } from "../../../api";
-import { apiFetch } from "../../../api/api-client";
-import type { HostedModelProjectCatalog } from "../../../hooks/hosted-model-project-types";
+import { useHostedModelCatalog } from "../../../hooks/useHostedModelCatalog";
 import type { useTraining } from "../../../hooks/useTraining";
-import { connectionQueryScope } from "../../../lib/query-scope";
+import { useProjectLearningScope } from "../../../hooks/useProjectLearningScope";
 import { EvaluationStatus, EvaluationTime } from "./EvaluationPresentation";
 import { EvaluationTableState } from "./EvaluationTableState";
 import { createWorkspaceApi, type Inventory } from "./workspace-api";
@@ -12,6 +11,9 @@ import { ConnectedHome } from "./ConnectedHome";
 import { UnifiedExperimentCollection } from "./UnifiedExperimentCollection";
 import { modelsLocation, type ModelsRoute } from "../models-route";
 import { ModelProjectPageHeader } from "../ModelProjectPageHeader";
+import { useLocalLearningCatalog } from "./local-learning-catalog";
+import { catalogAccessDenied, datasetCatalogPageSize } from "./workspace-transport";
+import { useCatalogVisible } from "./catalog-visibility";
 import "../../../styles/labs/connected-overview.css";
 
 function OverviewSection({
@@ -58,6 +60,8 @@ export function ConnectedOverview({
   training: ReturnType<typeof useTraining>;
   onNavigate(route: ModelsRoute): void;
 }) {
+  const scope = useProjectLearningScope();
+  const visible = useCatalogVisible();
   const api = useMemo(
     () => createWorkspaceApi(connection, { teamId, actorId, accountKey, projectId }),
     [connection, teamId, actorId, accountKey, projectId],
@@ -70,47 +74,44 @@ export function ConnectedOverview({
       live.current = false;
     };
   }, []);
-  const models = useQuery({
-    queryKey: [
-      "overview-models",
-      connectionQueryScope(connection),
-      accountKey,
-      profileId,
-      teamId,
-      actorId,
-    ],
-    queryFn: async ({ signal }) => {
-      const result = await apiFetch<HostedModelProjectCatalog>(
-        connection,
-        `/v1/training/hosted-model-projects?profileId=${encodeURIComponent(profileId)}&refresh=true`,
-        { signal },
-      );
-      if (result.teamId !== teamId) throw new Error("The workspace changed. Refresh models.");
-      return result;
-    },
-    staleTime: 30_000,
-    refetchInterval: 30_000,
+  const models = useHostedModelCatalog(connection, profileId, JSON.stringify([accountKey, actorId]), teamId);
+  const readDatasets = !scope.projectKey || scope.hasHostedDatasetLinks;
+  const authoredDatasets = useInfiniteQuery({
+    queryKey: ["evaluation-workspace", api.key, "datasets", undefined, "", "updated", "catalogSnapshot"],
+    enabled: visible && readDatasets,
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ signal, pageParam }) => api.readCatalog<Inventory["datasets"]>("datasets", { limit: datasetCatalogPageSize, cursor: pageParam, sort: "updated" }, signal),
+    getNextPageParam: (page, _pages, _cursor, seen) => page.nextCursor && !seen.includes(page.nextCursor) ? page.nextCursor : undefined,
+    staleTime: 15_000,
+    structuralSharing: false,
     retry: false,
   });
-  const authoredDatasets = useQuery({
-    queryKey: ["overview-resources", connectionQueryScope(connection), api.key, "datasets"],
-    queryFn: ({ signal }) => api.request<Inventory["datasets"]>("datasets", { limit: 12, sort: "updated" }, signal),
-    staleTime: 30_000,
+  const releasedDatasets = useInfiniteQuery({
+    queryKey: ["evaluation-workspace", api.key, "catalogDatasets", undefined, "", "updated", "catalogSnapshot"],
+    enabled: visible && readDatasets,
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ signal, pageParam }) => api.readCatalog<Inventory["releasedDatasets"]>("catalogDatasets", { limit: datasetCatalogPageSize, afterId: pageParam, sort: "updated" }, signal),
+    getNextPageParam: (page, _pages, _cursor, seen) => page.nextCursor && !seen.includes(page.nextCursor) ? page.nextCursor : undefined,
+    staleTime: 15_000,
+    structuralSharing: false,
     retry: false,
   });
-  const releasedDatasets = useQuery({
-    queryKey: ["overview-resources", connectionQueryScope(connection), api.key, "catalogDatasets"],
-    queryFn: ({ signal }) => api.request<Inventory["releasedDatasets"]>("catalogDatasets", { limit: 12, sort: "updated" }, signal),
-    staleTime: 30_000,
-    retry: false,
-  });
-  const modelRows = [...(models.data?.projects ?? [])].sort((a, b) =>
-    b.project.updatedAt.localeCompare(a.project.updatedAt),
-  );
-  const authored = authoredDatasets.data?.datasets ?? [];
+  const localDatasets = useLocalLearningCatalog(api);
+  const modelRows = [
+    ...(training.payload?.modelProjects ?? [])
+      .filter(model => !model.hosted && scope.allows("model", "local", model.id))
+      .map(project => ({ project, hosted: false })),
+    ...(models.hostedCatalog?.projects ?? []).filter(({ project }) => scope.allows("model", "hosted", project.id))
+      .map(({ project }) => ({ project, hosted: true })),
+  ].sort((a, b) => b.project.updatedAt.localeCompare(a.project.updatedAt));
+  const authored = (catalogAccessDenied(authoredDatasets.error) ? [] : authoredDatasets.data?.pages.flatMap(page => page.datasets) ?? []).filter(row => scope.allows("dataset", "hosted", row.id) ||
+    Boolean(row.publication && scope.allows("dataset", "hosted", row.publication.tasksetId,
+      row.publication.release.revision, row.publication.release.contentHash)));
   const publishedIds = new Set(
     authored.flatMap((row) => (row.publication ? [row.publication.tasksetId] : [])),
   );
+  const releaseRows = new Map([...(catalogAccessDenied(releasedDatasets.error) ? [] : releasedDatasets.data?.pages.flatMap(page => page.items) ?? []), ...scope.hostedDatasets]
+    .map(row => [row.id, row]));
   const datasets = [
     ...authored.map((row) => ({
       id: row.id,
@@ -119,9 +120,13 @@ export function ConnectedOverview({
       tasks: row.taskCount,
       updatedAt: row.updatedAt,
       release: false,
+      location: "hosted" as const,
     })),
-    ...(releasedDatasets.data?.items ?? [])
-      .filter((row) => !publishedIds.has(row.id))
+    ...[...releaseRows.values()]
+      .filter(row => !publishedIds.has(row.id) && (
+        scope.allows("dataset", "hosted", row.id, row.release.revision, row.release.contentHash) ||
+        scope.allows("dataset", "hosted", row.release.id, row.release.revision, row.release.contentHash)
+      ))
       .map((row) => ({
         id: row.id,
         name: row.name,
@@ -129,8 +134,23 @@ export function ConnectedOverview({
         tasks: row.taskCount,
         updatedAt: row.createdAt,
         release: true,
+        location: "hosted" as const,
       })),
+    ...(localDatasets.data ?? []).filter(({ summary }) =>
+      scope.allows("dataset", "local", summary.id, summary.revision, summary.contentHash)).map(({ summary, updatedAt }) => ({
+      id: summary.id, name: summary.name, status: summary.state, tasks: null, updatedAt,
+      release: false, location: "local" as const,
+    })),
   ].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  // Apply project membership before limiting the preview. A linked dataset
+  // may be older than the first workspace page.
+  const moreAuthored = Boolean(visible && readDatasets && scope.projectKey && authored.length < 6 && authoredDatasets.hasNextPage && !authoredDatasets.isError);
+  const moreReleased = Boolean(visible && readDatasets && scope.projectKey && datasets.filter(row => row.release).length < 6 && releasedDatasets.hasNextPage && !releasedDatasets.isError);
+  useEffect(() => {
+    if (moreAuthored && !authoredDatasets.isFetching) void authoredDatasets.fetchNextPage();
+    if (moreReleased && !releasedDatasets.isFetching) void releasedDatasets.fetchNextPage();
+  }, [moreAuthored, moreReleased, authoredDatasets.isFetching, releasedDatasets.isFetching,
+    authoredDatasets.fetchNextPage, releasedDatasets.fetchNextPage, authoredDatasets.data, releasedDatasets.data]);
   const route = (page: ModelsRoute["page"]) =>
     modelsLocation(page, null, page === "models" ? {} : { area: "console", projectId });
   async function openModel(id: string) {
@@ -148,11 +168,11 @@ export function ConnectedOverview({
       <div className="connected-overview-content">
         <ModelProjectPageHeader
           title="Overview"
-          description="Models, benchmarks, datasets, and activity in your workspace."
+          description={scope.projectKey ? "Models, benchmarks and datasets linked to this project." : "Models, benchmarks, datasets, and activity in your workspace."}
         />
         <div className="connected-overview-grid">
           <OverviewSection title="Models" onViewAll={() => onNavigate(modelsLocation("models"))}>
-            {projectId ? <p className="training-muted">All models in this workspace</p> : null}
+            {projectId && !scope.projectKey ? <p className="training-muted">All models in this workspace</p> : null}
             <div className="training-table-wrap">
               <table className="training-data-table">
                 <thead>
@@ -163,14 +183,14 @@ export function ConnectedOverview({
                   </tr>
                 </thead>
                 <tbody>
-                  {modelRows.slice(0, 6).map(({ project }) => (
-                    <tr key={project.id}>
+                  {modelRows.slice(0, 6).map(({ project, hosted }) => (
+                    <tr key={`${hosted}:${project.id}`}>
                       <td>
                         <button
                           className="labs-version-row-button"
                           type="button"
                           disabled={Boolean(opening)}
-                          onClick={() => void openModel(project.id)}
+                          onClick={() => hosted ? void openModel(project.id) : onNavigate(modelsLocation("models", project.id))}
                         >
                           {opening === project.id ? "Opening…" : project.name}
                         </button>
@@ -187,12 +207,10 @@ export function ConnectedOverview({
                   ))}
                   <EvaluationTableState
                     columns={3}
-                    loading={models.isPending}
+                    loading={!modelRows.length && (scope.loading || models.loadingHosted)}
                     empty={!modelRows.length}
-                    error={models.error?.message}
-                    retry={() => void models.refetch()}
                   >
-                    Create a model to start training.
+                    {models.failed ? <button type="button" className="training-text-button" onClick={() => void models.retryHosted()}>Retry</button> : scope.projectKey ? "No models are linked to this project." : "Create a model to start training."}
                   </EvaluationTableState>
                 </tbody>
               </table>
@@ -220,7 +238,7 @@ export function ConnectedOverview({
               </thead>
               <tbody>
                 {datasets.slice(0, 6).map((row) => (
-                  <tr key={`${row.release}:${row.id}`}>
+                  <tr key={`${row.location}:${row.release}:${row.id}`}>
                     <td>
                       <button
                         className="labs-version-row-button"
@@ -230,6 +248,7 @@ export function ConnectedOverview({
                             ...route("datasets"),
                             resourceId: row.id,
                             detailTab: "tasks",
+                            executionLocation: row.location,
                             ...(row.release ? { datasetKind: "release" as const } : {}),
                           })
                         }
@@ -248,21 +267,22 @@ export function ConnectedOverview({
                 ))}
                 <EvaluationTableState
                   columns={4}
-                  loading={!datasets.length && (authoredDatasets.isPending || releasedDatasets.isPending)}
+                  loading={!datasets.length && (scope.loading || scope.evidencePending || moreAuthored || moreReleased || (readDatasets && (authoredDatasets.isPending || releasedDatasets.isPending)) || localDatasets.isLoading)}
                   empty={!datasets.length}
-                  error={(authoredDatasets.error ?? releasedDatasets.error)?.message}
+                  error={(localDatasets.error ?? (readDatasets ? authoredDatasets.error ?? releasedDatasets.error : null))?.message}
                   retry={() => {
-                    if (authoredDatasets.isError) void authoredDatasets.refetch();
-                    if (releasedDatasets.isError) void releasedDatasets.refetch();
+                    if (localDatasets.isError) void localDatasets.refetch();
+                    if (readDatasets && authoredDatasets.isError) void authoredDatasets.refetch();
+                    if (readDatasets && releasedDatasets.isError) void releasedDatasets.refetch();
                   }}
                 >
-                  Create or import a dataset.
+                  {scope.projectKey ? "No linked datasets match this project view." : "Create or import a dataset."}
                 </EvaluationTableState>
               </tbody>
             </table>
           </div>
         </OverviewSection>
-        <ConnectedHome
+        {!scope.projectKey ? <ConnectedHome
           connection={connection}
           teamId={teamId}
           actorId={actorId}
@@ -271,7 +291,7 @@ export function ConnectedOverview({
           embedded
           onProjectChange={(id) => onNavigate({ ...route("home"), projectId: id })}
           onOpenSources={(id) => onNavigate({ ...route("datasets"), projectId: id })}
-        />
+        /> : null}
       </div>
     </main>
   );

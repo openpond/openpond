@@ -1,4 +1,4 @@
-import { useCallback, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useRef, type Dispatch, type SetStateAction } from "react";
 import type { BootstrapPayload, CloudProject, LocalProject, Session, WorkspaceKind, WorkspaceState } from "@openpond/contracts";
 import { api, type ClientConnection } from "../api";
 import type { AppAction, ShowAppToast } from "../app/app-state";
@@ -12,9 +12,8 @@ import {
   buildCloudEnvironmentCreateUrl,
   buildCloudProjectUrl,
 } from "../lib/cloud-environment-setup";
-import { normalizeOpenPondOrganization } from "../lib/cloud-project-utils";
 import { canManageOpenPondOrganization, type OpenPondOrganization } from "../lib/organization-types";
-import { implicitOrganization } from "../lib/project-agent-setup";
+import { requireProjectWorkspaceAccess } from "../lib/project-workspace";
 import {
   isCloudWorkspaceKind,
   type WorkspaceLocation,
@@ -41,7 +40,8 @@ export function useCloudWorkspaceSetup({
   cloudSetupDialog,
   cloudProjects,
   connection,
-  defaultTeamId,
+  projectOrganization,
+  scopeKey,
   expandProject,
   localProjectById,
   selectedCloudProject,
@@ -68,7 +68,8 @@ export function useCloudWorkspaceSetup({
   cloudSetupDialog: CloudSetupDialogState | null;
   cloudProjects: CloudProject[];
   connection: ClientConnection | null;
-  defaultTeamId: string | null;
+  projectOrganization: OpenPondOrganization | null;
+  scopeKey: string;
   expandProject: (projectId: string) => void;
   localProjectById: Map<string, LocalProject>;
   selectedCloudProject: CloudProject | null;
@@ -85,13 +86,17 @@ export function useCloudWorkspaceSetup({
   workspaceBusy: boolean;
 }): CloudWorkspaceSetupControls {
   const accountBaseUrl = account?.baseUrl ?? account?.activeProfile?.baseUrl ?? null;
+  const ownerKey = JSON.stringify([scopeKey, projectOrganization?.teamId]);
+  const currentOwner = useRef(ownerKey);
+  currentOwner.current = ownerKey;
   const loadCloudSourcePreview = useCallback(
-    async (project: LocalProject, branch: string) => {
+    async (project: LocalProject, branch: string, teamId: string) => {
       if (!connection) return;
       try {
-        const response = await api.previewLocalProjectCloudSource(connection, project.id, { branch });
+        const response = await api.previewLocalProjectCloudSource(connection, project.id, { branch, teamId });
         setCloudSetupDialog((current) => {
           if (
+            currentOwner.current !== ownerKey || current?.ownerKey !== ownerKey ||
             !current ||
             current.status !== "confirm" ||
             current.localProjectId !== project.id ||
@@ -99,11 +104,12 @@ export function useCloudWorkspaceSetup({
           ) {
             return current;
           }
+          const preview = response.preview;
           return {
             ...current,
-            branch: response.preview.branch,
-            cloudProjectId: response.preview.targetProjectId,
-            preview: response.preview,
+            branch: preview.branch,
+            cloudProjectId: preview.targetProjectId,
+            preview,
             previewLoading: false,
             previewError: null,
           };
@@ -112,6 +118,7 @@ export function useCloudWorkspaceSetup({
         const message = error instanceof Error ? error.message : String(error);
         setCloudSetupDialog((current) => {
           if (
+            currentOwner.current !== ownerKey || current?.ownerKey !== ownerKey ||
             !current ||
             current.status !== "confirm" ||
             current.localProjectId !== project.id ||
@@ -128,12 +135,19 @@ export function useCloudWorkspaceSetup({
         });
       }
     },
-    [connection, setCloudSetupDialog],
+    [connection, ownerKey, setCloudSetupDialog],
   );
   const startCloudSetupUpload = useCallback(
     async () => {
       const dialog = cloudSetupDialog;
       if (!dialog || dialog.status === "uploading") return;
+      if (dialog.projectKind === "local" && (
+        dialog.ownerKey !== ownerKey || !dialog.teamId || dialog.teamId !== projectOrganization?.teamId
+      )) {
+        setCloudSetupDialog(null);
+        showToast("The workspace changed. Reopen the upload review for the current workspace.", "info");
+        return;
+      }
       if (dialog.projectKind === "cloud") {
         setCloudSetupDialog((current) =>
           current
@@ -156,6 +170,7 @@ export function useCloudWorkspaceSetup({
       }
       const projectId = dialog.localProjectId ?? "";
       const project = localProjectById.get(projectId);
+      if (!dialog.preview) return;
       if (!project) {
         setCloudSetupDialog((current) =>
           current
@@ -177,19 +192,11 @@ export function useCloudWorkspaceSetup({
           : current,
       );
       try {
-        const organizationPayload = await api.organizations(connection);
-        const organization = implicitOrganization(
-          organizationPayload.organizations
-            .map(normalizeOpenPondOrganization)
-            .filter((candidate): candidate is OpenPondOrganization => Boolean(candidate))
-            .filter((candidate) => candidate.status === "active"),
-          defaultTeamId,
-        );
-        if (!organization) {
-          throw new Error("Add an OpenPond account before creating a Cloud environment.");
-        }
-        if (!canManageOpenPondOrganization(organization)) {
-          throw new Error(`You need owner or admin access to create projects in ${organization.displayName}.`);
+        const organization = await requireProjectWorkspaceAccess(connection, dialog.teamId!);
+        if (currentOwner.current !== ownerKey) return;
+        if (project.linkedSandboxProject?.teamId === organization.teamId &&
+          (!confirmedCloudProject || (dialog.preview && dialog.preview.targetProjectId !== confirmedCloudProject.id))) {
+          throw new Error("The linked cloud project could not be verified. Reopen the upload review.");
         }
         const branch = dialog.branch || project.linkedSandboxProject?.defaultBranch || "main";
         const projectKey = projectSelectionKey("local", project.id);
@@ -201,21 +208,24 @@ export function useCloudWorkspaceSetup({
           workspaceId: project.id,
           workspaceName: project.name,
           localProjectId: project.id,
-          cloudProjectId: confirmedCloudProject?.id ?? null,
-          cloudTeamId: confirmedCloudProject?.teamId ?? null,
+          cloudProjectId: confirmedCloudProject?.teamId === organization.teamId ? confirmedCloudProject.id : null,
+          cloudTeamId: confirmedCloudProject?.teamId === organization.teamId ? organization.teamId : null,
           cwd: project.workspacePath,
           title: `Sync ${project.name} to Cloud`,
         });
+        if (currentOwner.current !== ownerKey) return;
         setSessions((current) => [syncSession, ...current]);
         appDispatch({ type: "selectSession", sessionId: syncSession.id, projectId: projectKey });
         expandProject(projectKey);
         const upload = await api.uploadLocalProjectCloudSource(connection, project.id, {
           teamId: organization.teamId,
-          projectName: project.name,
+          projectName: dialog.preview.targetProjectName,
           branch,
+          expectedTargetProjectId: dialog.preview.targetProjectId,
           chatSessionId: syncSession.id,
           displayPrompt: `/sync-cloud ${project.name}`,
         });
+        if (currentOwner.current !== ownerKey) return;
         applyBootstrapPayload(upload.bootstrap);
         expandProject(projectKey);
         expandProject(projectSelectionKey("cloud", upload.project.id));
@@ -238,6 +248,8 @@ export function useCloudWorkspaceSetup({
           localProjectId: project.id,
           cloudProjectId: upload.project.id,
           teamId: upload.project.teamId,
+          workspaceLabel: dialog.workspaceLabel,
+          ownerKey,
           projectName: upload.project.name,
           projectKind: "local",
           projectUrl,
@@ -258,8 +270,10 @@ export function useCloudWorkspaceSetup({
         });
         showToast("Source uploaded to OpenPond Git. Cloud setup link is ready.", "success");
       } catch (targetError) {
+        if (currentOwner.current !== ownerKey) return;
         const message = targetError instanceof Error ? targetError.message : String(targetError);
         const payload = connection ? await api.bootstrap(connection).catch(() => null) : null;
+        if (currentOwner.current !== ownerKey) return;
         if (payload) applyBootstrapPayload(payload);
         setError(message);
         setCloudSetupDialog((current) =>
@@ -272,6 +286,9 @@ export function useCloudWorkspaceSetup({
             : current,
         );
       } finally {
+        if (currentOwner.current !== ownerKey) {
+          setCloudSetupDialog(current => current?.ownerKey === ownerKey ? null : current);
+        }
         setWorkspaceBusy(false);
       }
     },
@@ -282,7 +299,8 @@ export function useCloudWorkspaceSetup({
       cloudSetupDialog,
       cloudProjects,
       connection,
-      defaultTeamId,
+      ownerKey,
+      projectOrganization?.teamId,
       expandProject,
       localProjectById,
       setCloudSetupDialog,
@@ -308,12 +326,21 @@ export function useCloudWorkspaceSetup({
         return;
       }
 
-      const branch = branchOverride || project.linkedSandboxProject?.defaultBranch || "main";
+      if (!projectOrganization || !canManageOpenPondOrganization(projectOrganization)) {
+        showToast("Select a workspace where you have permission to upload projects.", "error");
+        return;
+      }
+      const linkedBranch = project.linkedSandboxProject?.teamId === projectOrganization.teamId
+        ? project.linkedSandboxProject.defaultBranch : null;
+      const branch = branchOverride || linkedBranch || "main";
       setCloudSetupDialog({
         status: "confirm",
         localProjectId: project.id,
         projectName: project.name,
         projectKind: "local",
+        teamId: projectOrganization.teamId,
+        workspaceLabel: projectOrganization.displayName,
+        ownerKey,
         projectUrl: null,
         setupUrl: null,
         branch,
@@ -323,9 +350,9 @@ export function useCloudWorkspaceSetup({
         upload: null,
         error: null,
       });
-      void loadCloudSourcePreview(project, branch);
+      void loadCloudSourcePreview(project, branch, projectOrganization.teamId);
     },
-    [accountPending, accountSignedOut, connection, loadCloudSourcePreview, setCloudSetupDialog, showToast],
+    [accountPending, accountSignedOut, connection, loadCloudSourcePreview, ownerKey, projectOrganization, setCloudSetupDialog, showToast],
   );
 
   const changeWorkspaceTarget = useCallback(
@@ -385,6 +412,7 @@ export function useCloudWorkspaceSetup({
           status: "ready",
           cloudProjectId: selectedCloudProject.id,
           teamId: selectedCloudProject.teamId,
+          workspaceLabel: selectedCloudProject.organizationName ?? undefined,
           projectName: selectedCloudProject.name,
           projectKind: "cloud",
           projectUrl: buildCloudProjectUrl({
@@ -415,11 +443,7 @@ export function useCloudWorkspaceSetup({
         showToast("Select a Project before Cloud coding.", "error");
         return;
       }
-      const branch =
-        visibleWorkspaceState?.currentBranch ||
-        project.linkedSandboxProject?.defaultBranch ||
-        "main";
-      openCloudSetupForLocalProject(project, branch);
+      openCloudSetupForLocalProject(project, visibleWorkspaceState?.currentBranch ?? null);
     },
     [
       accountBaseUrl,

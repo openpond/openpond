@@ -151,12 +151,14 @@ export function TrainingExperimentSetupPanel({
             <WorkspacePanel
               label="Experiment training data"
               action="experiment"
+              visible={visible}
             >
               <p role="status">Opening training data…</p>
             </WorkspacePanel>
           }
         >
           <ExperimentTrainingDataWorkspace
+            visible={visible}
             key={api.key}
             api={api}
             method={method}
@@ -172,6 +174,7 @@ export function TrainingExperimentSetupPanel({
     <WorkspacePanel
       label="Experiment setup"
       action="experiment"
+      visible={visible}
       onRequestClose={() => void form.guard.requestLeave(onClose)}
     >
       <header>

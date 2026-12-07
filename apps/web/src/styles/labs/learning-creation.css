@@ -1,0 +1,49 @@
+.learning-creation-dialog {
+  padding: 24px;
+}
+
+.learning-creation-dialog > form {
+  display: grid;
+  gap: 16px;
+}
+
+.learning-creation-dialog h2,
+.learning-creation-dialog p {
+  margin: 0;
+}
+
+.learning-creation-dialog h2 {
+  font-size: 17px;
+  font-weight: 500;
+}
+
+.learning-creation-dialog header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.learning-creation-dialog label {
+  display: grid;
+  gap: 6px;
+  color: var(--text-secondary);
+}
+
+.learning-creation-dialog :is(input, textarea) {
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border-default);
+  border-radius: 6px;
+  background: var(--surface-page);
+  color: var(--text-primary);
+  font: inherit;
+}
+
+.learning-creation-dialog textarea {
+  resize: vertical;
+}
+
+.learning-creation-dialog footer {
+  justify-content: flex-end;
+}

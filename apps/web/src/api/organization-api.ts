@@ -22,7 +22,7 @@ export const organizationApi = {
       body: JSON.stringify({ token }),
     }),
   organizations: (connection: ClientConnection) =>
-    apiFetch<OpenPondOrganizationsResponse>(connection, "/v1/organizations"),
+    apiFetch<OpenPondOrganizationsResponse>(connection, "/v1/organizations", { priority: "high" }),
   createOrganization: (connection: ClientConnection, input: CreateOpenPondOrganizationRequest) =>
     apiFetch<OpenPondOrganizationResponse>(connection, "/v1/organizations", {
       method: "POST",

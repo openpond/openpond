@@ -1,3 +1,4 @@
+import { TechnicalTableHead } from "../../common/TechnicalTableHead";
 import { ErrorToast } from "../../common/ErrorToast";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -45,7 +46,7 @@ export function AdmittedExperimentTasks({
   return (
     <>
       <table className="training-data-table evaluation-workspace-table">
-        <thead>
+        <TechnicalTableHead>
           <tr>
             <th>Task</th>
             <th>Output</th>
@@ -56,7 +57,7 @@ export function AdmittedExperimentTasks({
             ))}
             <th>Cost</th>
           </tr>
-        </thead>
+        </TechnicalTableHead>
         <tbody>
           {rows.map((member) => (
             <tr key={member.receiptId}>

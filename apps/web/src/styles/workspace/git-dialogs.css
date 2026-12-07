@@ -21,14 +21,16 @@
 }
 
 .new-project-dialog {
-  width: min(520px, calc(100vw - 34px));
-  max-height: calc(100vh - 34px);
-  overflow-y: auto;
+  --creation-width: 520px;
 }
 
-.new-project-collection {
+.new-project-form {
+  display: grid;
+  gap: 16px;
+}
+
+.new-project-collection .new-project-form {
   gap: 14px;
-  padding: 20px;
 }
 
 .new-project-collection h2 {

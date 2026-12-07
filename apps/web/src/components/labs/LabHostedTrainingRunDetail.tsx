@@ -1,5 +1,6 @@
+import { useFollowRunLogs, useRunLogs } from "./workspace/logs/WorkspaceLogs";
 import { ErrorToast } from "../common/ErrorToast";
-import { TrainingRunDiagnostics } from "./workspace/TrainingRunDiagnostics";
+import { TrainingRunDiagnostics } from "./workspace/logs/TrainingRunDiagnostics";
 import { TrainingUsageDetails } from "./workspace/TrainingUsageDetails";
 import { contentHash } from "@openpond/harness";
 import { PostTrainingControlSchema } from "openpond-sdk/post-training";
@@ -14,6 +15,7 @@ import { useHostedTrainingRun } from "./use-hosted-training-run";
 import { TrainingRunLineage, ContinualLearningStatus } from "../training/TrainingRunLineage";
 import { TrainingResultDetails } from "./TrainingResultDetails";
 import type { WorkspaceApi } from "./workspace/workspace-api";
+import { useProjectLearningScope } from "../../hooks/useProjectLearningScope";
 
 export function LabHostedTrainingRunDetail({
   connection,
@@ -42,7 +44,16 @@ export function LabHostedTrainingRunDetail({
   onOpenExperiment: (id: string) => void;
 }) {
   const scope = JSON.stringify([connection.serverUrl, connection.token, teamId, actorId, jobId]);
-  const { detail: value, summary, flow, error: readError, refresh, setDetail } = useHostedTrainingRun(connection, teamId, jobId);
+  const projectScope = useProjectLearningScope();
+  const { detail: value, summary, flow, error: readError, refresh, setDetail } = useHostedTrainingRun(connection, teamId, jobId, {
+    allowsModel: projectScope.projectKey ? modelId => projectScope.allows("model", "hosted", modelId) : undefined,
+  });
+  const modelAllowed = projectScope.allows("model", "hosted", summary?.modelProjectId);
+  const logSource = summary && modelAllowed ? {
+    kind: "training" as const, api, id: summary.id, manifestHash: summary.submissionHash, modelProjectId: summary.modelProjectId,
+  } : null;
+  const logs = useRunLogs();
+  useFollowRunLogs(logSource);
   const [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false);
   const activeScope = useRef(scope);
   activeScope.current = scope;
@@ -143,6 +154,10 @@ export function LabHostedTrainingRunDetail({
       if (activeScope.current === callScope) setBusy(false);
     }
   }
+  if (projectScope.projectKey && !modelAllowed) {
+    if (readError) return <ErrorToast error={readError}><button type="button" className="training-text-button" onClick={() => void refresh()}>Retry training run</button></ErrorToast>;
+    return <p className="labs-table-empty" role="status">{!summary || projectScope.loading ? "Loading project training run…" : "This training run is unavailable in the selected project."}</p>;
+  }
   return (
     <div className="labs-flat-body labs-resource-page">
       <ModelProjectPageHeader title="Training run" titleAside={<TrainingRunLineage continuation={flow?.continuation} recovery={flow?.recovery} compact />} description={jobId} metrics={summary ? [
@@ -153,7 +168,7 @@ export function LabHostedTrainingRunDetail({
         { label: "Skipped updates", value: summary.rolloutProgress.optimizerUpdatesSkipped },
         { label: summary.usage ? "Charged" : "Accrued spend", value: summary.usage ? `$${summary.usage.chargedUsd}` : summary.accruedSpendUsd === null ? "—" : `$${summary.accruedSpendUsd.toFixed(6)}` },
       ] : []} />
-      <nav className="evaluation-workspace-tabs" aria-label="Training sections"><button aria-selected={!diagnostics} onClick={()=>onDiagnostics?.(false)}>Overview</button><button aria-selected={diagnostics} onClick={()=>onDiagnostics?.(true)}>Diagnostics</button></nav>
+      <nav className="evaluation-workspace-tabs" aria-label="Training sections"><button aria-selected={!diagnostics} onClick={()=>onDiagnostics?.(false)}>Overview</button><button aria-selected={diagnostics} onClick={()=>onDiagnostics?.(true)}>Diagnostics</button>{logSource && logs && <button type="button" onClick={() => logs.open(logSource)}>Open logs</button>}</nav>
       <ErrorToast error={error ?? readError} />
       {pending.current ? (
         <button type="button" disabled={busy} onClick={() => void control(pending.current!.action)}>

@@ -1,5 +1,6 @@
 import type { LocalProject } from "@openpond/contracts";
 import { canManageOpenPondOrganization, type OpenPondOrganization } from "./organization-types";
+import { projectWorkspaceOrganization } from "./project-workspace";
 import type { SandboxAgent, SandboxProject } from "./sandbox-types";
 
 export type ProjectAgentSetupState =
@@ -26,15 +27,15 @@ export function resolveProjectAgentSetup(input: {
   agents: SandboxAgent[];
   defaultTeamId?: string | null;
 }): ProjectAgentSetupResolution {
-  const organization = implicitOrganization(input.organizations, input.defaultTeamId);
+  const organization = projectWorkspaceOrganization(input.organizations, input.defaultTeamId);
   const canManage = canManageOpenPondOrganization(organization);
   const localProject = input.localProject ?? null;
   if (!localProject) {
     return blocked("Open a local project to set up an Agent.");
   }
 
-  const linkedProject = linkedSandboxProject(localProject, input.projects);
-  const preferredAgent = preferredSandboxAgent(localProject, linkedProject, input.agents);
+  const linkedProject = linkedSandboxProject(localProject, input.projects.filter(project => project.teamId === organization?.teamId));
+  const preferredAgent = preferredSandboxAgent(localProject, linkedProject, input.agents.filter(agent => agent.teamId === organization?.teamId));
   const manifestDetected = Boolean(localProject.sandboxTemplate?.detected);
   const actionBlockedReason =
     organization && !canManage ? "Ask an owner or admin to connect this project." : null;
@@ -130,27 +131,6 @@ function blocked(reason: string): ProjectAgentSetupResolution {
     project: null,
     agent: null,
   };
-}
-
-export function implicitOrganization(
-  organizations: OpenPondOrganization[],
-  defaultTeamId?: string | null,
-): OpenPondOrganization | null {
-  if (organizations.length === 0) return null;
-  const normalizedDefaultTeamId = defaultTeamId?.trim() ?? "";
-  if (normalizedDefaultTeamId) {
-    const defaultOrganization = organizations.find(
-      (organization) => organization.teamId === normalizedDefaultTeamId,
-    );
-    if (defaultOrganization) return defaultOrganization;
-  }
-  if (organizations.length === 1) return organizations[0] ?? null;
-  return (
-    organizations.find((organization) => organization.role === "owner") ??
-    organizations.find((organization) => organization.role === "admin") ??
-    organizations[0] ??
-    null
-  );
 }
 
 function linkedSandboxProject(

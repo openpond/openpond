@@ -7,7 +7,6 @@ import { NewTabBrowserToolbar } from "../browser/NewTabBrowserToolbar";
 import { WorkspaceFileThumbnail } from "../workspace-diff/WorkspaceFileThumbnail";
 import type { ChatMessage } from "../../lib/app-models";
 import { ActivityFileArtifact } from "../chat/ActivityFileArtifact";
-import { visibleChatFileArtifacts } from "./WorkSidebarPanel";
 import { workOutputsFromEvents } from "../../lib/work-output-projection";
 import { OpenHtmlVisualContext } from "../visuals/html-visual-context";
 import { Code2 } from "../icons";
@@ -171,4 +170,26 @@ export function RightSidebarOverview({
       </div>
     </div>
   );
+}
+
+function visibleChatFileArtifacts(messages: ChatMessage[]): Array<{
+  path: string;
+  title: string;
+  sizeBytes: number;
+}> {
+  const artifacts = new Map<string, { path: string; title: string; sizeBytes: number }>();
+  for (const message of messages) {
+    for (const activity of message.activities ?? []) {
+      for (const artifact of activity.artifacts ?? []) {
+        if (!artifact.path || artifact.sizeBytes === null) continue;
+        artifacts.delete(artifact.path);
+        artifacts.set(artifact.path, {
+          path: artifact.path,
+          title: artifact.title,
+          sizeBytes: artifact.sizeBytes,
+        });
+      }
+    }
+  }
+  return [...artifacts.values()].reverse();
 }

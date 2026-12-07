@@ -62,7 +62,7 @@ export function PonderHostedPanel({ connection, accountScopeKey, localSessions, 
   const [submissionVersion, setSubmissionVersion] = useState(0);
   const [error, setError] = useState<string | null>(null);
   useErrorToast(error ? displayError(error) : null);
-  const work = usePonderWork(connection, Boolean(binding), accountScopeKey, false);
+  const work = usePonderWork(connection, Boolean(binding), accountScopeKey);
   const linkedWork = work.data?.items ?? [];
   const localWork = work.data?.localItems ?? [];
   const localHandoffs = work.data?.localHandoffs ?? [];

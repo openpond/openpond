@@ -12,6 +12,8 @@ export type CodexHistoryRefreshSurface = "sidebar" | "thread";
 const ACTIVE_REFRESH_INTERVAL_MS = 500;
 const IDLE_THREAD_REFRESH_INTERVAL_MS = 2_500;
 const IDLE_SIDEBAR_REFRESH_INTERVAL_MS = 15_000;
+const SIDEBAR_STARTUP_DELAY_MS = 1_500;
+const SIDEBAR_RETRY_DELAY_MS = 250;
 
 export function codexHistoryRefreshDelayMs(input: {
   active: boolean;
@@ -91,10 +93,11 @@ export function createCodexHistoryLiveRefreshCoordinator(
   const entries = new Map<string, RefreshEntry>();
   let nextSubscriberId = 1;
   let removeVisibilityListener: (() => void) | null = null;
+  let sidebarReading = false;
   function visibilityChanged() {
     for (const entry of entries.values()) {
       clearScheduledRefresh(entry);
-      if (deps.isVisible()) schedule(entry, 0);
+      if (deps.isVisible()) schedule(entry, isSpeculative(entry) ? SIDEBAR_STARTUP_DELAY_MS : 0);
     }
   }
 
@@ -119,7 +122,7 @@ export function createCodexHistoryLiveRefreshCoordinator(
     const subscriberId = nextSubscriberId++;
     entry.subscribers.set(subscriberId, input);
     if (entry.latestPayload) input.onPayload(entry.latestPayload);
-    schedule(entry, 0);
+    schedule(entry, isSpeculative(entry) ? SIDEBAR_STARTUP_DELAY_MS : 0);
 
     return () => {
       const current = entries.get(key);
@@ -159,8 +162,16 @@ export function createCodexHistoryLiveRefreshCoordinator(
   async function refresh(entry: RefreshEntry): Promise<void> {
     if (!deps.isVisible() || entry.disposed || entry.subscribers.size === 0 || entry.inFlight)
       return;
+    const speculative = isSpeculative(entry);
+    if (speculative && sidebarReading) {
+      schedule(entry, SIDEBAR_RETRY_DELAY_MS);
+      return;
+    }
+    if (speculative) sidebarReading = true;
     const request = deps.loadPayload(entry.connection, entry.sessionId, {
       force: Boolean(entry.latestPayload),
+      // Only speculative sidebar reads yield to the visible workspace.
+      priority: speculative ? "low" : "auto",
     });
     entry.inFlight = request;
     try {
@@ -173,9 +184,15 @@ export function createCodexHistoryLiveRefreshCoordinator(
       if (entry.disposed) return;
       for (const subscriber of entry.subscribers.values()) subscriber.onError?.(error);
     } finally {
+      if (speculative) sidebarReading = false;
       if (entry.inFlight === request) entry.inFlight = null;
       if (!entry.disposed) schedule(entry, refreshDelayForEntry(entry));
     }
+  }
+
+  function isSpeculative(entry: RefreshEntry): boolean {
+    return [...entry.subscribers.values()].every(sub =>
+      sub.surface === "sidebar" && !sub.locallyActive && !sub.reportedActive);
   }
 
   function refreshDelayForEntry(entry: RefreshEntry): number {

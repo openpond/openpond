@@ -7,7 +7,7 @@ import type {
 } from "@openpond/contracts";
 
 import type { useTraining } from "../../hooks/useTraining";
-import { AppDialog } from "../dialogs/AppDialog";
+import { CreationDialog } from "../dialogs/CreationDialog";
 import { Check, ChevronDown, Search, X } from "../icons";
 
 type TargetOption = { target: ContinualLearningResponseTarget; description: string };
@@ -79,7 +79,7 @@ export function LabEvalsUploadDialog({
     onClose();
   }
 
-  return <AppDialog ariaLabel="Upload tasks" backdropClassName="labs-rename-backdrop" className="labs-rename-dialog labs-evals-upload-dialog" dismissDisabled={busy} onClose={onClose}>
+  return <CreationDialog ariaLabel="Upload tasks" className="labs-rename-dialog labs-evals-upload-dialog" dismissDisabled={busy} onClose={onClose}>
     <header><div><h2>Upload tasks</h2><p>Import tasks alone or with model responses captured elsewhere.</p></div><button aria-label="Close upload tasks" disabled={busy} type="button" onClick={onClose}><X size={16} /></button></header>
     <form onSubmit={(event) => { event.preventDefault(); void importTasks(); }}>
       <label><span>Import</span><select value={mode} onChange={(event) => setMode(event.currentTarget.value === "captured" ? "captured" : "generate")}><option value="generate">Tasks to run</option><option value="captured">Tasks with responses</option></select></label>
@@ -91,7 +91,7 @@ export function LabEvalsUploadDialog({
         <button disabled={busy || !file || (mode === "generate" && !targets.length)} type="submit">Upload tasks</button>
       </footer>
     </form>
-  </AppDialog>;
+  </CreationDialog>;
 }
 
 function ModelTargetMultiSelect({ options, value, onChange }: { options: TargetOption[]; value: ContinualLearningResponseTarget[]; onChange: (value: ContinualLearningResponseTarget[]) => void }) {

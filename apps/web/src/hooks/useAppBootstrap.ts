@@ -59,6 +59,7 @@ import {
   appStartupState,
   type AppStartupStageId,
 } from "../startup/app-startup";
+import { desktopBootstrapPreload, loadDesktopStartup, releaseDesktopBootstrapPreload } from "../startup/desktop-bootstrap";
 import { useRuntimeEvents } from "./useAppEffects";
 import { useStartupRecovery } from "./useStartupRecovery";
 import { useAccountScopeRefresh } from "./useAccountScopeRefresh";
@@ -461,15 +462,17 @@ export function useAppBootstrap(params: {
     startupProviderRefreshRef.current?.abort();
     setBlockingStartupStage("connecting");
     setRuntimeEventStreamStart(null);
-    const nextConnection = await resolveConnection();
+    const preload = desktopBootstrapPreload();
+    const nextConnection = await (preload?.connection ?? resolveConnection());
     signal.throwIfAborted();
     setConnection((current) => (isSameConnection(current, nextConnection) ? current : nextConnection));
     setBlockingStartupStage("account");
-    const [payload] = await Promise.all([
-      api.desktopStartup(nextConnection, signal),
-      connectClientChoices(nextConnection, { signal }),
-    ]);
+    const payload = await (preload?.payload ?? loadDesktopStartup(nextConnection, signal)).catch((error: unknown) => {
+      if (!signal.aborted) releaseDesktopBootstrapPreload(preload);
+      throw error;
+    });
     signal.throwIfAborted();
+    releaseDesktopBootstrapPreload(preload);
     clientChoiceAccountKeyRef.current = openPondOrganizationCacheKey(payload.account);
     applyBootstrapPayload(payload);
     completeStartup();

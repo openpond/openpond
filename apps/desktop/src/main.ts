@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { readWorkspaceLayout, saveWorkspaceLayout } from "./desktop-workspace-layout.js";
 import { DesktopAnalytics } from "./desktop-analytics.js";
 import { desktopAnalyticsConfig } from "./desktop-analytics-config.js";
 import { codexThreadUrl } from "./desktop-codex-thread.js";
@@ -498,6 +499,8 @@ function registerIpcHandlers(): void {
     }
     return desktopUpdater!.restart((payload as { hasRunningWork: boolean }).hasRunningWork);
   });
+  handleTrackedIpc("openpond:layout:read", (_event, scope: unknown) => readWorkspaceLayout(appHomePath(), scope));
+  handleTrackedIpc("openpond:layout:save", (_event, request: unknown) => saveWorkspaceLayout(appHomePath(), request));
   handleTrackedIpc("openpond:connection", async () => {
     const server=await ensureServer();
     // Server recovery can stop the worker without reloading the window.

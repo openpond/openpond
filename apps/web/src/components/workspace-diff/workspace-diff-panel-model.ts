@@ -29,6 +29,7 @@ export type WorkspaceDiffOpenFileRequest = {
   error?: string;
   imageUrl?: string;
   source?: boolean;
+  projectFolderWorkspaceId?: string;
 };
 
 export type WorkspaceDiffSideChatTab = {
@@ -37,17 +38,16 @@ export type WorkspaceDiffSideChatTab = {
   running?: boolean;
 };
 
-export type WorkspaceFileSourceValue = "local" | "sandbox";
-
 export type WorkspaceFileSourceOption = {
-  value: WorkspaceFileSourceValue;
+  value: string;
   label: string;
+  description?: string;
 };
 
 export type WorkspaceFileSourceSwitcher = {
-  value: WorkspaceFileSourceValue;
+  value: string;
   options: WorkspaceFileSourceOption[];
-  onChange: (value: WorkspaceFileSourceValue) => void;
+  onChange: (value: string) => void;
 };
 
 export type WorkspaceDiffRefreshOptions = {

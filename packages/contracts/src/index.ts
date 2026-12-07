@@ -3,6 +3,7 @@ export * from "./canonical-request-content.js";
 export * from "./user-questions.js";
 export * from "./terminal.js";
 export * from "./apps.js";
+export * from "./project-memberships.js";
 export * from "./connected-apps.js";
 export * from "./connected-app-tool-calls.js";
 export * from "./workspaces.js";

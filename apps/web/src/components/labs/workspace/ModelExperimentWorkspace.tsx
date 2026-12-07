@@ -5,7 +5,7 @@ import type { ExperimentDraft } from "openpond-sdk/training";
 import type { ClientConnection } from "../../../api/api-client";
 import { modelsLocation, type ModelsRoute } from "../models-route";
 import { EvaluationSetupProvider, useEvaluationSetup } from "./EvaluationSetupState";
-import { WorkspacePanelControls, useWorkspaceActions, type EvaluationSidebarControl } from "./WorkspacePanel";
+import { ExperimentCreationDialog, WorkspacePanelControls, type EvaluationSidebarControl } from "./WorkspacePanel";
 import { ExperimentWorkspaceFrame } from "./ExperimentWorkspaceFrame";
 import { ExperimentSetupPanel } from "./ExperimentSetupPanel";
 import { createWorkspaceApi, type Inventory } from "./workspace-api";
@@ -20,13 +20,12 @@ export function ModelExperimentWorkspace(props: Props) {
 }
 function Content(props: Props) {
   const setup = useEvaluationSetup();
-  useWorkspaceActions([{ id: "experiment", label: "Experiment", onSelect: () => {} }]);
   const api = useMemo(() => createWorkspaceApi(props.connection, { teamId: props.teamId, actorId: props.actorId,
     accountKey: props.accountKey, projectId: props.route.projectId ?? null, executionLocation: "hosted" }),
     [props.connection, props.teamId, props.actorId, props.accountKey, props.route.projectId]);
   const inventory = useQuery({ queryKey: ["evaluation-workspace", api.key, "model-experiment-inventory"],
     queryFn: ({ signal }) => api.request<Inventory>("inventory", {}, signal) });
-  return <ExperimentWorkspaceFrame>{props.children}{inventory.error ? <ErrorToast error={inventory.error}><button type="button" className="training-button secondary" onClick={() => void inventory.refetch()}>Reload workspace</button></ErrorToast> : null}{setup.draft ? <ExperimentSetupPanel key={setup.initialExperiment?.id} api={api} inventory={inventory.data ?? null}
+  return <ExperimentWorkspaceFrame>{props.children}{inventory.error ? <ErrorToast error={inventory.error}><button type="button" className="training-button secondary" onClick={() => void inventory.refetch()}>Reload workspace</button></ErrorToast> : null}{setup.draft ? <ExperimentCreationDialog.Provider value><ExperimentSetupPanel key={setup.initialExperiment?.id} api={api} inventory={inventory.data ?? null}
     route={props.route} navigate={props.navigate} onClose={props.onClose}
-    onSaved={value => props.navigate(modelsLocation("experiments", null, { area: props.route.area, resourceId: value.id, executionLocation: "hosted", projectId: api.projectId }))} /> : null}</ExperimentWorkspaceFrame>;
+    onSaved={value => props.navigate(modelsLocation("experiments", null, { area: props.route.area, resourceId: value.id, executionLocation: "hosted", projectId: api.projectId }))} /></ExperimentCreationDialog.Provider> : null}</ExperimentWorkspaceFrame>;
 }

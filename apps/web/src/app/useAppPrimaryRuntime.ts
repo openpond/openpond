@@ -1,6 +1,7 @@
+import { projectWorkspaceOrganization } from "../lib/project-workspace";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useModelsRoute } from "../components/labs/lab-primary-tab-state";
-import { isEvaluationInventoryPage, isNativeTrainingResource } from "../components/labs/models-route";
+import { trainingStateProjection } from "../components/labs/models-route";
 import type {
   RuntimeEvent,
   SidebarFileBookmark,
@@ -139,12 +140,9 @@ export function useAppPrimaryRuntime() {
   const {
     query,
     searchOpen,
-    archivedChatsOpen,
     sectionMenuOpen,
     projectsExpanded,
-    cloudProjectsExpanded,
     chatRowsVisibleCount,
-    sidebarOpen,
     view,
     selectedAppId,
     selectedProjectId,
@@ -181,12 +179,9 @@ export function useAppPrimaryRuntime() {
   const {
     setQuery,
     setSearchOpen,
-    setArchivedChatsOpen,
     setSectionMenuOpen,
     setProjectsExpanded,
-    setCloudProjectsExpanded,
     setChatRowsVisibleCount,
-    setSidebarOpen,
     setView,
     setSelectedAppId,
     setSelectedProjectId,
@@ -334,37 +329,20 @@ export function useAppPrimaryRuntime() {
   const trainingProfileId = bootstrap?.profile?.activeProfile ?? "default";
   const trainingNavigation = useTrainingNavigation(bootstrap ? connection : null, trainingProfileId);
   const modelsRoute = useModelsRoute();
-  const showTrainingState = view === "labs" && !isEvaluationInventoryPage(modelsRoute);
-  const libraryProjection = view === "labs" && modelsRoute && (
-    ["home", "inbox", "serving"].includes(modelsRoute.page)
-    || modelsRoute.page === "models" && !modelsRoute.modelId
-    || modelsRoute.page === "runs" && modelsRoute.collection === "default" && (!modelsRoute.resourceId || isNativeTrainingResource(modelsRoute.resourceId))
-  );
+  const projection = view === "labs" ? trainingStateProjection(modelsRoute) : null;
   const training = useTraining({
     connection: bootstrap ? connection : null,
     profileId: trainingProfileId,
-    projection: libraryProjection ? "models" : "full",
-    enabled: showTrainingState || (view === "chat" && Boolean(selectedSessionId && trainingNavigation.data?.creationSessionIds.includes(selectedSessionId))),
+    projection: projection ?? "full",
+    enabled: Boolean(projection) || (view === "chat" && Boolean(selectedSessionId && trainingNavigation.data?.creationSessionIds.includes(selectedSessionId))),
   });
   const {
-    projectsCollapsed,
-    cloudProjectsCollapsed,
-    chatsCollapsed,
-    savedForLaterCollapsed,
-    sidebarWidth,
-    sidebarResizing,
     diffPanelWidth,
     diffPanelResizing,
-    toggleProjectsCollapsed,
-    toggleCloudProjectsCollapsed,
-    toggleChatsCollapsed,
-    toggleSavedForLaterCollapsed,
-    startSidebarResize,
     startDiffPanelResize,
   } = useLayoutPreferences({
     connection,
     preferences: bootstrap?.preferences,
-    sidebarOpen,
     diffPanelExpanded,
     setBootstrap,
     setError,
@@ -449,6 +427,9 @@ export function useAppPrimaryRuntime() {
   );
   const organizations = useOpenPondOrganizations(organizationCacheKey);
   const resourceWorkspaceId = appDefaults.defaultTeamId ?? personalModelWorkspaceId(organizations);
+  const projectOrganization = account?.state === "signed_in"
+    ? projectWorkspaceOrganization(organizations, appDefaults.defaultTeamId)
+    : null;
   const teamChatOrganization = useMemo(
     () =>
       resolveTeamChatOpenPondOrganization(
@@ -481,21 +462,15 @@ export function useAppPrimaryRuntime() {
   });
   const {
     communities,
-    sidebar: communitySidebar,
     view: communityView,
   } = useCommunityController({
     connection,
+    accountScopeKey,
     currentUserId: account?.profile?.id ?? null,
-    refreshToken: bootstrap?.accountMeta.asOf ?? null,
     setView,
     showToast,
   });
   const teamAiThreadId = teamChat.aiThread?.conversationId ?? null;
-  const teamAiSidebarOpen =
-    view === "team" &&
-    Boolean(teamAiThreadId) &&
-    diffPanelOpen &&
-    rightPanelMode === "chat";
   useEffect(() => {
     if (view !== "team") return;
     if (teamAiThreadId) {
@@ -511,15 +486,6 @@ export function useAppPrimaryRuntime() {
     teamAiThreadId,
     view,
   ]);
-  const toggleTeamAiSidebar = useCallback(() => {
-    if (!teamAiThreadId) return;
-    if (teamAiSidebarOpen) {
-      setDiffPanelOpen(false);
-      return;
-    }
-    setRightPanelMode("chat");
-    setDiffPanelOpen(true);
-  }, [setDiffPanelOpen, setRightPanelMode, teamAiSidebarOpen, teamAiThreadId]);
   const selectedProjectConfirmedCloudProject = useMemo(
     () =>
       confirmedLinkedCloudProject(
@@ -552,7 +518,6 @@ export function useAppPrimaryRuntime() {
   const {
     expandedProjectIds,
     expandProject,
-    toggleProjectExpanded,
     setExpandedProjectIds,
   } = useSidebarExpansion({
     selectedProjectId,
@@ -695,7 +660,6 @@ export function useAppPrimaryRuntime() {
     projectSessionRowsByProjectId,
     childSessionRowsByParentId,
     sidebarProjectIdBySessionId,
-    chatRows,
     visibleChatRows,
     sessionEvents,
     chatMessages,
@@ -705,28 +669,16 @@ export function useAppPrimaryRuntime() {
   } = useSidebarData({
     localProjects: bootstrap?.localProjects ?? [],
     cloudProjects: bootstrap?.cloudProjects ?? [],
-    teamId: appDefaults.defaultTeamId,
+    teamId: projectOrganization?.teamId ?? null,
     sessions: sidebarSessions,
     runtimeIndexes: selectedRuntimeIndexes,
     appPreferences,
     selectedSessionId,
     selectedProjectId,
-    archivedChatsOpen,
     projectsExpanded,
     chatRowsVisibleCount,
     sidebarFileBookmarks,
   });
-  const beginNewThread = useCallback(
-    () => {
-      const projectId =
-        (selectedSessionId ? sidebarProjectIdBySessionId[selectedSessionId] : null)
-        ?? selectedProjectId
-        ?? (selectedProject ? projectSelectionKey("local", selectedProject.id) : null)
-        ?? (selectedCloudProject ? projectSelectionKey("cloud", selectedCloudProject.id) : null);
-      beginNewChat(null, projectId);
-    },
-    [beginNewChat, selectedSessionId, sidebarProjectIdBySessionId, selectedProjectId, selectedProject, selectedCloudProject],
-  );
   const {
     pendingChatUserMessages,
     recordPendingChatUserMessage,
@@ -965,11 +917,8 @@ export function useAppPrimaryRuntime() {
     resolveProjectConfirmDialog,
     query,
     searchOpen,
-    archivedChatsOpen,
     sectionMenuOpen,
     projectsExpanded,
-    cloudProjectsExpanded,
-    sidebarOpen,
     view,
     selectedAppId,
     selectedProjectId,
@@ -978,7 +927,6 @@ export function useAppPrimaryRuntime() {
     draftModel,
     draftExperience,
     activeExperience,
-    beginNewThread,
     codexPermissionMode,
     codexReasoningEffort,
     openPondCommandAccessMode,
@@ -1006,12 +954,9 @@ export function useAppPrimaryRuntime() {
     labDetailNavigation,
     setQuery,
     setSearchOpen,
-    setArchivedChatsOpen,
     setSectionMenuOpen,
     setProjectsExpanded,
-    setCloudProjectsExpanded,
     setChatRowsVisibleCount,
-    setSidebarOpen,
     setView,
     setSelectedAppId,
     setSelectedProjectId,
@@ -1043,6 +988,7 @@ export function useAppPrimaryRuntime() {
     showToast,
     appPreferences,
     applyBootstrapPayload,
+    setBootstrap,
     applyPreferencesPayload,
     approvals,
     bootstrap,
@@ -1058,19 +1004,8 @@ export function useAppPrimaryRuntime() {
     setSessions,
     training,
     trainingNavigation,
-    projectsCollapsed,
-    cloudProjectsCollapsed,
-    chatsCollapsed,
-    savedForLaterCollapsed,
-    sidebarWidth,
-    sidebarResizing,
     diffPanelWidth,
     diffPanelResizing,
-    toggleProjectsCollapsed,
-    toggleCloudProjectsCollapsed,
-    toggleChatsCollapsed,
-    toggleSavedForLaterCollapsed,
-    startSidebarResize,
     startDiffPanelResize,
     cloudProjectById,
     localProjectById,
@@ -1103,15 +1038,13 @@ export function useAppPrimaryRuntime() {
     accountScopeKey,
     organizations,
     resourceWorkspaceId,
+    projectOrganization,
     teamChatOrganization,
     teamChatTeamId,
     teamChat,
     publishTeamProfileAgent,
     communities,
-    communitySidebar,
     communityView,
-    teamAiThreadId,
-    toggleTeamAiSidebar,
     selectedProjectConfirmedCloudProject,
     activeOpenPondCommandAccessMode,
     viewWorkspaceAppId,
@@ -1122,7 +1055,6 @@ export function useAppPrimaryRuntime() {
     selectedActionCatalog,
     expandedProjectIds,
     expandProject,
-    toggleProjectExpanded,
     setExpandedProjectIds,
     changeCodexPermissionMode,
     changeCodexReasoningEffort,
@@ -1154,7 +1086,6 @@ export function useAppPrimaryRuntime() {
     projectSessionRowsByProjectId,
     childSessionRowsByParentId,
     sidebarProjectIdBySessionId,
-    chatRows,
     visibleChatRows,
     chatRowsVisibleCount,
     sessionEvents,

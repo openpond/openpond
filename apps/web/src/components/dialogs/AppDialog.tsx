@@ -5,7 +5,6 @@ import {
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
-import { PageChromeBoundary } from "../app-shell/PageChrome";
 
 const dialogStack: symbol[] = [];
 const inertOwners = new WeakMap<HTMLElement, { count: number; ariaHidden: string | null; inert: boolean }>();
@@ -101,7 +100,9 @@ export function AppDialog({
   }, [initialFocusKey]);
 
   function handleBackdropMouseDown(event: ReactMouseEvent<HTMLDivElement>) {
-    if (event.target === event.currentTarget && !dismissDisabled) onClose();
+    if (event.target !== event.currentTarget || dismissDisabled) return;
+    event.preventDefault();
+    onClose();
   }
 
   function handleDialogKeyDown(event: ReactKeyboardEvent<HTMLElement>) {
@@ -125,7 +126,7 @@ export function AppDialog({
         onKeyDown={handleDialogKeyDown}
         onMouseDown={(event) => event.stopPropagation()}
       >
-        <PageChromeBoundary>{children}</PageChromeBoundary>
+        {children}
       </section>
     </div>
   );

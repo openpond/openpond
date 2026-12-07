@@ -590,6 +590,7 @@ export function OrdinaryExperimentSetupPanel({
     <WorkspacePanel
       label="Benchmark setup"
       action="experiment"
+      visible={setup.operationType === "evaluate"}
       onRequestClose={() =>
         void guard.requestLeave(() => {
           setup.close();

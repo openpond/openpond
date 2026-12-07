@@ -1,5 +1,6 @@
 import type { Session } from "@openpond/contracts";
 import { useState } from "react";
+import { useProjectLearningScope } from "../../../hooks/useProjectLearningScope";
 import type { hostedModelScope } from "../../../lib/hosted-model-scope";
 import { sessionBenchmarkDraft } from "../../../lib/session-benchmark";
 import { EvaluationTime } from "./EvaluationPresentation";
@@ -13,14 +14,18 @@ export function LocalBenchmarkDrafts({ sessions, search, workspace, onOpen, onOp
   onSync?: (sessionId: string, scopeId: string, revision: number) => Promise<void>;
 }) {
   const [syncing, setSyncing] = useState<string | null>(null);
+  const project = useProjectLearningScope();
   const query = search.trim().toLowerCase();
   const drafts = sessions.flatMap(session => {
     const scope = sessionBenchmarkDraft(session, workspace);
     if (!scope || !scope.name.toLowerCase().includes(query)) return [];
+    if (!project.allows("benchmark", "local", scope.draft?.id ?? scope.id) &&
+      !project.ownsProject("local", session.localProjectId) &&
+      !project.ownsProject("hosted", session.cloudProjectId)) return [];
     return [{ sessionId: session.id, scope }];
   }).sort((left, right) => right.scope.updatedAt.localeCompare(left.scope.updatedAt));
 
-  return <section className="labs-operational-section" aria-label="Local Benchmark drafts">
+  return <section className="labs-operational-section local-benchmark-drafts" aria-label="Local Benchmark drafts">
     <div className="training-section-heading"><h2>Local drafts</h2></div>
     <div className="training-table-wrap"><table className="training-data-table" aria-label="Local Benchmark drafts">
       <thead><tr><th>Benchmark</th><th>Revision</th><th>Updated</th><th>Actions</th></tr></thead>

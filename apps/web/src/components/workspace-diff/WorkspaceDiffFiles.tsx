@@ -8,8 +8,11 @@ export function WorkspaceDiffFiles({
   rootPath,
   repoFiles,
   selectedPath,
+  ide,
+  dirtyFilePaths,
   getFileBookmarkStatus,
   onOpenFile,
+  onPreviewFile,
   onSetFileBookmarkStatus,
   onToggleFolder,
 }: {
@@ -18,8 +21,11 @@ export function WorkspaceDiffFiles({
   rootPath?: string | null;
   repoFiles: string[];
   selectedPath?: string | null;
+  ide?: boolean;
+  dirtyFilePaths?: ReadonlySet<string>;
   getFileBookmarkStatus?: (path: string) => SidebarFileStatus | null;
-  onOpenFile: (path: string) => void;
+  onOpenFile: (path: string, options?: { source?: boolean }) => void;
+  onPreviewFile?: (path: string) => void;
   onSetFileBookmarkStatus?: (
     path: string,
     status: SidebarFileStatus | "none",
@@ -46,8 +52,11 @@ export function WorkspaceDiffFiles({
         rootPath={normalizedRootPath}
         repoFiles={visibleRepoFiles}
         selectedPath={selectedPath}
+        ide={ide}
+        dirtyFilePaths={dirtyFilePaths}
         getFileBookmarkStatus={getFileBookmarkStatus}
         onOpenFile={onOpenFile}
+        onPreviewFile={onPreviewFile}
         onSetFileBookmarkStatus={onSetFileBookmarkStatus}
         onToggleFolder={onToggleFolder}
       />

@@ -10,6 +10,7 @@ import { createManagedAdapterSyncService } from "./managed-adapter-sync-service.
 import { createManagedAdapterChatRuntime } from "./managed-adapter-chat-runtime.js";
 import { createManagedAdapterHostedChatStream } from "./managed-adapter-chat-stream.js";
 import { createLocalAdapterPublicationService } from "./local-adapter-publication.js";
+import { createDesktopCatalogCache, type DesktopCatalogChange } from "./desktop-catalog-cache.js";
 
 type TrainingDependencies = Parameters<typeof createTrainingService>[0];
 type CompositionDependencies = Pick<TrainingDependencies,
@@ -18,11 +19,14 @@ type CompositionDependencies = Pick<TrainingDependencies,
 > & {
   resolveAccess: Parameters<typeof createTrainingActivityAuthorityResolver>[0]["access"];
   resolveWorkspaceAccess(): Promise<{ apiBaseUrl: string; token: string; teamId: string; actorId: string }>;
+  resolveCatalogAccess: Parameters<typeof createDesktopCatalogCache>[0]["resolveAccess"];
   resolveWorkspaceActor(): Promise<string>;
   account(): Promise<{state: string; profile?: {id: string | null; handle?: string | null} | null}>;
   defaultTeam(): Promise<string | null | undefined>;
   streamHosted: Parameters<typeof createManagedAdapterHostedChatStream>[0]["hosted"];
   onStartupFailure(close: () => unknown): void;
+  notifyCatalogChange?(kind: DesktopCatalogChange): void;
+  warnCatalogStorage?(): void;
 };
 
 /** Keep managed model synchronization, current authority, and startup ownership
@@ -42,9 +46,11 @@ export function createManagedTrainingComposition(deps: CompositionDependencies) 
     if (operatorAccess) return operatorAccess;
     return deps.resolveWorkspaceAccess();
   };
+  const catalogCache = createDesktopCatalogCache({ home: storeDir, resolveAccess: deps.resolveCatalogAccess,
+    notify: deps.notifyCatalogChange, warn: deps.warnCatalogStorage });
   const modelProjectHosting = createModelProjectHostingService({
     store, resolveAccess: deps.resolveWorkspaceAccess, resolveActorId: deps.resolveWorkspaceActor,
-    resolveReleasedHarness: deps.resolveReleasedHarness, env: process.env,
+    resolveReleasedHarness: deps.resolveReleasedHarness, env: process.env, catalogCache,
   });
   const localAdapterPublication = createLocalAdapterPublicationService({ store, home: storeDir, resolveAccess: deps.resolveWorkspaceAccess });
   const trainingService = createTrainingService({
@@ -82,7 +88,7 @@ export function createManagedTrainingComposition(deps: CompositionDependencies) 
   conversationServingOwner.start();
   deps.onStartupFailure(() => conversationServingOwner.close());
   managedAdapterSyncService.start();
-  return {datasetStorageService, datasetStoragePayload, modelProjectHosting, localAdapterPublication,
+  return {datasetStorageService, datasetStoragePayload, modelProjectHosting, localAdapterPublication, catalogCache,
     trainingService, conversationServingOwner, managedAdapterSyncService, managedAdapterChatRuntime,
     streamSelectedOpenPondChatTurn};
 }

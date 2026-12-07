@@ -18,6 +18,7 @@ import {
   type ThreadDetailProjection,
 } from "./store-codecs.js";
 import { SqliteStoreCore } from "./store-core.js";
+import { readWorkOutputEvents, type WorkOutputEventRow } from "./store-work-outputs.js";
 import { assistantResponseText } from "./assistant-response-text.js";
 import { normalizeSessionPayload, readStoreData, persistStoreData } from "./store-persistence.js";
 
@@ -424,6 +425,12 @@ export class SqliteChatStore extends SqliteStoreCore implements RuntimeHistorySt
       params,
     );
     return rows.map((row) => runtimeEventWithSequence(row.payload, row.sequence));
+  }
+
+  async workOutputEvents(): Promise<RuntimeEvent[][]> {
+    await this.ready;
+    await this.writeQueue;
+    return readWorkOutputEvents(sql => this.all<WorkOutputEventRow>(sql));
   }
 
   async runtimeEventsForTurn(

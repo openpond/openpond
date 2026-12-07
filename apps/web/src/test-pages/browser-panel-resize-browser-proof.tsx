@@ -36,7 +36,7 @@ const ignore = () => {};
 function Proof() {
   const [expanded, setExpanded] = useState(false);
   const layout = useLayoutPreferences({
-    connection: null, preferences: undefined, sidebarOpen: false, diffPanelExpanded: expanded,
+    connection: null, preferences: undefined, diffPanelExpanded: expanded,
     setBootstrap: ignore, setError: ignore,
   });
   return <div className={`app-shell ${layout.diffPanelResizing ? "diff-panel-resizing" : ""}`}

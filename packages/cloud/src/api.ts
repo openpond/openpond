@@ -759,7 +759,7 @@ export async function getOpenPondAccount(
   });
   if (!response.ok) {
     const text = await response.text().catch(() => "");
-    throw new Error(`Account lookup failed: ${response.status} ${text}`);
+    throw Object.assign(new Error(`Account lookup failed: ${response.status} ${text}`), { status: response.status });
   }
   return (await response.json()) as OpenPondAccountResponse;
 }

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Boxes, DownloadCloud, UploadCloud, X } from "../icons";
-import { AppDialog } from "../dialogs/AppDialog";
+import { CreationDialog } from "../dialogs/CreationDialog";
 
 export type DatasetCreateSource = "build" | "huggingface" | "upload" | "hermes" | "openclaw";
 
@@ -41,7 +41,7 @@ export function DatasetSourcePickerDialog({
   const selected = SOURCES.find((source) => source.id === selectedSource) ?? null;
 
   return (
-    <AppDialog
+    <CreationDialog
       ariaLabel="Add tasks"
       className="training-dialog training-run-dialog training-run-start-step"
       onClose={onClose}
@@ -123,6 +123,6 @@ export function DatasetSourcePickerDialog({
             {selectedSource === "build" ? "Create" : "Continue"}
           </button>
         </div>
-    </AppDialog>
+    </CreationDialog>
   );
 }

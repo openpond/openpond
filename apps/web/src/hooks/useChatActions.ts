@@ -34,6 +34,7 @@ import {
   projectSelectionKey,
   type ChatMessage,
   type AppView,
+  type SidebarProjectItem,
 } from "../lib/app-models";
 import {
   promptContainsChatAppMention,
@@ -63,12 +64,10 @@ import {
   resolveHybridWorkspaceTarget,
 } from "../lib/hybrid-workspace-session";
 import { openPondActionProjectTarget } from "../lib/openpond-action-project";
-import { normalizeOpenPondOrganization } from "../lib/cloud-project-utils";
 import {
-  canManageOpenPondOrganization,
   type OpenPondOrganization,
 } from "../lib/organization-types";
-import { implicitOrganization } from "../lib/project-agent-setup";
+import { requireProjectWorkspaceAccess } from "../lib/project-workspace";
 import { mergeLiveRuntimeEventLists } from "../lib/runtime-event-lists";
 import type {
   SandboxActionCatalogEntry,
@@ -119,6 +118,9 @@ type UseChatActionsInput = {
   openPondActionCatalog: SandboxActionCatalogEntry[];
   cloudProjects: CloudProject[];
   accountScopeKey?: string | null;
+  projectOrganization: OpenPondOrganization | null;
+  projectScopeKey: string;
+  confirmProjectAction: (input: { title: string; body: string; confirmLabel: string }) => Promise<boolean>;
   selectedCloudProject: CloudProject | null;
   selectedProject: LocalProject | null;
   selectedProjectLinkedOpenPondApp: LocalProjectOpenPondLink | null;
@@ -157,6 +159,7 @@ const sessionAutoTitlePrompt = (prompt: string) => prompt.slice(0, 20_000);
 
 type SendPromptOptions = {
   session?: Session | null;
+  draftProject?: SidebarProjectItem | null;
   selectSession?: boolean;
   experience?: Experience;
   onSessionCreated?: (session: Session) => void;
@@ -319,6 +322,9 @@ export function useChatActions({
   openPondActionCatalog,
   cloudProjects,
   accountScopeKey,
+  projectOrganization,
+  projectScopeKey,
+  confirmProjectAction,
   selectedCloudProject,
   selectedProject,
   selectedProjectLinkedOpenPondApp,
@@ -362,6 +368,10 @@ export function useChatActions({
       });
   }
 
+  const currentProjectOwner = useRef("");
+  const projectOwnerPrefix = JSON.stringify([projectScopeKey, projectOrganization?.teamId]) + ":";
+  const projectOwner = projectOwnerPrefix + JSON.stringify([selectedProject?.id, selectedSession?.id]);
+  currentProjectOwner.current = projectOwner;
   const activeTurnSessionIdsRef = useRef<Set<string>>(new Set());
   const providerSettings = bootstrap?.providers ?? null;
 
@@ -414,35 +424,6 @@ export function useChatActions({
     return agents.find((agent) => agent.projectId === projectId) ?? null;
   }
 
-  async function resolveSyncCloudOrganization(): Promise<OpenPondOrganization> {
-    if (!connection) throw new Error("OpenPond App server is not connected.");
-    if (bootstrap?.account.state !== "signed_in") {
-      throw new Error(
-        "Add an OpenPond account before syncing a Project to Cloud."
-      );
-    }
-    const organizationPayload = await api.organizations(connection);
-    const organization = implicitOrganization(
-      organizationPayload.organizations
-        .map(normalizeOpenPondOrganization)
-        .filter((candidate): candidate is OpenPondOrganization =>
-          Boolean(candidate)
-        )
-        .filter((candidate) => candidate.status === "active"),
-      bootstrap?.preferences.defaultTeamId ?? null
-    );
-    if (!organization)
-      throw new Error(
-        "Add an OpenPond account before syncing a Project to Cloud."
-      );
-    if (!canManageOpenPondOrganization(organization)) {
-      throw new Error(
-        `You need owner or admin access to create projects in ${organization.displayName}.`
-      );
-    }
-    return organization;
-  }
-
   async function runSyncCloudCommand(input: {
     clearPromptForTurn: () => void;
     displayPrompt: string;
@@ -454,14 +435,26 @@ export function useChatActions({
     if (!project) {
       throw new Error("Select a local Project before using /sync-cloud.");
     }
-    const organization = await resolveSyncCloudOrganization();
+    if (!projectOrganization) throw new Error("Select a workspace before using /sync-cloud.");
+    const teamId = projectOrganization.teamId;
+    if (!await confirmProjectAction({
+      title: "Sync project to Cloud",
+      body: `Upload ${project.name} to ${projectOrganization.displayName}?`,
+      confirmLabel: "Upload source",
+    })) return false;
+    if (currentProjectOwner.current !== projectOwner) return false;
+    const organization = await requireProjectWorkspaceAccess(connection, teamId);
+    if (currentProjectOwner.current !== projectOwner) return false;
     const branch =
-      project.linkedSandboxProject?.defaultBranch?.trim() || "main";
+      (project.linkedSandboxProject?.teamId === teamId ? project.linkedSandboxProject.defaultBranch?.trim() : null) || "main";
     const projectKey = projectSelectionKey("local", project.id);
     const confirmedCloudProject = confirmedLinkedCloudProject(
       project,
       cloudProjects
     );
+    if (project.linkedSandboxProject?.teamId === organization.teamId && !confirmedCloudProject) {
+      throw new Error("The linked cloud project could not be verified.");
+    }
     const session = await api.createSession(connection, {
       provider: "openpond",
       modelRef: modelRefForTurn(
@@ -479,11 +472,13 @@ export function useChatActions({
       workspaceId: project.id,
       workspaceName: project.name,
       localProjectId: project.id,
-      cloudProjectId: confirmedCloudProject?.id ?? null,
-      cloudTeamId: confirmedCloudProject?.teamId ?? null,
+      cloudProjectId: confirmedCloudProject?.teamId === organization.teamId ? confirmedCloudProject.id : null,
+      cloudTeamId: confirmedCloudProject?.teamId === organization.teamId ? organization.teamId : null,
       cwd: project.workspacePath,
       title: `Sync ${project.name} to Cloud`,
     });
+    if (currentProjectOwner.current !== projectOwner) return false;
+    const ownerUnchanged = () => currentProjectOwner.current.startsWith(projectOwnerPrefix);
     setSessions((current) => [session, ...current]);
     input.onSessionCreated?.(session);
     if (input.selectSession) {
@@ -503,17 +498,19 @@ export function useChatActions({
           teamId: organization.teamId,
           projectName: project.name,
           branch,
+          expectedTargetProjectId: confirmedCloudProject?.teamId === teamId ? confirmedCloudProject.id : null,
           chatSessionId: session.id,
           displayPrompt: input.displayPrompt,
         }
       );
+      if (!ownerUnchanged()) return true;
       applyBootstrapPayload(upload.bootstrap);
       expandProject(projectKey);
       expandProject(projectSelectionKey("cloud", upload.project.id));
       return true;
     } catch (syncError) {
       const payload = await api.bootstrap(connection).catch(() => null);
-      if (payload) applyBootstrapPayload(payload);
+      if (payload && ownerUnchanged()) applyBootstrapPayload(payload);
       throw syncError;
     } finally {
       setWorkspaceBusy(false);
@@ -523,6 +520,8 @@ export function useChatActions({
   async function runDirectCommand(input: {
     command: string;
     clearPromptForTurn: () => void;
+    project: LocalProject | null;
+    cloudProject: CloudProject | null;
     modelForTurnValue: string;
     onSessionCreated?: (session: Session) => void;
     openPondCommandAccessModeForTurn: OpenPondCommandAccessMode;
@@ -545,10 +544,11 @@ export function useChatActions({
       throw new Error("Select a project to use this.");
     }
     if (!session) {
-      if (selectedCloudProject) {
+      const cloudProject = input.cloudProject;
+      if (cloudProject) {
         const projectKey = projectSelectionKey(
           "cloud",
-          selectedCloudProject.id
+          cloudProject.id
         );
         const sessionProvider = input.providerForTurn;
         session = await api.createSession(connection, {
@@ -565,11 +565,11 @@ export function useChatActions({
           appId: null,
           appName: null,
           workspaceKind: "sandbox",
-          workspaceId: selectedCloudProject.id,
-          workspaceName: selectedCloudProject.name,
+          workspaceId: cloudProject.id,
+          workspaceName: cloudProject.name,
           localProjectId: null,
-          cloudProjectId: selectedCloudProject.id,
-          cloudTeamId: selectedCloudProject.teamId,
+          cloudProjectId: cloudProject.id,
+          cloudTeamId: cloudProject.teamId,
           cwd: null,
           autoTitlePrompt: sessionAutoTitlePrompt(input.command),
         });
@@ -583,7 +583,7 @@ export function useChatActions({
           expandProject(projectKey);
         }
       } else {
-        const project = selectedProject;
+        const project = input.project;
         if (!project) {
           throw new Error("Select a project to use this.");
         }
@@ -662,6 +662,7 @@ export function useChatActions({
     const selectedSessionForTurn = explicitTurnContext
       ? options.session ?? null
       : selectedSession;
+    const draftProject = explicitTurnContext && !selectedSessionForTurn ? options.draftProject : null;
     const experienceForTurn =
       desktopExperience(options.experience ?? selectedSessionForTurn?.experience ?? experience);
     const repositoryWorkTurn =
@@ -670,6 +671,7 @@ export function useChatActions({
         selectedSessionForTurn?.workspaceKind === "local_project" ||
         Boolean(selectedSessionForTurn?.localProjectId) ||
         Boolean(selectedSessionForTurn?.cloudProjectId) ||
+        Boolean(draftProject) ||
         (!explicitTurnContext && Boolean(
           selectedProject ||
             selectedCloudProject ||
@@ -681,9 +683,9 @@ export function useChatActions({
     const selectedAppForTurn =
       explicitTurnContext || !repositoryWorkTurn ? null : selectedApp;
     const selectedProjectForTurn =
-      explicitTurnContext || !repositoryWorkTurn ? null : selectedProject;
+      draftProject?.kind === "local" ? draftProject.project : explicitTurnContext || !repositoryWorkTurn ? null : selectedProject;
     const selectedCloudProjectForTurn =
-      explicitTurnContext || !repositoryWorkTurn ? null : selectedCloudProject;
+      draftProject?.kind === "cloud" ? draftProject.project : explicitTurnContext || !repositoryWorkTurn ? null : selectedCloudProject;
     const selectedProjectLinkedOpenPondAppForTurn =
       explicitTurnContext || !repositoryWorkTurn
         ? null
@@ -767,6 +769,8 @@ export function useChatActions({
         return await runDirectCommand({
           command: directCommandForTurn.command,
           clearPromptForTurn,
+          project: selectedProjectForTurn,
+          cloudProject: selectedCloudProjectForTurn,
           modelForTurnValue,
           onSessionCreated: options.onSessionCreated,
           openPondCommandAccessModeForTurn,
@@ -902,8 +906,13 @@ export function useChatActions({
 
         const actionProjectTarget = openPondActionProjectTarget({
           cloudProjects,
-          selectedCloudProject,
-          selectedProject,
+          selectedCloudProject: explicitTurnContext && selectedSessionForTurn
+            ? cloudProjects.find(project => project.id === selectedSessionForTurn.cloudProjectId &&
+                project.teamId === selectedSessionForTurn.cloudTeamId) ?? null
+            : explicitTurnContext ? selectedCloudProjectForTurn : selectedCloudProject,
+          selectedProject: explicitTurnContext && selectedSessionForTurn
+            ? bootstrap?.localProjects.find(project => project.id === selectedSessionForTurn.localProjectId) ?? null
+            : explicitTurnContext ? selectedProjectForTurn : selectedProject,
         });
         if (!actionProjectTarget) {
           throw new Error(
@@ -1067,9 +1076,7 @@ export function useChatActions({
           selectedAppForTurn?.name ??
           null;
         const cloudProject = selectedCloudProjectForTurn;
-        const confirmedCloudProject = explicitTurnContext
-          ? null
-          : confirmedLinkedCloudProject(selectedProjectForTurn, cloudProjects);
+        const confirmedCloudProject = confirmedLinkedCloudProject(selectedProjectForTurn, cloudProjects);
         const hybridWorkspaceTarget = hybridTargetForTurn
           ? resolveHybridWorkspaceTarget({
               cloudProjects,
@@ -1111,7 +1118,7 @@ export function useChatActions({
                 subagentDelegationMode,
                 metadata: {
                   ...hybridSessionRequest.metadata,
-                  ...(options.sessionMetadata ?? {}),
+                  ...options.sessionMetadata,
                 },
                 ...(sessionCommandAccessMode
                   ? { openPondCommandAccessMode: sessionCommandAccessMode }
@@ -1150,11 +1157,12 @@ export function useChatActions({
                 ...(!cloudProject &&
                 !selectedProjectForTurn &&
                 !selectedAppForTurn &&
+                !explicitTurnContext &&
                 workspaceTarget === "local"
                   ? {
                       metadata: {
                         ...localWorkspaceSessionMetadata(),
-                        ...(options.sessionMetadata ?? {}),
+                        ...options.sessionMetadata,
                       },
                     }
                   : {

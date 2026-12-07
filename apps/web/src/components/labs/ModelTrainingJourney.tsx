@@ -43,8 +43,7 @@ function ModelTrainingJourneyContent({
     connection,
     teamId,
     jobId,
-    projectId,
-    stage === "Logs",
+    { modelProjectId: projectId, includeLogs: stage === "Logs" },
   );
   const selectedGroup = flow?.groups.find((group) => group.index === groupIndex);
   const scopedFlow =

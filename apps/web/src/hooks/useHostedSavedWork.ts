@@ -1,84 +1,39 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
   CreateHostedSavedWorkRequest,
-  HostedSavedWorkDefinition,
-  HostedSavedWorkRun,
   UpdateHostedSavedWorkRequest,
 } from "@openpond/contracts";
 import { api, type ClientConnection } from "../api";
+import { isApiAccessDenied } from "../api/api-client";
+import { connectionQueryScope } from "../lib/query-scope";
 
 const REFRESH_INTERVAL_MS = 30_000;
 
-export function useHostedSavedWork(connection: ClientConnection | null) {
-  const [definitions, setDefinitions] = useState<HostedSavedWorkDefinition[]>([]);
-  const [runs, setRuns] = useState<HostedSavedWorkRun[]>([]);
-  const [webBaseUrl, setWebBaseUrl] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [pendingScheduleIds, setPendingScheduleIds] = useState<Set<string>>(
-    () => new Set()
-  );
-
-  async function load(activeConnection: ClientConnection, showLoading: boolean) {
-    if (showLoading) setLoading(true);
-    try {
-      const payload = await api.hostedSavedWork(activeConnection);
-      setDefinitions(payload.definitions);
-      setRuns(payload.runs);
-      setWebBaseUrl(payload.webBaseUrl ?? null);
-      setError(null);
-    } catch (caught) {
-      setError(errorMessage(caught));
-    } finally {
-      if (showLoading) setLoading(false);
-    }
-  }
-
-  useEffect(() => {
-    if (!connection) {
-      setDefinitions([]);
-      setRuns([]);
-      setWebBaseUrl(null);
-      setError(null);
-      setLoading(false);
-      return;
-    }
-    let cancelled = false;
-    const refresh = async (showLoading: boolean) => {
-      if (cancelled) return;
-      if (showLoading) setLoading(true);
-      try {
-        const payload = await api.hostedSavedWork(connection);
-        if (cancelled) return;
-        setDefinitions(payload.definitions);
-        setRuns(payload.runs);
-        setWebBaseUrl(payload.webBaseUrl ?? null);
-        setError(null);
-      } catch (caught) {
-        if (!cancelled) setError(errorMessage(caught));
-      } finally {
-        if (!cancelled && showLoading) setLoading(false);
-      }
-    };
-    void refresh(true);
-    const intervalId = window.setInterval(
-      () => void refresh(false),
-      REFRESH_INTERVAL_MS
-    );
-    return () => {
-      cancelled = true;
-      window.clearInterval(intervalId);
-    };
-  }, [connection]);
+export function useHostedSavedWork(connection: ClientConnection | null, active: boolean, scope: string) {
+  const queryClient = useQueryClient();
+  const queryKey = ["hosted-saved-work", connectionQueryScope(connection), scope];
+  const query = useQuery({
+    queryKey,
+    queryFn: connection ? () => api.hostedSavedWork(connection) : skipToken,
+    enabled: active,
+    staleTime: REFRESH_INTERVAL_MS,
+    refetchInterval: active ? REFRESH_INTERVAL_MS : false,
+    retry: false,
+  });
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [pendingScheduleIds, setPendingScheduleIds] = useState<Set<string>>(() => new Set());
+  const data = isApiAccessDenied(query.error) ? undefined : query.data;
 
   async function refresh() {
-    if (connection) await load(connection, true);
+    setActionError(null);
+    if (connection) await query.refetch();
   }
 
   async function create(input: CreateHostedSavedWorkRequest) {
     if (!connection) return;
     await api.createHostedSavedWork(connection, input);
-    await load(connection, false);
+    await refreshAfterMutation();
   }
 
   async function update(scheduleId: string, input: UpdateHostedSavedWorkRequest) {
@@ -105,15 +60,21 @@ export function useHostedSavedWork(connection: ClientConnection | null) {
   ) {
     if (!connection || pendingScheduleIds.has(scheduleId)) return;
     markPending(scheduleId, true);
+    setActionError(null);
     try {
       await operation(connection);
-      await load(connection, false);
+      await refreshAfterMutation();
     } catch (caught) {
-      setError(errorMessage(caught));
+      setActionError(errorMessage(caught));
       throw caught;
     } finally {
       markPending(scheduleId, false);
     }
+  }
+
+  async function refreshAfterMutation() {
+    await queryClient.cancelQueries({ queryKey, exact: true });
+    await query.refetch();
   }
 
   function markPending(scheduleId: string, pending: boolean) {
@@ -127,16 +88,16 @@ export function useHostedSavedWork(connection: ClientConnection | null) {
 
   return {
     create,
-    definitions,
-    error,
-    loading,
+    definitions: data?.definitions ?? [],
+    error: actionError ?? query.error?.message ?? null,
+    loading: query.isLoading,
     pendingScheduleIds,
     refresh,
     remove,
     run,
-    runs,
+    runs: data?.runs ?? [],
     update,
-    webBaseUrl,
+    webBaseUrl: data?.webBaseUrl ?? null,
   };
 }
 

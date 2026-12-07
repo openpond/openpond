@@ -16,18 +16,6 @@ export function useSidebarExpansion({
     });
   }, []);
 
-  const toggleProjectExpanded = useCallback((projectId: string) => {
-    setExpandedProjectIds((current) => {
-      const next = new Set(current);
-      if (next.has(projectId)) {
-        next.delete(projectId);
-      } else {
-        next.add(projectId);
-      }
-      return next;
-    });
-  }, []);
-
   useEffect(() => {
     if (selectedProjectId) expandProject(selectedProjectId);
   }, [expandProject, selectedProjectId]);
@@ -35,7 +23,6 @@ export function useSidebarExpansion({
   return {
     expandedProjectIds,
     expandProject,
-    toggleProjectExpanded,
     setExpandedProjectIds,
   };
 }

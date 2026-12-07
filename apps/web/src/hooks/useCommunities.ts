@@ -3,8 +3,11 @@ import type {
   CommunityPreview,
   CommunitySummary,
 } from "@openpond/contracts";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { skipToken, useInfiniteQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { api, type ClientConnection } from "../api";
+import { isApiAccessDenied } from "../api/api-client";
+import { connectionQueryScope } from "../lib/query-scope";
 
 export type CommunityMembershipErrorKind =
   | "rules_stale"
@@ -17,63 +20,57 @@ export type CommunityMembershipError = {
   message: string;
 };
 
+const discoveryStaleTime = 30_000;
+
 export function useCommunities(input: {
   connection: ClientConnection | null;
-  refreshToken?: string | null;
+  accountScopeKey: string | null;
 }) {
-  const { connection, refreshToken = null } = input;
-  const [items, setItems] = useState<CommunitySummary[]>([]);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [selectedCommunityId, setSelectedCommunityId] = useState<string | null>(null);
-  const [preview, setPreview] = useState<CommunityPreview | null>(null);
-  const [discoveryLoading, setDiscoveryLoading] = useState(false);
+  const { connection, accountScopeKey } = input;
+  const queryClient = useQueryClient();
+  const connectionKey = connectionQueryScope(connection);
+  const discoveryKey = useMemo(() => ["desktop-communities", connectionKey, accountScopeKey], [connectionKey, accountScopeKey]);
+  const scope = JSON.stringify(discoveryKey);
+  type Discovery = Awaited<ReturnType<typeof api.communities>>;
+  const discovery = useInfiniteQuery({
+    queryKey: discoveryKey,
+    queryFn: connection ? ({ pageParam }) => api.communities(connection, pageParam) : skipToken,
+    initialPageParam: null as string | null,
+    getNextPageParam: page => page.nextCursor ?? undefined,
+    enabled: false,
+    retry: false,
+    staleTime: discoveryStaleTime,
+  });
+  const { refetch, fetchNextPage, hasNextPage, isFetching } = discovery;
+  const items = useMemo(() => isApiAccessDenied(discovery.error) ? [] :
+    discovery.data?.pages.reduce<CommunitySummary[]>((current, page) => mergeCommunities(current, page.items), []) ?? [],
+    [discovery.data, discovery.error]);
+  const [selection, setSelection] = useState<{ scope: string; id: string } | null>(null);
+  const selectedCommunityId = selection?.scope === scope ? selection.id : null;
+  const [retainedPreview, setPreview] = useState<{ scope: string; value: CommunityPreview } | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [membershipBusy, setMembershipBusy] = useState(false);
-  const [discoveryError, setDiscoveryError] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [membershipError, setMembershipError] = useState<CommunityMembershipError | null>(null);
   const [membershipVersion, setMembershipVersion] = useState(0);
   const selectionVersion = useRef(0);
+  const currentScope = useRef(scope);
+  currentScope.current = scope;
 
   const selectedSummary = useMemo(
     () => items.find((community) => community.id === selectedCommunityId) ?? null,
     [items, selectedCommunityId],
   );
+  const preview = selectedSummary && retainedPreview?.scope === scope && retainedPreview.value.id === selectedSummary.id
+    ? retainedPreview.value : null;
 
-  const refresh = useCallback(async () => {
-    if (!connection) return false;
-    setDiscoveryLoading(true);
-    setDiscoveryError(null);
-    try {
-      const page = await api.communities(connection);
-      setItems(page.items);
-      setNextCursor(page.nextCursor);
-      setSelectedCommunityId((current) => current && page.items.some((item) => item.id === current) ? current : null);
-      return true;
-    } catch (error) {
-      setDiscoveryError(messageFor(error));
-      return false;
-    } finally {
-      setDiscoveryLoading(false);
-    }
-  }, [connection]);
-
-  const loadMore = useCallback(async () => {
-    if (!connection || !nextCursor || discoveryLoading) return false;
-    setDiscoveryLoading(true);
-    setDiscoveryError(null);
-    try {
-      const page = await api.communities(connection, nextCursor);
-      setItems((current) => mergeCommunities(current, page.items));
-      setNextCursor(page.nextCursor);
-      return true;
-    } catch (error) {
-      setDiscoveryError(messageFor(error));
-      return false;
-    } finally {
-      setDiscoveryLoading(false);
-    }
-  }, [connection, discoveryLoading, nextCursor]);
+  const refresh = useCallback(async () => connection ? !(await refetch()).isError : false, [connection, refetch]);
+  const ensureDiscovery = useCallback(() => {
+    const updatedAt = queryClient.getQueryState(discoveryKey)?.dataUpdatedAt ?? 0;
+    if (connection && Date.now() - updatedAt >= discoveryStaleTime) void refetch({ cancelRefetch: false });
+  }, [connection, discoveryKey, queryClient, refetch]);
+  const loadMore = useCallback(async () => hasNextPage && !isFetching ?
+    !(await fetchNextPage()).isError : false, [fetchNextPage, hasNextPage, isFetching]);
 
   const loadPreview = useCallback(async (community: CommunitySummary) => {
     if (!connection) return null;
@@ -82,47 +79,32 @@ export function useCommunities(input: {
     setPreviewError(null);
     try {
       const result = await api.communityPreview(connection, community.slug);
-      if (selectionVersion.current === version) setPreview(result);
+      if (currentScope.current === scope && selectionVersion.current === version) setPreview({ scope, value: result });
       return result;
     } catch (error) {
-      if (selectionVersion.current === version) setPreviewError(messageFor(error));
+      if (currentScope.current === scope && selectionVersion.current === version) setPreviewError(messageFor(error));
       return null;
     } finally {
-      if (selectionVersion.current === version) setPreviewLoading(false);
+      if (currentScope.current === scope && selectionVersion.current === version) setPreviewLoading(false);
     }
-  }, [connection]);
+  }, [connection, scope]);
 
   const selectCommunity = useCallback((communityId: string) => {
     const community = items.find((item) => item.id === communityId);
     if (!community) return;
-    setSelectedCommunityId(community.id);
-    setPreview((current) => current?.id === community.id ? current : null);
+    setSelection({ scope, id: community.id });
+    setPreview((current) => current?.scope === scope && current.value.id === community.id ? current : null);
     setMembershipError(null);
     void loadPreview(community);
-  }, [items, loadPreview]);
+  }, [items, loadPreview, scope]);
 
   const showDiscovery = useCallback(() => {
     selectionVersion.current += 1;
-    setSelectedCommunityId(null);
+    setSelection(null);
     setPreview(null);
     setPreviewError(null);
     setMembershipError(null);
   }, []);
-
-  useEffect(() => {
-    if (!connection) {
-      setItems([]);
-      setPreview(null);
-      setSelectedCommunityId(null);
-      return;
-    }
-    void refresh();
-  }, [connection, refresh, refreshToken]);
-
-  useEffect(() => {
-    if (!selectedSummary || preview?.id === selectedSummary.id || previewLoading) return;
-    void loadPreview(selectedSummary);
-  }, [loadPreview, preview?.id, previewLoading, selectedSummary]);
 
   const reconcileSelected = useCallback(async () => {
     const selected = selectedSummary;
@@ -191,11 +173,16 @@ export function useCommunities(input: {
     setMembershipError(null);
     try {
       await api.updateCommunityNotifications(connection, preview.id, mode);
-      setItems((current) => current.map((item) => item.id === preview.id && item.membership
-        ? { ...item, membership: { ...item.membership, notificationMode: mode } }
-        : item));
-      setPreview((current) => current?.id === preview.id && current.membership
-        ? { ...current, membership: { ...current.membership, notificationMode: mode } }
+      queryClient.setQueryData<InfiniteData<Discovery>>(discoveryKey, current => current && ({
+        ...current,
+        pages: current.pages.map(page => ({
+          ...page,
+          items: page.items.map(item => item.id === preview.id && item.membership
+            ? { ...item, membership: { ...item.membership, notificationMode: mode } } : item),
+        })),
+      }));
+      setPreview((current) => current?.scope === scope && current.value.id === preview.id && current.value.membership
+        ? { scope, value: { ...current.value, membership: { ...current.value.membership, notificationMode: mode } } }
         : current);
       return true;
     } catch (error) {
@@ -204,21 +191,22 @@ export function useCommunities(input: {
     } finally {
       setMembershipBusy(false);
     }
-  }, [connection, membershipBusy, preview]);
+  }, [connection, discoveryKey, membershipBusy, preview, queryClient, scope]);
 
   return {
     items,
-    nextCursor,
+    nextCursor: discovery.data?.pages.at(-1)?.nextCursor ?? null,
     selectedCommunityId,
     selectedSummary,
     preview,
-    discoveryLoading,
+    discoveryLoading: discovery.isFetching,
     previewLoading,
     membershipBusy,
-    discoveryError,
+    discoveryError: discovery.error?.message ?? null,
     previewError,
     membershipError,
     membershipVersion,
+    ensureDiscovery,
     refresh,
     loadMore,
     showDiscovery,

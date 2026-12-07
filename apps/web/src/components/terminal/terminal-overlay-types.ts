@@ -3,6 +3,8 @@ import type { TerminalCommandStatus, TerminalScope } from "@openpond/contracts";
 export type TerminalStatus = "connecting" | "running" | "exited" | "error";
 
 export type TerminalTab = {
+  interpreter?: string;
+  attached?: boolean;
   id: string;
   scope: TerminalScope;
   title: string;
@@ -27,7 +29,9 @@ export type TerminalQueuedCommand = {
 
 export type TerminalClientMessage =
   | {
-      type: "start";
+      type: "start" | "start_python";
+      interpreter?: string;
+      attachOnly?: boolean;
       terminalId: string;
       scope: TerminalScope;
       cwd: string | null;

@@ -1,3 +1,4 @@
+import { TechnicalTableHead } from "../common/TechnicalTableHead";
 import { useState, type ReactNode } from "react";
 import type { ChatResourceSummary, ChatContextSelection } from "@openpond/contracts";
 import type { ClientConnection } from "../../api";
@@ -20,7 +21,7 @@ export function ChatTrainingInputs({ dataset, graders, model, connection }: {
   return <>
     <TrainingWorkspaceSection title="Dataset" open={datasetOpen} onOpenChange={setDatasetOpen}>
       <div className="training-table-wrap"><table className="training-data-table evaluation-workspace-table">
-        <thead><tr>{model ? <th>Use</th> : null}<th>Dataset</th><th>Revision</th>{!model ? <th>Examples</th> : null}</tr></thead>
+        <TechnicalTableHead><tr>{model ? <th>Use</th> : null}<th>Dataset</th><th>Revision</th>{!model ? <th>Examples</th> : null}</tr></TechnicalTableHead>
         <tbody>{model ? configured.map(item => <tr key={item.role}><td>{item.role}</td><td>{item.dataset!.name}</td><td>{item.dataset!.revision}</td></tr>)
           : dataset ? <tr><td>{dataset.name}</td><td>{dataset.revision}</td><td>{dataset.taskCount ?? "—"}</td></tr> : null}</tbody>
       </table></div>
@@ -30,7 +31,7 @@ export function ChatTrainingInputs({ dataset, graders, model, connection }: {
     </TrainingWorkspaceSection>
     <TrainingWorkspaceSection title="Graders">
       {graders.length ? <div className="training-table-wrap"><table className="training-data-table evaluation-workspace-table">
-        <thead><tr><th>Grader</th><th>Type</th><th>Checks</th></tr></thead>
+        <TechnicalTableHead><tr><th>Grader</th><th>Type</th><th>Checks</th></tr></TechnicalTableHead>
         <tbody>{graders.map(grader => <tr key={grader.id}><td>{grader.name}</td><td>{grader.graderType ?? "—"}</td><td>{grader.checkState ?? grader.state}</td></tr>)}</tbody>
       </table></div> : <p>{model ? "Inspect the model’s training dataset for its grader definitions." : "No graders configured for this dataset revision."}</p>}
     </TrainingWorkspaceSection>

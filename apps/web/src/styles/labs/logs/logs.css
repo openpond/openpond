@@ -1,0 +1,133 @@
+.workspace-log-view {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  height: 100%;
+  gap: 6px;
+  padding: 6px 12px;
+  overflow: auto;
+  box-sizing: border-box;
+  background: var(--surface-panel);
+}
+
+.workspace-log-header,
+.workspace-log-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+}
+
+.workspace-log-header {
+  justify-content: space-between;
+}
+
+.workspace-log-controls input {
+  flex: 1 1 120px;
+  max-width: 280px;
+  min-width: 80px;
+}
+
+.workspace-log-controls > button,
+.workspace-log-more,
+.workspace-log-controls input {
+  min-height: 26px;
+  padding: 2px 8px;
+  border: 1px solid var(--border-default);
+  border-radius: 5px;
+  background: var(--surface-raised);
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+}
+
+.workspace-log-controls > button[aria-pressed="true"] {
+  border-color: var(--accent-primary);
+  color: var(--accent-primary);
+}
+
+.workspace-log-view button:disabled {
+  opacity: 0.5;
+}
+
+.workspace-log-scope,
+.workspace-log-note {
+  color: var(--text-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.workspace-log-note {
+  margin: 0;
+}
+
+.workspace-log-entries {
+  min-height: 54px;
+  overflow: auto;
+  flex: 1;
+}
+
+.workspace-log-runs {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: min(30%, 145px);
+  overflow: auto;
+}
+
+.workspace-log-entries table,
+.workspace-log-runs table {
+  border-collapse: separate;
+  border-spacing: 0;
+  white-space: nowrap;
+  font-size: 12px;
+  width: 100%;
+}
+
+.workspace-log-entries th,
+.workspace-log-entries td,
+.workspace-log-runs th,
+.workspace-log-runs td {
+  border-bottom: 1px solid var(--border-default);
+  text-align: start;
+  padding: 4px 8px;
+  height: 26px;
+  vertical-align: top;
+}
+
+.workspace-log-entries th {
+  position: sticky;
+  top: 0;
+}
+
+.workspace-log-entries th,
+.workspace-log-runs th {
+  height: 28px;
+  background: var(--surface-raised);
+}
+
+.workspace-log-entries .wrap td:last-child {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 100px;
+}
+
+.workspace-log-entries small {
+  display: block;
+  color: var(--text-muted);
+}
+
+.workspace-log-entries td button,
+.workspace-log-runs td button {
+  background: transparent;
+  border: 0;
+  color: var(--accent-primary);
+  padding: 0;
+  font: inherit;
+  text-align: inherit;
+}
+
+.workspace-log-more {
+  margin-block: 6px;
+}

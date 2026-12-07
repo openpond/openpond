@@ -1,0 +1,53 @@
+.workspace-command-menu.workspace-layout-menu {
+  width: min(288px, calc(100vw - 16px));
+  -webkit-app-region: no-drag;
+}
+.workspace-layout-menu h3 {
+  margin: 4px 0 0;
+  padding: 8px 8px 4px;
+  border-top: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.workspace-layout-menu .workspace-layout-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.workspace-layout-menu .workspace-layout-row button { width: auto; min-width: 32px; }
+.workspace-layout-menu .workspace-layout-row button:first-child { flex: 1; }
+.workspace-layout-row button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.layout-edit-dialog { --creation-width: 440px; }
+.layout-edit-dialog form { display: grid; gap: 16px; overflow-wrap: anywhere; }
+.layout-edit-dialog h2 { margin: 0; font-size: 17px; font-weight: 500; }
+.layout-edit-dialog footer { display: flex; justify-content: flex-end; gap: 8px; }
+.layout-edit-dialog input {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  margin: 6px 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  background: var(--surface-input);
+  color: var(--text-primary);
+  font: inherit;
+}
+
+.workspace-layout-menu .workspace-arrangement-check { margin-left: auto; }
+.workspace-command-anchor.workspace-arrangement {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  -webkit-app-region: no-drag;
+}
+.workspace-arrangement > button[aria-haspopup] {
+  width: 20px;
+  min-width: 20px;
+  padding-inline: 0;
+}

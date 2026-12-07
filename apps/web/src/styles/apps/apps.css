@@ -8,33 +8,15 @@
   padding: 42px 0 40px;
 }
 
-.connected-apps-header {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 230px;
-  align-items: start;
-  gap: 24px;
+.connected-apps-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
   min-width: 0;
 }
 
-.connected-apps-header h1,
-.connected-apps-hero h2 {
-  margin: 0;
-  color: var(--text-primary);
-  letter-spacing: 0;
-}
-
-.connected-apps-header h1 {
-  font-size: 24px;
-  line-height: 1.15;
-  font-weight: 650;
-}
-
-.connected-apps-header p {
-  margin: 6px 0 0;
-  color: var(--text-muted);
-  font-size: 14px;
-  line-height: 1.45;
-}
+.connected-apps-toolbar .connected-apps-search { flex: 1 1 140px; }
 
 .connected-apps-search {
   position: relative;
@@ -164,31 +146,6 @@
 
 .connected-apps-context-card .mcp {
   background: var(--action-primary);
-}
-
-.connected-apps-filters {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-.connected-apps-filters button {
-  height: 36px;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--text-secondary);
-  padding: 0 17px;
-  font-size: 14px;
-}
-
-.connected-apps-filters button:hover {
-  background: var(--state-hover);
-}
-
-.connected-apps-filters button.active {
-  background: var(--state-selected);
-  color: var(--text-primary);
 }
 
 .connected-apps-list {
@@ -358,29 +315,12 @@
   font-size: 13px;
 }
 
-.connected-app-dialog-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 80;
-  display: grid;
-  place-items: center;
-  background: var(--backdrop);
-  padding: 20px;
-}
-
-.connected-app-dialog {
-  position: relative;
+.creation-dialog.connected-app-dialog {
+  --creation-width: 480px;
   display: grid;
   gap: 18px;
-  width: min(480px, 100%);
-  max-height: calc(100vh - 40px);
-  overflow: auto;
-  border: 1px solid var(--border-default);
   border-radius: 18px;
-  background: var(--surface-floating);
-  color: var(--text-primary);
   padding: 32px 24px 24px;
-  box-shadow: 0 26px 70px var(--shadow-color);
 }
 
 .connected-app-dialog-close {

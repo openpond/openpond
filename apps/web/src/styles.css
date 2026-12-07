@@ -8,10 +8,8 @@
 @import "./styles/ponder/ponder.css";
 @import "./styles/app-shell/main-pane.css";
 @import "./styles/sidebar/sidebar.css";
-@import "./styles/sidebar/user-auth-menu.css";
+@import "./styles/navigation/user-auth-menu.css";
 @import "./styles/sidebar/task-project-group.css";
-@import "./styles/sidebar/team-sidebar.css";
-@import "./styles/sidebar/sidebar-peek.css";
 @import "./styles/workspace-diff/workspace-diff-panel.css";
 @import "./styles/workspace-diff/workspace-diff-summary.css";
 @import "./styles/workspace-diff/workspace-diff-preview.css";
@@ -39,3 +37,15 @@
 @import "./styles/workspace/git-dialogs.css";
 @import "./styles/responsive.css";
 @import "./styles/labs/learning.css";
+
+/* Workspace actions use menu semantics inside the card. Only floating menus get an edge. */
+:root body :is(
+  dialog, [role="dialog"], [role="alertdialog"], [role="menu"]:not(.right-sidebar-home-actions),
+  .dropdown-menu, .git-dialog, .section-menu-popover, .plan-usage-popover, .workspace-command-menu,
+  .composer-command-menu, .agent-more-menu, .markdown-link-menu, .activity-artifact-context-menu,
+  .team-chat-message-context-menu, .sidebar-task-menu, .workspace-file-search-popover,
+  .workspace-file-path-popover, .sidebar-project-locations-popover, .sidebar-task-detail-popover,
+  .community-membership-popover, .labs-evals-model-menu, .training-event-filter-menu
+) {
+  border: 1px solid var(--border-strong);
+}

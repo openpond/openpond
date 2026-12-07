@@ -1,6 +1,6 @@
 import { sandboxRequestPayload } from "../openpond/sandboxes.js";
 import { createHtmlPreviewService } from "./html-preview.js";
-import { promises as fs } from "node:fs";
+import { constants, promises as fs } from "node:fs";
 import path from "node:path";
 import { loadLocalOutputFile, loadLocalOutputImage } from "./local-output-files.js";
 import { fileContentVersion, workspaceFileVersion } from "./workspace-file-version.js";
@@ -19,6 +19,7 @@ import {
   WorkspaceLspTouchRequestSchema,
   WorkspaceStateSchema,
   WorkspaceTemplateConfigViewSchema,
+  projectFolderFromWorkspaceId,
   workspacePathFromLocalPathWorkspaceId,
   type AccountState,
   type AppPreferences,
@@ -57,8 +58,10 @@ import {
   type WorkspacePaths,
 } from "./workspaces.js";
 import {
+  changeLocalProjectFolder,
   deleteLocalProject,
   findLocalProject,
+  hasLocalProjectFolder,
   linkLocalProjectOpenPondApp,
   localProjectStateWorkspace,
   localProjectWorkspacePaths,
@@ -67,7 +70,8 @@ import {
   upsertLocalProject,
 } from "./local-projects.js";
 import { subagentIsolatedWorkspaceRepoPath } from "./subagent-workspace.js";
-import { writeWorkspaceFile } from "../workspace-tools/workspace-tool-file-system.js";
+import { normalizeWorkspacePath, resolveForRead, writeWorkspaceFile } from "../workspace-tools/workspace-tool-file-system.js";
+import { loadWorkspaceImageFileAtPath } from "./workspace-diff.js";
 import type { SqliteStore } from "../store/store.js";
 import { now, textFromUnknown } from "../utils.js";
 import { WorkspaceLspManager } from "./workspace-lsp.js";
@@ -87,6 +91,18 @@ export function createServerWorkspacePayloads(deps: {
 
   async function findLocalWorkspace(projectId: string): Promise<LocalProject | null> {
     return findLocalProject(store, projectId);
+  }
+
+  async function linkedProjectFolder(appId: string): Promise<string | null> {
+    const target = projectFolderFromWorkspaceId(appId);
+    if (!target) return null;
+    if (!hasLocalProjectFolder(store, target.projectId, target.folder)) {
+      throw new Error("This folder is no longer linked to the project.");
+    }
+    if (await fs.realpath(target.folder) !== target.folder || !(await fs.stat(target.folder)).isDirectory()) {
+      throw new Error("The linked folder has moved. Add its current location to the project.");
+    }
+    return target.folder;
   }
 
   async function localPathWorkspaceForId(appId: string): Promise<{ paths: WorkspacePaths; workspace: OpenPondApp } | null> {
@@ -317,6 +333,8 @@ export function createServerWorkspacePayloads(deps: {
     appId: string,
     options: { includeFileDetails?: boolean } = {}
   ): Promise<WorkspaceDiffSummary> {
+    const linkedFolder = await linkedProjectFolder(appId);
+    if (linkedFolder) return WorkspaceDiffSummarySchema.parse(await loadWorkspaceDiffAtPath(linkedFolder, appId));
     const localPathWorkspace = await localPathWorkspaceForId(appId);
     if (localPathWorkspace) {
       return WorkspaceDiffSummarySchema.parse(
@@ -336,6 +354,8 @@ export function createServerWorkspacePayloads(deps: {
   const htmlPreviews = createHtmlPreviewService();
   async function resolveWorkspaceFilePayload(appId: string, filePath: string | null) {
     if (!filePath?.trim()) throw new Error("File path is required");
+    const linkedFolder = await linkedProjectFolder(appId);
+    if (linkedFolder) return resolveChatFile({ roots: [linkedFolder], requestedPath: filePath, allowExternalPaths: false });
     const localPath = await localPathWorkspaceForId(appId);
     if (localPath) return resolveChatFile({ roots: [localPath.paths.repoPath], requestedPath: filePath, allowExternalPaths: true });
     const project = await findLocalWorkspace(appId);
@@ -362,24 +382,32 @@ export function createServerWorkspacePayloads(deps: {
   }
   async function workspaceHtmlPreviewPayload(appId: string, filePath: string | null) {
     if (!filePath?.trim()) throw new Error("File path is required");
+    const linkedFolder = await linkedProjectFolder(appId);
+    if (linkedFolder) return htmlPreviews.open(linkedFolder, filePath.trim(), false, () => linkedProjectFolder(appId));
     const local = await localPathWorkspaceForId(appId) ?? await findLocalWorkspace(appId);
     return htmlPreviews.open(await workspaceRepoPathPayload(appId), filePath.trim(), Boolean(local));
   }
 
   async function workspaceFileVersionPayload(appId: string, filePath: string | null) {
     if (!filePath?.trim()) throw new Error("File path is required");
+    const linkedFolder = await linkedProjectFolder(appId);
+    if (linkedFolder) return workspaceFileVersion(linkedFolder, normalizeWorkspacePath(filePath));
     const local = await localPathWorkspaceForId(appId) ?? await findLocalWorkspace(appId);
     return workspaceFileVersion(await workspaceRepoPathPayload(appId), filePath, Boolean(local));
   }
 
   async function workspaceFilePayload(appId: string, filePath: string | null): Promise<WorkspaceDiffFile> {
     if (!filePath?.trim()) throw new Error("File path is required");
+    const linkedFolder = await linkedProjectFolder(appId);
     // Capture the version before reading so an edit during the read still
     // advertises an update on the next metadata poll.
-    const before = await workspaceFileVersionPayload(appId, filePath);
+    const relativePath = linkedFolder ? normalizeWorkspacePath(filePath) : null;
+    const before = linkedFolder && relativePath ? await workspaceFileVersion(linkedFolder, relativePath)
+      : await workspaceFileVersionPayload(appId, filePath);
     const localPathWorkspace = await localPathWorkspaceForId(appId);
-    const localProject = localPathWorkspace ? null : await findLocalWorkspace(appId);
-    const detail = localPathWorkspace ? await loadLocalOutputFile(localPathWorkspace.paths.repoPath, filePath)
+    const localProject = linkedFolder || localPathWorkspace ? null : await findLocalWorkspace(appId);
+    const detail = linkedFolder && relativePath ? await loadWorkspaceFileAtPath(linkedFolder, relativePath)
+      : localPathWorkspace ? await loadLocalOutputFile(localPathWorkspace.paths.repoPath, filePath)
       : localProject ? await loadLocalOutputFile(localProjectWorkspacePaths(localProject).repoPath, filePath)
       : await loadWorkspaceFile(storeDir, await findOpenPondApp(appId), filePath);
     const parsed = WorkspaceDiffFileSchema.parse(detail);
@@ -402,6 +430,15 @@ export function createServerWorkspacePayloads(deps: {
 
   async function saveWorkspaceFilePayload(appId: string, payload: unknown): Promise<WorkspaceDiffFile> {
     const input = SaveWorkspaceFileRequestSchema.parse(payload);
+    const linkedFolder = await linkedProjectFolder(appId);
+    if (linkedFolder) {
+      const { relativePath, targetPath } = await resolveForRead(linkedFolder, input.path);
+      if (!(await fs.lstat(path.join(linkedFolder, relativePath))).isFile()) throw new Error("File not found: not a regular file");
+      const handle = await fs.open(targetPath, constants.O_WRONLY | constants.O_TRUNC | constants.O_NOFOLLOW);
+      try { await handle.writeFile(input.content); }
+      finally { await handle.close(); }
+      return WorkspaceDiffFileSchema.parse(await loadWorkspaceFileAtPath(linkedFolder, relativePath));
+    }
     const localPathWorkspace = await localPathWorkspaceForId(appId);
     if (localPathWorkspace) {
       const saved = await writeWorkspaceFile(localPathWorkspace.paths.repoPath, input.path, input.content);
@@ -421,6 +458,11 @@ export function createServerWorkspacePayloads(deps: {
 
   async function workspaceImagePayload(appId: string, filePath: string | null): Promise<WorkspaceImageFile> {
     if (!filePath?.trim()) throw new Error("Image path is required");
+    const linkedFolder = await linkedProjectFolder(appId);
+    if (linkedFolder) {
+      const { relativePath } = await resolveForRead(linkedFolder, filePath);
+      return loadWorkspaceImageFileAtPath(linkedFolder, relativePath);
+    }
     const localPathWorkspace = await localPathWorkspaceForId(appId);
     if (localPathWorkspace) {
       const resolved = await resolveWorkspaceFilePayload(appId, filePath);
@@ -500,6 +542,10 @@ export function createServerWorkspacePayloads(deps: {
     };
   }
 
+  function changeLocalProjectFolderPayload(projectId: string, payload: unknown) {
+    return changeLocalProjectFolder(store, projectId, payload);
+  }
+
   async function deleteLocalProjectPayload(projectId: string): Promise<BootstrapPayload> {
     await deleteLocalProject(store, projectId);
     await store.updateSessionsWhere((session) => {
@@ -558,6 +604,7 @@ export function createServerWorkspacePayloads(deps: {
     restartWorkspaceLspPayload,
     closeWorkspaceLsp: async () => { await Promise.all([workspaceLspManager.shutdown(), htmlPreviews.close()]); },
     createLocalProjectPayload,
+    changeLocalProjectFolderPayload,
     deleteLocalProjectPayload,
     updateLocalProjectAgentSetupPayload,
   };

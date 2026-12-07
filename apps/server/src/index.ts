@@ -19,6 +19,7 @@ import {createAdvancedRefinerEvaluationSource} from "./training/advanced-refiner
 import {createAdvancedRefinerReviewQuality} from "./training/advanced-refiner-review-quality.js";
 import {createAdvancedRefinerPaidBoundary} from "./training/advanced-refiner-paid-boundary.js";
 import { createManagedTrainingComposition } from "./training/managed-training-composition.js";
+import { trainingCatalogInvalidation } from "./training/desktop-evaluation-catalog.js";
 import {closeCoordinatedEvaluations,createCoordinatedQualificationRuntime} from "./evaluations/coordinated-qualification-runtime.js";
 import { createCoordinatedEvaluationRuntime } from "./evaluations/coordinated-evaluation-runtime.js";
 import { createLocalModificationRecordings } from "./evaluations/modification-recordings.js";
@@ -137,6 +138,7 @@ import { createCodexStatusService } from "./codex-status-service.js";
 import { createSessionFileIndex } from "./workspace/session-file-index.js";
 import { createNativeHistoryWorkspace } from "./runtime/native-agents/history-workspace.js";
 import { createSessionStore } from "./store/session-store.js";
+import { createProjectMemberships } from "./workspace/project-memberships.js";
 import { createSessionResourceDraft, renameResourceDraft } from "./training/session-resource-draft.js";
 import { createSessionTitleService } from "./session-title-service.js";
 import { createOpenPondHttpSurface, listenOpenPondHttpServer } from "./api/server-http.js";
@@ -150,6 +152,7 @@ import { createLocalHarnessEvaluationReviewModelStream } from "./harness/local-h
 import { createLocalHarnessEvaluationReviewScheduler } from "./harness/local-harness-evaluation-review-scheduler.js";
 import { createWorkspaceToolExecutor } from "./workspace-tools/workspace-tool-executor.js";
 import { createWorkOutputService } from "./work/work-output-service.js";
+import { workOutputCatalog } from "./work/output-references.js";
 import { createWorkSandboxLifecycleService } from "./work/work-sandbox-lifecycle-service.js";
 import { createDesktopWorkEvidenceApi } from "./work/work-evidence-api.js";
 import { createWorkAgentPackageService } from "./work/work-agent-package-service.js";
@@ -417,6 +420,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
     restartWorkspaceLspPayload,
     closeWorkspaceLsp,
     createLocalProjectPayload,
+    changeLocalProjectFolderPayload,
     deleteLocalProjectPayload,
     updateLocalProjectAgentSetupPayload,
     previewLocalProjectCloudSourcePayload,
@@ -542,6 +546,13 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
   });
   const reviewIdentity = createCurrentWorkspaceIdentity({
     defaultTeam: async () => (await loadAppPreferences()).defaultTeamId,
+  });
+  const projectMemberships = createProjectMemberships({
+    home: storeDir,
+    defaultTeam: async () => (await loadAppPreferences()).defaultTeamId,
+    getSession: id => store.getSession(id),
+    notify: () => { void appendRuntimeEvent(event({ name: "diagnostic", source: "server",
+      action: "desktop.project-memberships.changed", status: "completed" })).catch(() => logger.warn("Project membership notification failed")); },
   });
   let candidateWorkspaceTool: ReturnType<typeof createCoordinatedEvaluationRuntime>["executeCandidateWorkspaceTool"] | undefined;
   const {
@@ -735,11 +746,12 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
       datasetArtifactService.task(tasksetId, taskId, split),
     modelJudge: taskEvaluationModelJudge,
   });
-  const { datasetStorageService, datasetStoragePayload, modelProjectHosting, localAdapterPublication,
+  const { datasetStorageService, datasetStoragePayload, modelProjectHosting, localAdapterPublication, catalogCache,
     trainingService, conversationServingOwner, managedAdapterSyncService, managedAdapterChatRuntime,
     streamSelectedOpenPondChatTurn } = createManagedTrainingComposition({
       store, storeDir, resolveAccess: resolveHostedApiAccess,
       resolveWorkspaceAccess: reviewIdentity.access,
+      resolveCatalogAccess: reviewIdentity.catalogAccess,
       resolveWorkspaceActor: reviewIdentity.actorId,
       account: async () => (await bootstrapPayload()).account,
       defaultTeam: async () => (await loadAppPreferences()).defaultTeamId,
@@ -749,6 +761,9 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
       projectDatasetArtifact: datasetArtifactService.project,
       resolveDatasetTask: ({ tasksetId, taskId, split }) => datasetArtifactService.task(tasksetId, taskId, split),
       tasksetWorkRuntime, streamHosted: streamOpenPondHostedChatTurn, onStartupFailure,
+      notifyCatalogChange: ({ kind, snapshotId }) => { void appendRuntimeEvent(event({ name: "diagnostic", source: "server",
+        action: `desktop.catalog.${kind}`, status: "completed", data: snapshotId ? { snapshotId } : undefined })).catch(() => logger.warn("Desktop catalog notification failed")); },
+      warnCatalogStorage: () => logger.warn("Desktop catalog storage is unavailable"),
     });
   const trainingChatSearchService = createTrainingChatSearchService({ store });
   const datasetImportService = createDatasetImportService({
@@ -812,7 +827,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
     modelStream: trainingModelStream,
     judgeProvider: createLearningHostedJudgeProvider({ stream: streamOpenPondHostedChatTurn }),
   });
-  const {localExperiments,localNativeOwner,localProfileOwner,improvements,trainingPayload,experimentImprovementPayload,turnTools,executeCandidateWorkspaceTool}=createCoordinatedEvaluationRuntime({store,storeDir,ownerId:serverId,localInferenceState:localByokRuntimeState,codexStatus:()=>refreshCodexStatus(true),
+  const {localExperiments,localNativeOwner,localProfileOwner,improvements,trainingPayload: readTrainingPayload,experimentImprovementPayload,turnTools,executeCandidateWorkspaceTool}=createCoordinatedEvaluationRuntime({store,storeDir,ownerId:serverId,localInferenceState:localByokRuntimeState,codexStatus:()=>refreshCodexStatus(true),
     resolveAccess:resolveHostedApiAccess,prepare:prepareProfileEvaluationRun,workflows:profileWorkflowsPayload,
     ...reviewIdentity,trainingRequest:trainingApi.request,loadAgentRuntime:createCandidateAgentRuntimeLoader({storeDir,loadArchive:createWorkAgentSdkArchiveLoader({storeDir})}),
     createSession,saveOutput:workOutputService.saveOwnedOutputBytes,
@@ -835,7 +850,14 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
   onStartupFailure(()=>improvements.close());
   onStartupFailure(()=>schedules.stop());
   await localExperiments.recover();
+  const trainingPayload: typeof readTrainingPayload = async (...args) => {
+    const response = await readTrainingPayload(...args);
+    const affected = trainingCatalogInvalidation(args[0]);
+    if (affected) await catalogCache.invalidate(affected).catch(() => undefined);
+    return response;
+  };
   const chatResources = await createChatResourceRuntime({store,home:storeDir,ownerId:serverId,state:localByokRuntimeState,codexStatus:()=>refreshCodexStatus(true),imports:datasetImportService,visuals:htmlVisuals,improve:experimentImprovementPayload,append:appendRuntimeEvent,resolveInvocation:cliInvocations.resolve,teamExperiments:localExperiments,
+    prepareProjectDraftLink: projectMemberships.prepareDraftLink,
     access: reviewIdentity.access });
   onStartupFailure(()=>chatResources.close());
   trainingApi.learning.start();
@@ -1332,11 +1354,14 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
     listen: subscribeRuntimeEvents, warn: message => logger.warn(message) });
   changeAccountAuthority = createAccountAuthorityChange({
     before: async () => {
-      await Promise.all([remoteRelayManager.beforeAuthorityChange(), ponderDesktopManager.beforeAuthorityChange()]);
+      projectMemberships.beforeAuthorityChange();
+      await Promise.all([remoteRelayManager.beforeAuthorityChange(), ponderDesktopManager.beforeAuthorityChange(), catalogCache.beforeAuthorityChange()]);
     },
     after: () => {
+      projectMemberships.afterAuthorityChange();
       remoteRelayManager.afterAuthorityChange();
       ponderDesktopManager.afterAuthorityChange();
+      catalogCache.afterAuthorityChange();
     },
   });
   desktopManagedAgentRoutes.ponderRequestPayload = ponderDesktopManager.request;
@@ -1485,27 +1510,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
     });
   }
 
-  async function gitAvailabilityPayload(): Promise<unknown> {
-    return checkWorkspaceGitAvailability(storeDir);
-  }
-
   const eventPagePayload = createRuntimeEventPagePayload(request => store.runtimeEventPageRows(request));
-
-  async function listWorkOutputsPayload(): Promise<unknown> {
-    return workOutputService.listWorkOutputs(await store.sessionShells());
-  }
-
-  async function usageSummaryRoutePayload(requestUrl: URL): Promise<unknown> {
-    return usageSummaryPayload({ requestUrl, store });
-  }
-
-  async function usageRecordsRoutePayload(requestUrl: URL): Promise<unknown> {
-    return usageRecordsPayload({ requestUrl, store });
-  }
-
-  async function usageTurnCacheRoutePayload(requestUrl: URL): Promise<unknown> {
-    return usageTurnCachePayload({ requestUrl, store });
-  }
 
   const {
     listLocalAgentSchedulesPayload,
@@ -1703,7 +1708,9 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
       openEventSubscriber,
       refreshCodexStatus,
       bootstrapPayload,
+      projectMemberships,
       createSessionResourceDraft: createSessionResourceDraft({ storeDir, store, createReservedSession, access: reviewIdentity.access,
+        prepareProjectLink: projectMemberships.prepareLink,
         readHistorySourceSession: async (id) => isCodexHistorySessionId(id) ? (await readCodexHistoryThreadRevision(id)).thread.session : null,
         readHostedVersion: ({ teamId, modelProjectId, versionHash }) =>
           trainingPayload("hosted_training_saved_version", { teamId, modelProjectId, versionHash }) }),
@@ -1718,7 +1725,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
       extensionRemovePayload,
       eventPagePayload,
       sessionFilesPayload,
-      listWorkOutputsPayload,
+      listWorkOutputsPayload: async () => workOutputCatalog(await store.workOutputEvents()),
       captureWorkEvidencePayload: workEvidenceApi.capture,
       getWorkEvidencePayload: workEvidenceApi.get,
       recordWorkEvidenceFeedbackPayload: workEvidenceApi.recordFeedback,
@@ -1728,9 +1735,9 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
       ...refinerSettingsRoutes,
       ...hostedSavedWorkRoutePayloads,
       ...chatWorkflows.routePayloads,
-      usageSummaryPayload: usageSummaryRoutePayload,
-      usageRecordsPayload: usageRecordsRoutePayload,
-      usageTurnCachePayload: usageTurnCacheRoutePayload,
+      usageSummaryPayload: requestUrl => usageSummaryPayload({ requestUrl, store }),
+      usageRecordsPayload: requestUrl => usageRecordsPayload({ requestUrl, store }),
+      usageTurnCachePayload: requestUrl => usageTurnCachePayload({ requestUrl, store }),
       trainingPayload,
       localExperimentPayload:chatResources.teamRequest,
       modificationRecordings:createLocalModificationRecordings({store,...reviewIdentity,resolveAccess:resolveHostedApiAccess}),
@@ -1819,6 +1826,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
       workspaceLspRuntimeStatusPayload,
       restartWorkspaceLspPayload,
       createLocalProjectPayload,
+      changeLocalProjectFolderPayload,
       deleteLocalProjectPayload,
       updateLocalProjectAgentSetupPayload,
       previewLocalProjectCloudSourcePayload,
@@ -1829,7 +1837,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
       communityPayload: communityRequestPayload,
       executeTeamChatAiTurn: teamChatAiExecutions.execute,
       cancelTeamChatAiTurnExecution: teamChatAiExecutions.cancel,
-      gitAvailabilityPayload,
+      gitAvailabilityPayload: async () => checkWorkspaceGitAvailability(storeDir),
       startGitInstallPayload,
       remoteAccessPayload: remoteAccess.status,
       accountRemoteAccessPayload: (action, payload) => remoteRelayManager.settings(action, payload),

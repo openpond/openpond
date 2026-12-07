@@ -10,8 +10,8 @@ import type { Session, PonderHostedAssignment } from "@openpond/contracts";
 import { HostedAgentDetails, hostedLocation, hostedStateLabels } from "./HostedAgentDetails";
 export type AgentPanelItem = {session:Session; status:string; assignment:string; latestActivity:string|null; owner?:"ponder"|"user"};
 
-export function PonderAgentsPanel({connection, accountScopeKey, agents, hostedAgents = [], onControl, onOpenChat, selectionRequest}: {
-  connection: ClientConnection; accountScopeKey: string; agents: AgentPanelItem[]; hostedAgents?: PonderHostedAssignment[]; onOpenChat(sessionId:string): Promise<void> | void;
+export function PonderAgentsPanel({connection, accountScopeKey, agents, hostedAgents = [], onControl, onOpenChat, selectionRequest, docked = false}: {
+  docked?: boolean; connection: ClientConnection; accountScopeKey: string; agents: AgentPanelItem[]; hostedAgents?: PonderHostedAssignment[]; onOpenChat(sessionId:string): Promise<void> | void;
   selectionRequest?: {sessionId:string; version:number};
   onControl(agent: AgentPanelItem, owner: "user" | "ponder"): Promise<void>;
 }) {
@@ -65,8 +65,10 @@ export function PonderAgentsPanel({connection, accountScopeKey, agents, hostedAg
     return "Done";
   }
   return <section className="ponder-agents-view" aria-label="Pal agents">
-    <header>{selected || selectedHosted ? <button ref={backButton} type="button" aria-label="Back to agents" onClick={() => setSelection(null)}><ArrowLeft size={16}/></button> : null}
-      <h2>{selectedHosted?.title ?? selected?.session.title ?? "Agents"}</h2></header>
+    {(!docked || selected || selectedHosted) ? <header>
+      {selected || selectedHosted ? <button ref={backButton} type="button" aria-label="Back to agents" onClick={() => setSelection(null)}><ArrowLeft size={16}/></button> : null}
+      <h2>{selectedHosted?.title ?? selected?.session.title ?? "Agents"}</h2>
+    </header> : null}
     {selectedHosted ? <HostedAgentDetails connection={connection} accountScopeKey={accountScopeKey} assignment={selectedHosted}/> : selected ? <>
       <div className="ponder-agent-assignment">{selected.session.metadata?.nativeWorkerCanResume === false ? <span>Controlled by its parent conversation, Read-only transcript</span> : null}{selected.owner ? <><span>{selected.owner === "user" ? "You are directing this agent" : "Pal is directing this agent"}</span>
         <button type="button" disabled={busy} onClick={() => void control(selected, selected.owner === "ponder" ? "user" : "ponder")}>{selected.owner === "ponder" ? "Take control" : "Return to Pal"}</button></> : <button type="button" disabled={busy} onClick={() => void openChat(selected)}>{selected.session.metadata?.nativeWorkerCanResume === false ? "Open transcript" : "Open chat"}</button>}</div>
@@ -82,6 +84,6 @@ export function PonderAgentsPanel({connection, accountScopeKey, agents, hostedAg
         <button ref={element => rememberRow(`hosted:${agent.id}`, element)} type="button" onClick={() => setSelection({kind: "hosted", id: agent.id})}><Cloud size={16}/><span>{agent.title}<small>{hostedLocation(agent)}, {hostedStateLabels[agent.state]}</small></span></button>
         <button type="button" onClick={() => setSelection({kind: "hosted", id: agent.id})}>Open conversation</button>
       </div>)}</section> : null;
-    }) : null}</div>}
+    }) : <p className="ponder-agents-empty">No agents are available in this view.</p>}</div>}
   </section>;
 }

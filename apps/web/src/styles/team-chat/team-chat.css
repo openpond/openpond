@@ -47,39 +47,10 @@
   text-align: center;
 }
 
-.team-chat-pro-icon {
-  display: inline-grid;
-  width: 48px;
-  height: 48px;
-  margin-bottom: 6px;
-  place-items: center;
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--accent-primary) 10%, transparent);
-  color: var(--accent-primary);
-}
-
-.team-chat-pro-content h1 {
-  margin: 0;
-  color: var(--text-primary);
-  font-size: 22px;
-  font-weight: 650;
-}
-
-.team-chat-pro-content p,
-.team-chat-pro-content small {
-  margin: 0;
-}
-
 .team-chat-pro-content p {
+  margin: 0;
   color: var(--text-secondary);
-  font-size: 14px;
-}
-
-.team-chat-pro-content small {
-  max-width: 390px;
-  color: var(--text-muted);
-  font-size: 12px;
-  line-height: 1.5;
+  font-size: 13px;
 }
 
 .team-chat-main {

@@ -23,7 +23,7 @@
   background: transparent;
   color: inherit;
   font: inherit;
-  font-size: 12px;
+  font-size: var(--ui-label);
   text-align: left;
   cursor: pointer;
 }

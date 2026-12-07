@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { projectMembershipQueryKey } from "../../hooks/useProjectMemberships";
 import type { ClientConnection } from "../../api/api-client";
 import {
   chatResourceRequest,
@@ -79,6 +80,7 @@ export function DatasetSetupReview({
   const [page, setPage] = useState(0);
   const [error, setError] = useState<unknown>(null);
   const showToast = useAppToast();
+  const queryClient = useQueryClient();
   const examples = draft.datasetExamples ?? [];
   const source = draft.values.source;
   const existing = source === "Use an existing dataset";
@@ -183,10 +185,11 @@ export function DatasetSetupReview({
     const { summary } = await chatResourceRequest<DatasetResponse>(connection, "dataset", {
       ...(reference
         ? { action: "save", id: reference.id, expectedRevision: reference.revision }
-        : { action: "create" }),
+        : { action: "create", projectDraftSessionId: sessionId }),
       payload,
       operationId,
     });
+    if (!reference) void queryClient.invalidateQueries({ queryKey: projectMembershipQueryKey(connection) });
     await attach(summary);
   }
 

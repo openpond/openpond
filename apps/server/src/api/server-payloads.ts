@@ -1,3 +1,4 @@
+import { cloudSourceUploadSummary } from "./cloud-source-upload-summary.js";
 import { loadBuiltInSkill, loadBuiltInSkillCatalog } from "../runtime/built-in-skill-catalog.js";
 import { resolveNativeWorkerParents } from "../native-worker-sessions.js";
 import { isRegisteredAcpProvider } from "@openpond/contracts/providers";
@@ -1185,7 +1186,9 @@ export function createServerPayloads(deps: ServerPayloadDependencies) {
     const localProject = await findLocalProject(store, projectId);
     if (!localProject) throw new Error("Project workspace not found");
 
-    const linkedProject = localProject.linkedSandboxProject ?? null;
+    const linkedProject = !input.teamId || localProject.linkedSandboxProject?.teamId === input.teamId
+      ? localProject.linkedSandboxProject ?? null
+      : null;
     const branch =
       input.branch?.trim() || linkedProject?.defaultBranch?.trim() || "main";
     const targetProjectName =
@@ -1246,6 +1249,10 @@ export function createServerPayloads(deps: ServerPayloadDependencies) {
       localProject.linkedSandboxProject?.teamId === input.teamId
         ? localProject.linkedSandboxProject
         : null;
+    if (input.expectedTargetProjectId !== undefined &&
+      input.expectedTargetProjectId !== (linkedProject?.projectId ?? null)) {
+      throw new Error("The cloud project link changed. Review the current destination before uploading.");
+    }
     const branch =
       input.branch?.trim() || linkedProject?.defaultBranch?.trim() || "main";
     const projectName =
@@ -1573,34 +1580,6 @@ export function createServerPayloads(deps: ServerPayloadDependencies) {
         error: message,
       })
     );
-  }
-
-  function cloudSourceUploadSummary(input: {
-    branch: string;
-    byteCount: number;
-    cloudProjectId: string;
-    fileCount: number;
-    headCommit: string | null;
-    skippedCount: number;
-  }): string {
-    const commit = input.headCommit
-      ? `local ${input.headCommit.slice(0, 7)}`
-      : "no local commit";
-    return [
-      `Uploaded ${input.fileCount} file${
-        input.fileCount === 1 ? "" : "s"
-      } to OpenPond Git.`,
-      `${formatByteCount(input.byteCount)}, ${
-        input.skippedCount
-      } skipped, ${commit}, ${input.branch}`,
-      `Cloud project ${input.cloudProjectId} is ready for Hybrid or Cloud workspace use.`,
-    ].join("\n");
-  }
-
-  function formatByteCount(value: number): string {
-    if (value < 1024) return `${value} B`;
-    if (value < 1024 * 1024) return `${Math.round(value / 1024)} KB`;
-    return `${(value / (1024 * 1024)).toFixed(1)} MB`;
   }
 
   async function currentSidebarScope(): Promise<string> {

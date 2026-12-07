@@ -1,10 +1,27 @@
-.human-inbox{display:flex;flex-direction:column;gap:16px;min-width:0}
-.human-inbox header h1{font-size:22px;margin:0 0 8px}
-.human-inbox header p{margin:0;color:var(--text-secondary)}
-.human-inbox-views,.human-inbox-filters{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-.human-inbox-views button[aria-pressed=true]{border-color:var(--accent-primary);color:var(--text-primary)}
-.human-inbox-filters label{display:grid;gap:6px;min-width:180px}
-.human-inbox-filters label.human-inbox-history{display:flex;align-items:center;gap:8px;min-width:0}
-.human-inbox-history input{width:auto}
-.human-inbox table{min-width:520px}
-.human-inbox p[role=alert]{margin:0;border:1px solid var(--border-default);padding:12px;border-radius:6px}
+.evaluation-workspace.human-inbox-workspace > .evaluation-workspace-main { padding: 0; }
+
+.human-inbox {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-width: 0;
+}
+
+.human-inbox-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+}
+.human-inbox-scope { color: var(--text-muted); font-size: 12px; }
+.human-inbox-more { align-self: start; margin: 6px 8px; }
+.human-inbox-table .training-data-table { table-layout: fixed; min-width: 0; width: 100%; }
+.human-inbox-table th:first-child { width: 37%; }
+.human-inbox-table th:nth-child(2) { width: 18%; }
+.human-inbox-table th:nth-child(3) { width: 19%; }
+.human-inbox-table :is(th, td) { min-width: 0; overflow-wrap: anywhere; }
+.human-inbox-table td :is(time, button) { overflow-wrap: anywhere; }
+.human-inbox-table td button { text-align: start; white-space: normal; }
+.human-inbox-table td[colspan] { white-space: normal; }
+.human-inbox-table td[colspan] > button { display: block; margin: 8px auto 0; }

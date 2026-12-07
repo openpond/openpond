@@ -1,3 +1,4 @@
+import { TechnicalTableHead } from "../common/TechnicalTableHead";
 import { useState } from "react";
 import type { TaskDataDraft, TasksetDraft } from "@openpond/contracts";
 import { EditorSection, EmptyState, Field, JsonArrayField, JsonObjectField } from "./TasksetDraftEditorPrimitives";
@@ -41,7 +42,7 @@ export function TaskDraftTasks({ draft, disabled, onChange, selectedId, onSelect
     setSelectedId(task.id);
   }}>Add task</button>}>
     <details><summary>Build tasks from text</summary><TasksetSplitBuilder disabled={disabled} objective={draft.objective} onCreate={tasks => onChange({ ...draft, tasks: [...draft.tasks, ...tasks] })} /></details>
-    {tasks.length ? <div className="training-table-wrap"><table className="training-data-table"><thead><tr><th>Task</th><th>Split</th><th>Reference</th></tr></thead><tbody>{tasks.map(task => <tr key={task.id}>
+    {tasks.length ? <div className="training-table-wrap"><table className="training-data-table"><TechnicalTableHead><tr><th>Task</th><th>Split</th><th>Reference</th></tr></TechnicalTableHead><tbody>{tasks.map(task => <tr key={task.id}>
       <td><button className="labs-version-row-button" type="button" onClick={() => setSelectedId(task.id)}>{taskText(task.input) || task.id}</button></td><td>{task.split.replaceAll("_", " ")}</td><td>{task.expectedOutput ? "Private reference" : "None"}</td>
     </tr>)}</tbody></table></div> : <EmptyState>Add a task when you are ready. You can save an empty collection.</EmptyState>}
     {draft.tasks.length > PAGE_SIZE ? <nav className="labs-pagination" aria-label="Draft tasks"><button disabled={!page} type="button" onClick={() => setPage(page - 1)}>Previous</button><span>{page + 1} of {Math.ceil(draft.tasks.length / PAGE_SIZE)}</span><button disabled={(page + 1) * PAGE_SIZE >= draft.tasks.length} type="button" onClick={() => setPage(page + 1)}>Next</button></nav> : null}

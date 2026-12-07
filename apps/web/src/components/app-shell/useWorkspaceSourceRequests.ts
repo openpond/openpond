@@ -1,0 +1,155 @@
+import {
+  type WorkspaceReadOnlySource,
+  type WorkspaceSourceRequest,
+} from "../workspace-diff/workspace-source-context";
+import { placeholderFile } from "../workspace-diff/workspace-diff-panel-model";
+import { useWorkspaceDock } from "../workspace/dock/workspace-dock-context";
+import type { DesktopRoute } from "../labs/lab-primary-tab-state";
+import { htmlContentPreviewUrl, isHtmlFilePath } from "../../lib/html-preview";
+import { useEffect, useCallback, useRef } from "react";
+import type { ChatAttachmentSummary, WorkspaceDiffFile } from "@openpond/contracts";
+import { api } from "../../api";
+import type { WorkspaceDiffOpenFileRequest } from "../workspace-diff/workspace-diff-panel-model";
+import type { MainPaneProps } from "./main-pane-types";
+
+type OpenFile = (request: WorkspaceDiffOpenFileRequest) => void;
+
+export function useWorkspaceSourceRequests(
+  accountTeamScopeKey: string,
+  activeDockRoute: DesktopRoute | null,
+  setOpenDiffFileRequest: OpenFile,
+  showToast: MainPaneProps["showToast"],
+) {
+  const dock = useWorkspaceDock();
+  type PendingWorkspaceSource = {
+    controller: AbortController;
+    location: string;
+    scope: string;
+    matchesSelection: () => boolean;
+    result?: WorkspaceReadOnlySource;
+  };
+  const pendingWorkspaceSource = useRef<PendingWorkspaceSource | null>(null);
+  const sourceRequestId = useRef(1_000_000_000);
+  function openWorkspaceSource(source: WorkspaceReadOnlySource) {
+    pendingWorkspaceSource.current?.controller.abort();
+    pendingWorkspaceSource.current = null;
+    const filename = source.path.split(/[\\/]/).filter(Boolean).at(-1) ?? "source.txt";
+    const path = `openpond-source:/${encodeURIComponent(JSON.stringify([source.owner, source.path]))}/${filename}`;
+    setOpenDiffFileRequest({
+      id: ++sourceRequestId.current,
+      path,
+      file: { ...placeholderFile(path), content: source.content },
+      source: true,
+    });
+    dock.reveal("editor");
+  }
+  const workspaceSourceScope = useRef(accountTeamScopeKey);
+  workspaceSourceScope.current = accountTeamScopeKey;
+  function requestWorkspaceSource(source: WorkspaceSourceRequest | null) {
+    pendingWorkspaceSource.current?.controller.abort();
+    pendingWorkspaceSource.current = null;
+    if (!source) return;
+    const pending: PendingWorkspaceSource = {
+      controller: new AbortController(),
+      location: location.pathname + location.search,
+      scope: workspaceSourceScope.current,
+      matchesSelection: source.matchesSelection,
+    };
+    pendingWorkspaceSource.current = pending;
+    void source
+      .read(pending.controller.signal)
+      .then((result) => {
+        if (pendingWorkspaceSource.current !== pending || pending.scope !== workspaceSourceScope.current)
+          return;
+        if (pending.matchesSelection()) {
+          openWorkspaceSource(result);
+        } else if (pending.location === location.pathname + location.search) {
+          pending.result = result;
+          window.setTimeout(() => {
+            if (pendingWorkspaceSource.current === pending) pendingWorkspaceSource.current = null;
+          }, 5_000);
+        }
+      })
+      .catch((error) => {
+        if (
+          !pending.controller.signal.aborted &&
+          pendingWorkspaceSource.current === pending &&
+          pending.matchesSelection()
+        )
+          showToast(error instanceof Error ? error.message : "Could not open the saved source.", "error");
+      })
+      .finally(() => {
+        if (pendingWorkspaceSource.current === pending && !pending.result)
+          pendingWorkspaceSource.current = null;
+      });
+  }
+  useEffect(() => {
+    const pending = pendingWorkspaceSource.current;
+    if (!pending) return;
+    if (
+      pending.scope !== accountTeamScopeKey ||
+      (pending.location !== location.pathname + location.search && !pending.matchesSelection())
+    ) {
+      pending.controller.abort();
+      pendingWorkspaceSource.current = null;
+    } else if (pending.result && pending.matchesSelection()) {
+      openWorkspaceSource(pending.result);
+    }
+  }, [accountTeamScopeKey, activeDockRoute]);
+  useEffect(() => () => pendingWorkspaceSource.current?.controller.abort(), []);
+  return { sourceRequestId, openWorkspaceSource, requestWorkspaceSource };
+}
+
+export function useAttachmentPreview(
+  connection: MainPaneProps["connection"],
+  handleOpenBrowserLink: (href: string) => void,
+  onShowFilePreview: MainPaneProps["onShowFilePreview"],
+  setOpenDiffFileRequest: OpenFile,
+  showToast: MainPaneProps["showToast"],
+) {
+  return useCallback(
+    async (attachment: ChatAttachmentSummary) => {
+      if (!connection || (!attachment.filePreview && !attachment.imagePreview)) {
+        showToast("File content is not available for this attachment.", "error");
+        return;
+      }
+      try {
+        const displayName = attachment.name.trim().replace(/[\\/]+/g, "-") || "attachment.txt";
+        const attachmentId = attachment.id.replace(/[^a-zA-Z0-9._-]+/g, "-");
+        const path = `Attachments/${attachmentId || "file"}/${displayName}`;
+        const file: WorkspaceDiffFile = {
+          path,
+          status: "",
+          additions: 0,
+          deletions: 0,
+          patch: "",
+          content: null,
+        };
+        let imageUrl: string | undefined;
+        let htmlUrl: string | undefined;
+        if (attachment.filePreview) {
+          const payload = await api.chatAttachmentFile(connection, attachment.filePreview);
+          file.content = payload.content;
+          if (isHtmlFilePath(displayName)) {
+            htmlUrl = await htmlContentPreviewUrl(connection, displayName, payload.content);
+          }
+        } else if (attachment.imagePreview) {
+          const payload = await api.signChatAttachmentImageUrl(connection, attachment.imagePreview);
+          imageUrl = payload.url;
+        }
+        if (htmlUrl) handleOpenBrowserLink(htmlUrl);
+        else onShowFilePreview();
+        setOpenDiffFileRequest({
+          id: Date.now(),
+          path,
+          source: Boolean(htmlUrl),
+          file,
+          ...(imageUrl ? { imageUrl } : {}),
+        });
+      } catch (error) {
+        showToast(error instanceof Error ? error.message : "Could not open this attachment.", "error");
+      }
+    },
+    [connection, handleOpenBrowserLink, onShowFilePreview, setOpenDiffFileRequest, showToast],
+  );
+}

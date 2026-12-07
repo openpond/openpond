@@ -6,8 +6,8 @@ import type {
   WorkspaceState,
 } from "@openpond/contracts";
 import type { ClientConnection } from "../../api";
-import type { AppAction, NewProjectMode } from "../../app/app-state";
-import { projectSelectionKey, type SidebarProjectItem } from "../../lib/app-models";
+import type { NewProjectMode } from "../../app/app-state";
+import type { SidebarProjectItem } from "../../lib/app-models";
 import type { CommitNextStep } from "../workspace/WorkspaceGitDialogs";
 
 const CommandMenu = lazy(() => import("../command/CommandMenu").then((module) => ({ default: module.CommandMenu })));
@@ -22,62 +22,8 @@ const BranchDialog = lazy(() =>
   import("../workspace/WorkspaceGitDialogs").then((module) => ({ default: module.BranchDialog }))
 );
 
-export function AppSettingsRoute({
-  payload,
-  connection,
-  diagnostics,
-  initialSection,
-  onPayload,
-  onError,
-  onToast,
-  onBack,
-  onOpenSourceSession,
-  onStartRefinerAuthoring,
-  onAcceptEvaluationReview,
-  onOpenSkill,
-  onOpenExtension,
-  teamChatCurrentUserId,
-  teamChatEnabled,
-  teamChatNotificationMode,
-  teamChatThreads,
-  onTeamChatNotificationModeChange,
-  onTeamChatThreadMuteChange,
-  diffPanelWidth,
-  diffPanelResizing,
-  diffPanelExpanded,
-  onDiffPanelResizeStart,
-  onDiffPanelExpandedChange,
-}: Parameters<typeof SettingsView>[0]) {
-  return (
-    <Suspense fallback={null}>
-      <SettingsView
-        payload={payload}
-        connection={connection}
-        diagnostics={diagnostics}
-        initialSection={initialSection}
-        onPayload={onPayload}
-        onError={onError}
-        onToast={onToast}
-        onBack={onBack}
-        onOpenSourceSession={onOpenSourceSession}
-        onStartRefinerAuthoring={onStartRefinerAuthoring}
-        onAcceptEvaluationReview={onAcceptEvaluationReview}
-        onOpenSkill={onOpenSkill}
-        onOpenExtension={onOpenExtension}
-        teamChatCurrentUserId={teamChatCurrentUserId}
-        teamChatEnabled={teamChatEnabled}
-        teamChatNotificationMode={teamChatNotificationMode}
-        teamChatThreads={teamChatThreads}
-        onTeamChatNotificationModeChange={onTeamChatNotificationModeChange}
-        onTeamChatThreadMuteChange={onTeamChatThreadMuteChange}
-        diffPanelWidth={diffPanelWidth}
-        diffPanelResizing={diffPanelResizing}
-        diffPanelExpanded={diffPanelExpanded}
-        onDiffPanelResizeStart={onDiffPanelResizeStart}
-        onDiffPanelExpandedChange={onDiffPanelExpandedChange}
-      />
-    </Suspense>
-  );
+export function AppSettingsRoute(props: Parameters<typeof SettingsView>[0]) {
+  return <Suspense fallback={null}><SettingsView {...props} /></Suspense>;
 }
 
 export function AppLazyPanels({
@@ -90,10 +36,11 @@ export function AppLazyPanels({
   commitMessage,
   commitNextStep,
   canPublishOpenPondProject,
-  expandProject,
+  openProject,
   newProjectBusy,
   newProjectDialogOpen,
   newProjectDirectory,
+  projectCloudDestination,
   newProjectMode,
   newProjectName,
   newProjectPath,
@@ -103,7 +50,7 @@ export function AppLazyPanels({
   visibleWorkspaceDiff,
   visibleWorkspaceState,
   workspaceBusy,
-  appDispatch,
+  openSession,
   beginNewChat,
   openDefaultsSettingsFromBranchDialog,
   setBranchDialogName,
@@ -132,10 +79,11 @@ export function AppLazyPanels({
   commitNextStep: CommitNextStep;
   canPublishOpenPondProject: boolean;
   connection: ClientConnection | null;
-  expandProject: (projectId: string) => void;
+  openProject: (projectId: string) => void;
   newProjectBusy: boolean;
   newProjectDialogOpen: boolean;
   newProjectDirectory: string;
+  projectCloudDestination: string | null;
   newProjectMode: NewProjectMode;
   newProjectName: string;
   newProjectPath: string;
@@ -145,7 +93,7 @@ export function AppLazyPanels({
   visibleWorkspaceDiff: WorkspaceDiffSummary | null;
   visibleWorkspaceState: WorkspaceState | null;
   workspaceBusy: boolean;
-  appDispatch: Dispatch<AppAction>;
+  openSession: (sessionId: string) => void;
   beginNewChat: () => void;
   openDefaultsSettingsFromBranchDialog: () => void;
   setBranchDialogName: Dispatch<SetStateAction<string>>;
@@ -185,21 +133,14 @@ export function AppLazyPanels({
               beginNewChat();
             }}
             onOpenProject={(item) => {
-              appDispatch({ type: "selectProject", projectId: item.id });
-              appDispatch({ type: "patch", patch: { searchOpen: false, query: "" } });
-              expandProject(item.id);
+              setSearchOpen(false);
+              setQuery("");
+              openProject(item.id);
             }}
             onOpenSession={(session) => {
-              appDispatch({
-                type: "selectSession",
-                sessionId: session.id,
-                appId: session.appId,
-                projectId:
-                  session.workspaceKind === "local_project" && session.workspaceId
-                    ? projectSelectionKey("local", session.workspaceId)
-                    : null,
-              });
-              appDispatch({ type: "patch", patch: { searchOpen: false, query: "" } });
+              setSearchOpen(false);
+              setQuery("");
+              openSession(session.id);
             }}
           />
         </Suspense>
@@ -212,6 +153,7 @@ export function AppLazyPanels({
             name={newProjectName}
             path={newProjectPath}
             directory={newProjectDirectory}
+            cloudDestination={projectCloudDestination}
             busy={newProjectBusy}
             onNameChange={setNewProjectName}
             onPathChange={setNewProjectPath}

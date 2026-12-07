@@ -18,6 +18,7 @@ export function experimentRecordRoute(
     return modelsLocation("runs", null, {
       area: route.area,
       projectId: row.api.projectId,
+      query: route.query,
       resourceId: `hosted-run:${row.id}`,
       detailTab: detailTab === "tasks" ? "details" : detailTab,
     });
@@ -35,6 +36,7 @@ export function experimentRecordRoute(
     detailTab:
       row.kind === "modification" || row.kind === "managed-modification" ? null : detailTab,
     collection: "default",
+    benchmarkId: undefined,
     datasetKind: undefined,
     revision: undefined,
     contentHash: undefined,

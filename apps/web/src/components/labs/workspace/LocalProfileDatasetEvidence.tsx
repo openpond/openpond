@@ -1,3 +1,4 @@
+import { TechnicalTableHead } from "../../common/TechnicalTableHead";
 import type { LocalExperimentSourceChoices } from "@openpond/contracts";
 import type { DatasetPopulationPage } from "openpond-sdk/dataset-workspaces";
 import type { ModelsRoute } from "../models-route";
@@ -15,7 +16,7 @@ export function LocalProfileDatasetGraders({ population, loading, error, retry }
   return <>
     <p>These immutable grader pins belong to the released Dataset on this computer.</p>
     <table className="training-data-table evaluation-workspace-table">
-      <thead><tr><th>Grader</th><th>Feedback key</th><th>Version</th><th>Release</th></tr></thead>
+      <TechnicalTableHead><tr><th>Grader</th><th>Feedback key</th><th>Version</th><th>Release</th></tr></TechnicalTableHead>
       <tbody>{population?.graders.map((grader) => <tr key={`${grader.id}:${grader.contentHash}:${grader.feedbackKey}`}>
         <td><strong>{grader.name ?? grader.id}</strong>
           <details><summary>Immutable grader evidence</summary>
@@ -55,7 +56,7 @@ export function LocalProfileDatasetVersions({ source, sources, population, route
   return <>
     <p>Authorized released versions from accepted local Profile sources. Selecting a version retains its exact Dataset and source pins.</p>
     <table className="training-data-table evaluation-workspace-table">
-      <thead><tr><th>Version</th><th>Dataset hash</th><th>Profile source revision</th></tr></thead>
+      <TechnicalTableHead><tr><th>Version</th><th>Dataset hash</th><th>Profile source revision</th></tr></TechnicalTableHead>
       <tbody>{versions.map((item) => <tr key={`${item.taskset.revision}:${item.taskset.contentHash}`}>
         <td><button className="training-text-button" onClick={() => navigate({ ...route,
           resourceId: item.id, detailTab: "tasks", revision: item.taskset.revision,

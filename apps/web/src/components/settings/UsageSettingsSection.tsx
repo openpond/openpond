@@ -1,6 +1,10 @@
+import { DropdownSelect } from "../DropdownSelect";
 import { modelDisplayLabel } from "../../lib/model-display";
 import { CHART_COLORS } from "../../theme/chart-colors";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { skipToken, useQuery } from "@tanstack/react-query";
+import { connectionQueryScope } from "../../lib/query-scope";
+import { openPondAccountScopeKey } from "../../lib/account-scope";
 import "../../styles/settings/usage-settings.css";
 import {
   Bar,
@@ -30,6 +34,7 @@ import type {
   UsageVisibilityFilter,
 } from "@openpond/contracts";
 import { api, type ClientConnection } from "../../api";
+import { isApiAccessDenied } from "../../api/api-client";
 import { ArrowUpRight, Loader2 } from "../icons";
 import { useErrorToast } from "../../app/AppToastContext";
 import { UsageActivityOverview } from "./usage/UsageActivityOverview";
@@ -58,6 +63,7 @@ import {
 type UsageRangeFilter = "7d" | "30d" | "90d" | "all";
 
 type UsageSettingsSectionProps = {
+  embedded?: boolean;
   account?: AccountState | null;
   connection: ClientConnection | null;
   enabled: boolean;
@@ -67,6 +73,7 @@ type UsageSettingsSectionProps = {
 };
 
 type UsageSettingsContentProps = {
+  embedded?: boolean;
   account?: AccountState | null;
   summary: UsageSummaryResponse | null;
   recordsResponse: UsageRecordsResponse | null;
@@ -133,11 +140,11 @@ const STATUS_OPTIONS: Array<{ value: UsageStatusFilter; label: string }> = [
 ];
 
 const MAX_CHART_SERIES = 8;
-
-
+const usageStaleTime = 30_000;
 
 export function UsageSettingsSection({
   account = null,
+  embedded = false,
   connection,
   enabled,
   modelFocused = false,
@@ -149,82 +156,36 @@ export function UsageSettingsSection({
   const [status, setStatus] = useState<UsageStatusFilter>("all");
   const [provider, setProvider] = useState<UsageProvider | "all">("all");
   const [model, setModel] = useState("all");
-  const [summary, setSummary] = useState<UsageSummaryResponse | null>(null);
-  const [filterSummary, setFilterSummary] =
-    useState<UsageSummaryResponse | null>(null);
-  const [recordsResponse, setRecordsResponse] = useState<UsageRecordsResponse | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
+  const scope = [connectionQueryScope(connection), openPondAccountScopeKey(account)];
+  const filters = {
+    range, visibility, status,
+    provider: modelFocused && provider !== "all" ? provider : null,
+    model: modelFocused && model !== "all" ? model : null,
+  };
+  const summaryQuery = useQuery({
+    queryKey: ["desktop-usage", ...scope, filters],
+    queryFn: connection ? ({ signal }) => api.usage(connection, filters, signal) : skipToken,
+    enabled, staleTime: usageStaleTime, retry: false,
+  });
+  const recordsQuery = useQuery({
+    queryKey: ["desktop-usage-records", ...scope, filters],
+    queryFn: connection ? ({ signal }) => api.usageRecords(connection, { ...filters, limit: 100 }, signal) : skipToken,
+    enabled, staleTime: usageStaleTime, retry: false,
+  });
+  const optionsQuery = useQuery({
+    queryKey: ["desktop-usage", ...scope, { range }],
+    queryFn: connection ? ({ signal }) => api.usage(connection, { range }, signal) : skipToken,
+    enabled: enabled && modelFocused, staleTime: usageStaleTime, retry: false,
+  });
+  const summary = isApiAccessDenied(summaryQuery.error) ? null : summaryQuery.data ?? null;
+  const recordsResponse = isApiAccessDenied(recordsQuery.error) ? null : recordsQuery.data ?? null;
+  const filterSummary = isApiAccessDenied(optionsQuery.error) ? null : optionsQuery.data ?? null;
+  const loading = summaryQuery.isLoading || recordsQuery.isLoading || optionsQuery.isLoading;
+  const error = (summaryQuery.error ?? recordsQuery.error ?? optionsQuery.error)?.message ??
+    (connection ? null : "Usage data is unavailable");
   useEffect(() => {
-    if (!enabled) return;
-    if (!connection) {
-      setSummary(null);
-      setFilterSummary(null);
-      setRecordsResponse(null);
-      setLoading(false);
-      setError("Usage data is unavailable");
-      return;
-    }
-
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
-
-    const filters = {
-      range,
-      visibility,
-      status,
-    };
-
-    Promise.all([
-      api.usage(connection, {
-        ...filters,
-        provider: modelFocused && provider !== "all" ? provider : null,
-        model: modelFocused && model !== "all" ? model : null,
-      }),
-      api.usageRecords(connection, {
-        ...filters,
-        provider: modelFocused && provider !== "all" ? provider : null,
-        model: modelFocused && model !== "all" ? model : null,
-        limit: 100,
-      }),
-      modelFocused
-        ? api.usage(connection, { range })
-        : Promise.resolve<UsageSummaryResponse | null>(null),
-    ])
-      .then(([nextSummary, nextRecords, nextFilterSummary]) => {
-        if (cancelled) return;
-        setSummary(nextSummary);
-        setRecordsResponse(nextRecords);
-        setFilterSummary(nextFilterSummary);
-        setError(null);
-        onError(null);
-      })
-      .catch((reason: unknown) => {
-        if (cancelled) return;
-        const message = reason instanceof Error ? reason.message : "Failed to load usage";
-        setError(message);
-        onError(message);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    connection,
-    enabled,
-    model,
-    modelFocused,
-    onError,
-    provider,
-    range,
-    status,
-    visibility,
-  ]);
+    if (enabled && !loading) onError(error);
+  }, [enabled, error, loading, onError]);
 
   const providerOptions = useMemo(
     () =>
@@ -246,6 +207,7 @@ export function UsageSettingsSection({
 
   return (
     <UsageSettingsContent
+      embedded={embedded}
       account={account}
       summary={summary}
       recordsResponse={recordsResponse}
@@ -278,6 +240,7 @@ export function UsageSettingsSection({
 
 export function UsageSettingsContent({
   account = null,
+  embedded = false,
   summary,
   recordsResponse,
   loading,
@@ -311,15 +274,24 @@ export function UsageSettingsContent({
   const hasUsage = Boolean(summary && summary.totals.requests > 0);
 
   return (
-    <section className="account-settings usage-settings">
+    <section className="account-settings usage-settings" aria-label={embedded ? "Usage activity" : undefined}>
+      {embedded ? <div className="docked-settings-toolbar" role="group" aria-label="Activity filters">
+        <DropdownSelect label="Date range" value={range} options={RANGE_OPTIONS} compact floating topLayer
+          disabled={!onRangeChange} onChange={value => onRangeChange?.(value as UsageRangeFilter)} />
+        <DropdownSelect label="Visibility" value={visibility} options={VISIBILITY_OPTIONS} compact floating topLayer
+          disabled={!onVisibilityChange} onChange={value => onVisibilityChange?.(value as UsageVisibilityFilter)} />
+        <DropdownSelect label="Status" value={status} options={STATUS_OPTIONS} compact floating topLayer
+          disabled={!onStatusChange} onChange={value => onStatusChange?.(value as UsageStatusFilter)} />
+      </div> : null}
       <UsageActivityOverview
+        embedded={embedded}
         account={account}
         summary={summary}
         loading={loading}
         range={range}
       />
 
-      <div className="usage-details-title">
+      {!embedded ? <><div className="usage-details-title">
         <div>
           <h2>{modelFocused ? "Model usage" : "Detailed usage"}</h2>
           <span>
@@ -402,11 +374,11 @@ export function UsageSettingsContent({
             </select>
           </label>
         ) : null}
-      </div>
+      </div></> : null}
 
-      <UsagePanel title="Daily tokens">
+      {!embedded ? <UsagePanel title="Daily tokens">
         <UsageTokenChart chart={chart} loading={loading && !summary} />
-      </UsagePanel>
+      </UsagePanel> : null}
 
       {summary && !hasUsage ? (
         <div className="account-list usage-empty-state">

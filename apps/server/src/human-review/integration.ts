@@ -109,6 +109,7 @@ export function createReviewAndActivityTransport(deps: {
   actorId: () => Promise<string>;
   teamId: () => Promise<string>;
   resolveAccess: () => Promise<{ apiBaseUrl: string; token: string }>;
+  catalogAccess?: Parameters<typeof createHostedTrainingDetailTransport>[0]["catalogAccess"];
   trainingRequest: ReturnType<typeof createTrainingApi>["request"];
   humanReview?: ReturnType<typeof createLocalHumanReviewRuntime>;
 }): ReturnType<typeof createTrainingApi>["request"] {

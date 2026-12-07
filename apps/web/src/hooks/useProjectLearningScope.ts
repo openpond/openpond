@@ -1,0 +1,86 @@
+import { createContext, useContext, useMemo } from "react";
+import type { HostedTasksetSummary } from "openpond-sdk/taskset-catalog";
+import { parseProjectSelection } from "../lib/app-models";
+import { useProjectMemberships } from "./useProjectMemberships";
+
+export type ProjectLearningLocation = "local" | "hosted";
+export type ProjectLearningKind = "model" | "benchmark" | "dataset" | "grader";
+export type ProjectLearningEvidence = {
+  kind: ProjectLearningKind;
+  location: ProjectLearningLocation;
+  id: string;
+  revision?: number;
+  contentHash?: string;
+};
+
+export const ProjectLearningEvidenceContext = createContext<{
+  projectKey: string | null;
+  records: ProjectLearningEvidence[];
+  chatBenchmarks: string[];
+  hostedDatasets: readonly HostedTasksetSummary[];
+  pending: boolean;
+} | null>(null);
+
+function resourceKey(kind: ProjectLearningKind, location: ProjectLearningLocation, id: string) {
+  return JSON.stringify([kind, location, id]);
+}
+
+export function useProjectLearningScope() {
+  const { projectKey, membershipsFor, scopedModelProjects, loading } = useProjectMemberships();
+  const memberships = membershipsFor(projectKey);
+  const evidence = useContext(ProjectLearningEvidenceContext);
+  return useMemo(() => {
+    const direct = new Set<string>();
+    for (const link of memberships) {
+      const { kind, location, id } = link.resource;
+      direct.add(resourceKey(kind, location, id));
+    }
+    for (const model of scopedModelProjects) {
+      if (!model.hostedProjectId) continue;
+      const local = resourceKey("model", "local", model.id);
+      const hosted = resourceKey("model", "hosted", model.hostedProjectId);
+      if (direct.has(local) || direct.has(hosted)) {
+        direct.add(local);
+        direct.add(hosted);
+      }
+    }
+    const related = new Map<string, ProjectLearningEvidence[]>();
+    if (evidence?.projectKey === projectKey) {
+      for (const record of evidence.records) {
+        const key = resourceKey(record.kind, record.location, record.id);
+        const records = related.get(key);
+        if (records) records.push(record);
+        else related.set(key, [record]);
+      }
+    }
+    const project = parseProjectSelection(projectKey);
+    return {
+      projectKey,
+      hasHostedDatasetLinks: memberships.some(link => link.resource.kind === "dataset" && link.resource.location === "hosted") ||
+        Boolean(evidence?.projectKey === projectKey && evidence.records.some(row => row.kind === "dataset" && row.location === "hosted")),
+      hostedDatasets: evidence?.projectKey === projectKey ? evidence.hostedDatasets : [],
+      loading: Boolean(projectKey && loading),
+      evidencePending: Boolean(projectKey && evidence?.projectKey === projectKey && evidence?.pending),
+      allowsChatBenchmark(sessionId: string, scopeId: string) {
+        return !projectKey || Boolean(evidence?.projectKey === projectKey &&
+          evidence.chatBenchmarks.includes(JSON.stringify([sessionId, scopeId])));
+      },
+      ownsProject(location: ProjectLearningLocation, id?: string | null) {
+        return Boolean(id && project?.id === id && (project.kind === "cloud" ? "hosted" : "local") === location);
+      },
+      directlyAllows(kind: ProjectLearningKind, location: ProjectLearningLocation, id?: string | null) {
+        return !projectKey || Boolean(id && direct.has(resourceKey(kind, location, id)));
+      },
+      allows(kind: ProjectLearningKind, location: ProjectLearningLocation, id?: string | null,
+        revision?: number | null, contentHash?: string | null) {
+        if (!projectKey) return true;
+        if (!id) return false;
+        const key = resourceKey(kind, location, id);
+        return direct.has(key) || Boolean(related.get(key)?.some(record =>
+          (!revision || revision === record.revision) && (!contentHash || contentHash === record.contentHash)));
+      },
+    };
+  }, [projectKey, memberships, scopedModelProjects, loading, evidence]);
+}
+
+export type ProjectLearningScope = ReturnType<typeof useProjectLearningScope>;

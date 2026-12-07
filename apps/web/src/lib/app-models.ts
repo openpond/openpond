@@ -215,6 +215,7 @@ export const SIDEBAR_CHAT_PAGE_SIZE = 10;
 export type DropdownOption = {
   value: string;
   label: string;
+  action?: boolean;
   shortLabel?: string;
   description?: string;
   icon?: "plus";

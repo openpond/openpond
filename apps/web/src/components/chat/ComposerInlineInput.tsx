@@ -14,6 +14,7 @@ import { detectComposerRepoLinks, type ComposerRepoLink } from "../../lib/compos
 import { connectedAppIconUrl, OPENPOND_ICON_URL } from "../../lib/public-assets";
 import { resizeComposerTextarea } from "./ComposerLayout";
 import { readComposerEditorState } from "./composer-editor-state";
+import { requestComposerAppStatus } from "../../hooks/useConnectedAppStatusRows";
 
 const INLINE_TOKEN_SELECTOR = "[data-inline-token='true']";
 const INLINE_REPO_LINK_SELECTOR = "[data-inline-repo-link='true']";
@@ -518,7 +519,9 @@ export const ComposerInlineInput = forwardRef<ComposerInlineInputHandle, {
       suppressContentEditableWarning
       data-empty={isEmpty ? "true" : "false"}
       data-placeholder={placeholder}
+      onPointerDown={requestComposerAppStatus}
       onBeforeInput={(event) => {
+        requestComposerAppStatus();
         if ((event.nativeEvent as InputEvent).inputType !== "insertParagraph") return;
         event.preventDefault();
         insertPlainText("\n");
@@ -529,6 +532,7 @@ export const ComposerInlineInput = forwardRef<ComposerInlineInputHandle, {
       }}
       onCompositionEnd={syncFromDom}
       onKeyDown={(event) => {
+        requestComposerAppStatus();
         onKeyDown(event);
       }}
       onKeyUp={updateCursorFromSelection}

@@ -1,8 +1,9 @@
+import { WorkspaceActionButton, WorkspaceFrame, WorkspaceHeader } from "../workspace/ui/WorkspaceFrame";
 import { ErrorToast } from "../common/ErrorToast";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { useCallback, useRef, useState } from "react";
 import "../../styles/browser/browser-sidebar.css";
-import { Globe2 } from "../icons";
+import { Globe2, Maximize2, Minimize2 } from "../icons";
 import { useBrowserSidebar } from "../../hooks/useBrowserSidebar";
 import { BrowserTabs } from "./BrowserTabs";
 import { BrowserToolbar } from "./BrowserToolbar";
@@ -20,14 +21,22 @@ export function BrowserSidebar({
   conversationId,
   expanded,
   onResizeStart,
+  onHide,
+  onToggleExpanded,
   connection = null,
   visualTabs,
+  active = true,
+  sideChat,
 }: {
   conversationId: string;
+  active?: boolean;
   expanded: boolean;
+  onHide?: () => void;
+  onToggleExpanded?: () => void;
   onResizeStart: (event: ReactPointerEvent<HTMLDivElement>) => void;
   connection?: ClientConnection | null;
   visualTabs?: ReturnType<typeof useHtmlVisualTabs>;
+  sideChat?: { title: string; onFollowPrimary: () => void };
 }) {
   const browser = useBrowserSidebar(conversationId);
   const toast = useAppToast();
@@ -79,7 +88,7 @@ export function BrowserSidebar({
   }, [browser]);
 
   return (
-    <aside
+    <WorkspaceFrame as="aside" panel="browser"
       className={`workspace-diff-panel browser-sidebar-panel ${expanded ? "expanded" : ""} ${snapshot.busy === "node" || snapshot.error ? "has-capture-status" : ""}`}
       aria-label="Browser"
     >
@@ -92,6 +101,11 @@ export function BrowserSidebar({
           onPointerDown={onResizeStart}
         />
       )}
+      {onHide || onToggleExpanded ? <WorkspaceHeader title="Browser" scope={sideChat?.title} className="workspace-browser-header" onHide={onHide}>
+        {sideChat ? <WorkspaceActionButton label="Show primary chat tabs" icon={<Globe2 />} action={sideChat.onFollowPrimary} /> : null}
+        {onToggleExpanded ? <WorkspaceActionButton label={expanded ? "Restore Browser" : "Maximize Browser"}
+          icon={expanded ? <Minimize2 /> : <Maximize2 />} action={onToggleExpanded} /> : null}
+      </WorkspaceHeader> : null}
       <BrowserTabs
         activeTabId={activeVisual?.publicationId ?? browser.state.activeTabId}
         tabs={[...browser.state.tabs, ...documentTabs]}
@@ -191,11 +205,11 @@ export function BrowserSidebar({
         ) : null}
         <BrowserViewport
           active={
-            !snapshot.image && !activeVisual && browser.available && browser.state.tabs.length > 0
+            active && !snapshot.image && !activeVisual && browser.available && browser.state.tabs.length > 0
           }
           onBounds={setBounds}
         />
       </div>
-    </aside>
+    </WorkspaceFrame>
   );
 }

@@ -135,11 +135,8 @@ export function GetStartedView(props: GetStartedViewProps = {}) {
 
         <section
           className="get-started-walkthroughs"
-          aria-labelledby="get-started-walkthroughs-title"
+          aria-label="Agent walkthrough"
         >
-          <header className="get-started-section-heading">
-            <h2 id="get-started-walkthroughs-title">Walkthroughs</h2>
-          </header>
           <div className="get-started-learning-grid">
             <MakeAgentTutorialCard
               activeVideoId={makeAgentTutorial?.videoId ?? "create"}
