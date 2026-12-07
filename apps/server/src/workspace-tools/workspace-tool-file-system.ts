@@ -2,20 +2,22 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import {
   isGeneratedWorkspacePath,
+  isUnavailableWorkspacePath,
   listPlainWorkspaceFiles,
   runWorkspaceCommand,
   uniqueSortedPaths,
+  WorkspaceAccessError,
 } from "../workspace/workspaces.js";
 import { MAX_READ_CHARS, type FileReadResult } from "./workspace-tool-common.js";
 
 export function normalizeWorkspacePath(input: string): string {
   const normalized = input.replace(/\\/g, "/").replace(/^\.\/+/, "");
-  if (!normalized.trim()) throw new Error("Path is required");
-  if (normalized.startsWith("/")) throw new Error("Absolute paths are not allowed");
+  if (!normalized.trim()) throw new WorkspaceAccessError(400, "Path is required");
+  if (normalized.includes("\0")) throw new WorkspaceAccessError(400, "Invalid file path");
+  if (normalized.startsWith("/")) throw new WorkspaceAccessError(400, "Absolute paths are not allowed");
   const parts = normalized.split("/").filter(Boolean);
-  if (parts.length === 0) throw new Error("Path is required");
   if (parts.some((part) => part === ".." || part === ".git")) {
-    throw new Error("Path escapes are not allowed");
+    throw new WorkspaceAccessError(400, "Path escapes are not allowed");
   }
   return parts.join("/");
 }
@@ -24,7 +26,7 @@ export function assertInside(root: string, target: string): void {
   const resolvedRoot = path.resolve(root);
   const resolvedTarget = path.resolve(target);
   if (resolvedTarget !== resolvedRoot && !resolvedTarget.startsWith(`${resolvedRoot}${path.sep}`)) {
-    throw new Error("Path escapes the workspace root");
+    throw new WorkspaceAccessError(404, "Path escapes the workspace root");
   }
 }
 
@@ -32,8 +34,13 @@ export async function resolveForRead(repoPath: string, input: string): Promise<{
   const relativePath = normalizeWorkspacePath(input);
   const targetPath = path.resolve(repoPath, relativePath);
   assertInside(repoPath, targetPath);
-  const realRoot = await fs.realpath(repoPath);
-  const realTarget = await fs.realpath(targetPath);
+  const [realRoot, realTarget] = await Promise.all([
+    fs.realpath(repoPath),
+    fs.realpath(targetPath),
+  ]).catch((error) => {
+    if (isUnavailableWorkspacePath(error)) throw new WorkspaceAccessError(404, "File not found");
+    throw error;
+  });
   assertInside(realRoot, realTarget);
   return { relativePath, targetPath: realTarget };
 }

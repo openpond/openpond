@@ -24,6 +24,17 @@ export type GitStatusEntry = {
   status: string;
 };
 
+export class WorkspaceAccessError extends Error {
+  constructor(readonly status: 400 | 404, message: string) {
+    super(message);
+  }
+}
+
+export function isUnavailableWorkspacePath(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException | null)?.code;
+  return code === "ENOENT" || code === "ENOTDIR" || code === "EACCES" || code === "EPERM" || code === "ELOOP";
+}
+
 const MAX_PATCH_CHARS = 24000;
 const MAX_FILE_CHARS = 80000;
 const MAX_READABLE_FILE_BYTES = 512 * 1024;

@@ -46,6 +46,7 @@ import {
   appWorkspacePaths,
   createAndCheckoutBranch,
   createAndCheckoutBranchAtPath,
+  isUnavailableWorkspacePath,
   loadWorkspaceDiff,
   loadWorkspaceDiffAtPath,
   loadWorkspaceFile,
@@ -54,6 +55,7 @@ import {
   loadWorkspaceState,
   loadWorkspaceStateAtPath,
   pathExists,
+  WorkspaceAccessError,
   type WorkspaceImageFile,
   type WorkspacePaths,
 } from "./workspaces.js";
@@ -97,12 +99,16 @@ export function createServerWorkspacePayloads(deps: {
     const target = projectFolderFromWorkspaceId(appId);
     if (!target) return null;
     if (!hasLocalProjectFolder(store, target.projectId, target.folder)) {
-      throw new Error("This folder is no longer linked to the project.");
+      throw new WorkspaceAccessError(404, "This folder is not linked to the project.");
     }
-    if (await fs.realpath(target.folder) !== target.folder || !(await fs.stat(target.folder)).isDirectory()) {
-      throw new Error("The linked folder has moved. Add its current location to the project.");
+    try {
+      if (await fs.realpath(target.folder) === target.folder && (await fs.stat(target.folder)).isDirectory()) {
+        return target.folder;
+      }
+    } catch (error) {
+      if (!isUnavailableWorkspacePath(error)) throw error;
     }
-    return target.folder;
+    throw new WorkspaceAccessError(404, "The linked folder is unavailable. Check its location.");
   }
 
   async function localPathWorkspaceForId(appId: string): Promise<{ paths: WorkspacePaths; workspace: OpenPondApp } | null> {
@@ -353,7 +359,7 @@ export function createServerWorkspacePayloads(deps: {
 
   const htmlPreviews = createHtmlPreviewService();
   async function resolveWorkspaceFilePayload(appId: string, filePath: string | null) {
-    if (!filePath?.trim()) throw new Error("File path is required");
+    if (!filePath?.trim()) throw new WorkspaceAccessError(400, "File path is required");
     const linkedFolder = await linkedProjectFolder(appId);
     if (linkedFolder) return resolveChatFile({ roots: [linkedFolder], requestedPath: filePath, allowExternalPaths: false });
     const localPath = await localPathWorkspaceForId(appId);
@@ -389,7 +395,7 @@ export function createServerWorkspacePayloads(deps: {
   }
 
   async function workspaceFileVersionPayload(appId: string, filePath: string | null) {
-    if (!filePath?.trim()) throw new Error("File path is required");
+    if (!filePath?.trim()) throw new WorkspaceAccessError(400, "File path is required");
     const linkedFolder = await linkedProjectFolder(appId);
     if (linkedFolder) return workspaceFileVersion(linkedFolder, normalizeWorkspacePath(filePath));
     const local = await localPathWorkspaceForId(appId) ?? await findLocalWorkspace(appId);
@@ -397,7 +403,7 @@ export function createServerWorkspacePayloads(deps: {
   }
 
   async function workspaceFilePayload(appId: string, filePath: string | null): Promise<WorkspaceDiffFile> {
-    if (!filePath?.trim()) throw new Error("File path is required");
+    if (!filePath?.trim()) throw new WorkspaceAccessError(400, "File path is required");
     const linkedFolder = await linkedProjectFolder(appId);
     // Capture the version before reading so an edit during the read still
     // advertises an update on the next metadata poll.
@@ -457,7 +463,7 @@ export function createServerWorkspacePayloads(deps: {
   }
 
   async function workspaceImagePayload(appId: string, filePath: string | null): Promise<WorkspaceImageFile> {
-    if (!filePath?.trim()) throw new Error("Image path is required");
+    if (!filePath?.trim()) throw new WorkspaceAccessError(400, "Image path is required");
     const linkedFolder = await linkedProjectFolder(appId);
     if (linkedFolder) {
       const { relativePath } = await resolveForRead(linkedFolder, filePath);
