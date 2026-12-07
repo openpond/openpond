@@ -1,3 +1,4 @@
+import { beginDatasetUpload } from "./dataset-upload-receipt";
 import { hostedProjectDestination, hostedProjectFetch } from "./hosted-project-destination";
 import { hostedCliFetch } from "./common/hosted-cli-fetch";
 import { loadOpenPondAccountContext } from "@openpond/runtime";
@@ -121,8 +122,15 @@ export async function runDatasetsCommand(options: Record<string, string | boolea
         : explicit;
       const captured = await captureTasksetDraftWorkspace({ directory: id, teamId, expectedRevision, datasetId: optionString(options, "datasetId") || undefined });
       const compiled = compileTasksetDraftWorkspace({ workspace: captured.workspace, preparation: null, adapterId: "openpond-hosted-taskset-authoring-v1", now: captured.workspace.draft.updatedAt });
+      const record = await beginDatasetUpload({
+        apiOrigin: new URL(baseUrl).origin, teamId, operationId, directory: id,
+        requestedProjectId: originProjectId ?? null, expectedRevision,
+        datasetId: captured.workspace.draft.id, sourceHash: captured.sourceHash,
+        workspaceHash: captured.workspace.contentHash, packageHash: compiled.contentHash,
+      });
       const saved = await client.save({ operationId: `${operationId}:save`, expectedRevision, workspace: captured.workspace,
         ...(originProjectId ? { originProjectId } : {}) });
+      record(saved);
       const current = await client.get(saved.datasetId);
       if (current.workspace.draft.status === "draft") {
         const validation = await client.validate(saved.datasetId, saved.revision);
@@ -132,7 +140,8 @@ export async function runDatasetsCommand(options: Record<string, string | boolea
       const receipt = parseBooleanOption(options.publish) ? await client.publish(saved.datasetId, {
         operationId: `${operationId}:publish`, expectedRevision: saved.revision, workspaceHash: saved.workspace.contentHash, packageHash: compiled.contentHash,
       }) : saved;
-      result = { teamId, datasetId: receipt.datasetId, revision: receipt.revision, status: receipt.workspace.draft.status,
+      if (receipt !== saved) record(receipt);
+      result = { teamId, originProjectId: receipt.originProjectId, datasetId: receipt.datasetId, revision: receipt.revision, status: receipt.workspace.draft.status,
         operationId, capturedBytes: captured.capturedBytes, sourceHash: captured.sourceHash, sourceFiles: captured.sourceFiles,
         workspaceHash: saved.workspace.contentHash, packageHash: compiled.contentHash, publication: receipt.publication };
     } else {

@@ -77,6 +77,8 @@ Review the file and run `openpond config trust --project-root .` from the folder
 
 For new dataset uploads, import completion, learning submissions, model syncs, taskset publication and new hosted draft saves, the CLI checks the current folder and the source folder. Discovery stops at the nearest settings file or Git root. Conflicting destinations, untrusted bindings and mismatched workspaces or API origins block submission. Without a destination, the service chooses the appropriate default. Keep the same destination when retrying an operation.
 
+Dataset folder uploads keep a private receipt in the local state database. It records the source path, hashes, requested destination and last confirmed hosted revision. Retrying an operation with a different source or destination is rejected. The top-level `.openpond` directory stays out of the dataset package.
+
 
 Credentials are references to encrypted records or environment variable names. HTTP endpoint URLs cannot contain passwords, tokens or other authentication parameters. Ordinary settings exports omit credentials and machine-specific references and report values that require rebinding:
 
