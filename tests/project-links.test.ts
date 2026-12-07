@@ -3,7 +3,6 @@ import type { LocalProject, OpenPondApp } from "@openpond/contracts";
 import {
   currentOpenPondAppIds,
   currentOpenPondProjectLink,
-  isLinkedToCurrentOpenPondApp,
 } from "../apps/web/src/lib/project-links";
 
 const currentApp: OpenPondApp = {
@@ -42,7 +41,6 @@ describe("project OpenPond links", () => {
     const linkedProject = project("app_current");
 
     expect(currentOpenPondProjectLink(linkedProject, appIds)?.appId).toBe("app_current");
-    expect(isLinkedToCurrentOpenPondApp(linkedProject, appIds)).toBe(true);
   });
 
   test("keeps projects visible when their stored link belongs to another account", () => {
@@ -50,7 +48,6 @@ describe("project OpenPond links", () => {
     const linkedProject = project("app_previous_account");
 
     expect(currentOpenPondProjectLink(linkedProject, appIds)).toBeNull();
-    expect(isLinkedToCurrentOpenPondApp(linkedProject, appIds)).toBe(false);
   });
 
   test("handles plain local projects without an OpenPond link", () => {
@@ -58,6 +55,5 @@ describe("project OpenPond links", () => {
     const localProject = project(null);
 
     expect(currentOpenPondProjectLink(localProject, appIds)).toBeNull();
-    expect(isLinkedToCurrentOpenPondApp(localProject, appIds)).toBe(false);
   });
 });

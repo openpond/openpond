@@ -79,6 +79,11 @@ For new dataset uploads, import completion, learning submissions, model syncs, t
 
 Dataset folder uploads keep a private receipt in the local state database. It records the source path, hashes, requested destination and last confirmed hosted revision. Retrying an operation with a different source or destination is rejected. The top-level `.openpond` directory stays out of the dataset package.
 
+### Downgrading Desktop
+
+Reconcile pending Model package publications with a Desktop version that supports hosted Project destinations. Use the original account, workspace, Project and local state. Verify the original publication receipt and membership. If recovery remains pending, keep the local state and cached package files, and pause publication until a compatible version can recover the operation.
+
+Before using an older version that does not understand `[project.hosted]`, revoke trust with `openpond config untrust --project-root <path>` and keep the original project configuration. Use the same OpenPond home and account scope as the trust grant. The older app will skip that untrusted project configuration. Review and restore trust in a compatible version before submitting from the folder.
 
 Credentials are references to encrypted records or environment variable names. HTTP endpoint URLs cannot contain passwords, tokens or other authentication parameters. Ordinary settings exports omit credentials and machine-specific references and report values that require rebinding:
 
