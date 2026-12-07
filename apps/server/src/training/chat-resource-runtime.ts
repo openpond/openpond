@@ -10,9 +10,9 @@ import { createChatTeamExperiments } from "../evaluations/chat-team-experiments.
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { contentHash } from "@openpond/harness";
-import { ActivationExperimentAccountSchema, chatResourceWorkspaces, chatTrainingAttachmentKey, ChatContextTargetSchema, ChatResourceSummarySchema, ProjectMembershipOriginSchema, type RuntimeEvent, type ChatResourceSummary, type ProjectMembershipOrigin, type ProjectMembershipResource, type Session } from "@openpond/contracts";
+import { ActivationExperimentAccountSchema, chatResourceWorkspaces, chatTrainingAttachmentKey, ChatContextTargetSchema, ChatResourceSummarySchema, type RuntimeEvent, type ChatResourceSummary, type ProjectMembershipOrigin, type ProjectMembershipResource, type Session } from "@openpond/contracts";
 import { ManagedBenchmarkReviewSchema, ManagedBenchmarkVersionsSchema, ResourceSetupDraftSchema, type BenchmarkRunPin } from "@openpond/contracts/resource-setup";
-import { SessionResourceDraftSchema } from "@openpond/contracts/requests";
+import { readSessionProjectOrigin, SessionResourceDraftSchema } from "@openpond/contracts/requests";
 import type { SqliteStore } from "../store/store.js";
 import type { LocalInferenceState } from "../evaluations/local-experiment-local-inference.js";
 import type { ChatResourceAction } from "../openpond/chat-resource-action.js";
@@ -208,7 +208,7 @@ export async function createChatResourceRuntime(deps:{store:SqliteStore;home:str
       : kind === "dataset" && ["create", "import", "import_source"].includes(String(action)) ? "dataset"
         : kind === "dataset" && action === "save_grader" ? "grader" : null;
     if (!resourceKind) return null;
-    const trainingProject = capturedProjectOrigin(session)?.projectKey.startsWith("training:");
+    const trainingProject = capturedProjectOrigin(session);
     if (trainingProject && resourceKind === "benchmark" && ["run_cloud", "context_bind_benchmark"].includes(String(action))) return null;
     const link = await deps.prepareProjectDraftLink(session, resourceKind);
     if (!link) return null;
@@ -223,8 +223,7 @@ export async function createChatResourceRuntime(deps:{store:SqliteStore;home:str
     };
   }
   function capturedProjectOrigin(session: Session | null) {
-    const origin = SessionResourceDraftSchema.safeParse(session?.metadata?.resourceDraft).data?.projectOrigin ??
-      ProjectMembershipOriginSchema.safeParse(session?.metadata?.desktopProjectOrigin).data;
+    const origin = readSessionProjectOrigin(session);
     return origin?.projectKey.startsWith("training:") ? origin : undefined;
   }
   async function charts(context:{sessionId:string;turnId:string},raw:unknown) {

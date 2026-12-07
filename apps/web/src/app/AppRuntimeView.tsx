@@ -27,14 +27,13 @@ import {
   type OutputRef,
   projectFolderFromWorkspaceId,
   projectFolderWorkspaceId,
-  ProjectMembershipOriginSchema,
   type ProjectMembershipOrigin,
   SidebarFileBookmark,
   TerminalScope,
 } from "@openpond/contracts";
 import { api } from "../api";
 import { ApiRequestError } from "../api/api-client";
-import { CreateSessionResourceDraftRequestSchema, SessionResourceDraftSchema, type CreateSessionResourceDraftRequest } from "@openpond/contracts/requests";
+import { CreateSessionResourceDraftRequestSchema, readSessionProjectOrigin, SessionResourceDraftSchema, type CreateSessionResourceDraftRequest } from "@openpond/contracts/requests";
 import { DesktopNewContext, type DesktopNewKind } from "../components/chat/DesktopNewMenu";
 import { DesktopHostedProjectDialog } from "../components/projects/DesktopHostedProjects";
 import { HostedModelServingStatusProvider } from "../components/labs/HostedModelServingStatus";
@@ -700,8 +699,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
   const sidebarProjectIdBySessionId = useMemo(() => {
     const projects = { ...assignedChatProjects };
     for (const session of sidebarSessions) {
-      const origin = SessionResourceDraftSchema.safeParse(session.metadata?.resourceDraft).data?.projectOrigin ??
-        ProjectMembershipOriginSchema.safeParse(session.metadata?.desktopProjectOrigin).data;
+      const origin = readSessionProjectOrigin(session);
       if (!origin || !origin.projectKey.startsWith("training:") && (session.localProjectId || session.cloudProjectId)) continue;
       // Authoring has its own cwd. Its originating chat stays with the creating
       // project even if the resulting resource is shared with another one.

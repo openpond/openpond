@@ -10,7 +10,7 @@ import {
   type ProjectMembershipResource,
   type Session,
 } from "@openpond/contracts";
-import { SessionResourceDraftSchema } from "@openpond/contracts/requests";
+import { readSessionProjectOrigin, SessionResourceDraftSchema } from "@openpond/contracts/requests";
 import { getLocalRecord, putLocalRecord } from "@openpond/persistence";
 import type { SandboxProject } from "@openpond/cloud/sandbox/types";
 import {
@@ -371,9 +371,7 @@ export function createProjectMemberships({
     prepareLink,
 
     async hostedDestination(session: Session | null) {
-      const origin = SessionResourceDraftSchema.safeParse(session?.metadata?.resourceDraft).data?.projectOrigin ??
-        ProjectMembershipOriginSchema.safeParse(session?.metadata?.desktopProjectOrigin).data;
-      return resolveHostedOrigin(origin);
+      return resolveHostedOrigin(readSessionProjectOrigin(session));
     },
 
     resolveHostedOrigin,
