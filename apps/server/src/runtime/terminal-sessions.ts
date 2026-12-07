@@ -22,7 +22,9 @@ type TerminalLogger = {
 
 type TerminalClientMessage =
   | {
-      type: "start";
+      type: "start" | "start_python";
+      interpreter?: string;
+      attachOnly?: boolean;
       terminalId: string;
       scope: TerminalScope;
       cwd?: string | null;
@@ -49,6 +51,7 @@ type TerminalClientMessage =
     };
 
 type TerminalSession = {
+  interpreter?: string;
   id: string;
   scope: TerminalScope;
   pty: IPty;
@@ -90,18 +93,28 @@ function clampInteger(value: unknown, min: number, max: number, fallback: number
   return Math.max(min, Math.min(max, Math.floor(numberValue)));
 }
 
+// Interpreter paths and displayed commands must not carry terminal control bytes.
+// oxlint-disable-next-line no-control-regex
+const terminalControlCharacter = /[\x00-\x1f\x7f]/u;
+
 export function parseClientMessage(raw: RawData, isBinary: boolean): TerminalClientMessage | null {
   if (isBinary) return null;
   try {
     const payload = JSON.parse(raw.toString("utf8")) as Partial<TerminalClientMessage>;
     if (!payload || typeof payload !== "object") return null;
-    if (payload.type === "start" && typeof payload.terminalId === "string") {
+    if ((payload.type === "start" || payload.type === "start_python") && typeof payload.terminalId === "string") {
       const scope = TerminalScopeSchema.safeParse(payload.scope);
       if (!scope.success) return null;
+      if (payload.type === "start_python") {
+        if (payload.setup !== undefined || typeof payload.interpreter !== "string" ||
+            !payload.interpreter.trim() || payload.interpreter.length > 4096 ||
+            terminalControlCharacter.test(payload.interpreter)) return null;
+      } else if (payload.interpreter !== undefined) return null;
+      if (payload.attachOnly !== undefined && typeof payload.attachOnly !== "boolean") return null;
       if (payload.setup !== undefined) {
         const setup = payload.setup;
         if (!setup || typeof setup.command !== "string" || !setup.command.trim() || setup.command.length > 64 * 1024 || setup.command.includes("\0") ||
-          typeof setup.displayCommand !== "string" || !setup.displayCommand.trim() || setup.displayCommand.length > 200 || /[\x00-\x1f\x7f]/u.test(setup.displayCommand)) return null;
+          typeof setup.displayCommand !== "string" || !setup.displayCommand.trim() || setup.displayCommand.length > 200 || terminalControlCharacter.test(setup.displayCommand)) return null;
       }
       return { ...payload, scope: scope.data } as TerminalClientMessage;
     }
@@ -573,9 +586,13 @@ export function createTerminalWebSocketHandler(deps: {
     if (session.outputBuffer) send(socket, { type: "output", terminalId: session.id, data: session.outputBuffer });
   }
 
-  function startSession(socket: WebSocket, message: Extract<TerminalClientMessage, { type: "start" }>): void {
+  function startSession(socket: WebSocket, message: Extract<TerminalClientMessage, { type: "start" | "start_python" }>): void {
     const existing = sessions.get(message.terminalId);
     if (existing) {
+      if (existing.interpreter !== message.interpreter) {
+        send(socket, { type: "error", terminalId: message.terminalId, message: "The requested interpreter does not match this session." });
+        return;
+      }
       if (!terminalScopesCompatibleForAttach(existing.scope, message.scope)) {
         send(socket, {
           type: "error",
@@ -601,13 +618,21 @@ export function createTerminalWebSocketHandler(deps: {
       return;
     }
 
+    if (message.attachOnly) {
+      send(socket, { type: "error", terminalId: message.terminalId, message: "This terminal session ended. Start a new session to continue." });
+      return;
+    }
     const cols = clampInteger(message.cols, MIN_COLS, MAX_COLS, DEFAULT_COLS);
     const rows = clampInteger(message.rows, MIN_ROWS, MAX_ROWS, DEFAULT_ROWS);
     const fallbackCwd = message.setup ? os.homedir() : safeCwd(deps.defaultCwdForApp(message.appId ?? null), process.cwd());
     const cwd = safeCwd(message.cwd, fallbackCwd);
     // Setup commands already contain the discovered launch environment. Run
     // them as a PTY process, never as text typed into a user's interactive rc.
-    const shell = message.setup
+    // Spawn the selected executable directly. Paths can contain spaces and must
+    // never be interpreted as shell syntax.
+    const shell = message.interpreter
+      ? { command: message.interpreter, args: ["-i"], label: message.interpreter, env: undefined, integrationDir: null }
+      : message.setup
       ? { command: process.platform === "win32" ? "powershell.exe" : "/bin/sh",
           args: process.platform === "win32" ? ["-NoLogo", "-NoProfile", "-Command", message.setup.command] : ["-c", message.setup.command],
           label: message.setup.displayCommand, env: undefined, integrationDir: null }
@@ -624,12 +649,13 @@ export function createTerminalWebSocketHandler(deps: {
           COLORTERM: "truecolor",
           OPENPOND_TERMINAL: "1",
           PATH: terminalPath(),
-          SHELL: process.platform === "win32" ? process.env.SHELL : shell.command,
+          SHELL: message.interpreter || process.platform === "win32" ? process.env.SHELL : shell.command,
           TERM: "xterm-256color",
           ...shell.env,
         },
       });
       const session: TerminalSession = {
+        interpreter: message.interpreter,
         id: message.terminalId,
         scope: message.scope,
         pty,
@@ -648,7 +674,7 @@ export function createTerminalWebSocketHandler(deps: {
         pendingPromptInput: [],
       };
       session.disposables.push(
-        pty.onData((data) => message.setup ? sendSessionOutput(session, data) : handleSessionData(session, data)),
+        pty.onData((data) => message.setup || message.interpreter ? sendSessionOutput(session, data) : handleSessionData(session, data)),
         pty.onExit((exit) => {
           if (message.setup && session.socket) send(session.socket, {
             type: "command_end", terminalId: session.id, exitCode: exit.exitCode, sequence: 2,
@@ -703,12 +729,12 @@ export function createTerminalWebSocketHandler(deps: {
   }
 
   function handleClientMessage(socket: WebSocket, message: TerminalClientMessage): void {
-    if (message.type === "start") {
+    if (message.type === "start" || message.type === "start_python") {
       startSession(socket, message);
       return;
     }
     const session = sessions.get(message.terminalId);
-    if (!session) return;
+    if (!session || session.socket !== socket) return;
     if (message.type === "input") {
       if (message.waitForPrompt && ["bash", "zsh"].includes(session.shell) && !session.promptReady) {
         session.pendingPromptInput.push(message.data);

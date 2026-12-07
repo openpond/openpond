@@ -1,79 +1,77 @@
-import { useMemo, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useCollectionWindow } from "../workspace/ui/CollectionNextPage";
+import { WorkspaceCollectionSearch } from "../workspace/dock/WorkspaceCollectionSearch";
+import { WorkspaceActionButton } from "../workspace/ui/WorkspaceFrame";
+import { RefreshCw } from "lucide-react";
+import { TechnicalTableHead } from "../common/TechnicalTableHead";
+import { CollectionDetailCell, CollectionDetailsHeading, CollectionDetailsToggle } from "../common/CollectionRowDetails";
+import { useMemo, useState } from "react";
+import { useHostedModelCatalog } from "../../hooks/useHostedModelCatalog";
 import type { HostedModelProjectCatalog } from "../../hooks/hosted-model-project-types";
-import type { useTraining } from "../../hooks/useTraining";
+import { useProjectLearningScope } from "../../hooks/useProjectLearningScope";
 import { type ClientConnection } from "../../api/api-client";
-import { connectionQueryScope } from "../../lib/query-scope";
-import { ErrorToast } from "../common/ErrorToast";
 import { BaseModelIcon } from "./BaseModelIcon";
 import { HostedModelServeAction } from "./HostedModelServingSetup";
 import { createWorkspaceApi } from "./workspace/workspace-api";
 
-const PAGE_SIZE = 20;
 
-export function HostedServingModels({ connection, teamId, actorId, accountKey, modelProjectId, training }: {
+export function HostedServingModels({ connection, teamId, actorId, accountKey, modelProjectId, profileId }: {
   connection: ClientConnection;
   teamId: string;
   actorId: string;
   accountKey: string;
   modelProjectId: string | null;
-  training: ReturnType<typeof useTraining>;
+  profileId: string;
 }) {
+  const projectScope = useProjectLearningScope();
   const [search, setSearch] = useState("");
-  const [page, setPage] = useState(0);
-  const refresh = useRef(false);
+  const [detailsId, setDetailsId] = useState<string | null>(null);
   const api = useMemo(() => createWorkspaceApi(connection, { teamId, actorId, accountKey, projectId: null }), [connection, teamId, actorId, accountKey]);
-  const list = training.actions.listHostedModelProjects;
-  const query = useQuery({
-    queryKey: ["inference-models", connectionQueryScope(connection), accountKey, actorId, teamId],
-    queryFn: async () => {
-      const force = refresh.current;
-      refresh.current = false;
-      const catalog = await list({ refresh: force, silent: true });
-      if (!catalog) throw new Error("Could not load serving models. Retry the model list.");
-      if (catalog.teamId !== teamId) throw new Error("The workspace changed. Reload serving models.");
-      return catalog;
-    },
-    staleTime: 30_000,
-    retry: false,
-    refetchOnWindowFocus: false,
-  });
-  const rows = (query.data?.projects ?? []).filter(({ project }) =>
+  const { hostedCatalog, loadingHosted, failed, retryHosted } = useHostedModelCatalog(connection, profileId, accountKey, teamId);
+  const pending = loadingHosted && !hostedCatalog;
+  const rows = (hostedCatalog?.projects ?? []).filter(({ project }) =>
     project.teamId === teamId && (!modelProjectId || project.portableProjectId === modelProjectId)
+    && projectScope.allows("model", "hosted", project.id)
     && (!search.trim() || `${project.name} ${project.objective}`.toLowerCase().includes(search.trim().toLowerCase())));
-  const lastPage = Math.max(0, Math.ceil(rows.length / PAGE_SIZE) - 1);
-  const currentPage = Math.min(page, lastPage);
-  const visible = rows.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE);
+  const { visible, nextPage } = useCollectionWindow(rows);
   return <section className="labs-operational-section" aria-label="Serving models">
-    <ErrorToast error={query.error} />
-    <header><div><h2>Your models</h2></div>
-      <button type="button" className="training-button secondary" disabled={query.isFetching} onClick={() => {
-        refresh.current = true;
-        void query.refetch();
-      }}>{query.isError ? "Retry models" : "Refresh models"}</button>
+    <header className="workspace-collection-toolbar" aria-label="Serving catalog controls">
+      <WorkspaceCollectionSearch modelSearch label="Search serving models" value={search} onChange={setSearch} />
+      <WorkspaceActionButton label={failed ? "Retry models" : "Refresh models"} icon={<RefreshCw />} disabled={loadingHosted} action={() => {
+        void retryHosted();
+      }} />
     </header>
-    <label className="labs-search"><span>Search models</span><input type="search" value={search} onChange={event => { setSearch(event.currentTarget.value); setPage(0); }} placeholder="Search serving models" /></label>
-    <div className="training-table-wrap"><table className="training-data-table">
-      <thead><tr><th>Model</th><th>Starting model</th><th>Updated</th><th>Serving</th></tr></thead>
+    <div className="training-table-wrap dock-collection-frame"><table className="training-data-table dock-collection-table serving-collection-table" role="table">
+      <TechnicalTableHead><tr>
+        <th data-row-column="name">Model</th>
+        <th data-row-column="base-model" data-row-priority="medium">Starting model</th>
+        <th data-row-column="updated" data-row-priority="wide">Updated</th>
+        <th data-row-column="serving">Serving</th>
+        <CollectionDetailsHeading />
+      </tr></TechnicalTableHead>
       <tbody>
-        {query.isPending ? <tr><td colSpan={4}>Loading serving models…</td></tr> : null}
-        {!query.isPending && !query.isError && !rows.length ? <tr><td colSpan={4}>{search ? "No models match this search." : "No saved models in this workspace yet."}</td></tr> : null}
-        {visible.map(({ project }) => <HostedServingModelRow key={project.id} project={project} api={api} />)}
+        {pending || projectScope.loading ? <tr><td colSpan={4}>Loading serving models…</td></tr> : null}
+        {!pending && !projectScope.loading && !failed && !rows.length ? <tr><td colSpan={4}>{search ? "No models match this search." : projectScope.projectKey ? "No hosted models are linked to this project." : "No saved models in this workspace yet."}</td></tr> : null}
+        {visible.map(({ project }) => <HostedServingModelRow key={project.id} project={project} api={api}
+          expanded={detailsId === project.id} onToggle={() => setDetailsId(current => current === project.id ? null : project.id)} />)}
       </tbody>
-    </table></div>
-    {rows.length > PAGE_SIZE ? <div className="model-build-actions"><button className="training-button secondary" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>Previous</button><span>Page {currentPage + 1} of {lastPage + 1}</span><button className="training-button secondary" disabled={currentPage === lastPage} onClick={() => setPage(currentPage + 1)}>Next</button></div> : null}
+    </table>{nextPage}</div>
   </section>;
 }
 
-function HostedServingModelRow({ project, api }: {
+function HostedServingModelRow({ project, api, expanded, onToggle }: {
   project: HostedModelProjectCatalog["projects"][number]["project"];
   api: ReturnType<typeof createWorkspaceApi>;
+  expanded: boolean;
+  onToggle: () => void;
 }) {
   const baseModelId = project.trainingSetup.baseModel?.modelId ?? project.defaultBaseModel?.modelId;
-  return <tr>
-    <td><strong>{project.name}</strong>{project.objective ? <div className="training-muted">{project.objective}</div> : null}</td>
-    <td><span className="labs-base-model"><BaseModelIcon modelId={baseModelId} />{baseModelId ?? "—"}</span></td>
-    <td>{new Date(project.updatedAt).toLocaleString()}</td>
-    <td><HostedModelServeAction api={api} modelId={project.id} name={project.name} /></td>
+  return <tr data-collection-expanded={expanded || undefined}>
+    <td data-row-column="name"><strong>{project.name}</strong>{project.objective ? <div className="training-muted">{project.objective}</div> : null}</td>
+    <CollectionDetailsToggle name={project.name} expanded={expanded} onToggle={onToggle} />
+    <CollectionDetailCell label="Starting model" column="base-model" priority="medium">
+      <span className="labs-base-model"><BaseModelIcon modelId={baseModelId} />{baseModelId ?? "—"}</span>
+    </CollectionDetailCell>
+    <CollectionDetailCell label="Updated" column="updated" priority="wide">{new Date(project.updatedAt).toLocaleString()}</CollectionDetailCell>
+    <td data-row-column="serving"><HostedModelServeAction api={api} modelId={project.id} name={project.name} compact /></td>
   </tr>;
 }

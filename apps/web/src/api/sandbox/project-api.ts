@@ -90,11 +90,12 @@ export const sandboxProjectApi = {
       { method: "DELETE" },
     );
   },
-  listSandboxAgents: (connection: ClientConnection, input: { teamId: string }) => {
+  listSandboxAgents: (connection: ClientConnection, input: { teamId: string; priority?: RequestPriority }) => {
     const query = new URLSearchParams({ teamId: input.teamId });
     return apiFetch<SandboxAgentListResponse>(
       connection,
       `/v1/sandbox-agents?${query.toString()}`,
+      { priority: input.priority },
     );
   },
   upsertSandboxAgent: (connection: ClientConnection, input: SandboxAgentUpsertInput) =>

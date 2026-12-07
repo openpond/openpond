@@ -1,6 +1,13 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { EditorDocuments } from "./EditorDocuments";
+import { createPortal } from "react-dom";
+import { getResolvedTheme, subscribeToTheme } from "../../theme/appearance";
+import { EditorStatusSlot } from "./editor-status";
+import { PythonFileContext, usePythonWorkspace } from "../terminal/PythonWorkspace";
+import { useContext, forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { WorkspaceLspActionResponse, WorkspaceLspDiagnostic } from "@openpond/contracts";
 import * as monaco from "monaco-editor/esm/vs/editor/editor.api.js";
+// Register editor services before the theme initializes Monaco, even for plain text.
+import "monaco-editor/esm/vs/editor/editor.all.js";
 import CssWorker from "monaco-editor/esm/vs/language/css/css.worker?worker";
 import EditorWorker from "monaco-editor/esm/vs/editor/editor.worker?worker";
 import HtmlWorker from "monaco-editor/esm/vs/language/html/html.worker?worker";
@@ -10,6 +17,7 @@ import TsWorker from "monaco-editor/esm/vs/language/typescript/ts.worker?worker"
 type MonacoFileEditorProps = {
   diagnostics?: WorkspaceLspDiagnostic[];
   filePath: string;
+  modelScope?: string;
   onChange: (value: string) => void;
   onLspAction?: (input: WorkspaceMonacoLspActionInput) => Promise<WorkspaceLspActionResponse>;
   onSave: () => void;
@@ -41,16 +49,15 @@ const globalWithMonaco = globalThis as typeof globalThis & {
   MonacoEnvironment?: MonacoEnvironment;
 };
 
-let themeDefined = false;
 const languageSetupPromises = new Map<string, Promise<void>>();
 
 configureMonacoEnvironment();
-defineOpenPondTheme();
 
 const WorkspaceMonacoEditor = forwardRef<WorkspaceMonacoEditorHandle, MonacoFileEditorProps>(
 function WorkspaceMonacoEditor({
   diagnostics = [],
   filePath,
+  modelScope = "",
   onChange,
   onLspAction,
   onSave,
@@ -67,6 +74,39 @@ function WorkspaceMonacoEditor({
   const onLspActionRef = useRef(onLspAction);
   const onSaveRef = useRef(onSave);
   const [activeModelKey, setActiveModelKey] = useState<string | null>(null);
+
+  const documents = useContext(EditorDocuments);
+  const statusSlot = useContext(EditorStatusSlot);
+  useEffect(() => {
+    applyEditorTheme();
+    return subscribeToTheme(applyEditorTheme);
+  }, []);
+  const python = usePythonWorkspace();
+  const localPython = useContext(PythonFileContext);
+  const pythonRef = useRef(python);
+  pythonRef.current = python;
+  useEffect(() => {
+    const editor = editorRef.current;
+    if (!editor || !localPython || !activeModelKey || monacoLanguageForPath(filePath) !== "python") return;
+    const action = editor.addAction({
+      id: "openpond.reviewPythonSelection", label: "Review selection in Python terminal",
+      contextMenuGroupId: "navigation", precondition: "editorHasSelection",
+      run(current) {
+        const selection = current.getSelection();
+        const code = selection && current.getModel()?.getValueInRange(selection);
+        if (code?.trim()) pythonRef.current?.stage({path:filePath,code});
+      },
+    });
+    return () => action.dispose();
+  }, [activeModelKey,filePath,localPython]);
+  const frame = python?.frame;
+  useEffect(() => {
+    const editor = editorRef.current;
+    if (!editor || !activeModelKey || !localPython || !frame || frame.path !== filePath) return;
+    editor.setPosition({lineNumber:frame.line,column:1});
+    editor.revealLineInCenter(frame.line);
+    pythonRef.current?.reveal();
+  }, [activeModelKey,filePath,localPython,frame]);
 
   useEffect(() => { editorRef.current?.updateOptions({ readOnly }); }, [readOnly, activeModelKey]);
 
@@ -102,19 +142,24 @@ function WorkspaceMonacoEditor({
     let editor: monaco.editor.IStandaloneCodeEditor | null = null;
     let model: monaco.editor.ITextModel | null = null;
     const requestedLanguageId = monacoLanguageForPath(filePath);
-    let modelKey = `${filePath}\0${requestedLanguageId}`;
+    const modelKey = JSON.stringify([modelScope, filePath]);
+    let languageId = requestedLanguageId;
 
     void ensureMonacoLanguage(requestedLanguageId).catch(() => {
-      modelKey = `${filePath}\0plaintext`;
+      languageId = "plaintext";
       return undefined;
     }).then(() => {
       if (disposed) return;
-      const languageId = modelKey.endsWith("\0plaintext") ? "plaintext" : requestedLanguageId;
-      model = monaco.editor.createModel(
-        latestValueRef.current,
-        languageId,
-        monaco.Uri.parse(`file:///${filePath.split("/").map(encodeURIComponent).join("/")}`),
+      // Keep ownership opaque in model URIs. Two projects can have the same
+      // relative path, and activating one must never reuse the other's buffer.
+      const root = documents?.root(modelScope) ?? crypto.randomUUID();
+      const create = () => monaco.editor.createModel(
+        latestValueRef.current, languageId,
+        monaco.Uri.from({ scheme: "file", path: "/" + root + "/" + filePath.replace(/^\/+/, "") }),
       );
+      const retained = documents?.attach(modelKey, filePath, create);
+      model = retained?.model ?? create();
+      if (model.getValue() !== latestValueRef.current) model.setValue(latestValueRef.current);
       editor = monaco.editor.create(container, {
         readOnly,
         automaticLayout: true,
@@ -143,10 +188,11 @@ function WorkspaceMonacoEditor({
         },
         smoothScrolling: true,
         tabSize: 2,
-        theme: "openpond-dark",
+        theme: "openpond-" + getResolvedTheme(),
         wordWrap: wordWrap ? "on" : "off",
       });
 
+      if (retained?.view) editor.restoreViewState(retained.view);
       changeDisposable = model.onDidChangeContent(() => {
         if (applyingExternalValueRef.current || !model) return;
         onChangeRef.current(model.getValue());
@@ -160,8 +206,9 @@ function WorkspaceMonacoEditor({
       setActiveModelKey(modelKey);
 
       window.requestAnimationFrame(() => {
-        editor?.focus();
+        if (disposed || !container.getClientRects().length) return;
         editor?.layout();
+        if (document.activeElement === document.body || container.contains(document.activeElement)) editor?.focus();
       });
     });
 
@@ -169,13 +216,15 @@ function WorkspaceMonacoEditor({
       disposed = true;
       changeDisposable?.dispose();
       if (model) monaco.editor.setModelMarkers(model, "openpond-lsp", []);
+      const view = editor?.saveViewState() ?? null;
       editor?.dispose();
-      model?.dispose();
+      if (documents && model) documents.detach(modelKey, view);
+      else model?.dispose();
       editorRef.current = null;
       modelRef.current = null;
       setActiveModelKey((current) => current === modelKey ? null : current);
     };
-  }, [filePath]);
+  }, [documents, filePath, modelScope]);
 
   useEffect(() => {
     const model = modelRef.current;
@@ -218,7 +267,7 @@ function WorkspaceMonacoEditor({
             line: position.lineNumber - 1,
             character: position.column - 1,
           });
-          return arrayFromUnknown(response?.results).map(locationFromLsp).filter(Boolean) as monaco.languages.Definition;
+          return arrayFromUnknown(response?.results).map(value => locationFromLsp(value, targetModel.uri)).filter(Boolean) as monaco.languages.Definition;
         },
       }),
       monaco.languages.registerReferenceProvider(language, {
@@ -231,7 +280,7 @@ function WorkspaceMonacoEditor({
             line: position.lineNumber - 1,
             character: position.column - 1,
           });
-          return arrayFromUnknown(response?.results).map(locationFromLsp).filter(Boolean) as monaco.languages.Location[];
+          return arrayFromUnknown(response?.results).map(value => locationFromLsp(value, targetModel.uri)).filter(Boolean) as monaco.languages.Location[];
         },
       }),
       monaco.languages.registerDocumentSymbolProvider(language, {
@@ -266,7 +315,13 @@ function WorkspaceMonacoEditor({
     applyingExternalValueRef.current = false;
   }, [value]);
 
-  return <div className="workspace-file-editor" ref={containerRef} />;
+  const activeEditor = activeModelKey && containerRef.current?.closest('[data-dock-tool="editor"]') ? editorRef.current : null;
+  return <>
+    <div className="workspace-file-editor" ref={containerRef} />
+    {statusSlot && activeEditor && createPortal(
+      <EditorPosition key={activeModelKey!} editor={activeEditor} readOnly={Boolean(readOnly)} />, statusSlot,
+    )}
+  </>;
 });
 
 export default WorkspaceMonacoEditor;
@@ -284,36 +339,41 @@ function configureMonacoEnvironment() {
   };
 }
 
-function defineOpenPondTheme() {
-  if (themeDefined) return;
-  themeDefined = true;
-  monaco.editor.defineTheme("openpond-dark", {
-    base: "vs-dark",
+function EditorPosition({ editor, readOnly }: { editor: monaco.editor.IStandaloneCodeEditor; readOnly: boolean }) {
+  const [position, setPosition] = useState(() => editor.getPosition());
+  useEffect(() => {
+    setPosition(editor.getPosition());
+    const subscription = editor.onDidChangeCursorPosition(event => setPosition(event.position));
+    return () => subscription.dispose();
+  }, [editor]);
+  const language = editor.getModel()?.getLanguageId();
+  const name = monaco.languages.getLanguages().find(item => item.id === language)?.aliases?.[0] ?? language;
+  return <>
+    {readOnly && <span>Read only</span>}
+    {position && <span>Ln {position.lineNumber}, Col {position.column}</span>}
+    <span>{name}</span>
+  </>;
+}
+
+function applyEditorTheme() {
+  const theme = getResolvedTheme();
+  const styles = getComputedStyle(document.documentElement);
+  const token = (name: string) => styles.getPropertyValue(name).trim();
+  const name = "openpond-" + theme;
+  monaco.editor.defineTheme(name, {
+    base: theme === "dark" ? "vs-dark" : "vs",
     inherit: true,
-    rules: [
-      { token: "comment", foreground: "6f7f73" },
-      { token: "keyword", foreground: "c792ea" },
-      { token: "string", foreground: "c3e88d" },
-      { token: "number", foreground: "f78c6c" },
-      { token: "type", foreground: "82aaff" },
-      { token: "delimiter", foreground: "89ddff" },
-    ],
+    rules: [],
     colors: {
-      "editor.background": "#0f0f0f",
-      "editor.foreground": "#d8d8d8",
-      "editor.lineHighlightBackground": "#181818",
-      "editorLineNumber.foreground": "#707070",
-      "editorLineNumber.activeForeground": "#c8c8c8",
-      "editorCursor.foreground": "#f1f1f1",
-      "editor.selectionBackground": "#315a8c",
-      "editor.inactiveSelectionBackground": "#26384f",
-      "editorIndentGuide.background1": "#242424",
-      "editorIndentGuide.activeBackground1": "#3a3a3a",
-      "scrollbarSlider.background": "#ffffff33",
-      "scrollbarSlider.hoverBackground": "#ffffff55",
-      "scrollbarSlider.activeBackground": "#ffffff66",
+      "editor.background": token("--surface-panel"),
+      "editor.foreground": token("--text-primary"),
+      "editor.lineHighlightBackground": token("--surface-raised"),
+      "editorLineNumber.foreground": token("--text-muted"),
+      "editorLineNumber.activeForeground": token("--text-primary"),
+      "editorCursor.foreground": token("--text-primary"),
     },
   });
+  monaco.editor.setTheme(name);
 }
 
 function ensureMonacoLanguage(languageId: string): Promise<void> {
@@ -330,14 +390,20 @@ function ensureMonacoLanguage(languageId: string): Promise<void> {
 
 async function loadMonacoLanguage(languageId: string): Promise<void> {
   if (languageId === "javascript" || languageId === "typescript") {
+    // Language services listen for activation. Register the grammar as well
+    // so Monaco recognizes the model instead of silently using plain text.
+    if (languageId === "javascript") await import("monaco-editor/esm/vs/basic-languages/javascript/javascript.contribution.js");
+    else await import("monaco-editor/esm/vs/basic-languages/typescript/typescript.contribution.js");
     await import("monaco-editor/esm/vs/language/typescript/monaco.contribution");
     return;
   }
   if (languageId === "css") {
+    await import("monaco-editor/esm/vs/basic-languages/css/css.contribution.js");
     await import("monaco-editor/esm/vs/language/css/monaco.contribution");
     return;
   }
   if (languageId === "html") {
+    await import("monaco-editor/esm/vs/basic-languages/html/html.contribution.js");
     await import("monaco-editor/esm/vs/language/html/monaco.contribution");
     return;
   }
@@ -427,12 +493,12 @@ function monacoLanguageForPath(filePath: string): string {
   const extension = fileName.includes(".") ? fileName.split(".").pop() ?? "" : "";
   switch (extension) {
     case "cjs":
-    case "cts":
     case "mjs":
-    case "mts":
     case "js":
     case "jsx":
       return "javascript";
+    case "cts":
+    case "mts":
     case "ts":
     case "tsx":
       return "typescript";
@@ -508,9 +574,14 @@ function hoverContents(value: unknown): monaco.IMarkdownString[] {
   });
 }
 
-function locationFromLsp(value: unknown): monaco.languages.Location | monaco.languages.LocationLink | null {
+function locationFromLsp(value: unknown, model: monaco.Uri): monaco.languages.Location | monaco.languages.LocationLink | null {
   const record = asRecord(value);
   if (!record) return null;
+  const scopedUri = (raw: string) => {
+    const uri = monaco.Uri.parse(raw);
+    if (uri.scheme !== "file" || uri.authority || uri.path.startsWith("/" + model.path.split("/")[1] + "/")) return uri;
+    return uri.with({ path: "/" + model.path.split("/")[1] + uri.path });
+  };
   if (typeof record.targetUri === "string") {
     const targetRange = rangeFromLsp(record.targetSelectionRange ?? record.targetRange);
     const originSelectionRange = rangeFromLsp(record.originSelectionRange);
@@ -519,7 +590,7 @@ function locationFromLsp(value: unknown): monaco.languages.Location | monaco.lan
       originSelectionRange: originSelectionRange ?? undefined,
       range: rangeFromLsp(record.targetRange) ?? targetRange,
       targetSelectionRange: targetRange,
-      uri: monaco.Uri.parse(record.targetUri),
+      uri: scopedUri(record.targetUri),
     };
   }
   if (typeof record.uri !== "string") return null;
@@ -527,7 +598,7 @@ function locationFromLsp(value: unknown): monaco.languages.Location | monaco.lan
   if (!range) return null;
   return {
     range,
-    uri: monaco.Uri.parse(record.uri),
+    uri: scopedUri(record.uri),
   };
 }
 

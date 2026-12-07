@@ -1,3 +1,4 @@
+import { TechnicalTableHead } from "../common/TechnicalTableHead";
 import { useMemo, useState } from "react";
 import type {
   CreateImproveRun,
@@ -141,7 +142,7 @@ export function LabModelRunsPage({
       />
       <div className="training-table-wrap">
         <table className="training-data-table labs-model-runs-table">
-          <thead>
+          <TechnicalTableHead>
             <tr>
               <th>Run</th>
               <th>Status</th>
@@ -152,7 +153,7 @@ export function LabModelRunsPage({
               <th>Duration</th>
               <th>Updated</th>
             </tr>
-          </thead>
+          </TechnicalTableHead>
           <tbody>
             {!runEntries.length ? (
               <tr>
@@ -352,7 +353,7 @@ export function LabModelVersionsPage({
 
       <div className="training-table-wrap">
         <table className="training-data-table labs-model-versions-table">
-          <thead>
+          <TechnicalTableHead>
             <tr>
               <th>Version</th>
               <th>Status</th>
@@ -364,7 +365,7 @@ export function LabModelVersionsPage({
                 <span className="sr-only">Actions</span>
               </th>
             </tr>
-          </thead>
+          </TechnicalTableHead>
           <tbody>
             {!versions.length ? (
               <tr>

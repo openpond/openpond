@@ -5,6 +5,22 @@ export type WorkspaceFileResolution =
   | { status: "ambiguous" | "missing"; candidates: string[]; truncated: boolean };
 
 export const LOCAL_PATH_WORKSPACE_ID_PREFIX = "local_path:";
+const PROJECT_FOLDER_WORKSPACE_ID_PREFIX = "project_folder:";
+
+export function projectFolderWorkspaceId(projectId: string, folder: string): string {
+  return `${PROJECT_FOLDER_WORKSPACE_ID_PREFIX}${JSON.stringify([projectId, folder])}`;
+}
+
+export function projectFolderFromWorkspaceId(workspaceId: string): { projectId: string; folder: string } | null {
+  if (!workspaceId.startsWith(PROJECT_FOLDER_WORKSPACE_ID_PREFIX)) return null;
+  try {
+    const result: unknown = JSON.parse(workspaceId.slice(PROJECT_FOLDER_WORKSPACE_ID_PREFIX.length));
+    if (!Array.isArray(result) || result.length !== 2) return null;
+    const [projectId, folder] = result;
+    return typeof projectId === "string" && projectId && typeof folder === "string" && folder
+      ? { projectId, folder } : null;
+  } catch { return null; }
+}
 
 export function localPathWorkspaceId(workspacePath: string): string {
   return `${LOCAL_PATH_WORKSPACE_ID_PREFIX}${workspacePath.trim()}`;

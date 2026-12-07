@@ -1,8 +1,9 @@
 import { ErrorToast } from "../common/ErrorToast";
-import type { OpenPondActionCatalogEntry } from "@openpond/contracts";
+import type { OpenPondActionCatalogEntry, Session } from "@openpond/contracts";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, type ClientConnection } from "../../api";
 import type { SidebarProjectItem } from "../../lib/app-models";
+import type { hostedModelScope } from "../../lib/hosted-model-scope";
 import type { SandboxProject, SandboxProjectWorkspaceResponse } from "../../lib/sandbox-types";
 import {
   ArrowLeft,
@@ -23,8 +24,12 @@ import {
   ProjectRequestsTab,
   ProjectWebsiteTab,
 } from "./ProjectWorkspaceTabs";
+import { ProjectCheckout, type CheckoutChangeGuard } from "./ProjectCheckout";
+import type { BrowseProjectFolder, ChangeProjectFolder } from "./ProjectFolders";
+import { ProjectResources } from "./ProjectResources";
+import type { ProjectResourceCatalogScope } from "./project-resource-catalog";
 
-type ProjectDetailTab = "source" | "actions" | "environments" | "deployments" | "requests" | "website";
+type ProjectDetailTab = "resources" | "source" | "actions" | "environments" | "deployments" | "requests" | "website";
 
 type ProjectActionRow = {
   id: string;
@@ -36,26 +41,44 @@ type ProjectDetailViewProps = {
   accountBaseUrl: string | null;
   connection: ClientConnection | null;
   project: SidebarProjectItem;
+  projects: readonly SidebarProjectItem[];
   taskCount: number;
-  teamName: string | null;
+  cloudDestination: string | null;
   onBack: () => void;
+  onOpenProject: (id: string) => void;
+  onNewLocalProject: () => void;
   onNewTask: (project: SidebarProjectItem) => void;
   onTogglePinned: (project: SidebarProjectItem) => void;
   onUploadLocalProject: (project: SidebarProjectItem) => void;
+  resourceCatalog: ProjectResourceCatalogScope;
+  resourceSessions: readonly Session[];
+  resourceWorkspace: ReturnType<typeof hostedModelScope>;
+  onChangeProjectFolder?: ChangeProjectFolder;
+  onBrowseProjectFolder?: BrowseProjectFolder;
+  canChangeCheckout?: CheckoutChangeGuard;
 };
 
 export function ProjectDetailView({
   accountBaseUrl,
   connection,
   project,
+  projects,
   taskCount,
-  teamName,
+  cloudDestination,
   onBack,
+  onOpenProject,
+  onNewLocalProject,
   onNewTask,
   onTogglePinned,
   onUploadLocalProject,
+  resourceCatalog,
+  resourceSessions,
+  resourceWorkspace,
+  onChangeProjectFolder,
+  onBrowseProjectFolder,
+  canChangeCheckout,
 }: ProjectDetailViewProps) {
-  const [tab, setTab] = useState<ProjectDetailTab>("source");
+  const [tab, setTab] = useState<ProjectDetailTab>("resources");
   const [hostedProject, setHostedProject] = useState<SandboxProject | null>(null);
   const [workspace, setWorkspace] = useState<SandboxProjectWorkspaceResponse | null>(null);
   const [workspaceUnavailable, setWorkspaceUnavailable] = useState(false);
@@ -63,10 +86,6 @@ export function ProjectDetailView({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const hostedTarget = hostedProjectTarget(project);
-
-  useEffect(() => {
-    setTab("source");
-  }, [project.id]);
 
   useEffect(() => {
     let active = true;
@@ -119,7 +138,6 @@ export function ProjectDetailView({
     project,
     repositoryUrl,
     taskCount,
-    teamName,
   });
 
   return (
@@ -134,7 +152,7 @@ export function ProjectDetailView({
         </div>
         <div className="project-detail-actions">
           {project.kind === "local" ? (
-            <button onClick={() => onUploadLocalProject(project)} type="button">
+            <button onClick={() => onUploadLocalProject(project)} disabled={!cloudDestination} title={cloudDestination ? `Upload to ${cloudDestination}` : "Select a workspace with project management access"} type="button">
               <CloudUpload aria-hidden="true" size={14} />
               <span>Upload</span>
             </button>
@@ -161,6 +179,9 @@ export function ProjectDetailView({
       </header>
 
       <div aria-label="Project detail" className="project-detail-tabs" role="tablist">
+        <button aria-selected={tab === "resources"} onClick={() => setTab("resources")} role="tab" type="button">
+          Resources
+        </button>
         <button aria-selected={tab === "source"} onClick={() => setTab("source")} role="tab" type="button">
           Source
         </button>
@@ -175,7 +196,15 @@ export function ProjectDetailView({
       </div>
 
       {error ? <ErrorToast error={error} /> : null}
-      {tab === "source" ? (
+      {tab === "resources" ? (
+        <div className="project-resources">
+          <ProjectCheckout project={project} projects={projects} onOpenProject={onOpenProject}
+            onAddLocalProject={onNewLocalProject} onChangeFolder={onChangeProjectFolder} onBrowseFolder={onBrowseProjectFolder}
+            canChangeCheckout={canChangeCheckout} />
+          <ProjectResources project={project} connection={connection} scope={resourceCatalog} sessions={resourceSessions}
+            workspace={resourceWorkspace} />
+        </div>
+      ) : tab === "source" ? (
         <ProjectSourceTable loading={loading} rows={sourceRows} />
       ) : tab === "actions" ? (
         <ProjectActionsTable actions={actions} loading={loading} />
@@ -254,9 +283,8 @@ function projectSourceRows(input: {
   project: SidebarProjectItem;
   repositoryUrl: string | null;
   taskCount: number;
-  teamName: string | null;
 }): Array<[string, ReactNode]> {
-  const { hostedProject, project, repositoryUrl, taskCount, teamName } = input;
+  const { hostedProject, project, repositoryUrl, taskCount } = input;
   const localLink = project.kind === "local" ? project.project.linkedSandboxProject : null;
   const branch = hostedProject?.gitBranch ?? hostedProject?.defaultBranch ??
     (project.kind === "cloud" ? project.project.defaultBranch : localLink?.defaultBranch) ?? "Not set";
@@ -266,13 +294,12 @@ function projectSourceRows(input: {
   return [
     ["Repository", repositoryUrl ? <a href={repositoryUrl} onClick={(event) => { event.preventDefault(); void openProjectUrl(repositoryUrl); }}>{displayRepositoryUrl(repositoryUrl)}</a> : project.kind === "local" ? project.project.path : "Not available"],
     ...(project.kind === "local" ? [
-      ["Primary folder", project.project.workspacePath],
-      ["Source folders", <ul key="source-folders" className="project-source-folder-list">{(project.project.sourceFolders ?? [project.project.workspacePath]).map((folder) => <li key={folder}>{folder}</li>)}</ul>],
+      ["Working directory", project.project.workspacePath],
     ] satisfies Array<[string, ReactNode]> : []),
     ["Branch", branch],
     ["Latest commit", commit ? shortCommit(commit) : "Not available"],
     ["Last synced", syncedAt ? formatDate(syncedAt) : "Not available"],
-    ["Team", teamName ?? (project.kind === "cloud" ? project.project.organizationName : null) ?? "Local only"],
+    ["Team", project.kind === "cloud" ? project.project.organizationName ?? "OpenPond Cloud" : hostedProject ? "OpenPond Cloud" : "Local only"],
     ["Tasks", String(taskCount)],
   ];
 }
@@ -280,7 +307,7 @@ function projectSourceRows(input: {
 function hostedProjectTarget(project: SidebarProjectItem): { projectId: string; teamId: string } | null {
   if (project.kind === "cloud") return { projectId: project.project.id, teamId: project.project.teamId };
   const linked = project.project.linkedSandboxProject;
-  return linked ? { projectId: linked.projectId, teamId: linked.teamId } : null;
+  return linked && project.cloudLinkTrusted ? { projectId: linked.projectId, teamId: linked.teamId } : null;
 }
 
 function hostedActionRows(project: SandboxProject | null): ProjectActionRow[] {

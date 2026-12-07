@@ -1,3 +1,4 @@
+import { TechnicalTableHead } from "../common/TechnicalTableHead";
 import { ErrorToast } from "../common/ErrorToast";
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -141,7 +142,7 @@ function ChatDatasetOrExperimentSummary({initial,connection,context}:{initial:Re
       </dl>
     </ChatResourceToolbar>
     {expanded && <div className={`training-table-wrap chat-resource-table ${expanded ? "expanded" : ""}`} tabIndex={0} aria-label="Resource rows">
-      <table className="training-data-table evaluation-workspace-table"><thead><tr><th>{current.kind === "dataset" ? "Task" : "Case"}</th><th>{current.kind === "dataset" ? "Graders" : "Outcome"}</th>{current.kind === "experiment" && <th>Score</th>}</tr></thead>
+      <table className="training-data-table evaluation-workspace-table"><TechnicalTableHead><tr><th>{current.kind === "dataset" ? "Task" : "Case"}</th><th>{current.kind === "dataset" ? "Graders" : "Outcome"}</th>{current.kind === "experiment" && <th>Score</th>}</tr></TechnicalTableHead>
         <tbody>{rows.length ? rows.slice(rowPage * 5, rowPage * 5 + 5).map(row=><tr key={row.id}><td title={row.label}>{row.label}</td><td title={row.detail}>{row.detail}</td>{current.kind === "experiment" && <td>{row.score == null ? "Unavailable" : `${(row.score*100).toFixed(1)}%`}</td>}</tr>) : <tr><td colSpan={current.kind === "experiment" ? 3 : 2}>{["Creating","Importing"].includes(current.state) ? "Waiting for saved tasks…" : "No saved rows to show."}</td></tr>}</tbody>
       </table>
     </div>}
@@ -150,7 +151,7 @@ function ChatDatasetOrExperimentSummary({initial,connection,context}:{initial:Re
       <DropdownSelect label="Execution location" value={location} options={[{value:"local",label:"Local"},{value:"cloud",label:"Cloud",description:"Publish this saved version and run in the linked workspace"}]} onChange={value=>{setLocation(value as "local"|"cloud");setSelectedModels([]);setModel("");setOperationId(null);}} disabled={busy}/>
       <DropdownSelect label="Evaluated model" value={model} options={[{value:"",label:"Select model"},...models.filter(model=>location === "local" || model.providerId === "openpond").map(m=>({value:`${m.providerId}/${m.id}`,label:m.name,description:m.providerId}))]} onChange={value=>{setModel(value);setOperationId(null);}} disabled={busy} />
       <button type="button" className="training-button secondary" disabled={busy || !model || selectedModels.includes(model) || selectedModels.length>=8} onClick={()=>{setSelectedModels([...selectedModels,model]);setModel("");setOperationId(null);}}>Add model</button>
-      {selectedModels.length>0 && <table className="training-data-table"><thead><tr><th>Selected model</th><th>Actions</th></tr></thead><tbody>{selectedModels.map(key=><tr key={key}><td>{models.find(model=>`${model.providerId}/${model.id}`===key)?.name ?? key}</td><td><button type="button" className="training-text-button" disabled={busy} onClick={()=>{setSelectedModels(selectedModels.filter(value=>value!==key));setOperationId(null);}}>Remove</button></td></tr>)}</tbody></table>}
+      {selectedModels.length>0 && <table className="training-data-table"><TechnicalTableHead><tr><th>Selected model</th><th>Actions</th></tr></TechnicalTableHead><tbody>{selectedModels.map(key=><tr key={key}><td>{models.find(model=>`${model.providerId}/${model.id}`===key)?.name ?? key}</td><td><button type="button" className="training-text-button" disabled={busy} onClick={()=>{setSelectedModels(selectedModels.filter(value=>value!==key));setOperationId(null);}}>Remove</button></td></tr>)}</tbody></table>}
       {!models.length && <p>Sign in to Codex or configure a supported local inference endpoint, a priced OpenPond model, or Claude API provider in Settings before running.</p>}
       {subscriptionOnly ? <p>Uses your signed-in Codex account with Lite reasoning. No dollar budget is required. Token usage is retained; dollar cost is unavailable.</p> : <label>Total budget (USD)<input type="number" min="0.000001" step="any" value={budget} onChange={event=>{setBudget(event.target.value);setOperationId(null);}} disabled={busy} /></label>}
       <label>Maximum tasks<input type="number" min="1" max="100" value={taskLimit} onChange={event=>{setTaskLimit(event.target.value);setOperationId(null);}} disabled={busy} /></label>

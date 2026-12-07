@@ -1,7 +1,7 @@
 import { modelDisplayLabel } from "../../../lib/model-display";
 import { providerLabel } from "./usage-formatters";
 import { chartColor as modelColorAt } from "../../../theme/chart-colors";
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from "react";
 import type {
   AccountState,
   UsageDailyBucket,
@@ -57,15 +57,18 @@ const monthFormatter = new Intl.DateTimeFormat("en-US", { month: "short" });
 
 export function UsageActivityOverview({
   account,
+  embedded = false,
   summary,
   loading,
   range,
 }: {
   account: AccountState | null;
+  embedded?: boolean;
   summary: UsageSummaryResponse | null;
   loading: boolean;
   range: "7d" | "30d" | "90d" | "all";
 }) {
+  const activityTitleId = useId();
   const [activityMode, setActivityMode] = useState<ActivityMode>("daily");
   const calendar = useMemo(
     () => buildActivityCalendar(summary?.daily ?? [], summary?.range.to ?? summary?.generatedAt),
@@ -138,7 +141,7 @@ export function UsageActivityOverview({
 
   return (
     <div className="usage-activity-overview">
-      <header className="usage-profile-header">
+      {!embedded ? <header className="usage-profile-header">
         <div className="usage-profile-avatar" aria-hidden="true">
           {identity.image ? <img src={identity.image} alt="" /> : <span>{identity.initial}</span>}
         </div>
@@ -149,7 +152,7 @@ export function UsageActivityOverview({
             {identity.badge ? <span className="usage-profile-badge">{identity.badge}</span> : null}
           </div>
         </div>
-      </header>
+      </header> : null}
 
       <div className="usage-hero-metrics" aria-label="Activity summary">
         {metrics.map((metric) => (
@@ -160,10 +163,10 @@ export function UsageActivityOverview({
         ))}
       </div>
 
-      <section className="usage-activity-section" aria-labelledby="usage-activity-title">
+      <section className="usage-activity-section" aria-labelledby={activityTitleId}>
         <div className="usage-section-heading">
           <div>
-            <h2 id="usage-activity-title">Token activity</h2>
+            <h2 id={activityTitleId}>Token activity</h2>
             <span>{activityRangeLabel(summary, range)}</span>
           </div>
           <div className="usage-activity-mode" role="group" aria-label="Activity display">

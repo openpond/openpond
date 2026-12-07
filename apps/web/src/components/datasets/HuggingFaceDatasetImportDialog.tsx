@@ -9,7 +9,7 @@ import type {
 
 import type { useTraining } from "../../hooks/useTraining";
 import { ArrowLeft, ExternalLink, Loader2, X } from "../icons";
-import { AppDialog } from "../dialogs/AppDialog";
+import { CreationDialog } from "../dialogs/CreationDialog";
 
 type TrainingController = ReturnType<typeof useTraining>;
 
@@ -147,7 +147,7 @@ export function HuggingFaceDatasetImportDialog({
     && !["materializing", "validating", "ready", "cancelling", "cancelled"].includes(job?.status ?? "");
 
   return (
-    <AppDialog
+    <CreationDialog
       ariaLabel="Import Hugging Face data"
       className="training-dialog training-run-dialog training-run-workflow-step dataset-import-dialog"
       dismissDisabled={active}
@@ -339,7 +339,7 @@ export function HuggingFaceDatasetImportDialog({
             </button>
           )}
         </div>
-    </AppDialog>
+    </CreationDialog>
   );
 }
 

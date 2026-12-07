@@ -11,11 +11,18 @@ export type HostedModelProjectLocalState =
 export type HostedModelProjectCatalog = {
   teamId: string;
   projects: Array<{
-    project: PublicHostedModelProjectSummary;
+    project: Omit<PublicHostedModelProjectSummary, "trainingSetup"> & {
+      trainingSetup: Pick<PublicHostedModelProjectSummary["trainingSetup"], "baseModel" | "method" | "tasksetRef" | "evaluationTasksetRef"> & {
+        recipe: Pick<NonNullable<PublicHostedModelProjectSummary["trainingSetup"]["recipe"]>, "parameterization"> | null;
+      };
+    };
     localProjectId: string | null;
     localRevision: number | null;
     localState: HostedModelProjectLocalState;
   }>;
   generatedAt: string;
   cached: boolean;
+  refreshing?: boolean;
+  refreshFailed?: boolean;
+  snapshotId?: string;
 };

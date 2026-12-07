@@ -1,4 +1,7 @@
 import { OpenPondLearningClient } from "openpond-sdk/learning";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { createModelLearningHostingService } from "./model-learning-hosting.js";
 import { describe, expect, test, vi } from "vitest";
 import { OpenPondModelTasksetRunsClient } from "openpond-sdk/model-taskset-runs";
@@ -9,6 +12,7 @@ import {
 
 import { createModelProjectHostingService } from "./model-project-hosting.js";
 import { createModelTasksetRunHostingService } from "./model-taskset-run-hosting.js";
+import { createDesktopCatalogCache } from "./desktop-catalog-cache.js";
 
 describe("Model Project hosting", () => {
   // A stale Profile or workspace selection must never send a cancellation to
@@ -368,7 +372,7 @@ describe("Model Project hosting", () => {
     await expect(conflictingService.openProject({ ...openScope, profileId: "other" })).rejects.toThrow("different Profile");
   });
 
-  test("serves the persisted hosted catalog without a network wait", async () => {
+  test("serves the persisted hosted catalog after checking current workspace access", async () => {
     const hosted = {
       id: "hosted_project_cached",
       teamId: "team_1",
@@ -385,36 +389,28 @@ describe("Model Project hosting", () => {
       createdAt: "2026-08-25T12:00:00.000Z",
       updatedAt: "2026-08-26T12:30:00.000Z",
     };
-    const request = vi.fn(async () => Response.json({ projects: [] }));
-    const service = createModelProjectHostingService({
-      store: {
-        getCacheEntry: vi.fn(async () => ({
-          payload: {
-            teamId: "team_1",
-            projects: [hosted],
-            generatedAt: hosted.updatedAt,
-          },
-          updatedAt: hosted.updatedAt,
-          error: null,
-        })),
-        listModelProjects: vi.fn(async () => []),
-      } as never,
-      resolveAccess: async () => ({
-        apiBaseUrl: "https://hosted.example.test",
-        teamId: "team_1",
-        token: "test-token",
-      }),
-      fetch: request as typeof fetch,
+    const home = await mkdtemp(path.join(tmpdir(), "openpond-model-catalog-"));
+    const request = vi.fn(async () => Response.json({ projects: [hosted] }));
+    const resolveAccess = async () => ({
+      apiBaseUrl: "https://hosted.example.test", teamId: "team_1", actorId: "actor_1", token: "test-token",
     });
-
-    const catalog = await service.listProjects();
-
-    expect(catalog).toMatchObject({ cached: true, generatedAt: hosted.updatedAt });
-    expect(catalog.projects[0]).toMatchObject({
-      localState: "not_pulled",
-      project: { id: hosted.id },
+    const membership = async () => Response.json({ teams: [{ teamId: "team_1", status: "active", role: "member" }] });
+    const service = () => createModelProjectHostingService({
+      store: { listModelProjects: async () => [] } as never,
+      resolveAccess, fetch: request,
+      catalogCache: createDesktopCatalogCache({ home, resolveAccess, fetch: membership }),
     });
-    expect(request).not.toHaveBeenCalled();
+    try {
+      await service().listProjects();
+      const restarted = service();
+      const catalog = await restarted.listProjects();
+
+      expect(catalog).toMatchObject({ cached: true });
+      expect(catalog.projects[0]).toMatchObject({ localState: "not_pulled", project: { id: hosted.id } });
+      expect(request).toHaveBeenCalledTimes(1);
+    } finally {
+      await rm(home, { force: true, recursive: true });
+    }
   });
 
   // A reviewed hardware requirement must survive the same transport and pull

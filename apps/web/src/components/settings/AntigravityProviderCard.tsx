@@ -11,6 +11,7 @@ import { DropdownSelect } from "../DropdownSelect";
 import { Loader2, X } from "../icons";
 
 type Props = {
+  visible: boolean;
   connection: ClientConnection | null;
   providers: ProviderSettings;
   onChanged(settings: ProviderSettings): void;
@@ -22,7 +23,7 @@ const pendingLogin = (state: AntigravitySetupState | null) =>
 const installing = (state: AntigravitySetupState | null) =>
   Boolean(state && ["checking", "downloading", "installing"].includes(state.runtime.phase));
 
-export function AntigravityProviderCard({ connection, providers, onChanged }: Props) {
+export function AntigravityProviderCard({ visible, connection, providers, onChanged }: Props) {
   const [open, setOpen] = useState(false);
   const [state, setState] = useState<AntigravitySetupState | null>(null);
   const [busy, setBusy] = useState(false);
@@ -129,11 +130,11 @@ export function AntigravityProviderCard({ connection, providers, onChanged }: Pr
   const working = installing(state);
   const signingIn = pendingLogin(state);
   useEffect(() => {
-    if (busy || (!working && !signingIn)) return;
+    if (!visible || busy || (!working && !signingIn)) return;
     let active = true;
     let polling = false;
     const timer = setInterval(() => {
-      if (polling) return;
+      if (polling || document.visibilityState !== "visible") return;
       polling = true;
       void request("status")
         .then(async (next) => {
@@ -152,7 +153,7 @@ export function AntigravityProviderCard({ connection, providers, onChanged }: Pr
       active = false;
       clearInterval(timer);
     };
-  }, [working, signingIn, busy, request, act]);
+  }, [visible, working, signingIn, busy, request, act]);
 
   const status = providers.statuses[ANTIGRAVITY_PROVIDER_ID];
   const config = providers.providers[ANTIGRAVITY_PROVIDER_ID];

@@ -1,3 +1,4 @@
+import { localTraceFrame, usePythonWorkspace } from "./PythonWorkspace";
 import { memo, useEffect, useRef } from "react";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
@@ -21,6 +22,9 @@ export const TerminalPane = memo(function TerminalPane({
   onInput: (terminalId: string, data: string) => void;
   onResize: (terminalId: string, cols: number, rows: number) => void;
 }) {
+  const workspace = usePythonWorkspace();
+  const source = useRef({workspace,tab,active});
+  source.current = {workspace,tab,active};
   const containerRef = useRef<HTMLDivElement | null>(null);
   const terminalRef = useRef<Terminal | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
@@ -44,6 +48,20 @@ export const TerminalPane = memo(function TerminalPane({
     const fit = new FitAddon();
     terminal.loadAddon(fit);
     terminal.open(container);
+    terminal.registerLinkProvider({
+      provideLinks(y,callback) {
+        const {workspace,tab,active}=source.current;
+        if (!active || !workspace?.root || !tab.appId || tab.appId!==workspace.appId) return callback(undefined);
+        const text=terminal.buffer.active.getLine(y-1)?.translateToString(true) ?? "";
+        const frame=localTraceFrame(text,workspace.root);
+        if (!frame) return callback(undefined);
+        callback([{text:text.slice(frame.start,frame.start+frame.length),
+          range:{start:{x:frame.start+1,y},end:{x:frame.start+frame.length,y}},
+          activate:()=>{
+            if(source.current.active && source.current.workspace?.owner===workspace.owner) workspace.reveal(frame);
+          }}]);
+      }
+    });
     terminalRef.current = terminal;
     const unsubscribeTheme = subscribeToTheme(() => { terminal.options.theme = terminalTheme(); });
     fitRef.current = fit;

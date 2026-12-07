@@ -1,3 +1,4 @@
+import { TechnicalTableHead } from "../common/TechnicalTableHead";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { ChatResourceSummary } from "@openpond/contracts";
@@ -35,7 +36,7 @@ export function DatasetRowPreview({ connection, dataset }: { connection: ClientC
   return <section className="dataset-row-preview" aria-label={`Examples from ${dataset.name}, revision ${dataset.revision}`}>
     <ErrorToast error={query.error?.message}>{query.error ? <button type="button" className="training-button secondary" onClick={() => void query.refetch()}>Retry rows</button> : null}</ErrorToast>
     <div className="training-table-wrap"><table className="training-data-table evaluation-workspace-table">
-      <thead><tr><th>Example</th><th>Input</th><th>Split</th></tr></thead>
+      <TechnicalTableHead><tr><th>Example</th><th>Input</th><th>Split</th></tr></TechnicalTableHead>
       <tbody>{tasks.slice(currentPage * 5, currentPage * 5 + 5).map((task) => <tr key={task.id}>
         <td>{task.id}</td>
         <td><ExampleInput input={task.input} id={task.id} />

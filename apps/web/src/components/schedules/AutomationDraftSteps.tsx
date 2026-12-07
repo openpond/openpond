@@ -9,9 +9,9 @@ function McpPicker({ label, connection, operation, connections, tools, onConnect
 }) {
   return (
     <div className="scheduled-field-grid">
-      <DropdownSelect label={`${label} MCP connection`} value={connection} onChange={onConnection}
+      <DropdownSelect label={`${label} MCP connection`} value={connection} onChange={onConnection} floating topLayer
         options={[{ value: "", label: "Choose an MCP connection" }, ...connections.map((name) => ({ value: name, label: name }))]} />
-      <DropdownSelect label={`${label} MCP tool`} value={operation} onChange={onOperation} disabled={!connection || tools.length === 0}
+      <DropdownSelect label={`${label} MCP tool`} value={operation} onChange={onOperation} disabled={!connection || tools.length === 0} floating topLayer
         options={[{ value: "", label: "Choose a tool" }, ...tools.map(({ name }) => ({ value: name, label: name }))]} />
     </div>
   );
@@ -25,7 +25,7 @@ export function AutomationDraftSteps({ steps, update, connections, readTools, de
   return (
     <>
       <DetailSection title="Check">
-        <DropdownSelect label="Before Work" value={steps.check} options={checkOptions}
+        <DropdownSelect label="Before Work" value={steps.check} options={checkOptions} floating topLayer
           onChange={(value) => update({ check: value as DraftSteps["check"] })} />
         {steps.check === "file" ? <div className="scheduled-field-grid">
           <label className="scheduled-field"><span>File in the Work folder</span><input value={steps.file} maxLength={1024} onChange={(event) => update({ file: event.target.value })} /></label>
@@ -46,7 +46,7 @@ export function AutomationDraftSteps({ steps, update, connections, readTools, de
         </details>}
       </DetailSection>
       <DetailSection title="Delivery">
-        <DropdownSelect label="After Work" value={steps.delivery} options={deliveryOptions}
+        <DropdownSelect label="After Work" value={steps.delivery} options={deliveryOptions} floating topLayer
           onChange={(value) => update({ delivery: value as DraftSteps["delivery"], destination: "", deliveryOperation: "" })} />
         {message ? <>
           <McpPicker label="Delivery" connections={connections} connection={steps.deliveryConnection} tools={deliveryTools} operation={steps.deliveryOperation}

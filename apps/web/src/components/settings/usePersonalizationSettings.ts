@@ -116,14 +116,6 @@ export function usePersonalizationSettings({
     setSaveAsNewOpen(false);
   }
 
-  function changeSoulDraft(value: string) {
-    setSoulDraft(value);
-    if (!selectedPersonalizationTemplate) return;
-    if (!selectedTemplateIsCustom && value !== selectedPersonalizationTemplate.content) {
-      setSaveAsNewOpen(true);
-    }
-  }
-
   function openSaveAsNew() {
     if (!selectedPersonalizationTemplate) return;
     setTemplateNameDraft(`${selectedPersonalizationTemplate.name} Copy`);
@@ -141,7 +133,7 @@ export function usePersonalizationSettings({
     soulDraft,
     templateNameDraft,
     changePersonalizationTemplate,
-    changeSoulDraft,
+    changeSoulDraft: setSoulDraft,
     openSaveAsNew,
     resetPersonalizationDraft,
     savePersonalization,

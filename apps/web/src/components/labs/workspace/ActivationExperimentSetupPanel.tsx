@@ -83,7 +83,7 @@ export function ActivationExperimentSetupPanel({ api, method, visible, onClose, 
     } catch (cause) { if (active.current === scope) setError(cause); }
     finally { saving.current = false; if (active.current === scope) setBusy(false); }
   }
-  return <WorkspacePanel label="Experiment setup" action="experiment" onRequestClose={() => void guard.requestLeave(onClose)}>
+  return <WorkspacePanel label="Experiment setup" action="experiment" visible={visible} onRequestClose={() => void guard.requestLeave(onClose)}>
     <header><h2>Run Experiment</h2><button type="button" disabled={busy} onClick={() => void guard.requestLeave(onClose)}>Close setup</button></header>
     <form noValidate onSubmit={event => { event.preventDefault(); void save(); }}>
       <EvaluationCard title="Starting model"><fieldset disabled={locked}>

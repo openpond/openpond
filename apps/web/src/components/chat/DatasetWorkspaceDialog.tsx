@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { ClientConnection } from "../../api";
 import type { useChatResourceFocus } from "../../hooks/useChatResourceFocus";
-import { AppDialog } from "../dialogs/AppDialog";
+import { CreationDialog } from "../dialogs/CreationDialog";
 import { X } from "../icons";
 import { ComposerResourcePanel } from "./ComposerResourcePanel";
 import { DatasetTrainingPlanFields } from "./DatasetTrainingPlanFields";
@@ -24,7 +24,7 @@ export function DatasetWorkspaceDialog({
 }) {
   const [text, setText] = useState(dialog.text ?? "");
   return (
-    <AppDialog
+    <CreationDialog
       ariaLabel={dialog.title}
       className="training-dialog dataset-workspace-dialog"
       onClose={onClose}
@@ -79,6 +79,6 @@ export function DatasetWorkspaceDialog({
           </div>
         </>
       )}
-    </AppDialog>
+    </CreationDialog>
   );
 }

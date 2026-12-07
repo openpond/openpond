@@ -1,3 +1,4 @@
+import { ProjectMembershipOriginSchema } from "./project-memberships.js";
 import { z } from "zod";
 import { BenchmarkModelVersionSchema } from "./resource-setup.js";
 import {
@@ -182,6 +183,7 @@ export const CreateSessionResourceDraftRequestSchema = z.object({
   modelRef: ChatModelRefSchema.nullable(),
   profileId: z.string().trim().min(1).max(200),
   benchmarkVersion: BenchmarkModelVersionSchema.optional(),
+  projectOrigin: ProjectMembershipOriginSchema.optional(),
   modelSetup: z.object({
     objective: z.string().trim().min(1).max(2_000).optional(),
     sourceSessionId: z.string().trim().min(1).max(200).optional(),
@@ -196,8 +198,11 @@ export const SessionResourceDraftSchema = z.object({
   id: z.string().uuid(),
   profileId: z.string().min(1).max(200),
   benchmarkVersion: BenchmarkModelVersionSchema.optional(),
+  projectOrigin: ProjectMembershipOriginSchema.optional(),
+  // Older drafts can retain a hosted destination. Discard it when reading.
+  projectHostedDestination: z.unknown().optional(),
   sourceSessionId: z.string().min(1).max(200).optional(),
-}).strict();
+}).strict().transform(({ projectHostedDestination: _legacyDestination, ...draft }) => draft);
 export type SessionResourceDraft = z.infer<typeof SessionResourceDraftSchema>;
 
 export const UploadLocalProjectCloudSourceRequestSchema = z.object({
@@ -206,6 +211,7 @@ export const UploadLocalProjectCloudSourceRequestSchema = z.object({
   branch: z.string().trim().min(1).max(120).optional(),
   chatSessionId: z.string().trim().min(1).max(200).optional(),
   displayPrompt: z.string().trim().min(1).max(2_000).optional(),
+  expectedTargetProjectId: z.string().trim().min(1).nullable().optional(),
 });
 
 export type UploadLocalProjectCloudSourceRequest = z.infer<
@@ -213,6 +219,7 @@ export type UploadLocalProjectCloudSourceRequest = z.infer<
 >;
 
 export const PreviewLocalProjectCloudSourceRequestSchema = z.object({
+  teamId: z.string().trim().min(1).optional(),
   branch: z.string().trim().min(1).max(120).optional(),
 });
 

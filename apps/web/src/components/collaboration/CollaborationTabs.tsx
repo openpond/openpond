@@ -1,3 +1,4 @@
+import { WorkspaceTabs } from "../workspace/ui/WorkspaceTabs";
 import type { AppView } from "../../lib/app-models";
 import { Globe2 } from "../icons";
 import "../../styles/collaboration/collaboration-tabs.css";
@@ -10,24 +11,7 @@ export function CollaborationTabs({
   view: Extract<AppView, "team" | "community">;
 }) {
   return (
-    <nav className="collaboration-tabs" aria-label="Collaboration">
-      <button
-        aria-current={view === "team" ? "page" : undefined}
-        className={view === "team" ? "active" : ""}
-        onClick={() => onSelect("team")}
-        type="button"
-      >
-        <span>Team chat</span>
-      </button>
-      <button
-        aria-current={view === "community" ? "page" : undefined}
-        className={view === "community" ? "active" : ""}
-        onClick={() => onSelect("community")}
-        type="button"
-      >
-        <Globe2 size={15} />
-        <span>Communities</span>
-      </button>
-    </nav>
+    <WorkspaceTabs label="Collaboration" className="collaboration-tabs" value={view} onSelect={onSelect}
+      tabs={[{ value: "team", label: "Team chat" }, { value: "community", label: "Communities", icon: <Globe2 size={15} /> }]} />
   );
 }

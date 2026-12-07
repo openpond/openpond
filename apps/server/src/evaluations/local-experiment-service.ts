@@ -26,8 +26,10 @@ import type { LocalEnvironmentOwner } from "./local-experiment-environment.js";
 import { LocalExperimentSaveFromReleaseSchema, LocalExperimentReadSchema, LocalExperimentListSchema,
   LocalExperimentError,
   type LocalExperimentDefinition, type LocalExperimentExecution, type LocalExperimentAdmission } from "./local-experiment-contract.js";
+import type { createCurrentWorkspaceIdentity } from "../human-review/current-workspace-identity.js";
 
 export function createLocalExperimentService(deps:{runtimeEventsForTurn?:(id:string)=>Promise<import("@openpond/contracts").RuntimeEvent[]>;storeDir?:string;store:LocalExperimentStorage;teamId:()=>Promise<string>;actorId:()=>Promise<string>;
+  catalogAccess?: ReturnType<typeof createCurrentWorkspaceIdentity>["catalogAccess"];
   stream?:typeof streamOpenPondHostedChatTurn;catalog?:typeof loadOpenPondHostedModels;ownerId?:string;
   /** A server can expose several scoped services under one execution lease.
    * The primary service owns recovery, renewal and release for that process. */
@@ -82,8 +84,8 @@ export function createLocalExperimentService(deps:{runtimeEventsForTurn?:(id:str
       return owned.attempt;
     },
   });
-  async function requireTeam(teamId:string) {
-    if(await deps.teamId()!==teamId)throw new LocalExperimentError("local_workspace_denied","Select this workspace before accessing its local Experiments.",403);
+  async function requireTeam(teamId:string, currentTeam?:string) {
+    if((currentTeam ?? await deps.teamId())!==teamId)throw new LocalExperimentError("local_workspace_denied","Select this workspace before accessing its local Experiments.",403);
   }
   async function requireActor(ownerActorId:string) {
     if(await deps.actorId()!==ownerActorId)throw new LocalExperimentError("local_resource_denied","This local resource is unavailable to the current account.",404);
@@ -224,16 +226,38 @@ export function createLocalExperimentService(deps:{runtimeEventsForTurn?:(id:str
   }
   async function list(raw:unknown) {
     const input=LocalExperimentListSchema.parse(raw);
-    await requireTeam(input.teamId);const actor=await deps.actorId(),page=await deps.store.listLocalExperimentRecords({...input,ownerActorId:actor});
-    await requireTeam(input.teamId);await requireActor(actor);return page;
+    const access = await deps.catalogAccess?.();
+    await requireTeam(input.teamId, access?.teamId);
+    const actor = access?.actorId ?? await deps.actorId();
+    const page = await deps.store.listLocalExperimentRecords({...input,ownerActorId:actor});
+    if (access) {
+      const [current] = await Promise.all([access.isCurrent(true), requireActor(actor)]);
+      if (!current) throw new LocalExperimentError("local_workspace_denied", "The active workspace changed while reading its local Experiments.", 403);
+    } else {
+      await requireTeam(input.teamId);
+      await requireActor(actor);
+    }
+    return page;
   }
   async function publicExecution(teamId:string,id:string) {const value=(await ownedExecution(teamId,id)).execution;
     if(value.kind==="target")return ownedRecord(teamId,id);const {definition,...receipt}=value;void definition;return receipt;}
   async function status(raw:unknown) {const input=LocalExperimentReadSchema.parse(raw);await requireTeam(input.teamId);return publicExecution(input.teamId,input.id);}
   async function diagnostics(raw:unknown) {
     const input=z.object({teamId:z.string().min(1),id:z.string().min(1),afterSequence:z.number().int().nonnegative().optional(),afterCallId:z.string().min(1).optional()}).strict().parse(raw);
-    const record=await ownedRecord(input.teamId,input.id);
-    return readLocalRunDiagnostics(deps.store,record,{afterSequence:input.afterSequence,afterCallId:input.afterCallId});
+    const access = await deps.catalogAccess?.();
+    const record = access ? await (async () => {
+      await requireTeam(input.teamId, access.teamId);
+      const current = await deps.store.readLocalExperimentRecord(input.teamId, input.id);
+      if (current.ownerActorId !== access.actorId || projectScope.getStore() && current.configuration.request.project?.id !== projectScope.getStore())
+        throw new LocalExperimentError("local_resource_denied", "This local Experiment is unavailable in the selected workspace.", 404);
+      return current;
+    })() : await ownedRecord(input.teamId, input.id);
+    const result = await readLocalRunDiagnostics(deps.store, record, {afterSequence:input.afterSequence,afterCallId:input.afterCallId});
+    if (access) {
+      const [current] = await Promise.all([access.isCurrent(true), requireActor(access.actorId)]);
+      if (!current) throw new LocalExperimentError("local_workspace_denied", "The active workspace changed while reading local diagnostics.", 403);
+    }
+    return result;
   }
   async function cancel(raw:unknown) {
     const input=LocalExperimentReadSchema.parse(raw);await requireTeam(input.teamId);
@@ -289,6 +313,12 @@ export function createLocalExperimentService(deps:{runtimeEventsForTurn?:(id:str
   }
   async function request(raw:unknown) {
     const command=z.object({teamId:z.string().min(1).max(200),projectId:z.string().min(1).max(200).nullable().optional(),action:z.enum(["claudeReadiness","claudeControl","localInferenceChoices","sourceDataset","sourceChoices","prepareHarness","run","runFromRelease","read","get","list","status","cancel","result","score","scoreRetained","passes","pass","compare","feedbackSummary","case","diagnostics"]),payload:z.unknown()}).strict().parse(raw);
+    if (deps.catalogAccess && (command.action === "list" || command.action === "diagnostics")) {
+      const payload = z.record(z.string(), z.unknown()).parse(command.payload);
+      if (command.action === "list") return list({ ...payload, teamId: command.teamId,
+        ...(command.projectId ? { projectId: command.projectId } : {}) });
+      return projectScope.run(command.projectId ?? null, () => diagnostics({ ...payload, teamId: command.teamId }));
+    }
     const actor=await deps.actorId();
     if(!actor.trim())throw new LocalExperimentError("local_account_required","Sign in before accessing local Experiments.",403);
     const reply=await projectScope.run(command.projectId??null,()=>handleCommand(command));
@@ -356,7 +386,7 @@ export function createLocalExperimentService(deps:{runtimeEventsForTurn?:(id:str
       });},5000);heartbeat.unref();
       return recovered;
     },
-    async close(){closing=true;for(const controller of controllers.values())controller.abort(new Error("local_runtime_closed"));await cases.close();await Promise.allSettled([...active.values()]);
+    async close(){closing=true;for(const controller of controllers.values())controller.abort(new Error("local_runtime_closed"));await cases.close();await Promise.allSettled(active.values());
       if(heartbeat)clearInterval(heartbeat);if(deps.managesRuntimeLease!==false)await deps.store.releaseLocalExperimentOwner(ownerId);},
     async wait(id:string){await active.get(id);},
   };

@@ -9,7 +9,6 @@ export function useAppPanelActions({
   account,
   browserConversationId,
   cloudProjectById,
-  cloudProjects,
   diffPanelOpen,
   rightPanelMode,
   selectedProjectId,
@@ -22,7 +21,6 @@ export function useAppPanelActions({
   account: BootstrapPayload["account"] | null;
   browserConversationId: string;
   cloudProjectById: Map<string, CloudProject>;
-  cloudProjects: CloudProject[];
   diffPanelOpen: boolean;
   rightPanelMode: RightPanelMode;
   selectedProjectId: string | null;
@@ -97,15 +95,14 @@ export function useAppPanelActions({
   const createCloudEnvironmentFromSidebar = useCallback(() => {
     const selectedCloudProjectId = selectedProjectId?.startsWith("cloud:")
       ? selectedProjectId.slice("cloud:".length)
-      : (cloudProjects[0]?.id ?? null);
+      : null;
     if (selectedCloudProjectId) {
       setupCloudProjectFromCloudView(selectedCloudProjectId);
       return;
     }
     openCloudProjectDialog();
   }, [
-    cloudProjects,
-    openCloudProjectDialog,
+      openCloudProjectDialog,
     selectedProjectId,
     setupCloudProjectFromCloudView,
   ]);

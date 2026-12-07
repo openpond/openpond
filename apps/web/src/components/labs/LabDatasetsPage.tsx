@@ -1,3 +1,4 @@
+import { TechnicalTableHead } from "../common/TechnicalTableHead";
 import { ErrorToast } from "../common/ErrorToast";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import type { ChangeEvent } from "react";
@@ -366,7 +367,7 @@ export function LabDatasetsPage({
       </div>
       <div className="training-table-wrap">
         <table className="training-data-table labs-datasets-table">
-          <thead>
+          <TechnicalTableHead>
             <tr>
               <th>Taskset</th>
               <th>Training</th>
@@ -377,7 +378,7 @@ export function LabDatasetsPage({
               <th>Activity</th>
               <th>Updated</th>
             </tr>
-          </thead>
+          </TechnicalTableHead>
           <tbody>
             {visible.map((item) => {
               if (item.kind === "draft") {
@@ -841,7 +842,7 @@ function TasksetAttempts({
     </section>
     <div className="training-table-wrap">
       <table className="training-data-table">
-        <thead>
+        <TechnicalTableHead>
           <tr>
             <th>Attempt</th>
             <th>Task</th>
@@ -850,7 +851,7 @@ function TasksetAttempts({
             <th>Reward</th>
             <th>Artifacts</th>
           </tr>
-        </thead>
+        </TechnicalTableHead>
         <tbody>
           {operations.attempts.map((attempt) => {
             const grade = gradeByAttempt.get(attempt.id);
@@ -893,7 +894,7 @@ function TasksetAttempts({
                           <h3>Grader evidence</h3>
                           <div className="training-table-wrap">
                             <table className="training-data-table">
-                              <thead><tr><th>Grader</th><th>Score</th><th>Gate</th><th>Feedback</th></tr></thead>
+                              <TechnicalTableHead><tr><th>Grader</th><th>Score</th><th>Gate</th><th>Feedback</th></tr></TechnicalTableHead>
                               <tbody>{grade.components.map((component) => (
                                 <tr key={`${attempt.id}:${component.graderId}`}>
                                   <td>{component.graderId}</td>
@@ -977,7 +978,7 @@ function TasksetVersions({
         {policyVersions.length || rewardVersions.length ? (
           <div className="training-table-wrap">
             <table className="training-data-table">
-              <thead><tr><th>Version</th><th>Role</th><th>Status</th><th>Scope</th><th>Created</th></tr></thead>
+              <TechnicalTableHead><tr><th>Version</th><th>Role</th><th>Status</th><th>Scope</th><th>Created</th></tr></TechnicalTableHead>
               <tbody>
                 {rewardVersions.map((version) => {
                   const expanded = selectedRewardVersionId === version.id;
@@ -1077,7 +1078,7 @@ function TasksetHistory({
     return (
       <div className="training-table-wrap">
         <table className="training-data-table">
-          <thead>
+          <TechnicalTableHead>
             <tr>
               <th>Model</th>
               <th>Status</th>
@@ -1086,7 +1087,7 @@ function TasksetHistory({
               <th>Mode</th>
               <th>Updated</th>
             </tr>
-          </thead>
+          </TechnicalTableHead>
           <tbody>
             {evaluationRuns.map((run) => {
               const receipt = run.receipt?.schemaVersion
@@ -1142,9 +1143,9 @@ function TasksetHistory({
       {rewardRuns.length ? (
         <div className="training-table-wrap">
           <table className="training-data-table">
-            <thead>
+            <TechnicalTableHead>
               <tr><th>Reward Model Run</th><th>Scope</th><th>Progress</th><th>Loss</th><th>Status</th><th>Spend</th></tr>
-            </thead>
+            </TechnicalTableHead>
             <tbody>
               {rewardRuns.map((run) => {
                 const expanded = selectedRewardRunId === run.id;
@@ -1208,7 +1209,7 @@ function TasksetHistory({
       {runs.length ? (
       <div className="training-table-wrap">
         <table className="training-data-table">
-          <thead>
+          <TechnicalTableHead>
             <tr>
               <th>Model</th>
               <th>Run</th>
@@ -1216,7 +1217,7 @@ function TasksetHistory({
               <th>Status</th>
               <th>Updated</th>
             </tr>
-          </thead>
+          </TechnicalTableHead>
           <tbody>
             {visibleRuns.map((run) => (
               <tr key={run.id}>

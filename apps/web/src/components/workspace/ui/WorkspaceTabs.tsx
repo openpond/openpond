@@ -1,0 +1,78 @@
+import { useEffect, useRef, type ReactNode } from "react";
+import { X } from "lucide-react";
+
+export function WorkspaceTabs<Value extends string>({ label, value, tabs, onSelect, onClose, idPrefix, className }: {
+  label: string;
+  value: Value;
+  tabs: readonly { value: Value; label: string; icon?: ReactNode; closable?: boolean; pinned?: boolean; title?: string }[];
+  onSelect: (value: Value) => void;
+  onClose?: (value: Value) => void;
+  idPrefix?: string;
+  className?: string;
+}) {
+  const tabList = useRef<HTMLDivElement | null>(null);
+  function close(tab: Value) {
+    onClose?.(tab);
+    requestAnimationFrame(() => tabList.current?.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true }));
+  }
+  useEffect(() => {
+    const list = tabList.current;
+    const selected = list?.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]');
+    if (!list || !selected) return;
+    const pinned = list.querySelector<HTMLButtonElement>('[role="tab"][data-pinned]');
+    if (pinned === selected) {
+      list.scrollLeft = 0;
+      return;
+    }
+    const { left, right } = (selected.closest(".workspace-tab-with-close") ?? selected).getBoundingClientRect();
+    const bounds = list.getBoundingClientRect();
+    const start = pinned?.getBoundingClientRect().right ?? bounds.left;
+    if (left < start) list.scrollLeft += left - start;
+    else if (right > bounds.right) list.scrollLeft += right - bounds.right;
+  }, [value]);
+
+  return <div ref={tabList} role="tablist" aria-label={label}
+    className={["workspace-tabs", className].filter(Boolean).join(" ")}
+    onKeyDown={event => {
+      if (!tabs.length) return;
+      const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+      const focused = buttons.indexOf(event.target as HTMLButtonElement);
+      const current = focused >= 0 ? focused : tabs.findIndex(tab => tab.value === value);
+      if (event.key === "Delete" && tabs[current]?.closable && onClose) {
+        event.preventDefault();
+        close(tabs[current].value);
+        return;
+      }
+      const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1
+        : event.key === "ArrowLeft" ? (current + tabs.length - 1) % tabs.length
+        : event.key === "ArrowRight" ? (current + 1) % tabs.length : -1;
+      if (next < 0) return;
+      event.preventDefault();
+      const tab = tabs[next];
+      if (!tab) return;
+      onSelect(tab.value);
+      buttons[next]?.focus({ preventScroll: true });
+    }}>
+    {tabs.map(tab => {
+      const closable = Boolean(tab.closable && onClose);
+      const active = tab.value === value;
+      const button = <button key={tab.value} type="button" role="tab" title={tab.title}
+        id={idPrefix ? `${idPrefix}-${tab.value}` : undefined}
+        aria-controls={idPrefix ? `${idPrefix}-${tab.value}-panel` : undefined}
+        aria-keyshortcuts={closable ? "Delete" : undefined}
+        aria-selected={active} tabIndex={active ? 0 : -1}
+        data-pinned={tab.pinned || undefined}
+        className={active ? "active" : undefined} onClick={() => onSelect(tab.value)}>
+        {tab.icon ? <span aria-hidden="true">{tab.icon}</span> : null}
+        <span>{tab.label}</span>
+      </button>;
+      return closable ? <div className="workspace-tab-with-close" role="presentation" key={tab.value}>
+        {button}
+        <button type="button" className="workspace-tab-close" tabIndex={-1}
+          aria-label={`Close ${tab.label}`} title="Close tab" onClick={() => close(tab.value)}>
+          <X size={13} aria-hidden="true" />
+        </button>
+      </div> : button;
+    })}
+  </div>;
+}

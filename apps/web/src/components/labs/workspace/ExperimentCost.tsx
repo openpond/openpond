@@ -4,6 +4,7 @@ import type { ExperimentEvidence, WorkspaceApi } from "./workspace-api";
 import { LocalExperimentComparisonSchema, type LocalExperimentRecord } from "@openpond/contracts";
 import { localRequest } from "./local-workspace-api";
 import { aggregateExperimentUsage, experimentTokenLabel, experimentTokenDetails } from "./experiment-usage";
+import { useCatalogVisible } from "./catalog-visibility";
 
 export function ExperimentCost({ costUsd, subscription = false }: { costUsd: number | null; subscription?: boolean }) {
   return costUsd === null
@@ -12,9 +13,10 @@ export function ExperimentCost({ costUsd, subscription = false }: { costUsd: num
 }
 
 export function LocalExperimentCost({ api, run }: { api: WorkspaceApi; run: LocalExperimentRecord }) {
+  const visible = useCatalogVisible();
   const evidence = useQuery({
     queryKey: ["local-experiments", api.key, "portable-evidence", run.id],
-    enabled: Boolean(run.completedAt),
+    enabled: visible && Boolean(run.completedAt),
     staleTime: Infinity,
     retry: false,
     queryFn: async ({ signal }) => {
@@ -35,10 +37,11 @@ export function LocalExperimentCost({ api, run }: { api: WorkspaceApi; run: Loca
   </span>;
 }
 
-export function HostedExperimentCost({ api, run }: { api: WorkspaceApi; run: ExperimentRunDetails }) {
+export function HostedExperimentCost({ api, run }: { api: WorkspaceApi; run: Pick<ExperimentRunDetails, "summary"> }) {
+  const visible = useCatalogVisible();
   const evidence = useQuery({
     queryKey: ["evaluation-workspace", api.key, "result", run.summary.id, null],
-    enabled: run.summary.resultAvailable,
+    enabled: visible && run.summary.resultAvailable,
     staleTime: Infinity,
     retry: false,
     queryFn: async ({ signal }) => {

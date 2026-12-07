@@ -1,5 +1,14 @@
 .workspace-diff-panel.browser-sidebar-panel {
-  grid-template-rows: 41px 42px minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
+}
+
+/* The header and capture notice are optional. Keep the native viewport in
+   the remaining space regardless of which controls are mounted. */
+.browser-sidebar-panel > .browser-tabs { flex: 0 0 41px; }
+.browser-sidebar-panel > .browser-toolbar { flex: 0 0 42px; }
+.browser-sidebar-panel > .browser-content {
+  flex: 1 1 auto;
 }
 
 .browser-tabs,
@@ -197,7 +206,6 @@
 }
 
 .browser-snapshot-menu { top: 32px; bottom: auto; width: 200px; }
-.workspace-diff-panel.browser-sidebar-panel.has-capture-status { grid-template-rows: 41px 42px auto minmax(0, 1fr); }
 .browser-snapshot-status { margin: 0; padding: 8px 12px; border-bottom: 1px solid var(--border-default); background: var(--surface-floating); color: var(--text-primary); font-size: 12px; }
 .browser-snapshot-preview { height: 100%; overflow: auto; padding: 12px; }
 .browser-snapshot-image img { display: block; width: 100%; height: auto; }

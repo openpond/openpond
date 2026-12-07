@@ -12,6 +12,13 @@ CREATE TABLE IF NOT EXISTS account_selection (id TEXT PRIMARY KEY, payload TEXT 
 CREATE TABLE IF NOT EXISTS profile_installations (id TEXT PRIMARY KEY, payload TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS extension_installations (id TEXT PRIMARY KEY, payload TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS client_preferences (id TEXT PRIMARY KEY, payload TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE IF NOT EXISTS desktop_project_memberships (owner_key TEXT NOT NULL, project_key TEXT NOT NULL, resource_key TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (owner_key, project_key, resource_key));
+CREATE TABLE IF NOT EXISTS desktop_project_membership_operations (owner_key TEXT NOT NULL, project_key TEXT NOT NULL, resource_key TEXT NOT NULL, draft_id TEXT NOT NULL, PRIMARY KEY (owner_key, project_key, resource_key, draft_id));
+CREATE TABLE IF NOT EXISTS desktop_project_checkouts (
+  owner_key TEXT NOT NULL, cloud_project_key TEXT NOT NULL, local_project_key TEXT NOT NULL,
+  cloud_project_created_at TEXT NOT NULL, local_project_created_at TEXT NOT NULL, checkout_id TEXT NOT NULL,
+  PRIMARY KEY (owner_key, cloud_project_key), UNIQUE (owner_key, local_project_key)
+);
 CREATE TABLE IF NOT EXISTS saved_local_projects (id TEXT PRIMARY KEY, payload TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS codex_sidebar_state (id TEXT PRIMARY KEY, payload TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS browser_tab_state (id TEXT PRIMARY KEY, payload TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1);

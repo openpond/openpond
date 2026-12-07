@@ -31,6 +31,7 @@ export function createLocalExperimentsRuntime(deps: {
   store:SqliteStore;storeDir:string;ownerId:string;localInferenceState?:LocalInferenceState;candidateOrigins?:LocalExperimentCandidateOriginAdapter;
   codexStatus?:()=>Promise<import("@openpond/contracts").CodexStatus>;
   actorId:ProfileDeps["actorId"];teamId:ProfileDeps["teamId"];
+  catalogAccess?: Parameters<typeof createLocalExperimentService>[0]["catalogAccess"];
   createSession:ProfileDeps["createSession"];sendTurn:ProfileDeps["sendTurn"];interruptSessionTurn:ProfileDeps["interruptSessionTurn"];
   saveOutput:ProfileDeps["saveOutput"];recordOutput:ProfileDeps["recordOutput"];
   prepare:ProfileDeps["prepare"];workflows:SourceDeps["workflows"];
@@ -88,7 +89,7 @@ export function createLocalExperimentsRuntime(deps: {
       : configuration.request.policy.kind==="hosted_chat"&&configuration.request.policy.localRuntime
         ? inference!.prepare(configuration)
         : prepareLocalExperimentModel(configuration.request.policy),
-    actorId:deps.actorId,teamId:deps.teamId,nativeHarness:localNativeOwner.native,profile:localProfileOwner.profile,
+    actorId:deps.actorId,teamId:deps.teamId,catalogAccess:deps.catalogAccess,nativeHarness:localNativeOwner.native,profile:localProfileOwner.profile,
     sourceChoices:localSourceChoices.list,sourceDataset:localSourceChoices.population,
     environment:createLocalExperimentEnvironment(),authorizeProject:createLocalExperimentProjectAuthorizer({resolveAccess:deps.resolveAccess}),
     readHumanTaskPackage:async(scope,projectId,release)=>{const access=await deps.resolveAccess(),options={baseUrl:access.apiBaseUrl,apiKey:access.token,teamId:scope};const project=await new OpenPondTrainingProjectClient(options).get(projectId);if(project.archived)throw new Error("The Project is archived.");return await publishedPackage(scope,projectId,release)??await localSourceChoices.packageByRelease(release)??await new OpenPondTasksetPackageClient(options).getByRelease(release);},

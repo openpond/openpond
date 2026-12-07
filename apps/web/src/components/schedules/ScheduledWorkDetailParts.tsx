@@ -1,3 +1,4 @@
+import { WorkspaceFrame } from "../workspace/ui/WorkspaceFrame";
 import type {
   HostedSavedWorkRun,
   LocalAgentScheduleRun,
@@ -77,7 +78,7 @@ export function ScheduleDetailPanel({
   onToggleDetailExpanded: () => void;
 }) {
   return (
-    <aside
+    <WorkspaceFrame as="aside" panel="automation-detail"
       aria-label={label}
       className={`workspace-diff-panel scheduled-detail${detailExpanded ? " expanded" : ""}`}
     >
@@ -124,7 +125,7 @@ export function ScheduleDetailPanel({
         </div>
       </div>
       <div className="scheduled-detail-body">{children}</div>
-    </aside>
+    </WorkspaceFrame>
   );
 }
 

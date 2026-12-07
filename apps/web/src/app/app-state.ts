@@ -39,6 +39,7 @@ export type RightChatPanel = {
   id: string;
   activationVersion: number;
   sessionId: string | null;
+  draftProjectKey?: string | null;
   prompt: string;
   provider: ChatProvider;
   model: string;
@@ -49,12 +50,9 @@ export type RightChatPanel = {
 export type AppState = {
   query: string;
   searchOpen: boolean;
-  archivedChatsOpen: boolean;
   sectionMenuOpen: SidebarSectionMenuId | null;
   projectsExpanded: boolean;
-  cloudProjectsExpanded: boolean;
   chatRowsVisibleCount: number;
-  sidebarOpen: boolean;
   view: AppView;
   selectedAppId: string | null;
   selectedProjectId: string | null;
@@ -94,12 +92,9 @@ export type AppState = {
 export const initialAppState: AppState = {
   query: "",
   searchOpen: false,
-  archivedChatsOpen: false,
   sectionMenuOpen: null,
   projectsExpanded: false,
-  cloudProjectsExpanded: false,
   chatRowsVisibleCount: SIDEBAR_TASK_INITIAL_LIMIT,
-  sidebarOpen: true,
   view: "chat",
   selectedAppId: null,
   selectedProjectId: null,
@@ -359,12 +354,9 @@ export function createAppSetters(dispatch: Dispatch<AppAction>) {
   return {
     setQuery: fieldSetter(dispatch, "query"),
     setSearchOpen: fieldSetter(dispatch, "searchOpen"),
-    setArchivedChatsOpen: fieldSetter(dispatch, "archivedChatsOpen"),
     setSectionMenuOpen: fieldSetter(dispatch, "sectionMenuOpen"),
     setProjectsExpanded: fieldSetter(dispatch, "projectsExpanded"),
-    setCloudProjectsExpanded: fieldSetter(dispatch, "cloudProjectsExpanded"),
     setChatRowsVisibleCount: fieldSetter(dispatch, "chatRowsVisibleCount"),
-    setSidebarOpen: fieldSetter(dispatch, "sidebarOpen"),
     setView: fieldSetter(dispatch, "view"),
     setSelectedAppId: fieldSetter(dispatch, "selectedAppId"),
     setSelectedProjectId: fieldSetter(dispatch, "selectedProjectId"),

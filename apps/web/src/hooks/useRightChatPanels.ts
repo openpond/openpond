@@ -14,7 +14,7 @@ import type { ComposerSubmitOptions } from "../components/chat/Composer";
 import type { WorkspaceDiffTabRequest } from "../components/workspace-diff/workspace-diff-panel-model";
 import { parseComposerSlashCommandPrompt, type ComposerSlashCommand } from "../lib/composer-slash-commands";
 import { openAutomationDraft } from "../lib/automation-draft-intent";
-import type { AppView } from "../lib/app-models";
+import type { AppView, SidebarProjectItem } from "../lib/app-models";
 import { preferredChatModel, rememberChatSelection } from "../lib/chat-selection-preference";
 import type { PendingChatUserMessage } from "../lib/pending-chat-messages";
 import {
@@ -165,7 +165,7 @@ export function useRightChatPanels(input: {
   const openRightChatPanel = useCallback(
     (
       session: Session | null = null,
-      options: { preserveView?: boolean; prompt?: string } = {},
+      options: { preserveView?: boolean; prompt?: string; draftProjectKey?: string | null } = {},
     ) => {
       const existingPanel = session?.id
         ? rightChatPanels.find((panel) => panel.sessionId === session.id) ?? null
@@ -182,6 +182,7 @@ export function useRightChatPanels(input: {
       }
       const nextPanel = createRightChatPanel({
         sessionId: session?.id ?? null,
+        draftProjectKey: options.draftProjectKey,
         provider: session?.provider ?? activeProvider,
         model: session?.modelRef?.modelId ?? activeModel,
         prompt: options.prompt,
@@ -344,9 +345,20 @@ export function useRightChatPanels(input: {
       command: ComposerSlashCommand | null = null,
       options: ComposerSubmitOptions = {},
       openChatTrainingSetup: (objective: string | null, sourceSessionId: string | null) => Promise<boolean>,
+      projects: readonly SidebarProjectItem[],
     ) => {
       const panel = rightChatPanels.find((candidate) => candidate.id === panelId);
       if (!panel) return false;
+      const session = panel.sessionId ? sidebarSessions.find(candidate => candidate.id === panel.sessionId) : null;
+      if (panel.sessionId && !session) {
+        showToast("This conversation is unavailable. Reopen it before sending.", "error");
+        return false;
+      }
+      const draftProject = !session && panel.draftProjectKey ? projects.find(project => project.id === panel.draftProjectKey) : null;
+      if (!session && panel.draftProjectKey && !draftProject) {
+        showToast("This draft’s project is unavailable. Reopen it before sending.", "error");
+        return false;
+      }
       const panelPromptForSubmit = options.promptOverride ?? panel.prompt;
       const typedCommand = action || command ? null : parseComposerSlashCommandPrompt(panelPromptForSubmit);
       if (command?.id === "workflow" || typedCommand?.command === "workflow") {
@@ -390,9 +402,6 @@ export function useRightChatPanels(input: {
         showToast("Connect the GitHub app before using /submit-issue.", "error");
         return false;
       }
-      const session = panel.sessionId
-        ? (sidebarSessions.find((candidate) => candidate.id === panel.sessionId) ?? null)
-        : null;
       const panelOpenPondCommandAccessMode =
         panel.provider === "codex"
           ? openPondCommandAccessMode
@@ -418,7 +427,8 @@ export function useRightChatPanels(input: {
             }
           : undefined;
       return sendPrompt(attachments, action, promptForTurn, {
-        session,
+        session: session ?? null,
+        draftProject: draftProject ?? null,
         selectSession: false,
         provider: panel.provider,
         model: panel.model,

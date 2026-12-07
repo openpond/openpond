@@ -11,16 +11,21 @@ import { emptyTaskRating, TaskRatingFields } from "./TaskRatingFields";
 import { useDraftNavigation } from "../useDraftNavigation";
 import { taskInputSummary } from "../ReadableTaskValue";
 
-export function LearningReviewPage({ canManage = true, client, selectedId, after, sourceId = null, onClearSource, onSelect, onPage, onBatches }: { canManage?: boolean; client: OpenPondLearningClient | null; selectedId: string | null; after: string | null; sourceId?: string | null; onClearSource?: () => void; onSelect: (id: string | null) => void; onPage: (cursor: string | null) => void; onBatches?: () => void }) {
+export function LearningReviewPage({ canManage = true, client, selectedId, after, sourceId = null, onClearSource, onSelect, onPage, onBatches, allowsId }: { canManage?: boolean; client: OpenPondLearningClient | null; selectedId: string | null; after: string | null; sourceId?: string | null; onClearSource?: () => void; onSelect: (id: string | null) => void; onPage: (cursor: string | null) => void; onBatches?: () => void; allowsId?: (id: string) => boolean }) {
   const [reviewState, setReviewState] = useState<"inbox" | "reviewed">("inbox");
   const evidence = useLearningResources(client, "evidence", { reviewState, limit: 30, ...(sourceId ? { parentId: sourceId } : {}), ...(after ? { afterId: after } : {}) });
-  const source = useLearningResource(client, "source", sourceId);
+  const source = useLearningResource(client, "source", allowsId ? null : sourceId);
+  const visible = evidence.page?.items.filter(entry => !allowsId || allowsId(entry.id)) ?? [];
+  if (selectedId && allowsId && !allowsId(selectedId)) {
+    return <div className="labs-table-empty"><p role="status">This example is unavailable in the selected project.</p>
+      <button type="button" className="training-button secondary" onClick={() => onSelect(null)}>Back to review</button></div>;
+  }
   if (selectedId) return <EvidenceLoader canManage={canManage} key={selectedId} client={client} id={selectedId} sourceId={sourceId} onBack={() => { evidence.refresh(); onSelect(null); }} onBatches={onBatches} />;
   return <div className="labs-flat-body labs-resource-page learning-workspace">
     <ModelProjectPageHeader title="Labeling" description={sourceId ? `Review tasks from ${source.resource?.name ?? sourceId}. Task validity and target approval remain separate decisions.` : "Label observed responses, propose corrections, and approve tasks independently. Examples are shared across Models in this workspace."} actions={<><button type="button" className="training-button secondary" onClick={onBatches}>Approved batches</button>{sourceId && onClearSource ? <button type="button" className="training-button secondary" onClick={onClearSource}>All workspace examples</button> : null}</>} />
-    <LearningActions><DropdownSelect label="Review status" floating value={reviewState} options={[{ value: "inbox", label: "Inbox" }, { value: "reviewed", label: "Reviewed" }]} onChange={value => { setReviewState(value as typeof reviewState); onPage(null); }} /><button type="button" className="training-button" disabled={evidence.loading || !evidence.page?.items.length} onClick={() => { const next = evidence.page?.items[0]; if (next) onSelect(next.id); }}>Review next</button></LearningActions>
-    <LearningError error={evidence.error ?? source.error} /><div className="training-table-wrap"><table className="training-data-table"><thead><tr><th>Request</th><th>Source</th><th>Split</th><th>Attempt</th></tr></thead><tbody>{evidence.page?.items.map(entry => <EvidenceRow key={entry.id} client={client} evidence={entry} onSelect={onSelect} />)}</tbody></table></div>
-    {evidence.loading ? <p role="status">Loading examples…</p> : !evidence.page?.items.length ? <p>No retained examples are available for labeling in this scope.</p> : null}<LearningPager after={after} next={evidence.page?.nextCursor} onPage={onPage} />
+    <LearningActions><DropdownSelect label="Review status" floating value={reviewState} options={[{ value: "inbox", label: "Inbox" }, { value: "reviewed", label: "Reviewed" }]} onChange={value => { setReviewState(value as typeof reviewState); onPage(null); }} /><button type="button" className="training-button" disabled={evidence.loading || !visible.length} onClick={() => { const next = visible[0]; if (next) onSelect(next.id); }}>Review next</button></LearningActions>
+    <LearningError error={evidence.error ?? source.error} /><div className="training-table-wrap"><table className="training-data-table"><thead><tr><th>Request</th><th>Source</th><th>Split</th><th>Attempt</th></tr></thead><tbody>{visible.map(entry => <EvidenceRow key={entry.id} client={client} evidence={entry} onSelect={onSelect} />)}</tbody></table></div>
+    {evidence.loading ? <p role="status">Loading examples…</p> : !visible.length ? <p>No retained examples are available for labeling in this scope.</p> : null}<LearningPager after={after} next={evidence.page?.nextCursor} onPage={onPage} />
   </div>;
 }
 

@@ -507,9 +507,6 @@ export class BrowserSidebarManager {
   private async requestPanelReveal(conversationId: string): Promise<void> {
     if (this.hasVisibleBounds(conversationId)) return;
     if (this.window.isDestroyed()) throw new Error("App window is no longer available.");
-    if (!this.window.isVisible()) this.window.show();
-    if (this.window.isMinimized()) this.window.restore();
-    this.window.focus();
     this.window.webContents.send("openpond:browser:reveal", {
       conversationId,
       reason: "model_tool",

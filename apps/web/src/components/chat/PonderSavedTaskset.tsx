@@ -1,3 +1,4 @@
+import { TechnicalTableHead } from "../common/TechnicalTableHead";
 import { useQuery } from "@tanstack/react-query";
 import { apiFetch, type ClientConnection } from "../../api/api-client";
 import { connectionQueryScope } from "../../lib/query-scope";
@@ -33,7 +34,7 @@ export function PonderSavedTaskset({ taskset, tab, connection }: { connection: C
     <p>{taskset.name}, Local model dataset, revision {taskset.revision}, {taskset.tasks.length} tasks</p>
     {tab === "dataset" ? <>
       <input className="training-input" aria-label="Search model dataset tasks" placeholder="Search tasks" value={search} onChange={event => { setSearch(event.target.value); setPage(0); }} />
-      <div className="training-table-wrap"><table className="training-data-table evaluation-workspace-table ponder-task-table"><thead><tr><th>Task</th><th>Input</th><th>Split</th></tr></thead><tbody>
+      <div className="training-table-wrap"><table className="training-data-table evaluation-workspace-table ponder-task-table"><TechnicalTableHead><tr><th>Task</th><th>Input</th><th>Split</th></tr></TechnicalTableHead><tbody>
         {filtered.slice(current * 20, current * 20 + 20).map(item => <tr key={item.id}><td><button type="button" className="training-text-button" onClick={() => setTask(item.id)}>{item.id}</button></td><td><span className="ponder-task-preview">{JSON.stringify(item.input).slice(0, 180)}</span></td><td>{item.split}</td></tr>)}
       </tbody></table></div>
       {!filtered.length ? <p>No matching tasks.</p> : null}

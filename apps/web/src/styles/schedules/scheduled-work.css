@@ -30,8 +30,9 @@
 .scheduled-work-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 16px;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 6px;
 }
 
 .scheduled-view-tabs {
@@ -421,6 +422,19 @@
   padding: 22px;
 }
 
+.scheduled-automation-creation > form {
+  margin: 0;
+  padding: 22px;
+}
+
+.scheduled-automation-creation .scheduled-detail-header {
+  padding-right: 26px;
+}
+
+.scheduled-automation-creation .scheduled-detail-actions {
+  flex-wrap: wrap;
+}
+
 .scheduled-detail-header {
   display: flex;
   align-items: flex-start;
@@ -578,6 +592,13 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
+}
+
+fieldset.scheduled-field-grid {
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  padding: 0;
 }
 
 .scheduled-field {
@@ -870,3 +891,6 @@
     padding: 18px;
   }
 }
+
+[data-dock-tool="automations"] .scheduled-work-view .scheduled-work-content { padding: 4px 0 12px; }
+[data-dock-tool="automations"] .scheduled-list { margin-top: 8px; }

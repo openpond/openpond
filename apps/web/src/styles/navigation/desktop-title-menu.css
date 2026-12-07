@@ -1,0 +1,31 @@
+.workspace-command-menu [data-command-group] { justify-content: space-between; }
+.workspace-command-menu .workspace-command-chevron { color: var(--text-muted); }
+.workspace-command-menu .workspace-command-back {
+  border-bottom: 1px solid var(--border-subtle);
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+
+.desktop-workspace-scope .workspace-project-picker {
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
+.desktop-workspace-scope .workspace-project-picker .dropdown-trigger {
+  min-height: 28px;
+  max-width: min(30vw, 300px);
+}
+
+.desktop-workspace-scope .workspace-project-picker .dropdown-trigger > span { flex: 0 1 auto; }
+
+.workspace-project-picker .dropdown-menu button > span > .dropdown-option-label {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.workspace-project-picker .dropdown-menu button > small { padding-inline-start: 22px; }

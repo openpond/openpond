@@ -28,6 +28,35 @@ export async function handleSavedWorkRoutes({
     }
   }
 
+  const draftMatch = /^\/v1\/saved-work\/drafts(?:\/([^/]+)(\/publish)?)?$/.exec(requestUrl.pathname);
+  if (draftMatch) {
+    const taskId = draftMatch[1] ? decodeURIComponent(draftMatch[1]) : undefined;
+    const publish = Boolean(draftMatch[2]);
+    const method = request.method;
+    if (method === "GET" && !publish ||
+        method === "POST" && (!taskId || publish) ||
+        method === "PATCH" && taskId && !publish) {
+      const result = await deps.automationDraftPayload({
+        method,
+        taskId,
+        publish,
+        payload: method === "GET" ? undefined : await readJson(request),
+      });
+      sendJson(response, method === "POST" && !taskId ? 201 : 200, result);
+      return true;
+    }
+  }
+
+  const definitionRun = /^\/v1\/saved-work\/definitions\/([^/]+)\/run$/.exec(requestUrl.pathname);
+  if (request.method === "POST" && definitionRun) {
+    sendJson(response, 201, await deps.automationDraftPayload({
+      method: "POST",
+      definitionId: decodeURIComponent(definitionRun[1]!),
+      payload: await readJson(request),
+    }));
+    return true;
+  }
+
   const runMatch = /^\/v1\/saved-work\/schedules\/([^/]+)\/run$/.exec(
     requestUrl.pathname
   );

@@ -19,6 +19,20 @@
 
 .model-project-page-title-row,
 .model-project-page-actions { gap: 10px; }
+.workspace-dock-host .model-project-page-header-default .model-project-page-heading {
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.workspace-dock-host .model-project-page-heading > div:first-child {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.workspace-dock-host :is(.model-project-page-title-row, .model-project-page-actions) {
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
+}
 .model-project-page-heading h1,
 .model-project-page-heading p { margin: 0; }
 .model-project-page-heading h1 { font-size: 20px; font-weight: 640; }

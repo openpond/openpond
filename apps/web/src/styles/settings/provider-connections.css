@@ -79,6 +79,10 @@
   border-radius: 14px;
   background: var(--surface-floating);
 }
+.creation-dialog.git-dialog.provider-details-dialog {
+  padding: 0;
+  gap: 0;
+}
 .provider-details-dialog .git-dialog-close {
   top: 16px;
   right: 16px;

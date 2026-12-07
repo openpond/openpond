@@ -11,7 +11,7 @@ export type DesktopRoute =
   | { kind: "chat"; sessionId: string | null }
   | { kind: "view"; view: "apps" | "outputs" | "projects" | "scheduled" | "get-started" | "team" | "community" };
 type NavigationMode = "push" | "replace";
-type NavigationGuard = (destination: string) => boolean | Promise<boolean>;
+type NavigationGuard = (destination: string, changingProject?: boolean) => boolean | Promise<boolean>;
 const guards = new Set<NavigationGuard>();
 const listeners = new Set<() => void>();
 const settingsSections = new Set<SettingsSection>(["appearance", "account", "notifications", "harness", "harness-refiner", "harness-continuous-review", "harness-contents", "harness-releases", "profile", "skills", "configuration", "context", "training", "subagents", "editor", "providers", "conversation-imports", "dataset-storage", "remote", "usage", "personalization", "diagnostics"]);
@@ -88,12 +88,12 @@ function notify() {
   readLocation();
   for (const listener of listeners) listener();
 }
-async function permit(path: string): Promise<boolean> {
+async function permit(path: string, changingProject = false): Promise<boolean> {
   if (deciding) return false;
   deciding = true;
   // A later editor may be inside an earlier one. Ask it first so a clean
   // parent's onLeave cannot unmount a child with unsaved changes.
-  try { for (const guard of [...guards].reverse()) if (!await guard(path)) return false; return true; }
+  try { for (const guard of [...guards].reverse()) if (!await guard(path, changingProject)) return false; return true; }
   finally { deciding = false; }
 }
 function historyState(index: number) { return { ...window.history.state, openpondNavigationIndex: index }; }
@@ -164,7 +164,7 @@ export function useModelsRoute(): ModelsRoute | null {
 export function useDesktopRoute(): DesktopRoute | null {
   return useSyncExternalStore(subscribe, () => { readLocation(); return cachedDesktop; }, () => null);
 }
-export async function navigateDesktopRoute(route: DesktopRoute, mode: NavigationMode = "push", isCurrent: () => boolean = () => true): Promise<boolean> {
+export async function navigateDesktopRoute(route: DesktopRoute, mode: NavigationMode = "push", isCurrent: () => boolean = () => true, changingProject = false): Promise<boolean> {
   if (typeof window === "undefined" || !isCurrent()) return false;
   startListening();
   if (popDecisionPending) return false;
@@ -174,14 +174,26 @@ export async function navigateDesktopRoute(route: DesktopRoute, mode: Navigation
     if (returnTo) route = { ...route, returnTo };
   }
   const path = desktopPath(route);
+  // Switching projects can unmount every editor while the URL stays /projects.
+  if (locationPath() === path && !changingProject) return true;
+  if (!await permit(path, changingProject) || !isCurrent()) return false;
   if (locationPath() === path) return true;
-  if (!await permit(path) || !isCurrent()) return false;
   if (mode === "push") acceptedIndex++;
   window.history[mode === "replace" ? "replaceState" : "pushState"](historyState(acceptedIndex), "", path);
   acceptedPath = path;
   notify();
   return true;
 }
+// A deliberate arrangement can hide the tool currently represented in the
+// address. Clear that address while keeping the mounted conversation and tool owners.
+export function clearDesktopRouteForLayout(): void {
+  startListening();
+  if (popDecisionPending) return;
+  acceptedPath = "/";
+  window.history.replaceState(historyState(acceptedIndex), "", acceptedPath);
+  notify();
+}
+
 export function navigateModelsRoute(route: ModelsRoute, mode: NavigationMode = "push"): Promise<boolean> {
   return navigateDesktopRoute({ kind: "models", route }, mode);
 }

@@ -65,6 +65,8 @@ import type { RightChatPanelView } from "./RightChatPanelStack";
 import type { SidebarFileOpenRequest } from "../../lib/sidebar-files";
 import type { SkillSourceDocument } from "./skill-source-document";
 import type { SkillPackageSourceSelection } from "./skill-package-source";
+import type { ProjectResourceCatalogScope } from "../projects/project-resource-catalog";
+import type { ChangeProjectFolder } from "../projects/ProjectFolders";
 
 export type MainPaneProps = {
   evaluationSidebarActive?: boolean;
@@ -75,6 +77,7 @@ export type MainPaneProps = {
   experience: Experience;
   view: AppView;
   resourceWorkspaceId: string | null;
+  sessionProjectIds: Readonly<Record<string, string | null | undefined>>;
   resourceDraftPreviewStatus: "saving" | "failed" | null;
   modelContextRequest: { id: string; target: import("@openpond/contracts").ChatContextTarget | null } | null;
   teamChat: TeamChatViewProps;
@@ -112,6 +115,9 @@ export type MainPaneProps = {
   actionCatalog: SandboxActionCatalogEntry[];
   workspaceTarget: WorkspaceTargetState;
   connection: ClientConnection | null;
+  fileProjectAction?: { name: string; open: () => void };
+  fileProject?: SidebarProjectItem;
+  onOpenProjectResources?: (id: string) => void;
   workspaceName: string | null;
   workspaceState: WorkspaceState | null;
   workspaceDiff: WorkspaceDiffSummary | null;
@@ -164,13 +170,19 @@ export type MainPaneProps = {
   cloudProjects: CloudProject[];
   projects: SidebarProjectItem[];
   projectsAccountBaseUrl: string | null;
-  projectsTeamName: string | null;
+  projectsTeamName: string;
+  projectCloudDestination: string | null;
+  projectDetailId: string | null;
+  onProjectDetail: (id: string | null) => void;
+  projectsScopeKey: string;
   projectTaskCounts: Record<string, number>;
   onNewCloudProject: () => void;
   onNewLocalProject: () => void;
   onNewProjectTask: (project: SidebarProjectItem) => void;
   onToggleProjectPinned: (project: SidebarProjectItem) => void;
   onUploadLocalProject: (project: SidebarProjectItem) => void;
+  projectResourceCatalog?: ProjectResourceCatalogScope;
+  onChangeProjectFolder?: ChangeProjectFolder;
   chatHistoryHasMore?: boolean;
   chatHistoryLoading?: boolean;
   onDiffPanelResizeStart: (event: ReactPointerEvent<HTMLDivElement>) => void;

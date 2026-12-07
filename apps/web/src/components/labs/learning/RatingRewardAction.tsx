@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { type OpenPondLearningClient, type TaskEvidence, type TaskFeedback, type LearningRevisionRef } from "openpond-sdk/learning";
-import { AppDialog } from "../../dialogs/AppDialog";
+import { CreationDialog } from "../../dialogs/CreationDialog";
 import { LearningError } from "./LearningFields";
 import { useLearningResource } from "./useLearningResources";
 import { RewardEditor } from "./RewardEditor";
@@ -21,9 +21,9 @@ function RatingRewardChoices({ client, evidence, feedback }: { client: OpenPondL
     {binding.resource?.sources.map(source => <button key={source.graderId} type="button" className="training-button secondary" onClick={() => setEditing(source.reward)}>Check / refine {source.graderId} with this label</button>)}
     {binding.resource && !binding.resource.sources.length ? <button type="button" className="training-button secondary" onClick={() => setEditing("new")}>Create Reward from this label</button> : null}
     {notice ? <p role="status">{notice}</p> : null}
-    {editing ? <AppDialog ariaLabel="Reward from label" className="labs-rename-dialog labs-model-taskset-dialog learning-editor-dialog" backdropClassName="labs-rename-backdrop" dismissDisabled onClose={() => undefined}>
+    {editing ? <CreationDialog ariaLabel="Reward from label" className="labs-rename-dialog labs-model-taskset-dialog learning-editor-dialog" dismissDisabled onClose={() => undefined}>
       <RatingRewardEditor client={client} evidence={evidence} feedback={feedback} rewardRef={editing === "new" ? null : editing} onClose={() => setEditing(null)} onSaved={(id, revision) => { setEditing(null); setNotice(`Saved Reward ${id}, revision ${revision} with this label as a fixture. Existing task bindings retain their selected release.`); }} />
-    </AppDialog> : null}
+    </CreationDialog> : null}
   </div>;
 }
 

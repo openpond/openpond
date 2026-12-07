@@ -1,3 +1,4 @@
+import { WorkspaceFrame } from "../workspace/ui/WorkspaceFrame";
 import type { useTraining } from "../../hooks/useTraining";
 import { ChartColumnStacked, Maximize2, Minimize2 } from "../icons";
 import type { PointerEvent as ReactPointerEvent } from "react";
@@ -7,7 +8,7 @@ export function TrainingDraftPanel({ training, sessionId, expanded, onOpenTraini
   const sources = training.payload?.sources.filter((source) => source.sessionId === sessionId) ?? [];
   const sourceIds = new Set(sources.map((source) => source.id));
   const creation = training.payload?.creations.find((item) => item.request.sourceIds.some((id) => sourceIds.has(id))) ?? null;
-  return <aside className={`workspace-diff-panel training-draft-panel ${expanded ? "expanded" : ""}`} aria-label="Training task draft">
+  return <WorkspaceFrame as="aside" panel="training-draft" className={`workspace-diff-panel training-draft-panel ${expanded ? "expanded" : ""}`} aria-label="Training task draft">
     {!expanded ? <div className="workspace-diff-resize-handle" role="separator" aria-orientation="vertical" aria-label="Resize task draft" onPointerDown={onResizeStart} /> : null}
     <div className="workspace-diff-topbar"><div className="workspace-diff-tabs"><button type="button" className="workspace-diff-tab active"><ChartColumnStacked size={14}/><span>Task draft</span></button></div><div className="workspace-diff-toolbar-actions"><button className="diff-icon-button" type="button" onClick={onToggleExpanded} aria-label={expanded ? "Dock task draft" : "Expand task draft"}>{expanded ? <Minimize2 size={14}/> : <Maximize2 size={14}/>}</button></div></div>
     <div className="training-draft-body">
@@ -18,5 +19,5 @@ export function TrainingDraftPanel({ training, sessionId, expanded, onOpenTraini
       {creation?.blockedReason ? <p className="training-draft-warning">{creation.blockedReason}</p> : null}
       <button className="training-button secondary" type="button" onClick={onOpenTraining}>Open Ponder</button>
     </div>
-  </aside>;
+  </WorkspaceFrame>;
 }

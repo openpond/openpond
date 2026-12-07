@@ -7,7 +7,7 @@ import type { OpenPondLearningClient } from "openpond-sdk/learning";
 import type { ModelProjectConfigurationCheck } from "openpond-sdk/model-projects";
 import type { ModelStarterCreationRequest } from "openpond-sdk/model-starters";
 import type { ModelStarterPreview } from "../../hooks/useTraining";
-import { AppDialog } from "../dialogs/AppDialog";
+import { CreationDialog } from "../dialogs/CreationDialog";
 import { DropdownSelect } from "../DropdownSelect";
 import { CheckCircle2, X } from "../icons";
 import { useDraftNavigation, type DraftEditorHandle } from "./useDraftNavigation";
@@ -115,7 +115,7 @@ export function LabModelCreateDialog({ connection, baseModelCandidates, tasksets
     bindingRef={draft.rewardBindingRef} onChange={rewardBindingRef => patch({ rewardBindingRef })}
     editor={rewardEditing} onEditorChange={setRewardEditing} closeRef={rewardEditor} />;
   return <>
-    {!addingTasks ? <AppDialog ariaLabel={rewardEditing ? rewardEditing === "reward" ? "Create Reward" : "Combine Rewards" : project ? "Edit model" : "New model"} backdropClassName="labs-rename-backdrop" className={rewardEditing ? "labs-rename-dialog labs-model-taskset-dialog" : "labs-rename-dialog labs-model-create-dialog"} dismissDisabled={busy} initialFocusKey={`${id}:${rewardEditing ?? step}`} onClose={() => { if (rewardEditing) rewardEditor.current?.requestClose(); else void guard.requestLeave(onClose); }}>
+    {!addingTasks ? <CreationDialog ariaLabel={rewardEditing ? rewardEditing === "reward" ? "Create Reward" : "Combine Rewards" : project ? "Edit model" : "New model"} className={rewardEditing ? "labs-rename-dialog labs-model-taskset-dialog" : "labs-rename-dialog labs-model-create-dialog"} dismissDisabled={busy} initialFocusKey={`${id}:${rewardEditing ?? step}`} onClose={() => { if (rewardEditing) rewardEditor.current?.requestClose(); else void guard.requestLeave(onClose); }}>
       {rewardEditing ? rewardControl : <>
       <header><div><h2>{project ? "Edit model" : "New model"}</h2><p>{activeStarter ? "Choose a starting model and review the example’s Taskset and Reward." : "Choose a starting model, tasks and Reward. You can skip tasks and import them later."}</p></div><button aria-label="Close model setup" disabled={busy} type="button" onClick={() => { void guard.requestLeave(onClose); }}><X size={16} /></button></header>
       <nav className="model-create-steps" aria-label="Model setup steps">{STEPS.map((label, index) => <button type="button" key={label} disabled={fieldsLocked || (!project && index > step)} aria-current={step === index ? "step" : undefined} onClick={() => { setStep(index); setError(null); }}>{label}</button>)}</nav>
@@ -151,8 +151,8 @@ export function LabModelCreateDialog({ connection, baseModelCandidates, tasksets
         <footer><button disabled={busy} type="button" onClick={() => { void guard.requestLeave(onClose); }}>Cancel</button>{step > 0 ? <button disabled={fieldsLocked} type="button" onClick={() => { setStep(step - 1); setError(null); }}>Back</button> : null}<button disabled={busy || !normalizedName} type="submit">{checking ? "Checking…" : saving ? "Saving…" : pendingRequest ? "Retry creation" : step === 1 && !selectedTaskset && !activeStarter ? "Skip" : step < 2 ? "Continue" : project ? "Save changes" : "Create model"}</button></footer>
       </form>
       </>}
-    </AppDialog> : null}
-    {addingTasks ? <AppDialog ariaLabel="Create or import Taskset" className="labs-rename-dialog labs-model-taskset-dialog" backdropClassName="labs-rename-backdrop" onClose={() => tasksetEditor.current?.requestClose()}>{renderTasksetBuilder((tasksetId) => { setPublishedTasksetId(tasksetId); patch({ recipe: null }); const taskset = tasksets.find((item) => item.id === tasksetId); if (taskset) patch({ tasksetRef: { id: taskset.id, revision: taskset.revision, contentHash: taskset.contentHash } }); setAddingTasks(false); }, () => setAddingTasks(false), tasksetEditor)}</AppDialog> : null}
+    </CreationDialog> : null}
+    {addingTasks ? <CreationDialog ariaLabel="Create or import Taskset" className="labs-rename-dialog labs-model-taskset-dialog" onClose={() => tasksetEditor.current?.requestClose()}>{renderTasksetBuilder((tasksetId) => { setPublishedTasksetId(tasksetId); patch({ recipe: null }); const taskset = tasksets.find((item) => item.id === tasksetId); if (taskset) patch({ tasksetRef: { id: taskset.id, revision: taskset.revision, contentHash: taskset.contentHash } }); setAddingTasks(false); }, () => setAddingTasks(false), tasksetEditor)}</CreationDialog> : null}
     {guard.dialog}
   </>;
 }

@@ -121,7 +121,13 @@ function sessionFileJson(source: NativeSource, path: string) {
 }
 export async function listSessions(
   source: NativeSource,
-  input: { since?: string; cursor?: string; limit?: number; parentNativeSessionId?: string } = {},
+  input: {
+    since?: string;
+    cursor?: string;
+    limit?: number;
+    parentNativeSessionId?: string;
+    claudeMetadataCache?: Map<string, NativeSession>;
+  } = {},
 ) {
   if (!source.available || !source.capabilities.history)
     throw new Error(source.reason ?? "Native history is unavailable.");
@@ -141,8 +147,20 @@ export async function listSessions(
     if (input.parentNativeSessionId && source.source === "claude_code" && !path.replaceAll("\\", "/").includes(`/${input.parentNativeSessionId}/subagents/`)) continue;
     if (input.cursor && path <= input.cursor) continue;
     try {
-      const modified = await stat(join(source.root, path));
+      const cache = source.source === "claude_code" ? input.claudeMetadataCache : undefined;
+      const modified = await (cache ? lstat : stat)(join(source.root, path));
+      if (cache && !modified.isFile()) continue;
       if (input.since && modified.mtimeMs < Date.parse(input.since)) continue;
+      const storageRevision = [modified.dev, modified.ino, modified.size, modified.mtimeMs, modified.ctimeMs].join(":");
+      const cacheKey = JSON.stringify([source.instanceId, source.root, path]);
+      const cached = cache?.get(cacheKey);
+      if (cache && cached?.storageRevision === storageRevision) {
+        cache.delete(cacheKey);
+        cache.set(cacheKey, cached);
+        candidates.push(cached);
+        if (candidates.length > limit) break;
+        continue;
+      }
       let text: string;
       if (
         source.acquisition !== "bundle" &&
@@ -217,7 +235,7 @@ export async function listSessions(
       // Claude writes queue/history bookkeeping before its first message. The
       // native session's message metadata owns cwd; encoded project-directory
       // names are ambiguous and must never be decoded into a guessed path.
-      const claudeWorker = source.source === "claude_code" && /(?:^|[\/])subagents[\/]agent-[^\/]+\.jsonl$/u.test(path)
+      const claudeWorker = source.source === "claude_code" && /(?:^|\/)subagents\/agent-[^/]+\.jsonl$/u.test(path)
         ? rows.find(row => row.isSidechain === true && typeof row.agentId === "string" && `agent-${row.agentId}` === id && typeof row.sessionId === "string" && basename(dirname(dirname(path))) === row.sessionId) : undefined;
       const claudeMessage = source.source === "claude_code"
         ? rows.find((row) => row.sessionId === (claudeWorker?.sessionId ?? id) && row.type === "user" && typeof row.cwd === "string" && isAbsolute(row.cwd))
@@ -236,7 +254,7 @@ export async function listSessions(
           }
         } catch { /* Missing/unreadable metadata leaves history readable without native resume. */ }
       }
-      candidates.push({
+      const candidate: NativeSession = {
         nativeSessionId: id,
         ...(claudeWorker ? { parentNativeSessionId: String(claudeWorker.sessionId) } : {}),
         sourceInstanceId: source.instanceId,
@@ -244,14 +262,14 @@ export async function listSessions(
         title,
         cwd: typeof cwd === "string" && isAbsolute(cwd) ? cwd : null,
         updatedAt: modified.mtime.toISOString(),
-        storageRevision: [
-          modified.dev,
-          modified.ino,
-          modified.size,
-          modified.mtimeMs,
-          modified.ctimeMs,
-        ].join(":"),
-      });
+        storageRevision,
+      };
+      candidates.push(candidate);
+      if (cache) {
+        cache.delete(cacheKey);
+        cache.set(cacheKey, candidate);
+        if (cache.size > 1_024) cache.delete(cache.keys().next().value!);
+      }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
       candidates.push({

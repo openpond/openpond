@@ -1,14 +1,20 @@
+import { CollectionNextPage, collectionRows } from "../../workspace/ui/CollectionNextPage";
+import { CatalogRefreshButton } from "./CatalogRefreshButton";
+import { useProjectLearningScope } from "../../../hooks/useProjectLearningScope";
+import { useProjectResourceLink } from "../../../hooks/useProjectResourceLink";
+import { useProjectInventoryAdmission } from "./use-project-inventory-admission";
+import { catalogAccessDenied, catalogStatus, datasetCatalogPageSize } from "./workspace-transport";
+import { useCatalogVisible } from "./catalog-visibility";
 import { ErrorToast } from "../../common/ErrorToast";
-import { UnifiedExperimentsPage } from "./UnifiedExperimentsPage";
 import {
+  ExperimentCreationDialog,
   WorkspaceResourceName,
   WorkspacePanelControls,
   InlineWorkspaceAction,
-  useWorkspaceActions,
   type EvaluationSidebarControl,
 } from "./WorkspacePanel";
 import { lazy, Suspense, useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { z } from "zod";
 import { apiFetch, type ClientConnection } from "../../../api/api-client";
 import { connectionQueryScope } from "../../../lib/query-scope";
@@ -56,6 +62,9 @@ const HostedDatasetsPage = lazy(() =>
 const HostedGradersPage = lazy(() =>
   import("./HostedGradersPage").then((module) => ({ default: module.HostedGradersPage }))
 );
+const UnifiedExperimentsPage = lazy(() =>
+  import("./UnifiedExperimentsPage").then((module) => ({ default: module.UnifiedExperimentsPage }))
+);
 const HostedExperimentsPage = lazy(() =>
   import("./HostedExperimentsPage").then((module) => ({ default: module.HostedExperimentsPage }))
 );
@@ -100,13 +109,11 @@ function HostedEvaluationWorkspaceContent({
   onSidebarControl?: (control: EvaluationSidebarControl | null) => void;
 }) {
   const setup = useEvaluationSetup();
+  const catalogVisible = useCatalogVisible();
+  const { projectKey } = useProjectLearningScope();
+  const linkProjectResource = useProjectResourceLink();
   const storedDraft = route.collection === "drafts" && Boolean(route.resourceId);
-  useWorkspaceActions(
-    !storedDraft && (setup.draft || setup.advancedTarget)
-      ? [{ id: "experiment", label: setup.operationType === "evaluate" ? "Benchmark" : "Experiment", onSelect: () => {} }]
-      : [],
-  );
-  const localResultId = route.page === "experiments" && route.collection === "default" &&
+  const localResultId = !projectKey && route.page === "experiments" && route.collection === "default" &&
     !route.projectId && route.resourceId &&
     (route.executionLocation ?? (route.resourceId.startsWith("local-") ? "local" : "hosted")) === "local"
     ? route.resourceId : null;
@@ -152,6 +159,7 @@ function HostedEvaluationWorkspaceContent({
     ],
   );
   const hostedApi = useMemo(() => (api ? workspaceApiForLocation(api, "hosted") : null), [api]);
+  const admission = useProjectInventoryAdmission(api, route);
   const setupApi = useMemo(
     () =>
       api
@@ -169,7 +177,7 @@ function HostedEvaluationWorkspaceContent({
         : null,
     [api, setup.reviewRoute?.executionLocation, setup.reviewRoute?.projectId],
   );
-  const loadingSetup = Boolean(setup.draft || setup.advancedTarget);
+  const loadingSetup = setup.editorOpen && Boolean(setup.draft || setup.advancedTarget);
   const projects = useQuery({
     queryKey: ["evaluation-workspace", hostedApi?.key, "projects"],
     enabled: Boolean(hostedApi && !deviceApi && !resolvingDevice && (route.projectId || loadingSetup)),
@@ -182,31 +190,57 @@ function HostedEvaluationWorkspaceContent({
   const authoredCursor = datasetCollection && !catalogCursor ? route.after?.replace(/^workspace:/, "") : undefined;
   const datasetSort = datasetCollection ? route.sort ?? "name" : "name";
   const datasetSearch = datasetCollection ? route.query : "";
-  const datasets = useQuery({
-    queryKey: ["evaluation-workspace", hostedApi?.key, "datasets", authoredCursor, datasetSearch, datasetSort],
-    enabled: Boolean(hostedApi && datasetCollection),
+  const datasets = useInfiniteQuery({
+    queryKey: ["evaluation-workspace", hostedApi?.key, "datasets", authoredCursor, datasetSearch, datasetSort, "catalogSnapshot"],
+    initialPageParam: authoredCursor,
+    enabled: catalogVisible && Boolean(hostedApi && datasetCollection),
+    structuralSharing: false,
+    staleTime: 15_000,
     retry: false,
-    queryFn: ({ signal }) => hostedApi!.request<Inventory["datasets"]>("datasets", {
-      cursor: authoredCursor, search: datasetSearch || undefined, sort: datasetSort,
+    queryFn: ({ signal, pageParam }) => hostedApi!.readCatalog<Inventory["datasets"]>("datasets", {
+      limit: datasetCatalogPageSize, cursor: pageParam, search: datasetSearch || undefined, sort: datasetSort,
     }, signal),
+    getNextPageParam: (page, _pages, _cursor, seen) =>
+      page.nextCursor && !seen.includes(page.nextCursor) ? page.nextCursor : undefined,
   });
   const catalogApi = datasetCollection ? hostedApi : setupApi;
-  const releasedDatasets = useQuery({
-    queryKey: ["evaluation-workspace", catalogApi?.key, "catalogDatasets", catalogCursor, datasetSearch, datasetSort],
-    enabled: Boolean(catalogApi && (datasetCollection || loadingSetup)),
+  const releasedDatasets = useInfiniteQuery({
+    queryKey: ["evaluation-workspace", catalogApi?.key, "catalogDatasets", catalogCursor, datasetSearch, datasetSort, datasetCollection ? "catalogSnapshot" : "pages"],
+    initialPageParam: catalogCursor,
+    enabled: catalogVisible && Boolean(catalogApi && (datasetCollection || loadingSetup)),
+    structuralSharing: false,
+    staleTime: 15_000,
     retry: false,
-    queryFn: ({ signal }) => catalogApi!.request<Inventory["releasedDatasets"]>("catalogDatasets", {
-      limit: 100, afterId: catalogCursor, search: datasetSearch || undefined, sort: datasetSort,
+    queryFn: ({ signal, pageParam }) => (datasetCollection ? catalogApi!.readCatalog<Inventory["releasedDatasets"]> : catalogApi!.request<Inventory["releasedDatasets"]>)("catalogDatasets", {
+      limit: datasetCollection ? datasetCatalogPageSize : 100, afterId: pageParam, search: datasetSearch || undefined, sort: datasetSort,
     }, signal),
+    getNextPageParam: (page, _pages, _cursor, seen) =>
+      page.nextCursor && !seen.includes(page.nextCursor) ? page.nextCursor : undefined,
   });
   const inventory: Inventory | null = api ? {
     teamId: api.teamId,
     apiOrigin: apiBaseUrl && URL.canParse(apiBaseUrl) ? new URL(apiBaseUrl).origin : "",
     projects: projects.data ?? { projects: [], nextCursor: null },
-    datasets: datasets.data ?? { teamId: api.teamId, datasets: [], nextCursor: null },
-    releasedDatasets: releasedDatasets.data ?? { items: [], nextCursor: null },
+    datasets: {
+      teamId: api.teamId,
+      datasets: collectionRows(catalogAccessDenied(datasets.error ?? datasets.failureReason) ? undefined : datasets.data?.pages, page => page.datasets, row => row.id),
+      nextCursor: datasets.data?.pages.at(-1)?.nextCursor ?? null,
+    },
+    releasedDatasets: {
+      items: collectionRows(catalogAccessDenied(releasedDatasets.error ?? releasedDatasets.failureReason) ? undefined : releasedDatasets.data?.pages, page => page.items, row => row.id),
+      nextCursor: releasedDatasets.data?.pages.at(-1)?.nextCursor ?? null,
+    },
     experiments: { items: [], nextCursor: null },
   } : null;
+  if (admission === "loading") return <p role="status">Loading project resource…</p>;
+  if (admission === "unavailable") {
+    return <div className="labs-table-empty" role="status">
+      <p>This resource is unavailable in the selected project.</p>
+      <button type="button" className="training-button secondary" onClick={() => onNavigate(modelsLocation(route.page, null, {
+        area: route.area, ...(route.benchmarkId || route.collection === "results" ? { collection: "results" } : {}),
+      }))}>Back to collection</button>
+    </div>;
+  }
   if (resolvingDevice) {
     return deviceOwner.error ? (
       <ErrorToast error={deviceOwner.error}>
@@ -262,6 +296,19 @@ function HostedEvaluationWorkspaceContent({
             )
           ) : (
             <HostedDatasetsPage
+              refreshControl={<CatalogRefreshButton label="datasets"
+                snapshots={[catalogStatus(datasets.data?.pages[0]), catalogStatus(releasedDatasets.data?.pages[0])]}
+                error={Boolean(datasets.error || releasedDatasets.error)} fetching={datasets.isFetching || releasedDatasets.isFetching}
+                onRefresh={() => {
+                  hostedApi!.refreshCatalog("datasets");
+                  hostedApi!.refreshCatalog("catalogDatasets");
+                  void datasets.refetch();
+                  void releasedDatasets.refetch();
+                }} />}
+              nextPage={<>
+                <CollectionNextPage query={datasets} label="authored datasets" />
+                <CollectionNextPage query={releasedDatasets} label="released datasets" />
+              </>}
               key={`${hostedApi!.key}:${route.resourceId ?? "collection"}`}
               api={hostedApi!}
               inventory={inventory}
@@ -342,8 +389,8 @@ function HostedEvaluationWorkspaceContent({
           />
         )}
 
-        {setup.draft || setup.advancedTarget ? (
-          <InlineWorkspaceAction.Provider value={storedDraft ? "experiment" : null}><Suspense fallback={<p role="status">Loading Benchmark setup…</p>}><ExperimentSetupPanel
+        {loadingSetup ? (
+          <ExperimentCreationDialog.Provider value={!storedDraft}><InlineWorkspaceAction.Provider value={storedDraft ? "experiment" : null}><Suspense fallback={<p role="status">Loading Benchmark setup…</p>}><ExperimentSetupPanel
             key={setup.initialExperiment?.id ?? "advanced"}
             api={setupApi!}
             inventory={inventory}
@@ -366,7 +413,8 @@ function HostedEvaluationWorkspaceContent({
                 }),
               );
             }}
-            onSaved={(value) => {
+            onSaved={async (value) => {
+              if (!await linkProjectResource({ kind: "benchmark", location: setupApi!.location, id: value.id })) return;
               onNavigate({
                 ...route,
                 page: "experiments",
@@ -381,7 +429,7 @@ function HostedEvaluationWorkspaceContent({
                 passId: null,
               });
             }}
-          /></Suspense></InlineWorkspaceAction.Provider>
+          /></Suspense></InlineWorkspaceAction.Provider></ExperimentCreationDialog.Provider>
         ) : null}
       </ExperimentWorkspaceFrame>
     </WorkspaceResourceName.Provider>

@@ -101,6 +101,7 @@ export type HttpRouteDeps = {
   activateRefinerReleasePayload: (payload: unknown) => Promise<unknown>;
   rollbackRefinerReleasePayload: (payload: unknown) => Promise<unknown>;
   listHostedSavedWorkPayload: () => Promise<unknown>;
+  automationDraftPayload: typeof import("../openpond/saved-work-route-payloads.js").hostedSavedWorkRoutePayloads.automationDraftPayload;
   localPonder: ReturnType<typeof import("../openpond/local-ponder-service.js").createLocalPonderService>;
   ponderRequestPayload: (input: { path: string; method?: "GET" | "POST"; body?: Record<string, unknown>; idempotencyKey?: string }) => Promise<Record<string, unknown>>;
   ponderDesktopConnectionPayload: (action: "status" | "link" | "unlink") => Promise<unknown>;
@@ -286,7 +287,9 @@ export type HttpRouteDeps = {
   workspaceLspSettingsStatusPayload: () => Promise<unknown>;
   workspaceLspRuntimeStatusPayload: () => Promise<unknown>;
   restartWorkspaceLspPayload: () => Promise<unknown>;
+  projectMemberships?: ReturnType<typeof import("../workspace/project-memberships.js").createProjectMemberships>;
   createLocalProjectPayload: (payload: unknown) => Promise<unknown>;
+  changeLocalProjectFolderPayload: (projectId: string, payload: unknown) => Promise<unknown>;
   deleteLocalProjectPayload: (projectId: string) => Promise<unknown>;
   updateLocalProjectAgentSetupPayload: (
     projectId: string,

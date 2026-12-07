@@ -1,3 +1,4 @@
+import { ChatResourceBinding } from "./ChatResourceBinding";
 import { consumeComposerAddMenuKey, handleComposerMenuKey } from "./composer-menu-keyboard";
 import { useComposerNextStep } from "./useComposerNextStep";
 import { ComposerNextStep } from "./ComposerNextStep";
@@ -184,6 +185,7 @@ export function Composer({
   onOpenNativeParent,
   running = busy,
   taskSessionId = null,
+  chatTitle,
   conversationId = taskSessionId ?? readOnlySession?.id ?? null,
   goalSessionId = taskSessionId,
   taskEvents = EMPTY_TASK_EVENTS,
@@ -407,7 +409,7 @@ export function Composer({
   });
   const editingResourceSetup = !running && resourceSetup && originDraftScopeKey && composerDraftStore;
   const showResourceContext = surface === "chat" && enableResourceContext;
-  const contextInFooter = showProjectFooter && (mode === "start" || showResourceContext);
+  const projectInFooter = showProjectFooter && Boolean(taskSessionId);
   const hasSetupBody = resourceSetup && (!resourceSetup.promptBody || resourceSetup.promptBody.some(part =>
     typeof part !== "string" || part.trim()));
   const hasComposerInput = Boolean(editingResourceSetup && hasSetupBody) || hasComposerSubmittableInput({
@@ -1585,8 +1587,11 @@ export function Composer({
       (previewKind === "model" ? "New model" : "New benchmark"),
   } : undefined;
   const projectContext = <ComposerProjectTargetControl busy={busy || projectTarget.busy} placement={dropdownPlacement}
-    state={projectTarget} onChange={onProjectTargetChange} sessionId={taskSessionId}
-    resourceContext={showResourceContext ? contextSelection : undefined} preview={showResourceContext ? contextPreview : undefined} />;
+    state={projectTarget} onChange={onProjectTargetChange} sessionId={taskSessionId} />;
+  const resourceBinding = showResourceContext ? <ChatResourceBinding
+    key={`${attachmentAccountScope}:${submissionScopeKey}`}
+    context={contextSelection} preview={contextPreview} chatName={chatTitle?.trim() || (taskSessionId ? "this conversation" : "the new conversation")}
+    disabled={busy || running} /> : null;
   const configureSavedBenchmark = showResourceContext && !resourceSetup && draftResourceKind === "benchmark"
     ? <ConfigureSavedBenchmark context={contextSelection} sessionId={taskSessionId}
       disabled={busy || running} showToast={showToast} /> : null;
@@ -1658,9 +1663,9 @@ export function Composer({
         onClose={closeSubmitIssueDialog}
         onSubmit={submitIssueForm}
       />
-      {(contextInFooter || (mode === "start" && surface === "chat")) && (
+      {(projectInFooter || (mode === "start" && surface === "chat")) && (
         <div className="composer-footer">
-          {contextInFooter ? projectContext : null}
+          {projectInFooter ? projectContext : null}
           {mode === "start" && profileTarget && onProfileTargetChange ? (
             <ComposerProfileTargetControl
               busy={busy}
@@ -1921,7 +1926,7 @@ export function Composer({
         <ComposerPrimaryControls
           configureSlotRef={editingResourceSetup ? setConfigureSlot : undefined}
           configureSavedBenchmark={configureSavedBenchmark}
-          trainingControl={showResourceContext && !contextInFooter ? projectContext : null}
+          trainingControl={resourceBinding}
           surface={surface}
           teamUseModel={teamUseModel}
           teamUseModelLocked={teamUseModelLocked}

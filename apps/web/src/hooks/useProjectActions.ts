@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import type { BootstrapPayload, LocalProject, Session } from "@openpond/contracts";
 import { api, type ClientConnection } from "../api";
@@ -8,9 +9,9 @@ import {
   type AppView,
   type SidebarProjectItem,
 } from "../lib/app-models";
-import { normalizeOpenPondOrganization, slugifyCloudProjectName, utf8ToBase64 } from "../lib/cloud-project-utils";
-import { canManageOpenPondOrganization, type OpenPondOrganization } from "../lib/organization-types";
-import { implicitOrganization } from "../lib/project-agent-setup";
+import { slugifyCloudProjectName, utf8ToBase64 } from "../lib/cloud-project-utils";
+import { type OpenPondOrganization } from "../lib/organization-types";
+import { requireProjectWorkspaceAccess } from "../lib/project-workspace";
 
 type ShowToast = (
   message: string,
@@ -24,7 +25,8 @@ type ShowToast = (
 
 type UseProjectActionsInput = {
   connection: ClientConnection | null;
-  defaultTeamId?: string | null;
+  projectOrganization: OpenPondOrganization | null;
+  scopeKey: string;
   sessions: Session[];
   selectedProjectId: string | null;
   confirmProjectAction?: (request: {
@@ -46,7 +48,8 @@ type UseProjectActionsInput = {
 
 export function useProjectActions({
   connection,
-  defaultTeamId,
+  projectOrganization,
+  scopeKey,
   sessions,
   selectedProjectId,
   confirmProjectAction,
@@ -60,6 +63,9 @@ export function useProjectActions({
   setView,
   showToast,
 }: UseProjectActionsInput) {
+  const currentScope = useRef(scopeKey);
+  currentScope.current = scopeKey;
+
   function openProject(project: LocalProject) {
     const projectKey = projectSelectionKey("local", project.id);
     setSelectedAppId(null);
@@ -113,20 +119,9 @@ export function useProjectActions({
     if (!trimmedName) return false;
     setError(null);
     try {
-      const organizationPayload = await api.organizations(connection);
-      const organization = implicitOrganization(
-        organizationPayload.organizations
-          .map(normalizeOpenPondOrganization)
-          .filter((candidate): candidate is OpenPondOrganization => Boolean(candidate))
-          .filter((candidate) => candidate.status === "active"),
-        defaultTeamId,
-      );
-      if (!organization) {
-        throw new Error("Add an OpenPond account before creating a Cloud Project.");
-      }
-      if (!canManageOpenPondOrganization(organization)) {
-        throw new Error(`You need owner or admin access to create projects in ${organization.displayName}.`);
-      }
+      if (!projectOrganization) throw new Error("Select a workspace before creating a cloud project.");
+      const organization = await requireProjectWorkspaceAccess(connection, projectOrganization.teamId);
+      if (currentScope.current !== scopeKey) return false;
       const sourceIdentity = `${slugifyCloudProjectName(trimmedName)}-${Date.now().toString(36)}`;
       let project = (
         await api.upsertSandboxProject(connection, {
@@ -158,6 +153,7 @@ export function useProjectActions({
         })
       ).project;
       const payload = await api.bootstrap(connection);
+      if (currentScope.current !== scopeKey) return true;
       applyBootstrapPayload(payload);
       const projectKey = projectSelectionKey("cloud", project.id);
       setSelectedAppId(null);
@@ -168,6 +164,7 @@ export function useProjectActions({
       showToast(`Created Cloud Project: ${project.name}`, "success");
       return true;
     } catch (projectError) {
+      if (currentScope.current !== scopeKey) return false;
       const message = projectError instanceof Error ? projectError.message : String(projectError);
       setError(message);
       showToast(message, "error");

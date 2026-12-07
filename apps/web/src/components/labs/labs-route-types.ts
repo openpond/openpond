@@ -14,6 +14,10 @@ import type { LabDetailKind, LabDetailLocation } from "./lab-detail-navigation";
 import type { LabSkillSourceSelection } from "./lab-skill-source";
 
 export type LabsRouteProps = {
+  forgetModelRoute?: () => void;
+  dockedRoute?: import("./models-route").ModelsRoute;
+  dockedActive?: boolean;
+  onResearchSetup?: () => void;
   resourceSessions: readonly Session[];
   onOpenResourceChat: (sessionId: string) => void;
   onEvaluationSidebarControl?: (control: import("./workspace/WorkspacePanel").EvaluationSidebarControl | null) => void;

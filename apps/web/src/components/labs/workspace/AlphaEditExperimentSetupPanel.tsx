@@ -366,6 +366,7 @@ export function AlphaEditExperimentSetupPanel({
         <WorkspacePanel
           label="Experiment setup"
           action="experiment"
+          visible={visible}
           onRequestClose={() => void guard.requestLeave(onClose)}
         >
           <header>
@@ -614,6 +615,7 @@ export function AlphaEditExperimentSetupPanel({
       {dataOpen ? (
         <Suspense fallback={<p role="status">Opening training data…</p>}>
           <ExperimentTrainingDataWorkspace
+            visible={visible}
             api={api}
             method="alphaedit"
             navigation={navigation}

@@ -5,10 +5,10 @@
   align-items: end;
   gap: 4px;
   min-width: 0;
-  min-height: 44px;
+  min-height: 32px;
   border-bottom: 1px solid var(--border-default);
   background: var(--surface-page);
-  padding: 0 16px;
+  padding: 0 8px;
 }
 
 .collaboration-tabs button {
@@ -16,12 +16,12 @@
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  min-height: 43px;
+  min-height: 31px;
   border: 0;
   background: transparent;
   color: var(--text-muted);
-  padding: 0 12px;
-  font-size: 13px;
+  padding: 0 8px;
+  font-size: 12px;
 }
 
 .collaboration-tabs button::after {
@@ -46,3 +46,11 @@
   background: var(--accent-primary-fill);
   color: var(--text-on-accent);
 }
+
+[data-workspace-panel="team"].main-pane:has(> .collaboration-tabs) {
+  grid-template-rows: auto minmax(0, 1fr);
+  align-content: stretch;
+  overflow: hidden;
+}
+
+[data-workspace-panel="team"] > :is(.team-chat-view, .community-view, .community-empty-page) { grid-column: 1 / -1; }

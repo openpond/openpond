@@ -29,6 +29,7 @@ import { OpenPondModelProjectApiError } from "openpond-sdk/model-projects";
 import { OpenPondModelStarterCatalogError } from "openpond-sdk/model-starter-catalog";
 import { ModelBatchReviewError } from "openpond-sdk/taskset-packages";
 import { LearningDomainError } from "@openpond/evals/learning";
+import { DesktopCatalogAccessError, DesktopCatalogReadError } from "../../training/desktop-catalog-cache.js";
 import { readJson, sendBinary, sendJson } from "../http.js";
 import type { HttpRouteContext } from "../http-route-types.js";
 import {
@@ -447,6 +448,9 @@ export async function handleTrainingRoutes({
             },
           }
         : {}),
+      ...(hostedJob[2] === "logs" && (requestUrl.searchParams.has("manifestHash") || requestUrl.searchParams.has("modelProjectId"))
+        ? { expected: { manifestHash: requestUrl.searchParams.get("manifestHash"), modelProjectId: requestUrl.searchParams.get("modelProjectId") } }
+        : {}),
       ...(hostedJob[3]
         ? { action: hostedJob[3], command: await readJson(request, { maxBytes: 65_536 }) }
         : {}),
@@ -454,10 +458,12 @@ export async function handleTrainingRoutes({
         ? { includeFlow: requestUrl.searchParams.get("graph") !== "false" }
         : {}),
     };
-    sendJson(
-      response,
-      200,
-      await deps.trainingPayload(
+    const controller = new AbortController();
+    if (hostedJob[2] === "logs") response.once("close", () => {
+      if (!response.writableEnded) controller.abort();
+    });
+    try {
+      const result = await deps.trainingPayload(
         hostedJob[3]
           ? "hosted_training_control"
           : hostedJob[2]
@@ -465,8 +471,17 @@ export async function handleTrainingRoutes({
             : "hosted_training_detail",
         payload,
         requestUrl,
-      ),
-    );
+        controller.signal,
+      );
+      if (!controller.signal.aborted) sendJson(response, 200, result);
+    } catch (error) {
+      if (controller.signal.aborted) return true;
+      if (hostedJob[2] !== "logs") throw error;
+      if (error instanceof ZodError) sendJson(response, 400, { error: "The log request does not match its contract." });
+      else if (error instanceof DesktopCatalogAccessError) sendJson(response, error.status, { error: error.message });
+      else if (error instanceof OpenPondTrainingApiError) sendJson(response, error.status, { code: error.code, error: error.message });
+      else throw error;
+    }
     return true;
   }
   if (request.method === "GET" && requestUrl.pathname === "/v1/training/execution-activity") {
@@ -482,24 +497,25 @@ export async function handleTrainingRoutes({
   }
   if (request.method === "POST" && requestUrl.pathname === "/v1/training/evaluation-workspace") {
     response.setHeader("Cache-Control", "no-store");
+    const body = await readJson(request, { maxBytes: 67_108_864 });
+    const controller = new AbortController();
+    if (record(body).operation === "diagnostics") response.once("close", () => {
+      if (!response.writableEnded) controller.abort();
+    });
     try {
-      sendJson(
-        response,
-        200,
-        await deps.trainingPayload(
-          "evaluation_workspace",
-          await readJson(request, { maxBytes: 67_108_864 }),
-          requestUrl,
-        ),
-      );
+      const result = await deps.trainingPayload("evaluation_workspace", body, requestUrl, controller.signal);
+      if (!controller.signal.aborted) sendJson(response, 200, result);
     } catch (error) {
+      if (controller.signal.aborted) return true;
       if (error instanceof ZodError)
         sendJson(response, 400, {
           code: "evaluation_workspace_request_invalid",
           error: "The evaluation request does not match its contract.",
         });
+      else if (error instanceof DesktopCatalogAccessError || error instanceof DesktopCatalogReadError)
+        sendJson(response, error.status, { error: error.message });
       else if (error instanceof OpenPondExperimentError || error instanceof OpenPondLearningError ||
-        error instanceof DatasetWorkspaceRequestError || error instanceof OpenPondTasksetCatalogError)
+        error instanceof DatasetWorkspaceRequestError || error instanceof OpenPondTasksetCatalogError || error instanceof OpenPondTrainingApiError)
         sendJson(response, error.status, { code: error.code, error: error.message });
       else throw error;
     }
@@ -728,7 +744,7 @@ export async function handleTrainingRoutes({
     return true;
   }
   if (request.method === "GET" && requestUrl.pathname === "/v1/training/hosted-model-projects") {
-    sendJson(
+    try { sendJson(
       response,
       200,
       await deps.trainingPayload(
@@ -736,10 +752,15 @@ export async function handleTrainingRoutes({
         {
           profileId: requestUrl.searchParams.get("profileId"),
           refresh: requestUrl.searchParams.get("refresh") === "true",
+          latest: requestUrl.searchParams.get("latest") === "true",
         },
         requestUrl,
       ),
-    );
+    ); } catch (error) {
+      if (error instanceof DesktopCatalogAccessError || error instanceof DesktopCatalogReadError || error instanceof OpenPondModelProjectApiError)
+        sendJson(response, error.status, { error: error.message });
+      else throw error;
+    }
     return true;
   }
   if (request.method === "GET" && requestUrl.pathname === "/v1/training/datasets") {

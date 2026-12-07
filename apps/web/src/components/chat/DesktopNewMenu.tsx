@@ -1,7 +1,8 @@
-import { createContext, useContext, useId, useRef } from "react";
+import { createContext, useContext } from "react";
 import type { SessionResourceDraftKind } from "@openpond/contracts/requests";
 import type { ResourceSetupCandidate } from "../../lib/resource-setup-prompt";
-import { Boxes, ChevronDown, FileSpreadsheet, MessageSquare, Plus, Shield, Target } from "../icons";
+import { Boxes, FileSpreadsheet, MessageSquare, Plus, Shield, Target } from "../icons";
+import { WorkspaceCommandMenu } from "../workspace/ui/WorkspaceFrame";
 import "./desktop-new-menu.css";
 
 export type DesktopNewKind = "chat" | SessionResourceDraftKind;
@@ -20,26 +21,11 @@ const entries = [
   { kind: "grader", label: "Grader", Icon: Shield },
 ] as const;
 
-export function DesktopNewMenu({ sidebar = false }: { sidebar?: boolean }) {
+export function DesktopNewMenu() {
   const action = useContext(DesktopNewContext);
-  const id = useId();
-  const popover = useRef<HTMLDivElement>(null);
   if (!action) return null;
-  return <div className={sidebar ? "desktop-new sidebar-desktop-new" : "desktop-new"}>
-    <button type="button" className="training-button desktop-new-button desktop-new-trigger"
-      popoverTarget={id}>
-      <span className="desktop-new-caption"><Plus aria-hidden="true" size={15} />New</span>
-      <ChevronDown className="desktop-new-caret" aria-hidden="true" size={13} />
-    </button>
-    <div id={id} ref={popover} popover="auto" className="desktop-new-popover" role="group" aria-label="Create new">
-      {/* Keep the trigger focused through pointer selection so the sidebar menu stays anchored. */}
-      {entries.map(({ kind, label, Icon }) => <button key={kind} type="button"
-        onMouseDown={event => event.preventDefault()} onClick={() => {
-        popover.current?.hidePopover();
-        action.create(kind);
-      }}>
-        <Icon aria-hidden="true" size={15} /> {label}
-      </button>)}
-    </div>
-  </div>;
+  return <WorkspaceCommandMenu label="New" showLabel icon={<Plus />} triggerClassName="desktop-new-trigger"
+    actions={entries.map(({ kind, label, Icon }) => ({
+      id: kind, label, icon: <Icon />, action: () => action.create(kind),
+    }))} />;
 }

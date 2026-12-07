@@ -1,9 +1,9 @@
-import { activeFileOutputRefs, fileOutputRefs } from "./output-references.js";
+import { fileOutputRefs, workOutputCatalog } from "./output-references.js";
 import { createHash, randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { HostedOutputIdentity, HostedSandboxOutputIdentity } from "@openpond/agent-runtime";
-import { FileOutputRefSchema, WorkOutputsResponseSchema, WORK_OUTPUT_MAX_BYTES, type FileOutputRef, type OutputValidationEvidence } from "@openpond/contracts/work-outputs";
+import { FileOutputRefSchema, WORK_OUTPUT_MAX_BYTES, type FileOutputRef, type OutputValidationEvidence } from "@openpond/contracts/work-outputs";
 import { WORK_OUTPUT_CONTENT_TYPES, workFormatCapabilityForContentType } from "@openpond/contracts/work-formats";
 import { type RuntimeEvent } from "@openpond/contracts/runtime";
 import { type Session } from "@openpond/contracts/sessions";
@@ -394,22 +394,12 @@ export function createWorkOutputService(input: {
   async function listWorkOutputs(
     sessions: Session[]
   ): Promise<{ outputs: FileOutputRef[] }> {
-    const outputGroups = await Promise.all(
+    const eventGroups = await Promise.all(
       sessions
         .filter((session) => session.experience === "work")
-        .map(async (session) =>
-          activeFileOutputRefs(
-            await input.runtimeEventsForSession(session.id)
-          )
-        )
+        .map((session) => input.runtimeEventsForSession(session.id)),
     );
-    return WorkOutputsResponseSchema.parse({
-      outputs: outputGroups
-        .flat()
-        .sort((left, right) =>
-          right.createdAt.localeCompare(left.createdAt)
-        ),
-    });
+    return workOutputCatalog(eventGroups);
   }
 
   async function resolveLocalOutput(request: {

@@ -81,8 +81,7 @@ export function CommandMenu({
         <div className="command-results">
           <button className="command-result command-create" onClick={onNewChat}>
             <SquarePen size={15} />
-            <span>New local task</span>
-            <small>General</small>
+            <span>New chat</span>
           </button>
           <CommandResultGroup label="Projects">
             {projectMatches.map((item) => (

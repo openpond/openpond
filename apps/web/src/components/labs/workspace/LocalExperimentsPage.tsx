@@ -1,5 +1,7 @@
+import { useFollowRunLogs } from "./logs/WorkspaceLogs";
+import { useReportExperimentInspection } from "./workspace-relations";
 import { ErrorToast } from "../../common/ErrorToast";
-import { ExperimentDiagnostics } from "./ExperimentDiagnostics";
+import { ExperimentDiagnostics } from "./logs/ExperimentDiagnostics";
 import { ExperimentRunPins } from "./ExperimentRunPins";
 import { AdvancedRefinerEvaluationControl } from "./AdvancedRefinerEvaluationControl";
 import { ReviewedExperimentScheduleControl } from "./ReviewedExperimentScheduleControl";
@@ -46,11 +48,16 @@ export function LocalExperimentsPage({
   const [error, setError] = useState<string | null>(null),
     [busy, setBusy] = useState(false),
     active = useRef(false);
+  useFollowRunLogs(execution && !installationRead && (!route.passId || detail.selectedPass.data) ? {
+    api, id: execution.id, manifestHash: execution.executionHash, label: execution.configuration.request.name ?? undefined,
+    passId: route.passId ?? undefined, modelProjectId: execution.configuration.request.modelProjectId,
+  } : null);
   useWorkspaceResourceName(execution?.configuration.request.name ?? null);
   const select = useWorkspaceActions(installationRead ? [] : [
     {
       id: "experiment",
       label: "Benchmark",
+      dialog: true,
       onSelect: () =>
         setup.open(
           execution
@@ -91,6 +98,12 @@ export function LocalExperimentsPage({
   const graders = route.passId
     ? (detail.selectedPass.data?.graders ?? [])
     : (execution?.graders ?? []);
+  useReportExperimentInspection({
+    route, owner: api.key, label: execution?.configuration.request.name ?? "Local benchmark result",
+    dataset: execution ? { ...execution.configuration.request.taskset, location: "local" } : null,
+    graders, benchmarkGraders: execution?.graders,
+    active: Boolean(execution && !installationRead && (!route.passId || detail.selectedPass.data)),
+  });
   const openGrader = (release: NonNullable<ExperimentGraderPin["release"]>) =>
     navigate({
       ...route,
@@ -301,6 +314,8 @@ export function LocalExperimentsPage({
                 key={detail.resultId}
                 api={api}
                 result={detail.result.data}
+                model={execution.model}
+                modelProjectId={execution.configuration.request.modelProjectId}
                 selectedCaseKey={route.caseKey}
                 onSelectCase={(caseKey) => navigate({ ...route, detailTab: "tasks", caseKey })}
                 humanDataset={execution.configuration.request.taskset}

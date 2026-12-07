@@ -1,3 +1,5 @@
+import { TechnicalTableHead } from "../common/TechnicalTableHead";
+import { CollectionDetailCell, CollectionDetailsHeading, CollectionDetailsToggle } from "../common/CollectionRowDetails";
 import { Fragment, useState } from "react";
 import type {
   CreateImproveRun,
@@ -116,7 +118,7 @@ export function WorkproductsTable({
           showType ? "" : " models-only"
         }`}
       >
-        <thead>
+        <TechnicalTableHead>
           <tr>
             {showType ? <th>Type</th> : null}
             <th>Name</th>
@@ -128,7 +130,7 @@ export function WorkproductsTable({
               <span className="sr-only">Open</span>
             </th>
           </tr>
-        </thead>
+        </TechnicalTableHead>
         <tbody>
           {items.map((item) => {
             const progression = progressionByKey.get(item.key);
@@ -222,6 +224,7 @@ export function WorkproductsTable({
 
 export function ModelsTable({
   rows,
+  nextPage,
   loading,
   busyAction,
   runs,
@@ -237,6 +240,7 @@ export function ModelsTable({
   onConfigure,
 }: {
   rows: ModelTableRow[];
+  nextPage: React.ReactNode;
   loading: boolean;
   busyAction: string | null;
   runs: CreateImproveRun[];
@@ -252,24 +256,26 @@ export function ModelsTable({
   onConfigure: (modelId: string) => void;
 }) {
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [detailsKey, setDetailsKey] = useState<string | null>(null);
   const localProjects = new Map(state?.modelProjects.map(project => [project.id, project]));
   return (
-    <div className="training-table-wrap">
-      <table className="training-data-table labs-models-table">
-        <thead>
+    <div className="training-table-wrap dock-collection-frame">
+      <table className="training-data-table labs-models-table dock-collection-table" role="table">
+        <TechnicalTableHead>
           <tr>
-            <th scope="col">Model</th>
-            <th scope="col">Starting model</th>
-            <th scope="col">Workflow</th>
-            <th scope="col">Adapter</th>
-            <th scope="col">Readiness</th>
-            <th scope="col">Runs</th>
-            <th scope="col">Updated</th>
-            <th scope="col">
+            <th scope="col" data-row-column="name">Model</th>
+            <th scope="col" data-row-column="base-model" data-row-priority="wide">Starting model</th>
+            <th scope="col" data-row-priority="detail">Workflow</th>
+            <th scope="col" data-row-priority="detail">Adapter</th>
+            <th scope="col" data-row-column="status">Readiness</th>
+            <th scope="col" data-row-column="runs" data-row-priority="medium">Runs</th>
+            <th scope="col" data-row-column="updated" data-row-priority="wide">Updated</th>
+            <th scope="col" data-row-priority="detail">
               <span className="sr-only">Actions</span>
             </th>
+            <CollectionDetailsHeading />
           </tr>
-        </thead>
+        </TechnicalTableHead>
         <tbody>
           {!rows.length ? <tr>
             <td colSpan={8}>
@@ -311,12 +317,14 @@ export function ModelsTable({
             const name = item?.name ?? hosted?.project.name;
             const description = item?.description ?? hosted?.project.objective;
             const isExpanded = expanded === row.key;
+            const detailsExpanded = detailsKey === row.key;
             return (
               <Fragment key={row.key}>
               <tr
+                data-collection-expanded={detailsExpanded || undefined}
                 onClick={() => { if (!opening) onSelect(row.key); }}
               >
-                <td>
+                <td data-row-column="name">
                   <div className="labs-model-table-summary">
                     <button type="button" disabled={opening} className="labs-workproduct-link labs-hosted-project-identity"
                       onClick={(event) => { event.stopPropagation(); onSelect(row.key); }}>
@@ -333,17 +341,19 @@ export function ModelsTable({
                     )}
                   </div>
                 </td>
-                <td><span className="labs-base-model"><BaseModelIcon modelId={baseModelId} />{baseModelId ?? "Unspecified"}</span></td>
-                <td>{setup?.method?.toUpperCase() ?? "Unspecified"}</td>
-                <td>{setup?.recipe?.parameterization === "lora" ? "LoRA" : setup?.recipe?.parameterization === "full" ? "Full weights" : "Unspecified"}</td>
-                <td>
+                <CollectionDetailsToggle name={name ?? "Model"} expanded={detailsExpanded}
+                  onToggle={() => setDetailsKey(detailsExpanded ? null : row.key)} />
+                <CollectionDetailCell label="Starting model" column="base-model" priority="wide"><span className="labs-base-model"><BaseModelIcon modelId={baseModelId} />{baseModelId ?? "Unspecified"}</span></CollectionDetailCell>
+                <CollectionDetailCell label="Workflow">{setup?.method?.toUpperCase() ?? "Unspecified"}</CollectionDetailCell>
+                <CollectionDetailCell label="Adapter">{setup?.recipe?.parameterization === "lora" ? "LoRA" : setup?.recipe?.parameterization === "full" ? "Full weights" : "Unspecified"}</CollectionDetailCell>
+                <td data-row-column="status">
                   <div className="labs-model-table-summary">
                     <LabStatusBadge label={recentRun ? statusLabel(recentRunStatus) : current ? "Version ready" : configured ? "Configured" : "Draft"}
                       value={recentRun ? recentRunStatus : current ? "ready" : "prepared"} />
                     {recentRun?.lifecycleRun?.kind === "evaluation" ? <span>{recentModelRunLabel(recentRun.lifecycleRun, runEntries.length)}</span> : null}
                   </div>
                 </td>
-                <td>
+                <CollectionDetailCell label="Runs" column="runs" priority="medium">
                   {runEntries.length ? (
                     <button className="training-text-button" type="button" aria-expanded={isExpanded}
                       aria-label={`Show recent runs for ${name}`}
@@ -351,9 +361,9 @@ export function ModelsTable({
                       {runEntries.length} {runEntries.length === 1 ? "run" : "runs"}
                     </button>
                   ) : hosted ? "View Model" : "0 runs"}
-                </td>
-                <td className="labs-models-updated">{compactUpdatedAt(row.updatedAt)}</td>
-                <td>
+                </CollectionDetailCell>
+                <CollectionDetailCell label="Updated" column="updated" priority="wide" className="labs-models-updated">{compactUpdatedAt(row.updatedAt)}</CollectionDetailCell>
+                <CollectionDetailCell label="Actions">
                   <div className="labs-workproduct-actions">
                     {servingApi && hosted && hosted.project.teamId === servingApi.teamId ? <HostedModelServeAction
                       compact api={servingApi} modelId={hosted.project.id} name={hosted.project.name} /> : null}
@@ -399,7 +409,7 @@ export function ModelsTable({
                     ) : null}
                     {item ? <><button type="button" className="training-button secondary labs-compact-button" onClick={(event) => { event.stopPropagation(); onConfigure(item.id); }}>Configure</button><ChevronRight size={15} /></> : null}
                   </div>
-                </td>
+                </CollectionDetailCell>
               </tr>
               {isExpanded && item ? <tr className="labs-model-run-history">
                 <td colSpan={8}>
@@ -422,6 +432,7 @@ export function ModelsTable({
           })}
         </tbody>
       </table>
+      {nextPage}
     </div>
   );
 }

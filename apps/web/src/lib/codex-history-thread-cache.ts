@@ -36,7 +36,7 @@ export function prefetchCodexHistoryThreadPayload(connection: ClientConnection, 
 export async function loadCodexHistoryThreadPayload(
   connection: ClientConnection,
   sessionId: string,
-  options: { force?: boolean; limit?: number; tail?: boolean } = {},
+  options: { force?: boolean; limit?: number; tail?: boolean; priority?: RequestPriority } = {},
 ): Promise<CodexHistoryThreadPayload> {
   const key = cacheKey(connection, sessionId);
   const existing = threadPayloadCache.get(key);
@@ -58,6 +58,7 @@ export async function loadCodexHistoryThreadPayload(
   const promise = api
     .codexHistoryThreadIncremental(connection, sessionId, {
       afterEventId,
+      priority: options.priority,
       limit,
       revision: canRequestDelta ? existing?.revision : undefined,
       tail,

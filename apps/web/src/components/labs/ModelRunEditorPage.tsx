@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type Ref,
 } from "react";
 import type {
   ModelProject,
@@ -14,7 +15,9 @@ import type {
   TrainingRecipe,
 } from "@openpond/contracts";
 import type { ClientConnection } from "../../api";
-import { ConfirmDialog, useConfirmDialog } from "../common/ConfirmDialog";
+import { useConfirmDialog } from "../common/ConfirmDialog";
+import type { TasksetDraftEditorHandle } from "../datasets/TasksetDraftEditor";
+import { CreationDialog } from "../dialogs/CreationDialog";
 import type { TrainingWorkspaceProps } from "../training/training-workspace-types";
 import type { TrainingStartApproval } from "../training/TrainingStartDialog";
 import type { ModelSetupStepId } from "./ModelSetupSteps";
@@ -70,10 +73,12 @@ export function ModelRunEditorPage({
   renderDatasetBuilder: (
     onCreated: (tasksetId: string) => void,
     onUseExistingDataset: () => void,
+    closeRef: Ref<TasksetDraftEditorHandle>,
   ) => ReactNode;
   onOpenProviderSettings?: () => void;
 }) {
   const state = training.payload;
+  const datasetBuilder = useRef<TasksetDraftEditorHandle>(null);
   const availableTasksets = useMemo(() => {
     const tasksets = labModelTasksets(state);
     const project = initialModelId
@@ -268,6 +273,7 @@ export function ModelRunEditorPage({
   }
 
   async function cancel() {
+    if (busy || confirmDialog) return;
     if (dirty) {
       const confirmed = await confirmAction({
         title: "Discard run setup?",
@@ -324,6 +330,8 @@ export function ModelRunEditorPage({
 
   if (datasetBuilderOpen) {
     return (
+      <CreationDialog ariaLabel="New taskset" className="labs-model-run-modal" dismissDisabled={busy}
+        onClose={() => datasetBuilder.current?.requestClose()}>
       <main
         className="model-build-page model-build-dataset-page"
         aria-label="New Taskset"
@@ -335,14 +343,7 @@ export function ModelRunEditorPage({
           <button
             className="training-button secondary"
             type="button"
-            onClick={() => {
-              setDatasetBuilderOpen(false);
-              setSetup((current) => ({
-                ...current,
-                datasetMode: null,
-                updatedAt: new Date().toISOString(),
-              }));
-            }}
+            onClick={() => datasetBuilder.current?.requestClose()}
           >
             Back to run setup
           </button>
@@ -369,15 +370,18 @@ export function ModelRunEditorPage({
               tasksetRef: null,
               updatedAt: new Date().toISOString(),
             }));
-          }
+          },
+          datasetBuilder,
         )}
         {draftNavigation.dialog}
       </main>
+      </CreationDialog>
     );
   }
 
   return (
-    <>
+    <CreationDialog ariaLabel="New training run" className="labs-model-run-modal" dismissDisabled={busy || Boolean(confirmDialog)}
+      onClose={() => void cancel()}>
       <main className="model-build-page" aria-label="Run setup">
         <ModelRunEditorHeader
           project={project}
@@ -424,8 +428,17 @@ export function ModelRunEditorPage({
           onFinished={onFinished}
         />
       </main>
-      <ConfirmDialog state={confirmDialog} onResolve={resolveConfirmDialog} />
+      {confirmDialog ? <CreationDialog ariaLabel={confirmDialog.title} className="git-dialog project-confirm-dialog"
+        onClose={() => resolveConfirmDialog(false)}>
+        <h2>{confirmDialog.title}</h2>
+        <p>{confirmDialog.body}</p>
+        <div className="git-dialog-footer">
+          <button type="button" data-autofocus className="git-dialog-secondary" onClick={() => resolveConfirmDialog(false)}>{confirmDialog.cancelLabel}</button>
+          <button type="button" className={confirmDialog.tone === "danger" ? "git-dialog-primary danger" : "git-dialog-primary"}
+            onClick={() => resolveConfirmDialog(true)}>{confirmDialog.confirmLabel}</button>
+        </div>
+      </CreationDialog> : null}
       {draftNavigation.dialog}
-    </>
+    </CreationDialog>
   );
 }

@@ -40,6 +40,8 @@ import {
 } from "../../lib/app-models";
 
 type ProviderSettingsSectionProps = {
+  embedded?: boolean;
+  visible?: boolean;
   onProvidersChanged: (providers: ProviderSettings) => void;
   checkNativeProvider: CheckNativeProvider;
   connection: ClientConnection | null;
@@ -187,6 +189,8 @@ export function visibleProviderModelOptions(
 }
 
 export function ProviderSettingsSection({
+  embedded = false,
+  visible = true,
   onProvidersChanged,
   checkNativeProvider,
   connection,
@@ -213,16 +217,20 @@ export function ProviderSettingsSection({
     if (loadModels) void loadProviderModels(providerId);
   }
 
+  const browseAgents = <AcpAgentBrowser connection={connection} onChanged={onProvidersChanged} onAdded={id => setDetailsProviderId(id)} />;
+  const openApps = <button type="button" className="settings-secondary" onClick={() => void navigateDesktopRoute({ kind: "view", view: "apps" })}>Apps & learning</button>;
   return (
-    <section className="account-settings provider-connections-settings">
-      <div className="provider-connections-heading"><h1>Providers</h1><AcpAgentBrowser connection={connection} onChanged={onProvidersChanged} onAdded={id => setDetailsProviderId(id)} /></div>
-      <div className="provider-connections-intro"><p>Manage your installed agents and login. Sync conversations from Continuous learning.</p><button type="button" className="settings-secondary" onClick={() => void navigateDesktopRoute({ kind: "view", view: "apps" })}>Apps & learning</button></div>
+    <section className="account-settings provider-connections-settings" aria-label={embedded ? "Provider connections" : undefined}>
+      {embedded ? <div className="docked-settings-toolbar" role="group" aria-label="Provider actions">{browseAgents}{openApps}</div> : <>
+        <div className="provider-connections-heading"><h1>Providers</h1>{browseAgents}</div>
+        <div className="provider-connections-intro"><p>Manage your installed agents and login. Sync conversations from Continuous learning.</p>{openApps}</div>
+      </>}
 
       {providers ? (
         <div className="provider-connections-panel">
           {providerRows.length > 0 ? (
             <div className="provider-connections-grid" role="list">
-              <AntigravityProviderCard connection={connection} providers={providers} onChanged={onProvidersChanged} />
+              <AntigravityProviderCard visible={visible} connection={connection} providers={providers} onChanged={onProvidersChanged} />
               {providerRows.map((providerId) => {
                 const status = providers.statuses[providerId]!;
                 const cache = providers.modelCaches[providerId];

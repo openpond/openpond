@@ -1,4 +1,5 @@
 import { createHostedEvaluationWorkspace } from "./hosted-evaluation-workspace.js";
+import type { DesktopCatalogCache } from "./desktop-catalog-cache.js";
 import {
   ModelProjectSchema,
   PolicyOptimizationMetricSchema,
@@ -30,7 +31,6 @@ import type { SqliteStore } from "../store/store.js";
 import { hostedApiAuthHeaders } from "../openpond/hosted-api-access.js";
 import {
   listHostedModelProjectCatalog,
-  type HostedModelProjectCatalogItem,
 } from "./hosted-model-project-catalog.js";
 import { hostedModelProjectTrainingSetup } from "./model-project-hosted-projection.js";
 import { publishModelHarnessSource, type ReleasedTrainingHarnessResolver } from "./model-harness-source-hosting.js";
@@ -53,6 +53,7 @@ type HostedAccess = {
   apiBaseUrl: string;
   token: string;
   teamId: string;
+  actorId?: string;
 };
 
 const HostedProjectSchema = z.object({
@@ -166,20 +167,17 @@ export function createModelProjectHostingService(input: {
   resolveReleasedHarness?: ReleasedTrainingHarnessResolver;
   env?: NodeJS.ProcessEnv;
   fetch?: typeof fetch;
+  catalogCache?: DesktopCatalogCache;
 }) {
   const fetchImpl = input.fetch ?? fetch;
   const loadedJobDetails = new WeakMap<HostedManagedJob, HostedManagedJobDetail>();
 
-  async function listProjects(options: { refresh?: boolean } = {}): Promise<{
-    teamId: string;
-    projects: HostedModelProjectCatalogItem[];
-    generatedAt: string;
-    cached: boolean;
-  }> {
+  async function listProjects(options: { refresh?: boolean; latest?: boolean } = {}) {
     return listHostedModelProjectCatalog({
       store: input.store,
       resolveAccess: input.resolveAccess,
       fetch: fetchImpl,
+      cache: input.catalogCache,
     }, options);
   }
 

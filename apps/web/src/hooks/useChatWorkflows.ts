@@ -1,56 +1,37 @@
-import { useCallback, useEffect, useState } from "react";
-import type {
-  ChatWorkflow,
-  ChatWorkflowRun,
-  UpdateChatWorkflowRequest,
-} from "@openpond/contracts";
+import { useState } from "react";
+import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { UpdateChatWorkflowRequest } from "@openpond/contracts";
 import { api, type ClientConnection } from "../api";
+import { isApiAccessDenied } from "../api/api-client";
+import { connectionQueryScope } from "../lib/query-scope";
 
 const REFRESH_INTERVAL_MS = 30_000;
 
-export function useChatWorkflows(connection: ClientConnection | null) {
-  const [workflows, setWorkflows] = useState<ChatWorkflow[]>([]);
-  const [runs, setRuns] = useState<ChatWorkflowRun[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+export function useChatWorkflows(connection: ClientConnection | null, active: boolean, scope: string) {
+  const queryClient = useQueryClient();
+  const queryKey = ["chat-workflows", connectionQueryScope(connection), scope];
+  const query = useQuery({
+    queryKey,
+    queryFn: connection ? () => api.chatWorkflows(connection) : skipToken,
+    enabled: active,
+    staleTime: REFRESH_INTERVAL_MS,
+    refetchInterval: active ? REFRESH_INTERVAL_MS : false,
+    retry: false,
+  });
+  const [actionError, setActionError] = useState<string | null>(null);
   const [pendingIds, setPendingIds] = useState<Set<string>>(() => new Set());
-
-  const load = useCallback(async (showLoading: boolean) => {
-    if (!connection) return;
-    if (showLoading) setLoading(true);
-    try {
-      const payload = await api.chatWorkflows(connection);
-      setWorkflows(payload.workflows);
-      setRuns(payload.runs);
-      setError(null);
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
-    } finally {
-      if (showLoading) setLoading(false);
-    }
-  }, [connection]);
-
-  useEffect(() => {
-    if (!connection) {
-      setWorkflows([]);
-      setRuns([]);
-      setError(null);
-      setLoading(false);
-      return;
-    }
-    void load(true);
-    const interval = window.setInterval(() => void load(false), REFRESH_INTERVAL_MS);
-    return () => window.clearInterval(interval);
-  }, [connection, load]);
+  const data = isApiAccessDenied(query.error) ? undefined : query.data;
 
   async function mutate(id: string, operation: () => Promise<unknown>) {
     if (pendingIds.has(id)) return;
     setPendingIds((current) => new Set(current).add(id));
+    setActionError(null);
     try {
       await operation();
-      await load(false);
+      await queryClient.cancelQueries({ queryKey, exact: true });
+      await query.refetch();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
+      setActionError(caught instanceof Error ? caught.message : String(caught));
       throw caught;
     } finally {
       setPendingIds((current) => {
@@ -62,12 +43,12 @@ export function useChatWorkflows(connection: ClientConnection | null) {
   }
 
   return {
-    workflows,
-    runs,
-    loading,
-    error,
+    workflows: data?.workflows ?? [],
+    runs: data?.runs ?? [],
+    loading: query.isLoading,
+    error: actionError ?? query.error?.message ?? null,
     pendingIds,
-    refresh: () => load(true),
+    refresh: () => { setActionError(null); return query.refetch(); },
     update: (id: string, input: UpdateChatWorkflowRequest) =>
       mutate(id, () => api.updateChatWorkflow(connection!, id, input)),
     remove: (id: string) =>

@@ -129,6 +129,7 @@ const metadataCache = new Map<
   { mtimeMs: number; size: number; metadata: SessionMetadata }
 >();
 const threadLookupCache = new Map<string, CodexHistoryThread>();
+const tailStatusCache = new Map<string, { revision: string; status: Promise<TailStatus> }>();
 
 export function codexHistorySessionId(threadId: string): string {
   return `${CODEX_HISTORY_SESSION_PREFIX}${threadId}`;
@@ -954,6 +955,7 @@ async function readCodexSessionMetadata(
         cwd: stringValue(payload.cwd),
       };
     }
+    return Boolean(metadata.id && metadata.cwd);
   });
   metadataCache.set(file.filePath, {
     mtimeMs: file.stats.mtimeMs,
@@ -970,7 +972,29 @@ async function statusForCodexHistoryFile(
   const recent = Date.now() - file.stats.mtimeMs <= DEFAULT_ACTIVE_WINDOW_MS;
   if (!recent)
     return { status: "idle", latestMessageAt: null, goalRuntime: null };
-  const tail = await readTail(file.filePath, TAIL_BYTES).catch(() => "");
+  const stats = await fs.stat(file.filePath).catch(() => null);
+  if (!stats) return { status: "idle", latestMessageAt: null, goalRuntime: null };
+  const revision = [stats.dev, stats.ino, stats.size, stats.mtimeMs, stats.ctimeMs, fallbackUpdatedAt].join(":");
+  const existing = tailStatusCache.get(file.filePath);
+  if (existing?.revision === revision) return existing.status;
+  const status = parseTailStatus(file, fallbackUpdatedAt).catch((): TailStatus => {
+    if (tailStatusCache.get(file.filePath)?.status === status) tailStatusCache.delete(file.filePath);
+    return { status: "idle", latestMessageAt: null, goalRuntime: null };
+  });
+  tailStatusCache.delete(file.filePath);
+  tailStatusCache.set(file.filePath, { revision, status });
+  if (tailStatusCache.size > 1_024) {
+    const oldest = tailStatusCache.keys().next().value;
+    if (oldest) tailStatusCache.delete(oldest);
+  }
+  return status;
+}
+
+async function parseTailStatus(
+  file: CodexHistoryFile,
+  fallbackUpdatedAt: string
+): Promise<TailStatus> {
+  const tail = await readTail(file.filePath, TAIL_BYTES);
   if (!tail)
     return { status: "idle", latestMessageAt: null, goalRuntime: null };
   let latestUserAt: string | null = null;
@@ -1089,7 +1113,7 @@ async function statusForCodexHistoryFile(
 async function readInitialJsonlRecords(
   filePath: string,
   maxRecords: number,
-  onRecord: (record: CodexRecord) => void
+  onRecord: (record: CodexRecord) => boolean | void
 ): Promise<void> {
   const stream = createReadStream(filePath, { encoding: "utf8" });
   const reader = createInterface({ input: stream, crlfDelay: Infinity });
@@ -1099,7 +1123,7 @@ async function readInitialJsonlRecords(
       if (!line.trim()) continue;
       const record = parseJson(line);
       if (record) {
-        onRecord(record);
+        if (onRecord(record)) return;
         count += 1;
       }
       if (count >= maxRecords) return;

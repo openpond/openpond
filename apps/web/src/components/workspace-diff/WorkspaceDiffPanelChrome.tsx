@@ -35,6 +35,7 @@ import {
 } from "./workspace-diff-panel-model";
 
 export function WorkspaceDiffTabs({
+  dockEditor = false,
   addMenuOpen,
   expanded,
   filteredFiles,
@@ -79,6 +80,7 @@ export function WorkspaceDiffTabs({
   onToggleAddMenu,
   onToggleExpanded,
 }: {
+  dockEditor?: boolean;
   addMenuOpen: boolean;
   expanded: boolean;
   filteredFiles: string[];
@@ -311,7 +313,7 @@ export function WorkspaceDiffTabs({
       <div
         className="workspace-diff-tabs"
         role="tablist"
-        aria-label="Right sidebar views"
+        aria-label={dockEditor ? "Open editor files" : "Right sidebar views"}
         ref={tabsRef}
         onKeyDown={handleTabListKeyDown}
       >
@@ -323,7 +325,7 @@ export function WorkspaceDiffTabs({
             type="button"
             className={`workspace-diff-add-tab ${!onNewOverview && (addMenuOpen || searchOpen) ? "active" : ""}`}
             title="Add"
-            aria-label={onNewOverview ? "New tab" : "Add to right sidebar"}
+            aria-label={dockEditor ? "Editor actions" : onNewOverview ? "New tab" : "Add to right sidebar"}
             onClick={onNewOverview ?? onToggleAddMenu}
           >
             <Plus size={15} />
@@ -414,7 +416,7 @@ export function WorkspaceDiffTabs({
       ) : null}
       {toolbarActions}
       {filePathMenu}
-      <button
+      {!dockEditor ? <button
         type="button"
         className="diff-icon-button"
         title={expanded ? "Restore files panel" : "Expand files panel"}
@@ -422,7 +424,7 @@ export function WorkspaceDiffTabs({
         onClick={onToggleExpanded}
       >
         {expanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
-      </button>
+      </button> : null}
     </div>
   );
 }

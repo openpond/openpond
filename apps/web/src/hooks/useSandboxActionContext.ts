@@ -71,7 +71,7 @@ export function useSandboxActionContext({
       );
       if (linkedProject?.teamId) ids.add(linkedProject.teamId);
     }
-    return [...ids].sort();
+    return [...ids].sort((a, b) => Number(b === defaultTeamId) - Number(a === defaultTeamId) || a.localeCompare(b));
   }, [cloudProjects, defaultTeamId, localProjects]);
   const slashAgentTeamIdKey = slashAgentTeamIds.join("\0");
   const selectedActionProjectTarget = useMemo(
@@ -86,32 +86,38 @@ export function useSandboxActionContext({
     }
 
     let cancelled = false;
-    const cachedAgents = slashAgentTeamIds.flatMap((teamId) => readSandboxAgentsFromMemory(teamId, accountScopeKey) ?? []);
-    setSlashAgents(uniqueActiveAgents(cachedAgents));
+    const publish = () => setSlashAgents(uniqueActiveAgents(slashAgentTeamIds.flatMap(
+      teamId => readSandboxAgentsFromMemory(teamId, accountScopeKey) ?? [],
+    )));
+    publish();
 
-    void Promise.all(
-      slashAgentTeamIds.map((teamId) =>
-        preloadSandboxAgents({
-          teamId,
-          accountKey: accountScopeKey,
-          fetchAgents: async (nextTeamId) => {
-            const payload = await api.listSandboxAgents(connection, { teamId: nextTeamId });
-            return payload.agents;
-          },
-        }),
-      ),
-    )
-      .then((groups) => {
-        if (!cancelled) setSlashAgents(uniqueActiveAgents(groups.flat()));
-      })
-      .catch(() => {
-        if (!cancelled) setSlashAgents(uniqueActiveAgents(cachedAgents));
-      });
+    // Show the current workspace first. Other workspaces can fill the slash
+    // menu progressively without occupying all of the local HTTP connections.
+    async function loadAgents(client: ClientConnection) {
+      for (const teamId of slashAgentTeamIds) {
+        if (cancelled) return;
+        if (readSandboxAgentsFromMemory(teamId, accountScopeKey)) continue;
+        try {
+          await preloadSandboxAgents({
+            teamId,
+            accountKey: accountScopeKey,
+            fetchAgents: async nextTeamId => (await api.listSandboxAgents(client, {
+              teamId: nextTeamId,
+              priority: nextTeamId === defaultTeamId ? "auto" : "low",
+            })).agents,
+          });
+          if (!cancelled) publish();
+        } catch {
+          // A workspace without access must not hide other available commands.
+        }
+      }
+    }
+    void loadAgents(connection);
 
     return () => {
       cancelled = true;
     };
-  }, [accountScopeKey, connection, slashAgentTeamIdKey]);
+  }, [accountScopeKey, connection, defaultTeamId, slashAgentTeamIdKey]);
 
   useEffect(() => {
     if (!connection || !selectedActionProjectTarget) {

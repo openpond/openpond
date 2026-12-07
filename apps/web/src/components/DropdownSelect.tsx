@@ -15,10 +15,13 @@ export function DropdownSelect({
   label,
   tooltip,
   searchable = false,
+  searchPlaceholder,
   floating = false,
+  topLayer = false,
   floatingMenuWidth,
   floatingMenuMaxHeight = 320,
   openOnHover = false,
+  onOpenChange,
   dialogAutoFocus = false,
   onChange,
 }: {
@@ -33,10 +36,13 @@ export function DropdownSelect({
   label: string;
   tooltip?: string;
   searchable?: boolean;
+  searchPlaceholder?: string;
   floating?: boolean;
+  topLayer?: boolean;
   floatingMenuWidth?: number;
   floatingMenuMaxHeight?: number;
   openOnHover?: boolean;
+  onOpenChange?: (open: boolean) => void;
   dialogAutoFocus?: boolean;
   onChange: (value: string) => void;
 }) {
@@ -46,6 +52,7 @@ export function DropdownSelect({
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const hoverPreview = useRef(false);
   const hoverCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => { onOpenChange?.(open); }, [onOpenChange, open]);
   function cancelHoverClose() {
     if (hoverCloseTimer.current !== null) clearTimeout(hoverCloseTimer.current);
     hoverCloseTimer.current = null;
@@ -55,9 +62,22 @@ export function DropdownSelect({
     hoverPreview.current = false;
     setOpen(false);
   }
+  function focusRightMenu() {
+    const menu = menuRef.current?.querySelector('[role="menu"]');
+    (menu?.querySelector<HTMLElement>('[aria-checked="true"]:not(:disabled)')
+      ?? menu?.querySelector<HTMLElement>('[role="menuitemradio"]:not(:disabled)'))?.focus();
+  }
   useEffect(() => () => {
     if (hoverCloseTimer.current !== null) clearTimeout(hoverCloseTimer.current);
   }, []);
+  useLayoutEffect(() => {
+    if (!open || !topLayer) return;
+    const menu = menuRef.current?.querySelector<HTMLElement>('[role="menu"]');
+    if (!menu) return;
+    menu.showPopover();
+    menu.querySelector<HTMLInputElement>("input")?.focus();
+    return () => { if (menu.matches(":popover-open")) menu.hidePopover(); };
+  }, [open, topLayer]);
   const [menuStyle, setMenuStyle] = useState<React.CSSProperties>();
   useLayoutEffect(() => {
     if (!open || (!floating && placement !== "right")) return;
@@ -86,11 +106,7 @@ export function DropdownSelect({
     return () => { window.removeEventListener("resize", position); window.removeEventListener("scroll", position, true); };
   }, [open, floating, floatingMenuWidth, floatingMenuMaxHeight, placement]);
   useLayoutEffect(() => {
-    if (open && placement === "right") {
-      const menu = menuRef.current?.querySelector('[role="menu"]');
-      (menu?.querySelector<HTMLElement>('[aria-checked="true"]:not(:disabled)')
-        ?? menu?.querySelector<HTMLElement>('[role="menuitemradio"]:not(:disabled)'))?.focus();
-    }
+    if (open && placement === "right" && !hoverPreview.current) focusRightMenu();
   }, [open, placement]);
   const selected = options.find((option) => option.value === value) ?? options[0];
   const normalizedQuery = query.trim().toLowerCase();
@@ -129,13 +145,18 @@ export function DropdownSelect({
       onKeyDown={(event) => {
         if (open && (event.key === "Escape" || placement === "right" && event.key === "ArrowLeft")) {
           event.preventDefault(); event.stopPropagation(); closeMenu(); triggerRef.current?.focus();
+        } else if (open && placement === "right" && event.key === "ArrowRight" && event.target === triggerRef.current) {
+          event.preventDefault();
+          cancelHoverClose();
+          hoverPreview.current = false;
+          focusRightMenu();
         } else if (!open && (event.key === "ArrowDown" || placement === "right" && event.key === "ArrowRight")) {
           if (disabled) return;
           event.preventDefault(); setOpen(true);
         } else if (open && (event.key === "ArrowDown" || event.key === "ArrowUp" ||
           !(event.target instanceof HTMLInputElement) && (event.key === "Home" || event.key === "End"))) {
           event.preventDefault();
-          const items = Array.from(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]:not(:disabled)') ?? []);
+          const items = Array.from(menuRef.current?.querySelectorAll<HTMLElement>(':is([role="menuitemradio"], [role="menuitem"]):not(:disabled)') ?? []);
           if (!items.length) return;
           const current = items.indexOf(document.activeElement as HTMLElement);
           const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1
@@ -175,7 +196,7 @@ export function DropdownSelect({
           cancelHoverClose();
           if (hoverPreview.current) {
             hoverPreview.current = false;
-            setOpen(true);
+            if (placement === "right") focusRightMenu();
           } else if (open) closeMenu();
           else setOpen(true);
         }}
@@ -187,13 +208,14 @@ export function DropdownSelect({
         </>}
       </button>
       {open && (
-        <div className="dropdown-menu" role="menu" style={floating || placement === "right" ? menuStyle : undefined}>
+        <div className="dropdown-menu" role="menu" popover={topLayer ? "auto" : undefined}
+          onToggle={topLayer ? event => { if (event.newState === "closed") closeMenu(); } : undefined} style={floating || placement === "right" ? menuStyle : undefined}>
           {searchable ? (
             <label className="dropdown-search" onClick={(event) => event.stopPropagation()}>
-              <span className="sr-only">Search {label}</span>
+              <span className="sr-only">{searchPlaceholder ?? `Search ${label}`}</span>
               <input
                 autoFocus
-                placeholder={`Search ${label.toLowerCase()}`}
+                placeholder={searchPlaceholder ?? `Search ${label.toLowerCase()}`}
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
               />
@@ -203,8 +225,8 @@ export function DropdownSelect({
             <button
               key={option.value}
               type="button"
-              role="menuitemradio"
-              aria-checked={option.value === value}
+              role={option.action ? "menuitem" : "menuitemradio"}
+              aria-checked={option.action ? undefined : option.value === value}
               title={option.label}
               disabled={option.disabled}
               className={[
@@ -223,7 +245,7 @@ export function DropdownSelect({
               <span>
                 {option.icon === "plus" ? <Plus size={13} /> : null}
                 {option.leadingIcon ? <span className="dropdown-option-icon">{option.leadingIcon}</span> : null}
-                <span>{option.label}</span>
+                <span className="dropdown-option-label">{option.label}</span>
                 {option.trailingIcon ? <span className="dropdown-option-end">{option.trailingIcon}</span> : null}
               </span>
               {option.description && <small>{option.description}</small>}

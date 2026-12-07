@@ -1,77 +1,51 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { LocalAgentSchedule } from "@openpond/contracts";
 import { api, type ClientConnection } from "../api";
+import { isApiAccessDenied } from "../api/api-client";
+import { connectionQueryScope } from "../lib/query-scope";
 
 const LOCAL_SCHEDULE_REFRESH_INTERVAL_MS = 5_000;
 
-export function useLocalAgentSchedules(connection: ClientConnection | null) {
-  const [schedules, setSchedules] = useState<LocalAgentSchedule[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [pendingScheduleIds, setPendingScheduleIds] = useState<Set<string>>(
-    () => new Set(),
-  );
-
-  useEffect(() => {
-    if (!connection) {
-      setSchedules([]);
-      setError(null);
-      setLoading(false);
-      return;
-    }
-
-    const activeConnection = connection;
-    let cancelled = false;
-    async function load(showLoading: boolean) {
-      if (cancelled) return;
-      if (showLoading) setLoading(true);
-      try {
-        const payload = await api.localAgentSchedules(activeConnection);
-        if (cancelled) return;
-        setSchedules(payload.schedules);
-        setError(null);
-      } catch (caught) {
-        if (!cancelled) setError(errorMessage(caught));
-      } finally {
-        if (!cancelled && showLoading) setLoading(false);
-      }
-    }
-
-    void load(true);
-    const intervalId = window.setInterval(
-      () => void load(false),
-      LOCAL_SCHEDULE_REFRESH_INTERVAL_MS,
-    );
-    return () => {
-      cancelled = true;
-      window.clearInterval(intervalId);
-    };
-  }, [connection]);
+export function useLocalAgentSchedules(connection: ClientConnection | null, active = true, scope?: string) {
+  const queryClient = useQueryClient();
+  const queryKey = ["local-agent-schedules", connectionQueryScope(connection), scope];
+  const query = useQuery({
+    queryKey,
+    queryFn: connection ? () => api.localAgentSchedules(connection) : skipToken,
+    enabled: active,
+    staleTime: LOCAL_SCHEDULE_REFRESH_INTERVAL_MS,
+    refetchInterval: active ? LOCAL_SCHEDULE_REFRESH_INTERVAL_MS : false,
+    retry: false,
+  });
+  const [saving, setSaving] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [pendingScheduleIds, setPendingScheduleIds] = useState<Set<string>>(() => new Set());
 
   async function refresh() {
     if (!connection) return;
-    setLoading(true);
+    setActionError(null);
+    setSaving(true);
     try {
       const payload = await api.syncLocalAgentSchedules(connection);
-      setSchedules(payload.schedules);
-      setError(null);
+      await queryClient.cancelQueries({ queryKey, exact: true });
+      queryClient.setQueryData(queryKey, payload);
     } catch (caught) {
-      setError(errorMessage(caught));
+      setActionError(errorMessage(caught));
     } finally {
-      setLoading(false);
+      setSaving(false);
     }
   }
 
   async function run(schedule: LocalAgentSchedule) {
     if (!connection || pendingScheduleIds.has(schedule.id)) return;
     markPending(schedule.id, true);
+    setActionError(null);
     try {
       await api.runLocalAgentSchedule(connection, schedule.id);
-      const payload = await api.localAgentSchedules(connection);
-      setSchedules(payload.schedules);
-      setError(null);
+      await refreshAfterMutation();
     } catch (caught) {
-      setError(errorMessage(caught));
+      setActionError(errorMessage(caught));
     } finally {
       markPending(schedule.id, false);
     }
@@ -80,18 +54,22 @@ export function useLocalAgentSchedules(connection: ClientConnection | null) {
   async function toggle(schedule: LocalAgentSchedule) {
     if (!connection || pendingScheduleIds.has(schedule.id)) return;
     markPending(schedule.id, true);
+    setActionError(null);
     try {
       await api.patchLocalAgentSchedule(connection, schedule.id, {
         enabled: !schedule.enabled,
       });
-      const payload = await api.localAgentSchedules(connection);
-      setSchedules(payload.schedules);
-      setError(null);
+      await refreshAfterMutation();
     } catch (caught) {
-      setError(errorMessage(caught));
+      setActionError(errorMessage(caught));
     } finally {
       markPending(schedule.id, false);
     }
+  }
+
+  async function refreshAfterMutation() {
+    await queryClient.cancelQueries({ queryKey, exact: true });
+    await query.refetch();
   }
 
   function markPending(scheduleId: string, pending: boolean) {
@@ -104,12 +82,12 @@ export function useLocalAgentSchedules(connection: ClientConnection | null) {
   }
 
   return {
-    error,
-    loading,
+    error: actionError ?? query.error?.message ?? null,
+    loading: saving || query.isLoading,
     pendingScheduleIds,
     refresh,
     run,
-    schedules,
+    schedules: isApiAccessDenied(query.error) ? [] : query.data?.schedules ?? [],
     toggle,
   };
 }

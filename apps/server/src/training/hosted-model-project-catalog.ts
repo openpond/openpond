@@ -1,13 +1,12 @@
 import type { ModelProject } from "@openpond/contracts";
 import {
   createModelProjectsClient,
-  HostedModelProjectSummarySchema,
   type HostedModelProjectSummary,
 } from "openpond-sdk/model-projects";
-import { z } from "zod";
 
 import { hostedApiAuthHeaders } from "../openpond/hosted-api-access.js";
 import type { SqliteStore } from "../store/store.js";
+import { catalogReadFetch, type DesktopCatalogCache } from "./desktop-catalog-cache.js";
 
 type HostedAccess = {
   apiBaseUrl: string;
@@ -16,16 +15,11 @@ type HostedAccess = {
   actorId?: string;
 };
 
-const HOSTED_MODEL_PROJECT_CATALOG_CACHE_TYPE =
-  "training.hosted-model-project-catalog.v1";
-
-const refreshes = new WeakMap<SqliteStore, Map<string, Promise<z.infer<typeof HostedModelProjectCatalogCacheSchema>>>>();
-
-const HostedModelProjectCatalogCacheSchema = z.object({
-  teamId: z.string().min(1),
-  projects: z.array(HostedModelProjectSummarySchema),
-  generatedAt: z.string().datetime({ offset: true }),
-});
+type ProjectCatalogSummary = Omit<HostedModelProjectSummary, "trainingSetup"> & {
+  trainingSetup: Pick<HostedModelProjectSummary["trainingSetup"], "baseModel" | "method" | "tasksetRef" | "evaluationTasksetRef"> & {
+    recipe: Pick<NonNullable<HostedModelProjectSummary["trainingSetup"]["recipe"]>, "parameterization"> | null;
+  };
+};
 
 export type HostedModelProjectLocalState =
   | "not_pulled"
@@ -36,7 +30,7 @@ export type HostedModelProjectLocalState =
   | "local_conflict";
 
 export type HostedModelProjectCatalogItem = {
-  project: HostedModelProjectSummary;
+  project: ProjectCatalogSummary;
   localProjectId: string | null;
   localRevision: number | null;
   localState: HostedModelProjectLocalState;
@@ -47,36 +41,32 @@ export async function listHostedModelProjectCatalog(
     store: SqliteStore;
     resolveAccess: () => Promise<HostedAccess>;
     fetch: typeof fetch;
+    cache?: DesktopCatalogCache;
   },
-  options: { refresh?: boolean; maxAgeMs?: number } = {},
-): Promise<{
-  teamId: string;
-  projects: HostedModelProjectCatalogItem[];
-  generatedAt: string;
-  cached: boolean;
-}> {
-  const access = await input.resolveAccess();
-  const cacheKey = `${access.apiBaseUrl}|${access.teamId}|${access.actorId ?? ""}`;
-  const cachedEntry = options.refresh
-    ? null
-    : await input.store.getCacheEntry<unknown>(
-        HOSTED_MODEL_PROJECT_CATALOG_CACHE_TYPE,
-        cacheKey,
-      );
-  const cached = cachedEntry
-    ? HostedModelProjectCatalogCacheSchema.safeParse(cachedEntry.payload)
-    : null;
-  const useCached = Boolean(cached?.success && (options.maxAgeMs === undefined || Date.now() - Date.parse(cached.data.generatedAt) < options.maxAgeMs));
-  const catalog = useCached && cached?.success
-    ? cached.data
-    : await sharedRefresh(input, access, cacheKey);
-  const localProjects = await input.store.listModelProjects();
-  const localById = new Map(
-    localProjects.map((project) => [project.id, project] as const),
-  );
+  options: { refresh?: boolean; latest?: boolean; maxAgeMs?: number } = {},
+) {
+  const access = await (input.cache ? input.cache.resolveAccess() : input.resolveAccess());
+  const load = async (signal?: AbortSignal) => {
+    const headers = hostedApiAuthHeaders(access.token);
+    headers.set("x-openpond-team-id", access.teamId);
+    const client = createModelProjectsClient({ baseUrl: access.apiBaseUrl, fetch: catalogReadFetch(input.fetch, signal), headers });
+    return (await client.list()).map((project): ProjectCatalogSummary => {
+      const { baseModel, method, tasksetRef, evaluationTasksetRef, recipe } = project.trainingSetup;
+      return { ...project, trainingSetup: { baseModel, method, tasksetRef, evaluationTasksetRef,
+        recipe: recipe ? { parameterization: recipe.parameterization } : null } };
+    });
+  };
+  const [result, localProjects] = await Promise.all([
+    input.cache && access.actorId
+      ? input.cache.read({ kind: "models", access, query: {}, mode: options.refresh ? "fresh" : options.latest ? "latest" : "snapshot", ttlMs: options.maxAgeMs, load })
+      : load().then(value => ({ value, updatedAt: new Date().toISOString(), cached: false, refreshing: false })),
+    input.store.listModelProjects(),
+  ]);
+  await input.cache?.assertAccess(access, !access.actorId);
+  const localById = new Map(localProjects.map(project => [project.id, project] as const));
   return {
     teamId: access.teamId,
-    projects: catalog.projects.map((project) => {
+    projects: result.value.map((project): HostedModelProjectCatalogItem => {
       const local = localById.get(project.portableProjectId) ?? null;
       return {
         project,
@@ -85,51 +75,16 @@ export async function listHostedModelProjectCatalog(
         localState: hostedProjectLocalState(project, local, access.teamId, access.apiBaseUrl),
       };
     }),
-    generatedAt: catalog.generatedAt,
-    cached: useCached,
+    generatedAt: result.updatedAt,
+    cached: result.cached,
+    refreshing: result.refreshing,
+    refreshFailed: "refreshFailed" in result && result.refreshFailed === true,
+    snapshotId: "snapshotId" in result ? result.snapshotId : undefined,
   };
 }
 
-async function sharedRefresh(input: { store: SqliteStore; fetch: typeof fetch }, access: HostedAccess, cacheKey: string) {
-  let pending = refreshes.get(input.store);
-  if (!pending) { pending = new Map(); refreshes.set(input.store, pending); }
-  // Credential rotation must never join the previous principal's in-flight read.
-  const key = `${cacheKey}|${access.token}`;
-  const existing = pending.get(key);
-  if (existing) return existing;
-  const request = refreshHostedProjectCatalog(input, access, cacheKey);
-  pending.set(key, request);
-  try { return await request; }
-  finally { if (pending.get(key) === request) pending.delete(key); }
-}
-
-async function refreshHostedProjectCatalog(
-  input: { store: SqliteStore; fetch: typeof fetch },
-  access: HostedAccess,
-  cacheKey: string,
-) {
-  const headers = hostedApiAuthHeaders(access.token);
-  headers.set("x-openpond-team-id", access.teamId);
-  const client = createModelProjectsClient({
-    baseUrl: access.apiBaseUrl,
-    fetch: input.fetch,
-    headers,
-  });
-  const catalog = HostedModelProjectCatalogCacheSchema.parse({
-    teamId: access.teamId,
-    projects: await client.list(),
-    generatedAt: new Date().toISOString(),
-  });
-  await input.store.setCacheEntry(
-    HOSTED_MODEL_PROJECT_CATALOG_CACHE_TYPE,
-    cacheKey,
-    catalog,
-  );
-  return catalog;
-}
-
 function hostedProjectLocalState(
-  hosted: HostedModelProjectSummary,
+  hosted: ProjectCatalogSummary,
   local: ModelProject | null,
   teamId: string,
   apiBaseUrl: string,

@@ -1,0 +1,173 @@
+.workspace-file-explorer {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+}
+
+.workspace-file-explorer-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 0 6px 3px;
+  grid-row: 1;
+}
+
+.workspace-file-explorer-toolbar > strong {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.workspace-file-explorer-toolbar > .dropdown-select {
+  min-width: 0;
+  margin-inline-end: auto;
+}
+
+.workspace-file-explorer-toolbar > .dropdown-select .dropdown-menu[popover] {
+  margin: 0;
+}
+
+.workspace-file-explorer-toolbar > .workspace-diff-source-status {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.workspace-file-explorer-search {
+  padding: 2px 8px 6px;
+  grid-row: 2;
+}
+
+.workspace-file-explorer-search input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 5px 8px;
+  border: 1px solid var(--border-default);
+  border-radius: 5px;
+  background: var(--surface-input);
+  color: var(--text-primary);
+  font-size: 12px;
+}
+
+.workspace-file-explorer .workspace-diff-files-view {
+  overflow: auto;
+  scrollbar-width: thin;
+  grid-row: 3;
+}
+
+.workspace-file-explorer > .workspace-diff-empty {
+  grid-row: 3;
+}
+
+.workspace-file-explorer .workspace-file-tree-view {
+  display: block;
+}
+
+.workspace-file-sections > .inspection-actions {
+  min-height: 28px;
+  gap: 2px;
+  padding: 0 6px 3px;
+}
+
+.workspace-file-sections > .inspection-actions > button {
+  min-height: 24px;
+  padding: 2px 6px;
+  font-size: 12px;
+}
+
+.workspace-file-explorer .workspace-file-tree {
+  padding: 2px 0 8px;
+}
+
+.workspace-file-explorer .workspace-file-tree-children {
+  position: relative;
+}
+
+.workspace-file-explorer .workspace-file-tree-children::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset: 0 auto 0 var(--folder-guide);
+  width: 1px;
+  background: var(--border-subtle);
+  pointer-events: none;
+}
+
+.workspace-file-explorer .workspace-file-tree-row {
+  width: 100%;
+  box-sizing: border-box;
+  border-radius: 0;
+  min-height: 23px;
+  gap: 5px;
+  font-size: 12px;
+}
+
+.workspace-file-explorer .workspace-file-tree-row.folder {
+  grid-template-columns: 14px 15px minmax(0, 1fr);
+  color: var(--text-secondary);
+}
+
+.workspace-file-explorer .workspace-file-tree-row.folder > svg:first-child {
+  color: var(--text-muted);
+}
+
+.workspace-file-explorer .workspace-file-tree-row-main {
+  grid-template-columns: 15px minmax(0, 1fr) auto;
+  gap: 5px;
+  min-height: 23px;
+  padding-left: 15px;
+}
+
+.workspace-file-explorer .workspace-file-tree-row-main:focus-visible,
+.workspace-file-explorer .workspace-file-tree-row.folder:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.workspace-file-tree-preview {
+  border: 0;
+  color: var(--text-secondary);
+}
+
+.workspace-file-explorer .workspace-file-tree-preview:has(~ .workspace-file-tree-bookmark-actions) {
+  right: 53px;
+}
+
+.workspace-dock-host .workspace-editor-panel {
+  grid-template-rows: auto minmax(0, 1fr);
+  overflow: hidden;
+}
+
+.workspace-editor-panel > .workspace-diff-topbar {
+  min-height: 30px;
+  border-bottom: 1px solid var(--border-subtle);
+  padding: 0 4px;
+}
+
+.workspace-editor-panel > .workspace-diff-topbar .workspace-diff-tab {
+  min-height: 28px;
+}
+
+:is(.workspace-editor-panel, .workspace-file-explorer) .workspace-diff-tab-dirty {
+  background: var(--text-secondary);
+  box-shadow: none;
+}
+
+.workspace-editor-panel .workspace-active-file-preview {
+  min-height: 0;
+}
+
+@container dock-panel (max-width: 350px) {
+  .workspace-editor-panel .workspace-diff-topbar .workspace-diff-toolbar.inline {
+    flex: 0 0 auto;
+  }
+}

@@ -1,3 +1,4 @@
+import { TechnicalTableHead } from "../common/TechnicalTableHead";
 import { ErrorToast } from "../common/ErrorToast";
 import { useState } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
@@ -164,13 +165,13 @@ export function DatasetRunEvidence({
         </p>
         <div className="evaluation-table-scroll evaluation-table-frame">
           <table className="training-data-table evaluation-workspace-table">
-            <thead>
+            <TechnicalTableHead>
               <tr>
                 <th>Example</th>
                 <th>Status</th>
                 <th>Score</th>
               </tr>
-            </thead>
+            </TechnicalTableHead>
             <tbody>
               {cases.map((item) => (
                 <tr key={item.id}>

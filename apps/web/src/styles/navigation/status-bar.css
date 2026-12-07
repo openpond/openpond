@@ -1,0 +1,84 @@
+/* Tint only the exposed shell. Cards, menus and native surfaces retain their
+   own theme roles. The same surface continues through the splitter gaps. */
+.app-shell.desktop-panel-shell.docked-workspace-shell {
+  --workspace-shell-base: color-mix(in srgb, var(--surface-navigation) 92%, var(--text-primary));
+  --workspace-shell-surface: color-mix(in srgb, var(--workspace-shell-base) 96%, var(--accent-info));
+  background: var(--workspace-shell-surface);
+  grid-template-rows: 42px minmax(0, 1fr) 28px;
+}
+:root[data-theme="light"] .app-shell.desktop-panel-shell.docked-workspace-shell {
+  --workspace-shell-base: color-mix(in srgb, var(--surface-navigation) 95%, var(--text-primary));
+}
+.app-shell.desktop-panel-shell.docked-workspace-shell > .desktop-navigation-rail {
+  background: transparent;
+  grid-row: 2;
+}
+.app-shell.desktop-panel-shell.docked-workspace-shell > [data-workspace-rail="right"] {
+  grid-column: 3;
+}
+.app-shell.desktop-panel-shell.docked-workspace-shell:has(> [data-workspace-rail="right"]) > .content-shell {
+  margin: 0;
+}
+.workspace-status-bar {
+  grid-area: 3 / 1 / 4 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  padding: 0 9px 0 14px;
+  color: var(--text-secondary);
+  font-size: var(--ui-row);
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.workspace-status-path,
+.workspace-status-path > span,
+.workspace-status-actions,
+.workspace-status-bar button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.workspace-status-path { overflow: hidden; }
+.workspace-status-path span span,
+.workspace-status-git span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.workspace-status-bar svg { flex: none; }
+.workspace-status-actions { flex: none; }
+.workspace-status-bar button {
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.workspace-status-bar button:hover {
+  background: var(--state-hover);
+  color: var(--text-primary);
+}
+.workspace-status-bar button:focus-visible { outline: 2px solid var(--focus-ring); }
+.workspace-status-bar button[data-disconnected] { color: var(--status-danger); }
+.workspace-status-git { max-width: 25vw; }
+@media (max-width: 680px) {
+  .workspace-status-path > span:not(:last-child),
+  .workspace-status-path > span > svg,
+  .workspace-status-actions button:last-child span { display: none; }
+}
+.workspace-editor-status:not([hidden]):not(:empty) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-inline: 6px;
+  white-space: nowrap;
+}
+@media (max-width: 680px) {
+  .workspace-editor-status > span:last-child { display: none; }
+}

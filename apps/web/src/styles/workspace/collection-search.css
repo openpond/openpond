@@ -1,0 +1,129 @@
+.workspace-dock-header-slot {
+  display: contents;
+}
+
+.workspace-dock-header-actions .workspace-collection-search-toggle {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.workspace-dock-header-actions .workspace-collection-search-toggle:is(:hover, [aria-expanded="true"]) {
+  background: var(--state-hover);
+  color: var(--text-primary);
+}
+
+.workspace-dock-header-actions .workspace-collection-search-toggle[data-search-active] {
+  color: var(--accent-primary);
+}
+
+.workspace-collection-search {
+  flex: 1 0 100%;
+  order: 1;
+  min-width: 0;
+}
+
+.workspace-collection-search input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  background: var(--surface-raised);
+  color: var(--text-primary);
+  border: 1px solid var(--border-default);
+  border-radius: 6px;
+  font: inherit;
+  font-size: var(--ui-label);
+  padding: 7px 10px;
+}
+
+.workspace-dock-host .experiment-catalog-actions:has(> .workspace-collection-search[hidden]) {
+  display: none;
+}
+
+.workspace-collection-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.workspace-dock-host :is(.evaluation-workspace-main, .labs-models-page, .labs-serving-page) > .workspace-collection-toolbar,
+.workspace-dock-host .labs-serving-page .labs-operational-section > .workspace-collection-toolbar {
+  justify-content: flex-start;
+  align-items: center;
+  gap: 4px;
+  min-height: 34px;
+  padding-block: 2px 4px;
+  margin: 0;
+  box-sizing: border-box;
+}
+
+.workspace-dock-host .workspace-collection-toolbar:not(:has(> :not(h1, [hidden]))) {
+  display: none;
+}
+
+.workspace-dock-host .evaluation-workspace-main:has(> .workspace-collection-toolbar),
+.workspace-dock-host .labs-panel > .labs-models-page {
+  padding-top: 0;
+  row-gap: 0;
+}
+
+.workspace-dock-host .labs-panel > .labs-serving-page {
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0 var(--workspace-inset, 12px) 12px;
+}
+
+.workspace-dock-host :is(.labs-models-page, .labs-serving-page) > .model-project-page-header {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.workspace-dock-host .labs-serving-page,
+.workspace-dock-host .labs-serving-page > .labs-operational-section {
+  row-gap: 0;
+}
+
+.workspace-dock-host .workspace-collection-toolbar .dropdown-select {
+  width: auto;
+  max-width: min(100%, 180px);
+}
+
+.workspace-dock-host .workspace-collection-toolbar .dropdown-select .dropdown-trigger {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  height: 28px;
+  padding: 0 6px;
+  border-color: transparent;
+  background: transparent;
+  font-size: var(--ui-label);
+}
+
+.workspace-dock-host .workspace-collection-toolbar .dropdown-select .dropdown-trigger:is(:hover, .active) {
+  background: var(--state-hover);
+}
+
+.workspace-dock-host .workspace-collection-toolbar .dropdown-trigger > svg {
+  flex-shrink: 0;
+}
+
+.workspace-collection-toolbar .dropdown-menu[popover] {
+  margin: 0;
+}

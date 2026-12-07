@@ -14,6 +14,8 @@ import { createHostedTrainingRunDetail } from "../training/hosted-training-run-d
 import { validateReviewedEvaluationCommand } from "../training/reviewed-evaluation-operation.js";
 import type { createTrainingApi } from "../training/training-api.js";
 import type { SqliteStore } from "../store/store.js";
+import type { createCurrentWorkspaceIdentity } from "./current-workspace-identity.js";
+import { DesktopCatalogAccessError } from "../training/desktop-catalog-cache.js";
 
 /** Hosted run and saved-model reads and controls retain the active account at I/O. */
 export function createHostedTrainingDetailTransport(deps: {
@@ -21,9 +23,29 @@ export function createHostedTrainingDetailTransport(deps: {
   actorId: () => Promise<string>;
   teamId: () => Promise<string>;
   resolveAccess: () => Promise<{ apiBaseUrl: string; token: string }>;
+  catalogAccess?: ReturnType<typeof createCurrentWorkspaceIdentity>["catalogAccess"];
   trainingRequest: ReturnType<typeof createTrainingApi>["request"];
 }): ReturnType<typeof createTrainingApi>["request"] {
   return async (action, payload, requestUrl, signal) => {
+    if (action === "hosted_training_logs" && deps.catalogAccess) {
+      const body = z.object({
+        teamId: z.string().min(1),
+        jobId: z.string().min(1).max(200),
+        expected: z.object({
+          manifestHash: z.string().regex(/^[a-f0-9]{64}$/),
+          modelProjectId: z.string().min(1).max(240),
+        }).strict().optional(),
+      }).strict().parse(payload);
+      const access = await deps.catalogAccess();
+      if (body.teamId !== access.teamId) throw new DesktopCatalogAccessError();
+      const detail = createHostedTrainingRunDetail({
+        ...access, access, signal,
+        currentIdentity: async () => await access.isCurrent(false) ? { ...access, apiOrigin: access.apiBaseUrl } : null,
+      });
+      const entries = await detail.logs(body.jobId, body.expected);
+      if (!await access.isCurrent(true)) throw new DesktopCatalogAccessError();
+      return entries;
+    }
     if (action === "hosted_model_serving_status") {
       const body = z.object({ teamId: z.string().min(1), actorId: z.string().min(1), apiOrigin: z.url() }).strict().parse(payload);
       const [teamId, actorId, access] = await Promise.all([deps.teamId(), deps.actorId(), deps.resolveAccess()]);

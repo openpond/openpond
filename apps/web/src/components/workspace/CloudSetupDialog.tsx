@@ -7,6 +7,8 @@ export type CloudSetupDialogState = {
   localProjectId?: string | null;
   cloudProjectId?: string | null;
   teamId?: string | null;
+  workspaceLabel?: string;
+  ownerKey?: string;
   projectName: string;
   projectKind: "local" | "cloud";
   projectUrl: string | null;
@@ -101,6 +103,10 @@ export function CloudSetupDialog({
             <span>Branch</span>
             <strong>{preview?.branch ?? state.branch ?? "main"}</strong>
           </div>
+          {state.workspaceLabel ? <div className="git-dialog-row">
+            <span>Destination workspace</span>
+            <strong>{state.workspaceLabel}</strong>
+          </div> : null}
           {!isCloudProject && (
             <div className="git-dialog-row">
               <span>Cloud project</span>
@@ -203,7 +209,7 @@ export function CloudSetupDialog({
               </a>
             ) : null
           ) : (
-            <button className="git-dialog-primary" disabled={busy} type="button" onClick={onStart}>
+            <button className="git-dialog-primary" disabled={busy || (!isCloudProject && !preview)} type="button" onClick={onStart}>
               {busy ? "Uploading" : errored ? "Try again" : isCloudProject ? "Show setup link" : "Upload source"}
             </button>
           )}

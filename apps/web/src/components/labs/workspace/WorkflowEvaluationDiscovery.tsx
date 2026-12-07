@@ -56,7 +56,7 @@ export function WorkflowEvaluationDiscovery({api,inventory,route,navigate,onClos
     }});
   const exactReleased=(definition:ProfileEvaluationDiscovery["definitions"][number])=>released(definition)??exactDatasets.data?.find(item=>contentHash(item.release)===contentHash(definition.tasksetRelease));
   function useDefinition(definition:ProfileEvaluationDiscovery["definitions"][number]){
-    if(setup.draft)return;
+    if(setup.editorOpen)return;
     const source=localChoice(definition),target=hostedChoice(definition),dataset=exactReleased(definition);
     const release=api.location==="local"?source?.taskset:dataset?.release;
     if(!release||api.location==="local"&&!source||api.location==="hosted"&&!target)return;
@@ -81,7 +81,7 @@ export function WorkflowEvaluationDiscovery({api,inventory,route,navigate,onClos
           const ready=api.location==="local"?Boolean(source):Boolean(dataset&&target);
           return <tr key={definition.id}><td><strong>{definition.label}</strong><p>{definition.target.kind}</p>
             <details><summary>Exact definition</summary><pre>{JSON.stringify(definition,null,2)}</pre></details>
-            <button type="button" className="training-button" disabled={!ready||Boolean(setup.draft)} onClick={()=>useDefinition(definition)}>Use existing evaluation</button>
+            <button type="button" className="training-button" disabled={!ready||setup.editorOpen} onClick={()=>useDefinition(definition)}>Use existing evaluation</button>
             {!ready?<p>{exactDatasets.isFetching&&api.location==="hosted"?"Resolving the exact Dataset release…":"Its exact Dataset and executable source are unavailable in this selection."}</p>:null}
           </td><td>{definition.tasksetRelease.id}<p>{definition.tasksetRelease.contentHash}</p>
             {source||dataset?<button type="button" className="training-button" onClick={()=>{onClose();navigate({...route,page:"datasets",resourceId:source?.id??dataset!.id,

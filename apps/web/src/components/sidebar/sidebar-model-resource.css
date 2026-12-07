@@ -7,19 +7,3 @@
   gap: 6px;
   margin-inline: 5px;
 }
-
-.sidebar-resource-title {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.sidebar-resource-title > span {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.sidebar-resource-title > img { flex: none; object-fit: contain; }

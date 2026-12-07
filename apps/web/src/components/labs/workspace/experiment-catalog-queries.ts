@@ -1,21 +1,24 @@
 import { infiniteQueryOptions, type QueryClient } from "@tanstack/react-query";
 import type { LocalExperimentRecordPageSchema } from "@openpond/contracts";
-import type { OpenPondExperimentsClient } from "openpond-sdk/experiments";
+import type { HostedExperimentCatalogRow } from "./experiment-collection-record";
 import type { ClientConnection } from "../../../api/api-client";
 import { createWorkspaceTransport, type WorkspaceTransport } from "./workspace-transport";
 
-type HostedPage = Awaited<ReturnType<OpenPondExperimentsClient["list"]>>;
+type HostedPage = { items: HostedExperimentCatalogRow[]; nextCursor: string | null };
 type LocalPage = ReturnType<typeof LocalExperimentRecordPageSchema.parse>;
 
 type CatalogRead = {
   search: string;
   datasetHash?: string;
   prefetch?: boolean;
+  enabled?: boolean;
 };
 
-export function localExperimentCatalogQuery(api: WorkspaceTransport, { search, datasetHash, prefetch }: CatalogRead) {
+export function localExperimentCatalogQuery(api: WorkspaceTransport, { search, datasetHash, prefetch, enabled = true }: CatalogRead) {
   return infiniteQueryOptions({
     queryKey: ["unified-experiments", api.key, datasetHash, search],
+    enabled,
+    staleTime: 5_000,
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page: LocalPage) => page.nextCursor ?? undefined,
     refetchInterval: query => query.state.data?.pages.some(page =>
@@ -37,15 +40,18 @@ export function localExperimentCatalogQuery(api: WorkspaceTransport, { search, d
   });
 }
 
-export function hostedExperimentCatalogQuery(api: WorkspaceTransport, { search, datasetHash, prefetch }: CatalogRead) {
+export function hostedExperimentCatalogQuery(api: WorkspaceTransport, { search, datasetHash, prefetch, enabled = true }: CatalogRead) {
   return infiniteQueryOptions({
-    queryKey: ["unified-experiments", api.key, datasetHash, search],
+    queryKey: ["unified-experiments", api.key, "catalog", datasetHash, search],
+    enabled,
+    staleTime: 5_000,
     initialPageParam: undefined as string | undefined,
+    structuralSharing: false,
     getNextPageParam: (page: HostedPage) => page.nextCursor ?? undefined,
     refetchInterval: query => query.state.data?.pages.some(page =>
       page.items.some(item => ["queued", "running", "cancelling"].includes(item.summary.status)),
     ) ? 2000 : false,
-    queryFn: (context) => api.request<HostedPage>("experiments", {
+    queryFn: (context) => api.readCatalog<HostedPage>("experiments", {
       limit: 30,
       ...(datasetHash ? { datasetHash } : {}),
       ...(search ? { search } : {}),

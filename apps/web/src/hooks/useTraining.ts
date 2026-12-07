@@ -22,6 +22,7 @@ import type {
   TrainingSourceEstimate,
   TrainingChatSearchResult,
   TrainingStateResponse,
+  TrainingNavigationResponse,
   LocalModelChatConfiguration,
   ModelComparisonDecision,
   ContinualBenchIssueReview,
@@ -54,7 +55,6 @@ import type {
 import { api, type ClientConnection } from "../api";
 import { ModelProjectSchema, TrainingStateResponseSchema } from "@openpond/contracts";
 import { checkModelConfiguration, modelConfigurationRequest } from "../lib/model-project-configuration";
-import type { HostedModelProjectCatalog } from "./hosted-model-project-types";
 import { createModelStarterActions } from "./model-starter-actions";
 export type { ModelStarterPreview, ModelStarterPage } from "./model-starter-actions";
 
@@ -146,12 +146,13 @@ export function useTraining(input: { connection: ClientConnection | null; profil
 
   const refreshAfterMutation = useCallback(async (): Promise<TrainingStateResponse | null> => {
     // A pre-mutation read must not overwrite the newly committed projection.
-    await queries.cancelQueries({ queryKey, exact: true });
-    await queries.invalidateQueries({ queryKey, exact: true, refetchType: "none" });
+    const stateKeys = ["training", connectionScope, profileId];
+    await queries.cancelQueries({ queryKey: stateKeys });
+    await queries.invalidateQueries({ queryKey: stateKeys, refetchType: "none" });
     await queries.invalidateQueries({ queryKey: ["task-inventory", connectionScope, profileId] });
     await queries.invalidateQueries({ queryKey: ["training-navigation", connectionScope, profileId] });
     return refresh();
-  }, [queries, queryKey, connectionScope, profileId, refresh]);
+  }, [queries, connectionScope, profileId, refresh]);
 
   const mutate = useCallback(async <T,>(key: string, path: string, body: unknown, method: "POST" | "PUT" | "PATCH" | "DELETE" = "POST", options: { silent?: boolean } = {}): Promise<T | null> => {
     if (!connection) return null;
@@ -181,7 +182,6 @@ export function useTraining(input: { connection: ClientConnection | null; profil
     if (!connection || !enabled) return undefined;
     let active = true;
     let timer: number | null = null;
-    const controller = new AbortController();
     // The state projection includes immutable training and evaluation history and
     // can become large. Poll the compact activity projection frequently enough
     // for run monitoring, but do not force the renderer to parse a full state
@@ -196,7 +196,14 @@ export function useTraining(input: { connection: ClientConnection | null; profil
         return;
       }
       try {
-        const activity = await api.trainingActivity(connection, profileId, controller.signal);
+        const activity = await queries.fetchQuery({
+          queryKey: ["training-activity", connectionScope, profileId],
+          queryFn: ({ signal }) => api.trainingActivity(connection, profileId, signal),
+          // Share recent heartbeats across the application and dock observers.
+          staleTime: query =>
+            (hasActiveWork || query.state.data?.active ? ACTIVE_TRAINING_POLL_INTERVAL_MS : IDLE_TRAINING_POLL_INTERVAL_MS) - 1000,
+          retry: false,
+        });
         if (!active) return;
         nextDelay = activity.active
           ? ACTIVE_TRAINING_POLL_INTERVAL_MS
@@ -215,10 +222,9 @@ export function useTraining(input: { connection: ClientConnection | null; profil
     timer = window.setTimeout(() => void poll(), initialDelay);
     return () => {
       active = false;
-      controller.abort();
       if (timer !== null) window.clearTimeout(timer);
     };
-  }, [connection, enabled, hasActiveWork, profileId, refresh]);
+  }, [connection, connectionScope, enabled, hasActiveWork, profileId, queries, refresh]);
 
   const actions = useMemo(() => ({
     ...createModelStarterActions(connection, mutate),
@@ -356,32 +362,6 @@ export function useTraining(input: { connection: ClientConnection | null; profil
         await modelConfigurationRequest(project, expectedRevision),
         "PUT",
       ),
-    listHostedModelProjects: async (options: {
-      refresh?: boolean;
-      silent?: boolean;
-    } = {}): Promise<HostedModelProjectCatalog | null> => {
-      if (!connection) return null;
-      if (!options.silent) setBusyAction("list-hosted-model-projects");
-      try {
-        const result = await api.trainingRequest<HostedModelProjectCatalog>(
-          connection,
-          `/hosted-model-projects?profileId=${encodeURIComponent(profileId)}&refresh=${options.refresh === true}`,
-          {},
-          "GET",
-        );
-        if (!options.silent) setError(null);
-        return result;
-      } catch (caught) {
-        if (!options.silent) setError(message(caught));
-        return null;
-      } finally {
-        if (!options.silent) {
-          setBusyAction((current) =>
-            current === "list-hosted-model-projects" ? null : current,
-          );
-        }
-      }
-    },
     openHostedModelProject: async (hostedProjectId: string, teamId: string, apiOrigin: string, options: { silent?: boolean; includeHistory?: boolean } = {}) => {
       if (!connection) return null;
       const key = `open-hosted-model-project:${hostedProjectId}`;
@@ -399,6 +379,14 @@ export function useTraining(input: { connection: ClientConnection | null; profil
         queries.setQueryData<TrainingStateResponse>(queryKey, previous => previous ? { ...previous,
           modelProjects: [...previous.modelProjects.filter(project => project.id !== result.project.id), result.project],
         } : previous);
+        // The scope picker needs the verified name and binding before the background refresh finishes.
+        const identity = {
+          id: opened.id, name: opened.name, profileId, teamId, hostedProjectId,
+          apiOrigin: opened.hosted.apiOrigin,
+          baseModelId: opened.trainingSetup?.baseModel?.modelId ?? opened.defaultBaseModel?.modelId ?? null,
+        };
+        queries.setQueryData<TrainingNavigationResponse>(["training-navigation", connectionScope, profileId], previous =>
+          previous ? { ...previous, projects: [identity, ...previous.projects.filter(project => project.id !== identity.id)] } : previous);
         void refreshAfterMutation();
         if (!options.silent) setError(null);
         return result;
@@ -955,7 +943,7 @@ export function useTraining(input: { connection: ClientConnection | null; profil
         `${modelId}.openpond-lora.tar`,
       ),
     downloadBundle: async (bundleId: string) => downloadAuthenticated(`/bundles/${encodeURIComponent(bundleId)}/download`, "openpond-model-improvement-bundle.json"),
-  }), [connection, mutate, profileId, refresh, queries, queryKey, refreshAfterMutation]);
+  }), [connection, connectionScope, mutate, profileId, refresh, queries, queryKey, refreshAfterMutation]);
 
   async function downloadAuthenticated(path: string, fallbackName: string) {
     if (!connection) return false;

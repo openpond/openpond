@@ -7,7 +7,7 @@
 .evaluation-dataset-choices span { color: var(--text-secondary); font-weight: normal; }
 .evaluation-dataset-choices small { color: var(--text-muted); }
 
-.evaluation-workspace-table th,.evaluation-workspace-table td{padding:12px 14px!important;vertical-align:middle}.evaluation-workspace-table thead th{background:var(--surface-raised);font-weight:500;color:var(--text-secondary)}.evaluation-workspace-table tbody tr{border-bottom:1px solid var(--border-default)}
+.evaluation-workspace-table:not(:has(> [data-technical-head])) :is(th,td){padding:12px 14px!important;vertical-align:middle}.evaluation-workspace-table thead th{background:var(--surface-raised);font-weight:500;color:var(--text-secondary)}.evaluation-workspace-table tbody tr{border-bottom:1px solid var(--border-default)}
 .evaluation-status,.evaluation-model,.evaluation-model-badge{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:6px;font-size:12px;line-height:18px;white-space:nowrap}.evaluation-status{text-transform:capitalize}.evaluation-status-success{color:var(--status-success);background:color-mix(in srgb, var(--status-success) 9.41%, transparent)}.evaluation-status-error{color:var(--status-danger);background:color-mix(in srgb, var(--status-danger) 9.41%, transparent)}.evaluation-status-progress{color:var(--accent-info);background:color-mix(in srgb, var(--accent-info) 9.41%, transparent)}.evaluation-status-neutral{color:var(--text-secondary);background:var(--surface-raised)}.evaluation-model,.evaluation-model-badge{color:var(--accent-primary);background:color-mix(in srgb, var(--accent-primary) 9.41%, transparent);border:0;text-align:left}.evaluation-model:is(button),.evaluation-model-badge:is(button){cursor:pointer}.evaluation-model:is(button):hover,.evaluation-model-badge:is(button):hover{text-decoration:underline}
 .evaluation-time{white-space:nowrap;display:inline-block}.evaluation-time-tooltip{position:fixed;z-index:1000;pointer-events:none;width:min(360px,calc(100vw - 24px));padding:8px;border:1px solid var(--border-default);border-radius:6px;background:var(--surface-panel);color:var(--text-primary);font-size:12px;line-height:20px;white-space:normal;box-sizing:border-box;box-shadow:0 3px 12px var(--shadow-color)}
 .evaluation-card{border:1px solid var(--border-default);border-radius:8px;padding:16px;margin-block:12px;background:var(--surface-raised)}.evaluation-card>h3{margin:0 0 12px;font-size:14px;font-weight:600}.evaluation-card>dl{margin:0}.evaluation-card pre:last-child{margin-bottom:0}
@@ -21,7 +21,7 @@
 .evaluation-panel-toolbar>button{flex-shrink:0;white-space:nowrap}.evaluation-workspace-tabs{min-width:0;flex-wrap:nowrap;overflow-x:auto}.evaluation-workspace-tabs button{flex-shrink:0;white-space:nowrap}
 
 /* Shared table and query-state geometry. */
-.evaluation-workspace table{width:100%;border-collapse:collapse}.evaluation-workspace table th,.evaluation-workspace table td{padding:12px 14px!important;vertical-align:middle}.evaluation-workspace table thead th{background:var(--surface-raised);font-size:12px;line-height:1.3;font-weight:500;white-space:nowrap;color:var(--text-secondary)}.evaluation-workspace table tbody tr{border-bottom:1px solid var(--border-default)}.evaluation-workspace table td[colspan]{height:280px;text-align:center}.evaluation-table-skeleton{display:block;width:75%;min-width:48px;height:20px;border-radius:4px;background:var(--surface-raised);animation:evaluation-skeleton-pulse 1.5s ease-in-out infinite}@keyframes evaluation-skeleton-pulse{50%{opacity:.4}}@media(prefers-reduced-motion:reduce){.evaluation-table-skeleton{animation:none}}.evaluation-table-empty{min-height:250px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;color:var(--text-secondary)}
+.evaluation-workspace table{width:100%;border-collapse:collapse}.evaluation-workspace table:not(:has(> [data-technical-head])) :is(th,td){padding:12px 14px!important;vertical-align:middle}.evaluation-workspace table thead th{background:var(--surface-raised);font-size:12px;line-height:1.3;font-weight:500;white-space:nowrap;color:var(--text-secondary)}.evaluation-workspace table tbody tr{border-bottom:1px solid var(--border-default)}.evaluation-workspace table td[colspan]{height:280px;text-align:center}.evaluation-table-skeleton{display:block;width:75%;min-width:48px;height:20px;border-radius:4px;background:var(--surface-raised);animation:evaluation-skeleton-pulse 1.5s ease-in-out infinite}@keyframes evaluation-skeleton-pulse{50%{opacity:.4}}@media(prefers-reduced-motion:reduce){.evaluation-table-skeleton{animation:none}}.evaluation-table-empty{min-height:250px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;color:var(--text-secondary)}
 
 .evaluation-experiment-overview{display:grid;gap:20px}.evaluation-experiment-charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.evaluation-metric-chart{width:100%;height:160px;margin-top:16px}.evaluation-metric-empty{min-height:160px;display:flex;align-items:center;justify-content:center;color:var(--text-secondary)}.evaluation-table-scroll{overflow-x:auto}.evaluation-execution-identity{display:block;color:var(--text-secondary);overflow-wrap:anywhere}.evaluation-workspace .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}@media(max-width:1000px){.evaluation-experiment-charts{grid-template-columns:minmax(0,1fr)}}
 
@@ -213,5 +213,52 @@
 .experiment-training-data-workspace .labs-version-row-button small{font-family:inherit}
 .experiment-training-data-header{flex-wrap:wrap;gap:8px}
 .experiment-training-data-workspace .dataset-review-example{white-space:normal;min-width:180px;max-width:260px;overflow-wrap:anywhere}
+
+.evaluation-creation-dialog {
+  --creation-width: 820px;
+  padding: 24px;
+}
+
+.evaluation-creation-dialog > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.evaluation-creation-dialog > header h2 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.evaluation-creation-dialog > form {
+  display: grid;
+  gap: 12px;
+}
+
+.evaluation-creation-dialog > :is(form, label) label,
+.evaluation-creation-dialog > label {
+  display: grid;
+  gap: 6px;
+}
+
+.evaluation-creation-dialog > :is(form, label) :is(input:not([type="checkbox"], [type="radio"]), select, textarea) {
+  width: 100%;
+  padding: 8px;
+  border: 1px solid var(--border-default);
+  border-radius: 6px;
+  background: var(--surface-raised);
+  color: inherit;
+}
+
+.evaluation-creation-dialog > header > button {
+  border: 1px solid var(--border-default);
+  border-radius: 6px;
+  padding: 6px 10px;
+  background: var(--surface-raised);
+  color: var(--text-primary);
+}
 
 .activation-coordinate-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.activation-coordinate-fields:has(>label:last-child:nth-child(2)){grid-template-columns:repeat(2,minmax(0,1fr))}

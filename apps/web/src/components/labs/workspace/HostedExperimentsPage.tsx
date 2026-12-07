@@ -1,6 +1,8 @@
+import { useFollowRunLogs } from "./logs/WorkspaceLogs";
+import { useReportExperimentInspection } from "./workspace-relations";
 import { ErrorToast } from "../../common/ErrorToast";
 import { AdmittedExperimentTasks } from "./AdmittedExperimentTasks";
-import { ExperimentDiagnostics } from "./ExperimentDiagnostics";
+import { ExperimentDiagnostics } from "./logs/ExperimentDiagnostics";
 import { ExperimentRunPins } from "./ExperimentRunPins";
 import { RunExperimentSchema } from "openpond-sdk/experiments";
 import { AdvancedRefinerEvaluationControl } from "./AdvancedRefinerEvaluationControl";
@@ -50,6 +52,11 @@ export function HostedExperimentsPage({
     detail = useHostedExperimentDetail(api, route),
     run = detail.execution.data,
     tab = route.detailTab === "cases" ? "tasks" : route.detailTab ?? "tasks";
+  useFollowRunLogs(run && (!route.passId || detail.selectedPass.data) ? {
+    api, id: run.summary.id, manifestHash: run.summary.manifestHash, label: run.request.name ?? undefined,
+    passId: route.passId ?? undefined, modelProjectId: run.summary.modelProjectId,
+    sourceBenchmarkId: run.configuration.sourceExperimentId,
+  } : null);
   const benchmark = useQuery({
     queryKey: ["benchmark-run-pin", api.key, run?.summary.id],
     enabled: ["versions", "compare"].includes(tab) && run?.request.policy.kind === "hosted_chat" && Boolean(run.request.policy.candidate),
@@ -86,6 +93,7 @@ export function HostedExperimentsPage({
           {
             id: "experiment",
             label: "Benchmark",
+            dialog: true,
             onSelect: () =>
               setup.open(
                 run
@@ -127,6 +135,14 @@ export function HostedExperimentsPage({
     });
   const selectedGraders =
     detail.selectedPass.data?.graders ?? (route.passId ? [] : (run?.configuration.graders ?? []));
+  const sourceDataset = run?.request.taskset ?? detail.recorded.data?.request.dataset;
+  useReportExperimentInspection({
+    route, owner: api.key, label: run?.request.name ?? detail.recorded.data?.request.name ?? "Benchmark result",
+    dataset: sourceDataset ? { ...sourceDataset, location: "hosted" } : null,
+    graders: selectedGraders,
+    benchmarkGraders: run?.configuration.graders,
+    active: Boolean((run || detail.recorded.data) && (!route.passId || detail.selectedPass.data)),
+  });
   const hasRetainedResults = route.passId
     ? detail.selectedPass.data?.resultAvailable
     : run?.summary.resultAvailable;

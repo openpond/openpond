@@ -66,7 +66,7 @@ export function ChatContextPicker({ context, type, query, disabled, onClose }: {
         const location = choice.target.location === "cloud" ? "OpenPond Managed" : "Local";
         const duplicate = (labelCounts.get(`${choice.target.location}:${choice.label}`) ?? 0) > 1;
         const detail = [location, choice.detail, duplicate ? choice.target.id.slice(-8) : null].filter(Boolean).join(", ");
-        return <button key={key} type="button" role="menuitemradio" aria-checked={selected}
+        return <button key={key} type="button" aria-pressed={selected}
           className={`composer-project-option ${selected ? "selected" : ""}`} disabled={selecting}
           onClick={() => selected ? onClose() : void select(choice.target)}>
           <Icon size={14} />
@@ -80,15 +80,15 @@ export function ChatContextPicker({ context, type, query, disabled, onClose }: {
     </div>
     {current || hasMore ? <div className="composer-project-actions">
       {type === "model" && current?.target.kind === "model" && current.target.location === "cloud"
-        ? <button type="button" role="menuitem" className="composer-project-option action" disabled={selecting}
+        ? <button type="button" className="composer-project-option action" disabled={selecting}
           onClick={() => void select(current.target, true)}>
           <Plus size={14} /><span><strong>New benchmark from saved Model</strong></span>
         </button> : null}
-      {current ? <button type="button" role="menuitem" className="composer-project-option action"
+      {current ? <button type="button" className="composer-project-option action"
         disabled={selecting} onClick={() => void select(null)}>
         <X size={14} /><span><strong>Clear {labels[type].toLowerCase()} context</strong></span>
       </button> : null}
-      {hasMore ? <button type="button" role="menuitem" className="composer-project-option action"
+      {hasMore ? <button type="button" className="composer-project-option action"
         disabled={context.catalog.isFetchingNextPage} onClick={() => void context.catalog.fetchNextPage()}>
         <Plus size={14} /><span><strong>More Benchmarks</strong></span>
       </button> : null}

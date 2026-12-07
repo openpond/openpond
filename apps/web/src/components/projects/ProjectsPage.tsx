@@ -1,5 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
+import type { Session } from "@openpond/contracts";
 import type { ClientConnection } from "../../api";
+import { useProjectMemberships } from "../../hooks/useProjectMemberships";
+import type { hostedModelScope } from "../../lib/hosted-model-scope";
 import {
   isLocalSidebarProjectItem,
   type SidebarProjectItem,
@@ -15,6 +18,9 @@ import {
   SquarePen,
 } from "../icons";
 import { ProjectDetailView } from "./ProjectDetailView";
+import type { CheckoutChangeGuard } from "./ProjectCheckout";
+import type { BrowseProjectFolder, ChangeProjectFolder } from "./ProjectFolders";
+import type { ProjectResourceCatalogScope } from "./project-resource-catalog";
 import {
   cloudProjectRepositoryUrl,
   displayRepositoryUrl,
@@ -22,16 +28,25 @@ import {
 } from "./project-links";
 
 type ProjectsPageProps = {
+  selectedProjectId: string | null;
+  onSelectProject: (id: string | null) => void;
   accountBaseUrl: string | null;
   connection: ClientConnection | null;
   projects: SidebarProjectItem[];
   taskCountByProjectId: Record<string, number>;
-  teamName: string | null;
+  teamName: string;
+  cloudDestination: string | null;
   onNewCloudProject: () => void;
   onNewLocalProject: () => void;
   onNewTask: (project: SidebarProjectItem) => void;
   onTogglePinned: (project: SidebarProjectItem) => void;
   onUploadLocalProject: (project: SidebarProjectItem) => void;
+  resourceCatalog: ProjectResourceCatalogScope;
+  resourceSessions: readonly Session[];
+  resourceWorkspace: ReturnType<typeof hostedModelScope>;
+  onChangeProjectFolder?: ChangeProjectFolder;
+  onBrowseProjectFolder?: BrowseProjectFolder;
+  canChangeCheckout?: CheckoutChangeGuard;
 };
 
 const dateFormatter = new Intl.DateTimeFormat(undefined, {
@@ -40,18 +55,26 @@ const dateFormatter = new Intl.DateTimeFormat(undefined, {
 });
 
 export function ProjectsPage({
+  selectedProjectId, onSelectProject: setSelectedProjectId,
   accountBaseUrl,
   connection,
   projects,
   taskCountByProjectId,
   teamName,
+  cloudDestination,
   onNewCloudProject,
   onNewLocalProject,
   onNewTask,
   onTogglePinned,
   onUploadLocalProject,
+  resourceCatalog,
+  resourceSessions,
+  resourceWorkspace,
+  onChangeProjectFolder,
+  onBrowseProjectFolder,
+  canChangeCheckout,
 }: ProjectsPageProps) {
-  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+  const { checkouts, owner } = useProjectMemberships();
   const selectedProject = useMemo(
     () => projects.find((project) => project.id === selectedProjectId) ?? null,
     [projects, selectedProjectId],
@@ -59,39 +82,43 @@ export function ProjectsPage({
 
   useEffect(() => {
     if (selectedProjectId && !selectedProject) setSelectedProjectId(null);
-  }, [selectedProject, selectedProjectId]);
+  }, [selectedProject, selectedProjectId, setSelectedProjectId]);
 
   if (selectedProject) {
     return (
       <ProjectDetailView
+        key={JSON.stringify([owner, selectedProject.id])}
         accountBaseUrl={accountBaseUrl}
         connection={connection}
         onBack={() => setSelectedProjectId(null)}
+        onOpenProject={setSelectedProjectId}
+        onNewLocalProject={onNewLocalProject}
         onNewTask={onNewTask}
         onTogglePinned={onTogglePinned}
         onUploadLocalProject={onUploadLocalProject}
         project={selectedProject}
+        projects={projects}
         taskCount={taskCountByProjectId[selectedProject.id] ?? 0}
-        teamName={teamName}
+        cloudDestination={cloudDestination}
+        resourceCatalog={resourceCatalog}
+        resourceSessions={resourceSessions}
+        resourceWorkspace={resourceWorkspace}
+        onChangeProjectFolder={onChangeProjectFolder}
+        onBrowseProjectFolder={onBrowseProjectFolder}
+        canChangeCheckout={canChangeCheckout}
       />
     );
   }
 
   return (
     <section aria-label="Projects" className="projects-page">
-      <header className="projects-page-header">
-        <div>
-          <h1>Projects</h1>
-          <p>
-            Local projects on this device and hosted projects for {teamName ?? "your active team"}.
-          </p>
-        </div>
+      <header className="projects-page-header" aria-label={`Project actions for ${teamName}`}>
         <div className="projects-cloud-actions">
           <button className="projects-cloud-button" onClick={onNewLocalProject} type="button">
             <FolderGit2 aria-hidden="true" size={15} />
             <span>Add project</span>
           </button>
-          <button className="projects-cloud-button" onClick={onNewCloudProject} type="button">
+          <button className="projects-cloud-button" onClick={onNewCloudProject} disabled={!cloudDestination} title={cloudDestination ? `Create a project in ${cloudDestination}` : "Select a workspace with project management access"} type="button">
             <Cloud aria-hidden="true" size={15} />
             <span>New cloud project</span>
           </button>
@@ -119,6 +146,8 @@ export function ProjectsPage({
             <tbody>
               {projects.map((project) => {
                 const updatedAt = project.project.updatedAt;
+                const checkout = checkouts.find(item => item.cloudProjectKey === project.id || item.localProjectKey === project.id);
+                const cloud = checkout && projects.find(item => item.id === checkout.cloudProjectKey);
                 return (
                   <tr key={project.id}>
                     <td>
@@ -127,7 +156,7 @@ export function ProjectsPage({
                         onClick={() => setSelectedProjectId(project.id)}
                         type="button"
                       >
-                        <span className={`projects-kind-icon ${projectScope(project)}`}>
+                        <span className={`projects-kind-icon ${projectScope(project, Boolean(checkout))}`}>
                           {isLocalSidebarProjectItem(project) ? (
                             <FolderGit2 aria-hidden="true" size={16} />
                           ) : (
@@ -136,6 +165,8 @@ export function ProjectsPage({
                         </span>
                         <span className="projects-name-copy">
                           <strong>{project.project.name}</strong>
+                          {project.kind === "cloud" ? <small>{checkout ? "Cloud with local checkout" : "Cloud"}</small> :
+                            <small>{cloud ? `Checkout of ${cloud.project.name}` : "On this device"}</small>}
                         </span>
                       </button>
                     </td>
@@ -148,7 +179,8 @@ export function ProjectsPage({
                           <button
                             className="projects-upload-button"
                             onClick={() => onUploadLocalProject(project)}
-                            title={`Upload ${project.project.name} to the active team`}
+                            disabled={!cloudDestination}
+                            title={cloudDestination ? `Upload ${project.project.name} to ${cloudDestination}` : "Select a workspace with project management access"}
                             type="button"
                           >
                             <CloudUpload aria-hidden="true" size={13} />
@@ -205,9 +237,9 @@ export function ProjectsPage({
   );
 }
 
-function projectScope(project: SidebarProjectItem): "desktop" | "cloud" | "linked" {
+function projectScope(project: SidebarProjectItem, associated: boolean): "desktop" | "cloud" | "linked" {
   if (!isLocalSidebarProjectItem(project)) return "cloud";
-  return project.project.linkedSandboxProject && project.cloudLinkTrusted
+  return associated || project.project.linkedSandboxProject && project.cloudLinkTrusted
     ? "linked"
     : "desktop";
 }

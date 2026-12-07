@@ -9,16 +9,26 @@ export function usePonderActivity(connection: ClientConnection | null, accountSc
   useEffect(() => {
     if (!connection || !accountScope) return;
     let closed = false;
+    const controller = new AbortController();
+    const enabled = () => localStorage.getItem("openpond:ponder-notifications") === "on";
+    const background = { signal: controller.signal, priority: "low" } as const;
+    const readSettings = () => apiFetch<{ bindingId: string; settings: { notifications: string } }>(
+      connection!, "/v1/ponder/settings", background,
+    );
     let refreshing = false;
     let binding: string | null = null;
     const delivered = new Set<string>();
     const browserNotifications = new Map<string, Notification>();
     const storageKey = (bindingId: string) => `openpond:ponder-notification-delivery:${accountScope}:${bindingId}`;
     async function clicked(id: string) {
-      if (closed || !binding) return;
+      if (closed) return;
       try {
+        // Native notifications can outlive this window. Recheck their owner
+        // on demand even when local delivery is currently disabled.
+        const expected = binding ?? (await readSettings()).bindingId;
+        if (closed) return;
         const page = await apiFetch<{ bindingId: string; items: PonderNotification[] }>(connection!, "/v1/ponder/notifications");
-        if (closed || page.bindingId !== binding || !page.items.some(item => item.id === id)) return;
+        if (closed || page.bindingId !== expected || (binding && binding !== expected) || !page.items.some(item => item.id === id)) return;
         await apiFetch(connection!, `/v1/ponder/notifications/${encodeURIComponent(id)}/read`, { method: "POST", body: "{}" });
         if (closed) return;
         window.focus(); open.current?.();
@@ -26,13 +36,20 @@ export function usePonderActivity(connection: ClientConnection | null, accountSc
     }
     const unsubscribe = window.openpond?.onPonderNotification?.(payload => { void clicked(payload.id); });
     async function refresh() {
-      if (closed || refreshing) return;
+      if (closed) return;
+      if (!enabled()) {
+        for (const notification of browserNotifications.values()) notification.close();
+        browserNotifications.clear();
+        return;
+      }
+      if (refreshing) return;
       refreshing = true;
       try {
-        const [settings, page] = await Promise.all([
-          apiFetch<{ bindingId: string; settings: { notifications: string } }>(connection!, "/v1/ponder/settings"),
-          apiFetch<{ bindingId: string; items: PonderNotification[] }>(connection!, "/v1/ponder/notifications"),
-        ]);
+        const settings = await readSettings();
+        if (closed || !enabled()) return;
+        const page = await apiFetch<{ bindingId: string; items: PonderNotification[] }>(
+          connection!, "/v1/ponder/notifications", background,
+        );
         if (closed || settings.bindingId !== page.bindingId) return;
         if (binding !== page.bindingId) {
           binding = page.bindingId; delivered.clear();
@@ -45,7 +62,7 @@ export function usePonderActivity(connection: ClientConnection | null, accountSc
         for (const [id, notification] of browserNotifications) {
           if (!unread.has(id)) { notification.close(); browserNotifications.delete(id); }
         }
-        if (localStorage.getItem("openpond:ponder-notifications") !== "on" || settings.settings.notifications === "off") return;
+        if (!enabled() || settings.settings.notifications === "off") return;
         for (const item of page.items) {
           if (closed || item.readAt || delivered.has(item.id)) continue;
           const payload = { id: item.id, title: item.title.slice(0, 160), body: item.body.slice(0, 500), ponder: true };
@@ -70,7 +87,7 @@ export function usePonderActivity(connection: ClientConnection | null, accountSc
     const refreshSettings = () => { void refresh(); };
     window.addEventListener("ponder-settings-changed", refreshSettings);
     return () => {
-      closed = true; window.clearInterval(timer); unsubscribe?.();
+      closed = true; controller.abort(); window.clearInterval(timer); unsubscribe?.();
       window.removeEventListener("ponder-settings-changed", refreshSettings);
       for (const notification of browserNotifications.values()) notification.close();
     };

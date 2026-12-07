@@ -23,6 +23,7 @@ export function useChatFileOpen({
   showToast,
   workspaceRootPath,
   setOpenDiffFileRequest,
+  loadWorkspaceFiles = false,
 }: {
   conversationKey: string | null;
   connection: ClientConnection | null;
@@ -34,6 +35,7 @@ export function useChatFileOpen({
   showToast: ShowAppToast;
   workspaceRootPath: string | null;
   setOpenDiffFileRequest: (request: WorkspaceDiffOpenFileRequest) => void;
+  loadWorkspaceFiles?: boolean;
 }) {
   const [fileResolution, setFileResolution] = useState<{
     requestedPath: string; candidates: string[]; truncated: boolean; source?: boolean;
@@ -90,38 +92,46 @@ export function useChatFileOpen({
         void import("../components/workspace-diff/FilePagePreview").catch(() => {});
         void import("docx-preview").catch(() => {});
       }
-      if (options?.sandboxId && connection) {
+      if (targetSandboxId && connection && (options?.sandboxId || loadWorkspaceFiles)) {
         const version = scopeVersion.current;
         const loadId = ++fileRequestId.current;
         onShowDiffPanel();
-        setOpenDiffFileRequest({ id: ++fileRequestId.current, loadId, sandboxId: options.sandboxId, path, file: placeholderFile(path), loading: true });
+        setOpenDiffFileRequest({ id: ++fileRequestId.current, loadId, sandboxId: targetSandboxId, path, file: placeholderFile(path), loading: true });
         try {
-          const file = await readSandboxFile(connection, options.sandboxId, path);
+          const file = await readSandboxFile(connection, targetSandboxId, path);
           if (version !== scopeVersion.current) return;
           const imageUrl = isWorkspaceImagePath(file.path) && file.content
             ? `data:image/${/\.jpe?g$/i.test(path) ? "jpeg" : path.split(".").pop()};base64,${file.content}` : undefined;
-          setOpenDiffFileRequest({ id: ++fileRequestId.current, loadId, sandboxId: options.sandboxId, path: file.path, file, imageUrl });
+          setOpenDiffFileRequest({ id: ++fileRequestId.current, loadId, sandboxId: targetSandboxId, path: file.path, file, imageUrl });
         } catch (error) {
-          if (version === scopeVersion.current) setOpenDiffFileRequest({ id: ++fileRequestId.current, loadId, sandboxId: options.sandboxId, path, file: placeholderFile(path), error: error instanceof Error ? error.message : "Could not open this file." });
+          if (version === scopeVersion.current) setOpenDiffFileRequest({ id: ++fileRequestId.current, loadId, sandboxId: targetSandboxId, path, file: placeholderFile(path), error: error instanceof Error ? error.message : "Could not open this file." });
         }
         return;
       }
       const normalizedFile = normalizeChatFilePath(path, { workspaceRootPath });
       const filePath = options?.local ? path : normalizedFile?.path ?? path;
       const standaloneWorkspaceId = localFileWorkspaceId(filePath);
-      if ((options?.local || (!activeWorkspaceAppId && !rightSidebarUsesSandbox)) && connection && standaloneWorkspaceId) {
+      const localWorkspaceId = options?.local || (!activeWorkspaceAppId && !rightSidebarUsesSandbox)
+        ? standaloneWorkspaceId : loadWorkspaceFiles ? activeWorkspaceAppId : null;
+      if (connection && localWorkspaceId) {
         const version = scopeVersion.current;
         const loadId = ++fileRequestId.current;
         onShowDiffPanel();
         setOpenDiffFileRequest({ id: ++fileRequestId.current, loadId, sandboxId: null, path: filePath, file: placeholderFile(filePath), loading: true });
         try {
-          const image = isWorkspaceImagePath(filePath) ? await api.signLocalImageUrl(connection, { path: filePath }) : null;
-          const file = image ? placeholderFile(filePath) : await api.workspaceFile(connection, standaloneWorkspaceId, filePath);
+          const image = standaloneWorkspaceId && isWorkspaceImagePath(filePath) ? await api.signLocalImageUrl(connection, { path: filePath }) : null;
+          const file = image ? placeholderFile(filePath) : await api.workspaceFile(connection, localWorkspaceId, filePath);
+          const imageUrl = image?.url ?? (isWorkspaceImagePath(filePath) && file.contentEncoding === "base64" && file.content
+            ? `data:image/${/\.jpe?g$/i.test(filePath) ? "jpeg" : filePath.split(".").pop()};base64,${file.content}` : undefined);
           if (version !== scopeVersion.current) return;
-          setOpenDiffFileRequest({ id: ++fileRequestId.current, loadId, sandboxId: null, path: file.path, file, imageUrl: image?.url });
+          setOpenDiffFileRequest({ id: ++fileRequestId.current, loadId, sandboxId: null, path: file.path, file, imageUrl });
         } catch (error) {
           if (version === scopeVersion.current) setOpenDiffFileRequest({ id: ++fileRequestId.current, loadId, sandboxId: null, path: filePath, file: placeholderFile(filePath), error: error instanceof Error ? error.message : "Could not open this file." });
         }
+        return;
+      }
+      if (loadWorkspaceFiles) {
+        showToast("The source workspace for this conversation is unavailable.", "error");
         return;
       }
       onShowDiffPanel();
@@ -141,6 +151,7 @@ export function useChatFileOpen({
       showToast,
       workspaceRootPath,
       setOpenDiffFileRequest,
+      loadWorkspaceFiles,
     ]
   );
   const handleOpenFileInSidebar = useCallback((requestedPath: string, options?: { source?: boolean; sandboxId?: string | null; local?: boolean }) => {

@@ -1,3 +1,5 @@
+import { ZodError } from "zod";
+import { ProjectFolderError } from "../../workspace/local-projects.js";
 import { readJson, sendJson } from "../http.js";
 import type { HttpRouteContext } from "../http-route-types.js";
 
@@ -10,6 +12,26 @@ export async function handleProjectCloudRoutes({ deps, request, requestUrl, resp
     updateLocalProjectAgentSetupPayload,
     deleteLocalProjectPayload,
   } = deps;
+  const folders = /^\/v1\/projects\/([^/]+)\/folders$/.exec(requestUrl.pathname);
+  if (request.method === "PATCH" && folders) {
+    try {
+      sendJson(response, 200, await deps.changeLocalProjectFolderPayload(decodeURIComponent(folders[1]!), await readJson(request)));
+    } catch (error) {
+      if (error instanceof ZodError) sendJson(response, 400, { error: "Invalid project folder request." });
+      else if (error instanceof ProjectFolderError) sendJson(response, error.status, { error: error.message });
+      else throw error;
+    }
+    return true;
+  }
+  if (request.method === "POST" && requestUrl.pathname === "/v1/project-memberships" && deps.projectMemberships) {
+    try {
+      sendJson(response, 200, await deps.projectMemberships.request(await readJson(request)));
+    } catch (error) {
+      if (error instanceof ZodError) sendJson(response, 400, { error: "Invalid project membership request." });
+      else throw error;
+    }
+    return true;
+  }
   const localProjectActionsMatch = /^\/v1\/projects\/([^/]+)\/actions$/.exec(
     requestUrl.pathname,
   );
@@ -41,6 +63,7 @@ export async function handleProjectCloudRoutes({ deps, request, requestUrl, resp
         decodeURIComponent(localProjectCloudSourcePreviewMatch[1]!),
         {
           branch: requestUrl.searchParams.get("branch") ?? undefined,
+          teamId: requestUrl.searchParams.get("teamId") ?? undefined,
         },
       ),
     );

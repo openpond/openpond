@@ -33,6 +33,10 @@ import type {
   PatchLocalAgentScheduleRequest,
   LocalAgentScheduleRunNowRequest,
   HostedSavedWorkResponse,
+  AutomationDraft,
+  PublishAutomationDraftRequest,
+  CreateAutomationDraftRequest,
+  SaveAutomationDraftRequest,
   HarnessHistoryPayload,
   HarnessBackgroundReviewRequest,
   HarnessBackgroundReviewResponse,
@@ -165,6 +169,7 @@ export type ProfileEvaluationPreparedRun = {
   taskset: { id: string; contentHash: string; connectedAppScopes: string[] };
 };
 import { apiFetch, type ClientConnection } from "./api/api-client";
+import { readDesktopBootstrap } from "./startup/desktop-bootstrap";
 import { organizationApi } from "./api/organization-api";
 import { sessionApi } from "./api/session-api";
 import { sandboxApi } from "./api/sandbox";
@@ -256,8 +261,7 @@ export const api = {
   ...communityApi,
   bootstrap: (connection: ClientConnection, signal?: AbortSignal) =>
     apiFetch<BootstrapPayload>(connection, "/v1/bootstrap?refreshCodex=1", { signal }),
-  desktopStartup: (connection: ClientConnection, signal: AbortSignal) =>
-    apiFetch<BootstrapPayload>(connection, "/v1/bootstrap?deferProviderDiscovery=1", { signal }),
+  desktopStartup: readDesktopBootstrap,
   desktopProviderSnapshot: (connection: ClientConnection, signal: AbortSignal) =>
     apiFetch<Pick<BootstrapPayload, "account" | "codex" | "providers"> & { workspaceTeamId: string | null }>(
       connection, "/v1/providers/desktop-snapshot", { signal }
@@ -587,11 +591,12 @@ export const api = {
       status?: UsageStatusFilter;
       provider?: UsageSummaryResponse["filters"]["provider"];
       model?: string | null;
-    } = {}
+    } = {},
+    signal?: AbortSignal,
   ) => {
     const params = usageSearchParams(input);
     const query = params.size ? `?${params.toString()}` : "";
-    return apiFetch<UsageSummaryResponse>(connection, `/v1/usage${query}`);
+    return apiFetch<UsageSummaryResponse>(connection, `/v1/usage${query}`, { signal });
   },
   usageRecords: (
     connection: ClientConnection,
@@ -604,7 +609,8 @@ export const api = {
       sessionId?: string | null;
       turnId?: string | null;
       limit?: number;
-    } = {}
+    } = {},
+    signal?: AbortSignal,
   ) => {
     const params = usageSearchParams(input);
     if (input.sessionId) params.set("sessionId", input.sessionId);
@@ -613,7 +619,8 @@ export const api = {
     const query = params.size ? `?${params.toString()}` : "";
     return apiFetch<UsageRecordsResponse>(
       connection,
-      `/v1/usage/records${query}`
+      `/v1/usage/records${query}`,
+      { signal },
     );
   },
   usageTurnCache: (
@@ -652,10 +659,10 @@ export const api = {
     apiFetch<WorkOutputsResponse>(connection, "/v1/work/outputs"),
   trainingHarnessReleases: (connection: ClientConnection, signal?: AbortSignal) =>
     apiFetch<Array<{ id: string; contentHash: string; workspaceName: string }>>(connection, "/v1/harness/training-releases", { signal }),
-  harnessHistory: (connection: ClientConnection) =>
-    apiFetch<HarnessHistoryPayload>(connection, "/v1/harness"),
-  refinerHistory: (connection: ClientConnection) =>
-    apiFetch<RefinerHistoryPayload>(connection, "/v1/refiner"),
+  harnessHistory: (connection: ClientConnection, signal?: AbortSignal) =>
+    apiFetch<HarnessHistoryPayload>(connection, "/v1/harness", { signal }),
+  refinerHistory: (connection: ClientConnection, signal?: AbortSignal) =>
+    apiFetch<RefinerHistoryPayload>(connection, "/v1/refiner", { signal }),
   updateRefinerProfile: (connection: ClientConnection, input: UpdateRefinerProfileRequest) =>
     apiFetch<RefinerHistoryPayload>(connection, "/v1/refiner/update", {
       method: "POST",
@@ -806,6 +813,32 @@ export const api = {
     }),
   hostedSavedWork: (connection: ClientConnection) =>
     apiFetch<HostedSavedWorkResponse>(connection, "/v1/saved-work"),
+  automationDrafts: (connection: ClientConnection) =>
+    apiFetch<{ drafts: AutomationDraft[] }>(connection, "/v1/saved-work/drafts"),
+  automationDraft: (connection: ClientConnection, taskId: string) =>
+    apiFetch<{ draft: AutomationDraft }>(
+      connection, `/v1/saved-work/drafts/${encodeURIComponent(taskId)}`,
+    ),
+  createAutomationDraft: (connection: ClientConnection, input: CreateAutomationDraftRequest) =>
+    apiFetch<{ draft: AutomationDraft }>(connection, "/v1/saved-work/drafts", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  saveAutomationDraft: (connection: ClientConnection, taskId: string, input: SaveAutomationDraftRequest) =>
+    apiFetch<{ draft: AutomationDraft }>(
+      connection, `/v1/saved-work/drafts/${encodeURIComponent(taskId)}`,
+      { method: "PATCH", body: JSON.stringify(input) },
+    ),
+  publishAutomationDraft: (connection: ClientConnection, taskId: string, input: PublishAutomationDraftRequest) =>
+    apiFetch<{ draft: AutomationDraft; definitionId: string; scheduleId: string | null; webhookSecretAccepted: boolean }>(
+      connection, `/v1/saved-work/drafts/${encodeURIComponent(taskId)}/publish`,
+      { method: "POST", body: JSON.stringify(input) },
+    ),
+  runPublishedAutomation: (connection: ClientConnection, definitionId: string, clientRequestId: string) =>
+    apiFetch<{ runId: string; conversationId: string }>(
+      connection, `/v1/saved-work/definitions/${encodeURIComponent(definitionId)}/run`,
+      { method: "POST", body: JSON.stringify({ clientRequestId }) },
+    ),
   createHostedSavedWork: (
     connection: ClientConnection,
     input: CreateHostedSavedWorkRequest
@@ -1147,6 +1180,8 @@ export const api = {
     apiFetch<BootstrapPayload["profile"]>(connection, "/v1/profile"),
   profileCatalog: (connection: ClientConnection) =>
     apiFetch<OpenPondProfileLibrary>(connection, "/v1/profile/catalog"),
+  availableProfileWorkflows: (connection: ClientConnection) =>
+    apiFetch<ProfileWorkflowDiscovery | null>(connection, "/v1/profile/workflows?optional=true"),
   profileWorkflows: (connection: ClientConnection) =>
     apiFetch<ProfileWorkflowDiscovery>(connection, "/v1/profile/workflows"),
   profileEvaluations: (connection: ClientConnection) =>
@@ -1418,6 +1453,7 @@ export const api = {
       limit?: number;
       revision?: string;
       tail?: boolean;
+      priority?: RequestPriority;
     } = {}
   ) => {
     const params = new URLSearchParams({ incremental: "1" });
@@ -1436,7 +1472,8 @@ export const api = {
         }
     >(
       connection,
-      `/v1/codex-history/${encodeURIComponent(sessionId)}?${params.toString()}`
+      `/v1/codex-history/${encodeURIComponent(sessionId)}?${params.toString()}`,
+      { priority: input.priority },
     );
   },
   sendCodexHistoryTurn: (
@@ -1671,6 +1708,10 @@ export const api = {
       method: "POST",
       body: JSON.stringify(input),
     }),
+  changeLocalProjectFolder: (connection: ClientConnection, projectId: string, path: string, action: "add" | "remove") =>
+    apiFetch<LocalProject>(connection, `/v1/projects/${encodeURIComponent(projectId)}/folders`, {
+      method: "PATCH", body: JSON.stringify({ path, action }),
+    }),
   updateLocalProjectAgentSetup: (
     connection: ClientConnection,
     projectId: string,
@@ -1700,10 +1741,11 @@ export const api = {
   previewLocalProjectCloudSource: (
     connection: ClientConnection,
     projectId: string,
-    input: { branch?: string | null } = {}
+    input: { branch?: string | null; teamId?: string } = {}
   ) => {
     const query = new URLSearchParams();
     if (input.branch?.trim()) query.set("branch", input.branch.trim());
+    if (input.teamId) query.set("teamId", input.teamId);
     const suffix = query.toString() ? `?${query.toString()}` : "";
     return apiFetch<LocalProjectCloudSourcePreviewResponse>(
       connection,

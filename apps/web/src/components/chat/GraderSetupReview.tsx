@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { projectMembershipQueryKey } from "../../hooks/useProjectMemberships";
 import type { LocalDatasetCheck } from "@openpond/contracts";
 import type { ClientConnection } from "../../api/api-client";
 import {
@@ -28,6 +29,7 @@ const starter = `export function verify({ output, expectedOutput }) {
 export function GraderSetupReview({
   draft,
   connection,
+  sessionId,
   busy,
   active,
   managedAvailable,
@@ -37,6 +39,7 @@ export function GraderSetupReview({
 }: {
   draft: ResourceSetupDraft;
   connection: ClientConnection | null;
+  sessionId: string | null;
   busy: boolean;
   active: boolean;
   managedAvailable: boolean;
@@ -47,6 +50,7 @@ export function GraderSetupReview({
   const [error, setError] = useState<unknown>(null);
   const [result, setResult] = useState<{ input: string; review: CheckResult } | null>(null);
   const showToast = useAppToast();
+  const queryClient = useQueryClient();
   const reference = draft.datasetRef;
   const examples = draft.graderExamples;
   const code = draft.values.graderType === "Code grader";
@@ -179,11 +183,13 @@ export function GraderSetupReview({
     const operationId = `setup-grader-${Array.from(new Uint8Array(digest), (value) => value.toString(16).padStart(2, "0")).join("")}`;
     const { summary } = await chatResourceRequest<DatasetResponse>(connection, "dataset", {
       action: "save_grader",
+      ...(sessionId ? { projectDraftSessionId: sessionId } : {}),
       id: reference.id,
       expectedRevision: reference.revision,
       operationId,
       payload: { ...payload, previewHash: review.previewHash },
     });
+    if (sessionId) void queryClient.invalidateQueries({ queryKey: projectMembershipQueryKey(connection) });
     const pinned = {
       id: summary.id,
       revision: summary.revision,

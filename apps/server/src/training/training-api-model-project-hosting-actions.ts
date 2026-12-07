@@ -22,9 +22,10 @@ export async function runModelProjectHostingAction(
   service: ModelProjectHosting | undefined,
   action: HostingAction,
   input: Record<string, unknown>,
+  signal?: AbortSignal,
 ): Promise<unknown> {
   if (!service) throw new Error(`Hosted Model Project ${actionLabel(action)} is unavailable.`);
-  if (action === "evaluation_workspace") return service.evaluationWorkspace.request(input);
+  if (action === "evaluation_workspace") return service.evaluationWorkspace.request(input, signal);
   if (action === "open_hosted_model_project") return service.openProject({
     hostedProjectId: requiredString(input.hostedProjectId, "hostedProjectId"),
     profileId: requiredString(input.profileId, "profileId"),
@@ -48,7 +49,7 @@ export async function runModelProjectHostingAction(
     return service.tasksetRuns.get(selected);
   }
   if (action === "hosted_model_projects") {
-    return service.listProjects({ refresh: input.refresh === true });
+    return service.listProjects({ refresh: input.refresh === true, latest: input.latest === true });
   }
   if (action === "pull_hosted_model_project") {
     return service.pullProject({

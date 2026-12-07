@@ -623,7 +623,7 @@ export function createTrainingApi(deps: TrainingApiDependencies) {
       return startHarnessRefinerBenchmark(deps.harnessRefinerBenchmarks, input);
     }
     if (isModelProjectHostingAction(action)) {
-      return runModelProjectHostingAction(deps.modelProjectHosting, action, input);
+      return runModelProjectHostingAction(deps.modelProjectHosting, action, input, signal);
     }
     if (action === "publish_model_project_taskset") {
       if (!deps.modelProjectHosting) {

@@ -380,6 +380,7 @@ export function DecisionExperimentSetupPanel({
         <WorkspacePanel
           label="Experiment setup"
           action="experiment"
+          visible={visible}
           onRequestClose={() => void guard.requestLeave(onClose)}
         >
           <header>
@@ -626,6 +627,7 @@ export function DecisionExperimentSetupPanel({
       {dataOpen ? (
         <Suspense fallback={<p role="status">Opening training data…</p>}>
           <ExperimentTrainingDataWorkspace
+            visible={visible}
             api={api}
             method="decision_model"
             navigation={navigation}

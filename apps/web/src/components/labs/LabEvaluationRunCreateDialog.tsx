@@ -9,7 +9,7 @@ import type {
   TrainingStateResponse,
 } from "@openpond/contracts";
 
-import { AppDialog } from "../dialogs/AppDialog";
+import { CreationDialog } from "../dialogs/CreationDialog";
 import { X } from "../icons";
 
 type StartInput = {
@@ -82,7 +82,7 @@ export function LabEvaluationRunCreateDialog({
   }
 
   return (
-    <AppDialog ariaLabel="New evaluation run" backdropClassName="labs-rename-backdrop" className="labs-rename-dialog labs-evaluation-create-dialog" dismissDisabled={busy} onClose={onClose}>
+    <CreationDialog ariaLabel="New evaluation run" className="labs-rename-dialog labs-evaluation-create-dialog" dismissDisabled={busy} onClose={onClose}>
       <header><div><h2>New evaluation run</h2><p>Launch one exact candidate × sealed panel measurement. This does not make an operator decision.</p></div><button aria-label="Close" disabled={busy} type="button" onClick={onClose}><X size={16} /></button></header>
       <form onSubmit={(event) => void submit(event)}>
         <label><span>Comparison release</span><select required value={entryId} onChange={(event) => selectEntry(event.currentTarget.value)}><option value="">Select a trained release</option>{candidates.map(({ entry, series }) => <option key={entry.id} value={entry.id}>{series.name}, {entry.label}</option>)}</select></label>
@@ -104,7 +104,7 @@ export function LabEvaluationRunCreateDialog({
         {!candidates.length ? <div className="training-run-placeholder">No sealed comparison release has a trained Model Version yet.</div> : null}
         <footer><button disabled={busy} type="button" onClick={onClose}>Cancel</button><button disabled={busy || !selected || !panel || maximumSpendUsd <= 0 || maxGpuSeconds <= 0} type="submit">{busy ? "Starting…" : "Start evaluation"}</button></footer>
       </form>
-    </AppDialog>
+    </CreationDialog>
   );
 }
 

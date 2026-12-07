@@ -9,7 +9,7 @@ import type {
 } from "@openpond/contracts";
 import { contentHash } from "@openpond/harness";
 
-import { AppDialog } from "../dialogs/AppDialog";
+import { CreationDialog } from "../dialogs/CreationDialog";
 import { X } from "../icons";
 
 type SeriesTemplate = {
@@ -163,7 +163,7 @@ export function LabComparisonSeriesCreateDialog({
   }
 
   return (
-    <AppDialog ariaLabel="New comparison series" backdropClassName="labs-rename-backdrop" className="labs-rename-dialog labs-comparison-create-dialog" dismissDisabled={busy} onClose={onClose}>
+    <CreationDialog ariaLabel="New comparison series" className="labs-rename-dialog labs-comparison-create-dialog" dismissDisabled={busy} onClose={onClose}>
       <header>
         <div><h2>New comparison series</h2><p>Define the immutable schedule and evidence panel. Creating this draft does not launch training.</p></div>
         <button aria-label="Close new comparison series" disabled={busy} type="button" onClick={onClose}><X size={16} /></button>
@@ -196,7 +196,7 @@ export function LabComparisonSeriesCreateDialog({
         {error ? <ErrorToast error={error} /> : null}
         <footer><button disabled={busy} type="button" onClick={onClose}>Cancel</button><button disabled={busy || !name.trim() || !objective.trim()} type="submit">{busy ? "Saving…" : "Create draft"}</button></footer>
       </form>
-    </AppDialog>
+    </CreationDialog>
   );
 }
 

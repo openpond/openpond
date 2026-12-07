@@ -26,6 +26,7 @@ export function createNativeHistory(deps: { store: SqliteStore; storeDir: string
   qualifyWorkspace?(input: { provider: NativeAgentId; sessionId: string; instanceId: string; cwd: string }): Promise<void>;
   canResume?(provider: NativeAgentId, cwd: string): Promise<boolean | { available: boolean; reason: string | null }> }) {
   const selected = new Map<string, { source: NativeSource; session: NativeSession; provider: NativeAgentId }>();
+  const claudeMetadataCache = new Map<string, NativeSession>();
   const opening = new Map<string, Promise<Session>>();
   const workspaceFailures = new Map<string, string>();
   async function list(cursors: Record<string, string> = {}, retain = false, parent?: Session) {
@@ -51,7 +52,8 @@ export function createNativeHistory(deps: { store: SqliteStore; storeDir: string
       try {
         const launch = nativeAgentLaunch(provider, file.providers[provider]);
         const probes = await nativeCapabilityProbeKeys(launch.sourceHome);
-        const page = await listSessions(source, { limit: 50, cursor: cursors[source.instanceId], ...(parent ? { parentNativeSessionId: parent.nativeAgent?.sessionId ?? String(parent.metadata?.nativeSessionId ?? "") } : {}) });
+        const page = await listSessions(source, { limit: 50, cursor: cursors[source.instanceId], claudeMetadataCache,
+          ...(parent ? { parentNativeSessionId: parent.nativeAgent?.sessionId ?? String(parent.metadata?.nativeSessionId ?? "") } : {}) });
         for (const session of page.items) {
           const id = hash([source.instanceId, session.nativeSessionId]);
           if (probes.has(nativeCapabilityProbeKey(provider, session.nativeSessionId))) {
@@ -69,7 +71,7 @@ export function createNativeHistory(deps: { store: SqliteStore; storeDir: string
           selected.set(id, { source, session, provider });
           items.push({ id, source: provider, title: session.title, cwd: session.cwd, updatedAt: session.updatedAt, nativeSessionId: session.nativeSessionId, sourceInstanceId: source.instanceId });
           if (retain) {
-            const result = await retainNativeSidebarShell(deps.store, shells, { id, source, session, provider, instanceId: nativeAgentLaunch(provider, file.providers[provider]).instanceId });
+            const result = await retainNativeSidebarShell(deps.store, shells, { id, source, session, provider, instanceId: launch.instanceId });
             if (result.changed) await deps.appendRuntimeEvent(event({ sessionId: result.session.id, name: "session.updated", source: "server", data: { session: result.session, retainedHistory: true } }));
           }
         }
@@ -328,9 +330,17 @@ export function createNativeHistory(deps: { store: SqliteStore; storeDir: string
   // Discovery and opening share canonical session writes. A stale inventory must
   // never race another client into inserting the same source-qualified shell.
   let mutationQueue: Promise<unknown> = Promise.resolve();
+  let retainedList: Promise<unknown> | null = null;
   return (action: string, payload: unknown): Promise<unknown> => {
+    const firstRetainedPage = action === "list" && payload !== null && typeof payload === "object" &&
+      Object.keys(payload).length === 1 && "retain" in payload && payload.retain === true;
+    if (firstRetainedPage && retainedList) return retainedList;
     const operation = mutationQueue.then(() => handle(action, payload));
     mutationQueue = operation.catch(() => undefined);
+    if (firstRetainedPage) {
+      retainedList = operation.finally(() => { retainedList = null; });
+      return retainedList;
+    }
     return operation;
   };
 }

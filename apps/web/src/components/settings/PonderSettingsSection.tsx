@@ -96,6 +96,7 @@ export function PonderSettingsSection({ connection }: { connection: ClientConnec
     const enabled = !notifications;
     setNotifications(enabled);
     localStorage.setItem("openpond:ponder-notifications", enabled ? "on" : "off");
+    window.dispatchEvent(new Event("ponder-settings-changed"));
   }
   const selected = payload?.models.find(
     (model) =>

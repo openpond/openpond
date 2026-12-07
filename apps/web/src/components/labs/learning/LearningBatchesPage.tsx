@@ -6,15 +6,19 @@ import { ModelProjectPageHeader } from "../ModelProjectPageHeader";
 import { LearningActions, LearningError, LearningPager, LearningValue } from "./LearningFields";
 import { useLearningMutation, useLearningResource, useLearningResources } from "./useLearningResources";
 
-export function LearningBatchesPage({ client, selectedId, after, onSelect, onPage, onTrain, onAttach, onUseBatch, purpose }: {
+export function LearningBatchesPage({ client, selectedId, after, onSelect, onPage, onTrain, onAttach, onUseBatch, purpose, allowsId }: {
   client: OpenPondLearningClient | null; selectedId: string | null; after: string | null;
   onSelect: (id: string | null) => void; onPage: (cursor: string | null) => void;
   onTrain?: (batch: TaskBatch) => Promise<void>; onAttach?: (batch: TaskBatch) => Promise<void>;
-  onUseBatch?: (batch: TaskBatch) => Promise<void>; purpose?: TaskBatch["purpose"];
+  onUseBatch?: (batch: TaskBatch) => Promise<void>; purpose?: TaskBatch["purpose"]; allowsId?: (id: string) => boolean;
 }) {
   const batches = useLearningResources(client, "batch", { limit: 30, ...(after ? { afterId: after } : {}) });
   const [composing, setComposing] = useState(false);
-  const visible = batches.page?.items.filter(batch => !purpose || batch.purpose === purpose) ?? [];
+  const visible = batches.page?.items.filter(batch => (!purpose || batch.purpose === purpose) && (!allowsId || allowsId(batch.id))) ?? [];
+  if (selectedId && allowsId && !allowsId(selectedId)) {
+    return <div className="labs-table-empty"><p role="status">This batch is unavailable in the selected project.</p>
+      <button type="button" className="training-button secondary" onClick={() => onSelect(null)}>Back to approved batches</button></div>;
+  }
   if (selectedId) return <BatchDetail client={client} id={selectedId} onBack={() => onSelect(null)} onTrain={onTrain} onAttach={onAttach} onUseBatch={onUseBatch} purpose={purpose} />;
   return <div className="labs-flat-body labs-resource-page learning-workspace"><ModelProjectPageHeader title="Approved batches" description="Seal exact evidence and review revisions for supervised training, reward training, or held-out evaluation." actions={<button type="button" className="training-button" onClick={() => setComposing(true)}>Seal a batch</button>} />
     <LearningError error={batches.error} />

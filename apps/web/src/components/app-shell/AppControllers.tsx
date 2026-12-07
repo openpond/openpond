@@ -1,30 +1,40 @@
+import { EditorStatusSlot } from "../workspace-diff/editor-status";
+import { WorkspaceStatusBar, type WorkspaceTrail } from "../navigation/WorkspaceStatusBar";
+import { PythonWorkspace } from "../terminal/PythonWorkspace";
+import type { WorkspaceLogScope } from "../labs/workspace/logs/WorkspaceLogCatalog";
+import { LogSources, WorkspaceLogs, type LogWorkspaceSession } from "../labs/workspace/logs/WorkspaceLogs";
+import { chatResumeReference, modelResumeReference, restoreModelRoute } from "../workspace/dock/dock-resume";
+import { AppTerminalPanel } from "./MainPaneLazyViews";
+import { DesktopWorkspaceMenus, DesktopWorkspacePeople } from "../navigation/DesktopWorkspaceMenus";
+import { WorkspaceCommandsContext, workspaceCommands, type LiveTool } from "../workspace/ui/workspace-commands";
+import { WorkspaceDockBody, WorkspaceDockGrid, useWorkspaceDockController } from "../workspace/dock/WorkspaceDock";
+import { WorkspaceDockProvider } from "../workspace/dock/workspace-dock-context";
+import { toolForModelRoute, toolForRoute, workspaceTool, workspaceToolIds, type WorkspaceToolId } from "../workspace/dock/workspace-tools";
+import { clearDesktopRouteForLayout, navigateDesktopRoute, useDesktopRoute, type ModelsRoute } from "../labs/lab-primary-tab-state";
+import { isNativeTrainingResource } from "../labs/models-route";
 import {
   lazy,
   Suspense,
   useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
   useState,
   type ComponentProps,
   type CSSProperties,
 } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import { Sidebar } from "../sidebar/Sidebar";
-import { DesktopNavigationRail } from "../sidebar/DesktopNavigationRail";
+import { DesktopNavigationRail } from "../navigation/DesktopNavigationRail";
 import { CloudSetupDialog } from "../workspace/CloudSetupDialog";
 import { AppLazyPanels, AppSettingsRoute } from "./AppLazyPanels";
+import { AppToastHost } from "../../app/AppToastContext";
 import { AppToast as AppToastView } from "./AppToast";
-import { AppTopBar } from "./AppTopBar";
-import { PageChromeProvider } from "./PageChrome";
+import { AppTopBar } from "../navigation/AppTopBar";
 import type { MainPaneProps } from "./main-pane-types";
 import { ProjectConfirmDialog } from "./ProjectConfirmDialog";
-import { RenderCommitBoundary } from "../../lib/render-commit-metrics";
-import type { ModelsRoute } from "../labs/models-route";
-import { prefetchBenchmarkCatalog } from "../labs/workspace/experiment-catalog-queries";
 
 const MainPane = lazy(() =>
   import("./MainPane").then((module) => ({ default: module.MainPane }))
-);
-const BenchmarkCollectionPane = lazy(() =>
-  import("./BenchmarkCollectionPane").then((module) => ({ default: module.BenchmarkCollectionPane }))
 );
 
 export type AppShellControllerProps = {
@@ -33,7 +43,13 @@ export type AppShellControllerProps = {
   sidebar: ComponentProps<typeof Sidebar>;
   topBar: ComponentProps<typeof AppTopBar>;
   mainPane: MainPaneProps;
-  benchmarkCollection: ModelsRoute | null;
+  layoutScope: string;
+  resetHome?: () => void;
+  trail: WorkspaceTrail;
+  workspaceHidden?: boolean;
+  logScope: WorkspaceLogScope | null;
+  settings: ComponentProps<typeof AppSettingsRoute>;
+  researchRequest: { id: number; tool: "models" | "benchmarks"; newDraft: boolean } | null;
   cloudSetup: ComponentProps<typeof CloudSetupDialog>;
   projectConfirm: ComponentProps<typeof ProjectConfirmDialog>;
   lazyPanels: ComponentProps<typeof AppLazyPanels>;
@@ -46,70 +62,268 @@ export function AppShellController({
   sidebar,
   topBar,
   mainPane,
-  benchmarkCollection,
+  layoutScope,
+  resetHome,
+  trail,
+  workspaceHidden,
+  logScope,
+  settings,
+  researchRequest,
   cloudSetup,
   projectConfirm,
   lazyPanels,
   toast,
 }: AppShellControllerProps) {
-  // A direct Benchmarks launch can leave the main pane unloaded. Keep its
-  // state once another destination has used it.
-  const [mainPaneVisited, setMainPaneVisited] = useState(false);
-  useEffect(() => {
-    if (!benchmarkCollection && !mainPaneVisited) setMainPaneVisited(true);
-  }, [benchmarkCollection, mainPaneVisited]);
-  const queries = useQueryClient();
-  const benchmarkSearch = benchmarkCollection?.query;
-  const { connection, resourceWorkspaceId } = mainPane;
-  const account = mainPane.bootstrap?.account;
-  const actorId = account?.state === "signed_in" ? account.profile?.id : null;
-  const accountKey = `${account?.apiBaseUrl ?? ""}:${account?.activeProfile?.handle ?? ""}`;
-  useEffect(() => {
-    if (benchmarkSearch === undefined || !connection || !resourceWorkspaceId || !actorId) return;
-    // The table subscribes to these same scoped queries when it mounts.
-    void prefetchBenchmarkCatalog(
-      queries, connection, { teamId: resourceWorkspaceId, actorId, accountKey }, benchmarkSearch,
-    );
-  }, [queries, benchmarkSearch, connection, resourceWorkspaceId, actorId, accountKey]);
+  const logSession = useMemo<LogWorkspaceSession>(() => ({ pin: null, preferences: new Map() }), [topBar.accountScope, layoutScope]);
+  return <DesktopShell
+      resetHome={resetHome} key={layoutScope || "loading"} className={className} style={style} sidebar={sidebar} topBar={topBar}
+      mainPane={mainPane} trail={trail} layoutScope={layoutScope} workspaceHidden={workspaceHidden} logScope={logScope} logSession={logSession} settings={settings} researchRequest={researchRequest} cloudSetup={cloudSetup}
+      projectConfirm={projectConfirm} lazyPanels={lazyPanels} toast={toast} />;
+}
 
+function DesktopShell({
+  className, style, sidebar, topBar, mainPane, layoutScope, resetHome, trail, workspaceHidden, logScope, logSession, settings, researchRequest, cloudSetup, projectConfirm, lazyPanels, toast,
+}: AppShellControllerProps & { logSession: LogWorkspaceSession }) {
+  const route = useDesktopRoute();
+  const destination = toolForRoute(route);
+  const selected = destination === "outputs" ? "files"
+    : destination === "community" && sidebar.teamChatEnabled ? "team" : destination;
+  const [modelRoutes, rememberRoutes] = useState<Partial<Record<WorkspaceToolId, ModelsRoute>>>({});
+  const owner = useRef(topBar.accountScope);
+  owner.current = topBar.accountScope;
+  useLayoutEffect(() => () => { owner.current = undefined; }, []);
+  const isCurrentOwner = () => owner.current !== undefined && owner.current === topBar.accountScope;
+  const [editorStatus, setEditorStatus] = useState<HTMLSpanElement | null>(null);
+  const sideRequest = mainPane.rightPanelTabRequest;
+  const sideTool: WorkspaceToolId | null = !mainPane.diffPanelOpen ? null
+    : mainPane.rightPanelMode === "browser" ? "browser"
+    : mainPane.rightPanelMode === "chat" ? "beside"
+    : mainPane.rightPanelMode === "changes" && sideRequest?.overview === "agents" ? "agents"
+    : mainPane.rightPanelMode === "changes" && sideRequest?.tab === "file" ? "editor"
+    : mainPane.rightPanelMode === "changes" && sideRequest?.tab === "files" ? "files"
+    : mainPane.rightPanelMode === "changes" && sideRequest?.tab === "summary" ? "changes" : "details";
+  const dock = useWorkspaceDockController({
+    scope: layoutScope,
+    conversations: true,
+    team: sidebar.teamChatEnabled,
+    onNewChat: () => { void commands.open({ kind: "route", route: { kind: "chat", sessionId: null } })
+      .then(opened => { if (opened) sidebar.openHomeChat(); }); },
+    onArrangementApplied(open) {
+      if (sideTool && !open.has(sideTool)) topBar.onToggleDiffPanel();
+      if (selected && !open.has(selected)) {
+        clearDesktopRouteForLayout();
+        sidebar.setView("chat");
+      }
+    },
+    onToolActivation(id, shown) {
+      if (!isCurrentOwner()) return;
+      if (id === "terminal") {
+        if (shown !== mainPane.terminalOpen) topBar.onToggleTerminal();
+        return;
+      }
+      if (!shown) {
+        if (id === sideTool) topBar.onToggleDiffPanel();
+        if (id === selected) {
+          clearDesktopRouteForLayout();
+          sidebar.setView("chat");
+        }
+        return;
+      }
+      if (id === "files") mainPane.onShowFilesPanel();
+      else if (id === "changes") mainPane.onShowDiffPanel();
+      else if (id === "browser") mainPane.onShowBrowserPanel();
+      else if (id === "agents") mainPane.onShowAgentsPanel();
+      else if (id === "chat") {
+        if (mainPane.view !== "chat") void commands.open({ kind: "route", route: { kind: "chat", sessionId: mainPane.selectedSessionId } });
+      } else if (id === "team" && route?.kind !== "view") {
+        sidebar.onOpenTeamChat();
+      } else {
+        const toolRoute = workspaceTool(id).route;
+        if (toolRoute && workspaceTool(id).launcher) void commands.open({ kind: "route", route: toolRoute });
+        else if (toolRoute?.kind === "models") {
+          if (!modelRoutes[id]) {
+            const scoped = sidebar.workspaceToolRoute?.(toolRoute.route.page);
+            void commands.openResource(id === "results"
+              ? { ...toolRoute.route, projectId: scoped?.projectId }
+              : scoped ?? toolRoute.route);
+          }
+        } else if (toolRoute?.kind === "view" && mainPane.view !== toolRoute.view) {
+          void commands.open({ kind: "route", route: toolRoute });
+        }
+      }
+    },
+  });
+
+  const previousResume = useRef(dock.resume);
+  useEffect(() => {
+    if (!dock.ready || previousResume.current === dock.resume) return;
+    previousResume.current = dock.resume;
+    const refs = dock.resume;
+    rememberRoutes(current => {
+      const next = { ...current };
+      for (const id of workspaceToolIds) {
+        if (id === selected && route?.kind === "models") continue;
+        const restored = restoreModelRoute(id, refs);
+        if (restored) next[id] = restored;
+      }
+      return next;
+    });
+  }, [dock.ready, dock.resume]);
+  // Explicit Home clears resource inspections even when the same dock stays mounted.
+  useEffect(() => {
+    if (!resetHome || !dock.ready) return;
+    for (const id of ["models", "benchmarks"] as const) dock.setResume(id, {});
+    rememberRoutes(current => ({ ...current, models: undefined, benchmarks: undefined }));
+    resetHome();
+  }, [resetHome, dock.ready]);
+  const attemptedChatResume = useRef(false);
+  useEffect(() => {
+    if (!dock.ready || !dock.isOpen("chat") || attemptedChatResume.current || route || sidebar.selectedSessionId) return;
+    const id = dock.resume["chat.session"];
+    if (!id || !sidebar.allSessions?.some(session => session.id === id)) return;
+    attemptedChatResume.current = true;
+    void navigateDesktopRoute({ kind: "chat", sessionId: id }, "replace", isCurrentOwner);
+  }, [dock.ready, dock.resume, route, sidebar.allSessions, sidebar.selectedSessionId]);
+  useEffect(() => {
+    if (route?.kind === "models" && selected) {
+      rememberRoutes(current => current[selected] === route.route ? current : { ...current, [selected]: route.route });
+      if (dock.ready) dock.setResume(selected, modelResumeReference(route.route));
+    }
+    if (route?.kind === "chat" && dock.ready && (route.sessionId === null || sidebar.allSessions?.some(session => session.id === route.sessionId))) {
+      dock.setResume("chat", chatResumeReference(route.sessionId));
+    }
+    if (dock.ready && selected === "files" && destination === "outputs") dock.setResume("files", {section:"outputs"});
+    if (dock.ready && selected === "team") dock.setResume("team", {section:destination === "community" ? "community" : "team"});
+    if (selected) dock.reveal(selected);
+  }, [route, selected, dock.ready]);
+
+  const sideIntent = sideTool ? `${sideTool}:${sideRequest?.id ?? ""}` : null;
+  const lastSideIntent = useRef(sideIntent);
+  useEffect(() => {
+    if (lastSideIntent.current === sideIntent) return;
+    lastSideIntent.current = sideIntent;
+    if (dock.ready && sideTool === "files") dock.setResume("files", {section:"files"});
+    if (dock.ready && sideTool) dock.reveal(sideTool);
+  }, [sideIntent, dock.ready]);
+  const lastTerminalIntent = useRef(mainPane.terminalOpen);
+  useEffect(() => {
+    if (lastTerminalIntent.current === mainPane.terminalOpen) return;
+    lastTerminalIntent.current = mainPane.terminalOpen;
+    if (dock.ready && mainPane.terminalOpen) dock.reveal("terminal");
+  }, [mainPane.terminalOpen, dock.ready]);
+  function openResearch(tool: "models" | "benchmarks", newDraft = false) {
+    // A new draft has no verified inputs yet. Offer both catalogs without
+    // following links from the chat that was active before navigation.
+    if (newDraft) {
+      dock.startResearch([tool, "datasets", "graders"]);
+      return;
+    }
+    const related = sidebar.relatedWorkspaceTools ?? [];
+    const inputs = related.map(link => toolForModelRoute(link.route)).filter(id => id === "datasets" || id === "graders");
+    if (!dock.startResearch([tool, ...new Set(inputs)])) return;
+    const exact = new Map<WorkspaceToolId, ModelsRoute>();
+    for (const id of inputs) {
+      const matches = related.filter(link => toolForModelRoute(link.route) === id);
+      if (matches.length !== 1 || modelRoutes[id]) continue;
+      exact.set(id, matches[0]!.route);
+      dock.setResume(id, modelResumeReference(matches[0]!.route));
+    }
+    if (exact.size) rememberRoutes(current => ({ ...current, ...Object.fromEntries(exact) }));
+  }
+  const handledResearch = useRef<number | null>(null);
+  useEffect(() => {
+    if (!dock.ready || !researchRequest || handledResearch.current === researchRequest.id) return;
+    handledResearch.current = researchRequest.id;
+    openResearch(researchRequest.tool, researchRequest.newDraft);
+  }, [dock.ready, researchRequest]);
+
+  const actions = Object.fromEntries((["files", "browser", "agents", "changes", "terminal"] as const).map(tool => [
+    tool, { show: () => dock.open(tool), hide: () => dock.close(tool) },
+  ])) as Record<LiveTool, { show: () => void; hide: () => void }>;
+  const visible = Object.fromEntries(Object.keys(actions).map(tool => [tool, dock.isOpen(tool as LiveTool)]));
+  const commands = workspaceCommands({
+    sidebar, actions, visible, isCurrentOwner,
+    openBeside: (sessionId, session) => {
+      if (sessionId) mainPane.onOpenRightChatForSession(sessionId, session);
+      else mainPane.onAddRightChat();
+      dock.reveal("beside");
+    },
+  });
+  const workspacePane: MainPaneProps = {
+    ...mainPane,
+    onShowFilesPanel: () => { dock.setResume("files", {section:"files"}); mainPane.onShowFilesPanel(); dock.reveal("files"); },
+    onShowBrowserPanel: () => dock.open("browser"),
+    onShowAgentsPanel: () => dock.open("agents"),
+    onShowDiffPanel: () => dock.open("changes"),
+    onAddRightChat: () => void commands.open({ kind: "beside" }),
+    onOpenRightChatForSession: (sessionId, session) => void commands.open({ kind: "beside", sessionId, session }),
+    onCloseTerminal: () => dock.close("terminal"),
+    onToggleTerminal: () => dock.toggle("terminal"),
+  };
+  const modelRoute = route?.kind === "models" ? route.route : null;
+  const exactLogRoute = modelRoute?.page === "experiments" && modelRoute.resourceId && modelRoute.collection !== "drafts"
+    ? { id: modelRoute.resourceId, location: modelRoute.executionLocation, passId: modelRoute.passId ?? undefined }
+    : modelRoute?.page === "runs" && modelRoute.resourceId?.startsWith("hosted-run:")
+      ? { id: modelRoute.resourceId.slice("hosted-run:".length), location: "hosted" as const }
+      : modelRoute?.page === "runs" && modelRoute.resourceId && isNativeTrainingResource(modelRoute.resourceId)
+        ? { id: modelRoute.resourceId } : null;
+  const logNavigationKey = JSON.stringify(modelRoute ? [modelRoute.page, modelRoute.modelId, modelRoute.resourceId,
+    modelRoute.passId, modelRoute.caseKey, modelRoute.projectId, modelRoute.executionLocation] : route);
   return (
-    <PageChromeProvider>
-    <div className={className} style={style}>
-      <DesktopNavigationRail sidebar={sidebar} open={topBar.sidebarOpen} provider={mainPane.activeProvider} />
-      {topBar.sidebarAvailable !== false ? <RenderCommitBoundary id="sidebar">
-        <Sidebar {...sidebar} open={topBar.sidebarOpen} />
-        {topBar.sidebarOpen ? (
-          <div
-            className="sidebar-resize-handle"
-            role="separator"
-            aria-orientation="vertical"
-            aria-label="Resize sidebar"
-            onPointerDown={sidebar.onSidebarResizeStart}
-          />
-        ) : null}
-      </RenderCommitBoundary> : null}
-
-      <div className="content-shell">
-        <AppTopBar {...topBar} />
-        {benchmarkCollection ? (
-          <Suspense fallback={<main className="main-pane" aria-busy="true" aria-label="Loading Benchmarks" />}>
-            <BenchmarkCollectionPane pane={mainPane} route={benchmarkCollection} />
-          </Suspense>
-        ) : null}
-        {!benchmarkCollection || mainPaneVisited ? (
-          <Suspense fallback={benchmarkCollection ? null :
-            <main className="main-pane" aria-busy="true" aria-label="Loading workspace" />}>
-            <MainPane {...mainPane} hideForBenchmarkCollection={Boolean(benchmarkCollection)} />
-          </Suspense>
-        ) : null}
-        <div className="app-toast-anchor"><AppToastView {...toast} /></div>
-      </div>
-
-      <CloudSetupDialog {...cloudSetup} />
-      <ProjectConfirmDialog {...projectConfirm} />
-      <AppLazyPanels {...lazyPanels} />
-    </div>
-    </PageChromeProvider>
+    <WorkspaceCommandsContext.Provider value={commands}>
+      <WorkspaceDockProvider value={dock}>
+        <PythonWorkspace owner={JSON.stringify([mainPane.terminalScope,mainPane.activeWorkspaceAppId,mainPane.terminalCwd])}
+          root={mainPane.terminalCwd} appId={mainPane.activeWorkspaceAppId}>
+        <LogSources key={topBar.accountScope} scope={logScope} session={logSession} active={!workspaceHidden} exactRoute={exactLogRoute} resultsActive={selected === "results"} navigationKey={logNavigationKey} diagnostics={<AppSettingsRoute {...settings} embedded initialSection="diagnostics" onBack={() => dock.close("logs")} />}>
+        <div className={`${className} desktop-panel-shell docked-workspace-shell`} style={style} hidden={workspaceHidden} inert={workspaceHidden}>
+          <AppTopBar {...topBar}
+            leading={<DesktopWorkspaceMenus sidebar={sidebar} topBar={topBar} />}
+            people={<DesktopWorkspacePeople key={`team-people:${topBar.accountScope}`} sidebar={sidebar} />} />
+          <DesktopNavigationRail sidebar={sidebar} side="left" />
+          <div className="content-shell">
+            <WorkspaceDockGrid scopeLabels={{
+              automations: "Workspace and device",
+              apps: "Workspace and device",
+              providers: "On this device",
+              activity: "Workspace and device",
+              harness: settings.payload?.profile.activeProfile ? `Profile: ${settings.payload.profile.activeProfile}` : "Profile",
+              team: dock.resume["team.section"] === "community" ? "All communities" : mainPane.teamChat.teamName ?? "Workspace",
+              community: "All communities",
+            }} />
+            <WorkspaceDockBody tool="conversations"><Sidebar {...sidebar} /></WorkspaceDockBody>
+            <EditorStatusSlot.Provider value={editorStatus}><Suspense fallback={null}>
+              <MainPane {...workspacePane} dockedModelRoutes={modelRoutes} forgetModelRoute={(tool, stale) => {
+                if (modelRoutes[tool] !== stale) return;
+                dock.setResume(tool, {});
+                rememberRoutes(current => current[tool] === stale ? { ...current, [tool]: undefined } : current);
+              }} activeDockRoute={route} workspaceHidden={workspaceHidden} onResearchSetup={openResearch} />
+            </Suspense></EditorStatusSlot.Provider>
+            <WorkspaceDockBody tool="terminal">
+              <Suspense fallback={null}>
+                <AppTerminalPanel open={!workspaceHidden && dock.isVisible("terminal")} connection={mainPane.connection}
+                  scope={mainPane.terminalScope} tabs={mainPane.terminalTabs} onTabsChange={mainPane.onTerminalTabsChange}
+                  cwd={mainPane.terminalCwd} appId={mainPane.activeWorkspaceAppId} workspaceName={mainPane.workspaceName}
+                  queuedCommand={mainPane.pendingTerminalCommand} onClose={workspacePane.onCloseTerminal} />
+              </Suspense>
+            </WorkspaceDockBody>
+            {([
+              ["providers", "providers"], ["activity", "usage"], ["harness", "harness"],
+            ] as const).map(([tool, section]) => <WorkspaceDockBody key={tool} tool={tool}>
+              <AppSettingsRoute {...settings} embedded visible={!workspaceHidden && dock.isVisible(tool)} initialSection={section} onBack={() => dock.close(tool)} />
+            </WorkspaceDockBody>)}
+            <WorkspaceDockBody tool="logs"><WorkspaceLogs /></WorkspaceDockBody>
+            <AppToastHost><AppToastView {...toast} /></AppToastHost>
+          </div>
+          <DesktopNavigationRail sidebar={sidebar} side="right" />
+          <WorkspaceStatusBar editorSlot={setEditorStatus} trail={trail} sidebar={sidebar} repository={topBar.workspaceState} diff={topBar.workspaceDiff} />
+          <CloudSetupDialog {...cloudSetup} />
+          <ProjectConfirmDialog {...projectConfirm} />
+          <AppLazyPanels {...lazyPanels} />
+        </div>
+        </LogSources>
+        </PythonWorkspace>
+      </WorkspaceDockProvider>
+    </WorkspaceCommandsContext.Provider>
   );
 }
 
@@ -122,7 +336,7 @@ export function AppSettingsController({ settings, toast }: AppSettingsController
   return (
     <div className="app-settings-shell">
       <AppSettingsRoute {...settings} />
-      <div className="app-toast-anchor"><AppToastView {...toast} /></div>
+      <AppToastHost><AppToastView {...toast} /></AppToastHost>
     </div>
   );
 }

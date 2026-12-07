@@ -2,7 +2,6 @@ import { lazy, Suspense, useState, type RefObject } from "react";
 import { useIsFetching, useQueryClient } from "@tanstack/react-query";
 import type { TaskBatch } from "openpond-sdk/learning";
 import { DropdownSelect } from "../../DropdownSelect";
-import { PageChromeBoundary } from "../../app-shell/PageChrome";
 import {
   DraftNavigationBoundary,
   type DraftNavigationBoundaryHandle,
@@ -24,10 +23,12 @@ export default function ExperimentTrainingDataWorkspace({
   onUseBatch,
   navigation,
   beforeImport,
+  visible = true,
 }: {
   api: WorkspaceApi;
   method: "sft" | "grpo" | "engram_adapter" | "decision_model" | "alphaedit" | "selective_neuron_training";
   beforeImport?: () => Promise<void>;
+  visible?: boolean;
   onClose(): void;
   onUseBatch(batch: TaskBatch): Promise<void>;
   navigation: RefObject<DraftNavigationBoundaryHandle | null>;
@@ -53,7 +54,7 @@ export default function ExperimentTrainingDataWorkspace({
     });
   const close = () => change(onClose);
   return (
-    <WorkspacePanel label="Experiment training data" action="experiment" onRequestClose={close}>
+    <WorkspacePanel label="Experiment training data" action="experiment" visible={visible} onRequestClose={close}>
       <header className="experiment-training-data-header">
         <h2>Training data</h2>
         <button
@@ -93,51 +94,49 @@ export default function ExperimentTrainingDataWorkspace({
       </label>
       <DraftNavigationBoundary handle={navigation}>
         <div className="experiment-training-data-workspace">
-          <PageChromeBoundary>
-            {view === "dataset" ? (
-              <Suspense fallback={<p role="status">Opening Dataset import…</p>}>
-                <DatasetReviewImport
-                  api={api}
-                  client={client}
-                  method={method}
-                  beforeImport={beforeImport}
-                  navigation={navigation}
-                  onImported={(receipt) => open("review", null, receipt.source.id)}
-                />
-              </Suspense>
-            ) : view === "formats" ? (
-              <LearningTaskFormatsPage
+          {view === "dataset" ? (
+            <Suspense fallback={<p role="status">Opening Dataset import…</p>}>
+              <DatasetReviewImport
+                api={api}
                 client={client}
-                selectedId={selected}
-                after={after}
-                allowCredentials={false}
-                onSelect={(id) => open("formats", id)}
-                onPage={(cursor) => change(() => setAfter(cursor))}
-                onReview={(id) => open("review", id)}
+                method={method}
+                beforeImport={beforeImport}
+                navigation={navigation}
+                onImported={(receipt) => open("review", null, receipt.source.id)}
               />
-            ) : view === "review" ? (
-              <LearningReviewPage
-                client={client}
-                selectedId={selected}
-                sourceId={sourceId}
-                onClearSource={() => open("review")}
-                after={after}
-                onSelect={(id) => open("review", id, sourceId)}
-                onPage={(cursor) => change(() => setAfter(cursor))}
-                onBatches={() => open("batches")}
-              />
-            ) : (
-              <LearningBatchesPage
-                client={client}
-                selectedId={selected}
-                after={after}
-                purpose={method !== "grpo" ? "supervised_training" : "reward_training"}
-                onSelect={(id) => open("batches", id)}
-                onPage={(cursor) => change(() => setAfter(cursor))}
-                onUseBatch={onUseBatch}
-              />
-            )}
-          </PageChromeBoundary>
+            </Suspense>
+          ) : view === "formats" ? (
+            <LearningTaskFormatsPage
+              client={client}
+              selectedId={selected}
+              after={after}
+              allowCredentials={false}
+              onSelect={(id) => open("formats", id)}
+              onPage={(cursor) => change(() => setAfter(cursor))}
+              onReview={(id) => open("review", id)}
+            />
+          ) : view === "review" ? (
+            <LearningReviewPage
+              client={client}
+              selectedId={selected}
+              sourceId={sourceId}
+              onClearSource={() => open("review")}
+              after={after}
+              onSelect={(id) => open("review", id, sourceId)}
+              onPage={(cursor) => change(() => setAfter(cursor))}
+              onBatches={() => open("batches")}
+            />
+          ) : (
+            <LearningBatchesPage
+              client={client}
+              selectedId={selected}
+              after={after}
+              purpose={method !== "grpo" ? "supervised_training" : "reward_training"}
+              onSelect={(id) => open("batches", id)}
+              onPage={(cursor) => change(() => setAfter(cursor))}
+              onUseBatch={onUseBatch}
+            />
+          )}
         </div>
       </DraftNavigationBoundary>
     </WorkspacePanel>

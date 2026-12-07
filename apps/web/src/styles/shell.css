@@ -18,20 +18,12 @@
   grid-template-columns: 0 minmax(0, 1fr);
 }
 
-.app-shell.sidebar-resizing {
-  cursor: col-resize;
-  user-select: none;
-}
-
 .app-shell.diff-panel-resizing {
   cursor: col-resize;
   user-select: none;
 }
 
-.app-shell.sidebar-resizing,
 .app-shell.diff-panel-resizing,
-.app-shell.sidebar-resizing .sidebar,
-.app-shell.sidebar-resizing .content-shell,
 .app-shell.diff-panel-resizing .content-shell {
   transition: none;
 }
@@ -50,22 +42,6 @@
   scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 
-.sidebar-resize-handle {
-  /* Resize from the workspace side of the divider, outside sidebar controls. */
-  position: absolute;
-  grid-column: 1 / 2;
-  grid-row: 1 / 2;
-  top: 43px;
-  left: 100%;
-  bottom: 0;
-  z-index: 21;
-  display: grid;
-  place-items: center;
-  width: 6px;
-  cursor: col-resize;
-  color: var(--text-muted);
-}
-
 .sidebar-closed .sidebar {
   pointer-events: none;
   transform: translateX(calc(-1 * var(--sidebar-width)));
@@ -82,27 +58,6 @@
   background: var(--surface-navigation);
 }
 
-.content-shell::before {
-  content: "";
-  position: absolute;
-  top: 43px;
-  bottom: 0;
-  left: 0;
-  z-index: 40;
-  width: 13px;
-  pointer-events: none;
-  border-top: 1px solid transparent;
-  border-bottom: 1px solid transparent;
-  border-left: 1px solid transparent;
-  border-top-left-radius: 13px;
-  transition: border-color 120ms ease;
-}
-
-.app-shell:has(.sidebar-resize-handle:hover) .content-shell::before,
-.app-shell.sidebar-resizing .content-shell::before {
-  border-color: var(--border-strong);
-}
-
 .app-titlebar {
   background: var(--surface-navigation);
   display: grid;
@@ -117,23 +72,10 @@
   app-region: drag;
 }
 
-.platform-macos.sidebar-closed .app-titlebar {
-  /* The 52px navigation rail already occupies part of the native controls row. */
-  padding-left: 36px;
-}
-
-.platform-macos.sidebar-closed .titlebar-left > .titlebar-icon:first-child {
-  width: 28px;
-  height: 28px;
-}
-
 .titlebar-left,
 .titlebar-right,
 .titlebar-actions,
-.window-controls,
-.titlebar-title,
-.titlebar-breadcrumbs,
-.titlebar-breadcrumb-item {
+.window-controls {
   display: flex;
   align-items: center;
   min-width: 0;
@@ -143,9 +85,33 @@
   gap: 10px;
 }
 
-.titlebar-left > .page-chrome-title-target {
-  flex: 1 1 0;
+.desktop-workspace-scope {
+  display: flex;
+  align-items: center;
+  flex: 0 1 auto;
+  gap: 4px;
+  min-width: 0;
+}
+.desktop-workspace-scope :is(button, .dropdown-select) {
+  min-width: 0;
+}
+.desktop-workspace-scope button > span {
   overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.desktop-rail-destination-icon {
+  position: relative;
+}
+.desktop-rail-context-dot {
+  position: absolute;
+  right: -3px;
+  top: -2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--status-success);
 }
 
 .titlebar-actions {
@@ -222,72 +188,6 @@
   color: var(--text-on-accent);
 }
 
-.titlebar-title {
-  gap: 9px;
-  padding-left: 2px;
-}
-
-.titlebar-breadcrumbs {
-  gap: 4px;
-  padding-left: 2px;
-  color: var(--text-muted);
-  font-size: 13px;
-}
-
-.titlebar-breadcrumb-item {
-  gap: 4px;
-}
-
-.titlebar-breadcrumb-item button,
-.titlebar-breadcrumb-item strong {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 13px;
-  font-weight: 500;
-}
-
-.titlebar-breadcrumb-item button {
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text-muted);
-  padding: 3px 5px;
-}
-
-.titlebar-breadcrumb-item button:hover {
-  background: var(--state-hover);
-  color: var(--text-primary);
-}
-
-.titlebar-breadcrumb-item strong {
-  color: var(--text-primary);
-}
-
-.titlebar-breadcrumb-item svg {
-  flex: 0 0 auto;
-  color: var(--text-disabled);
-}
-
-.titlebar-title strong {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text-primary);
-  font-size: 13px;
-  font-weight: 500;
-}
-
-.titlebar-title span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text-muted);
-  font-size: 13px;
-}
-
 .titlebar-icon {
   display: inline-grid;
   place-items: center;
@@ -335,12 +235,6 @@
   color: var(--text-primary);
   background: var(--state-selected);
   box-shadow: inset 0 0 0 1px var(--shadow-color);
-}
-
-.topbar-diff-counts {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
 }
 
 .topbar-diff-button .diff-addition {

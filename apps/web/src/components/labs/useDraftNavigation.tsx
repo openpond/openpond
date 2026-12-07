@@ -1,5 +1,6 @@
 import { ErrorToast } from "../common/ErrorToast";
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { AppDialog } from "../dialogs/AppDialog";
 import { registerDesktopNavigationGuard } from "./lab-primary-tab-state";
 import { useScopedDraftNavigation } from "./DraftNavigationBoundary";
@@ -28,8 +29,8 @@ export function useDraftNavigation(input: { dirty: boolean; busy?: boolean; name
   useScopedDraftNavigation(async () => await beforeLeave() && mounted.current);
   useEffect(() => {
     mounted.current = true;
-    const unregister = registerDesktopNavigationGuard(async destination => {
-      if (current.current.retainForDestination?.(destination) && !current.current.busy) return true;
+    const unregister = registerDesktopNavigationGuard(async (destination, changingProject) => {
+      if (!changingProject && current.current.retainForDestination?.(destination) && !current.current.busy) return true;
       const allowed = await beforeLeave();
       if (allowed && mounted.current) current.current.onLeave?.();
       return allowed && mounted.current;
@@ -44,7 +45,7 @@ export function useDraftNavigation(input: { dirty: boolean; busy?: boolean; name
     if (mounted.current) setOpen(false);
     callback?.(allowed);
   };
-  const dialog = open ? <AppDialog ariaLabel={input.save ? `Save ${input.name} before leaving` : `Discard ${input.name}`}
+  const dialog = open ? createPortal(<AppDialog ariaLabel={input.save ? `Save ${input.name} before leaving` : `Discard ${input.name}`}
     className={input.dialogClassName ?? "labs-rename-dialog labs-draft-exit-dialog"}
     backdropClassName={input.backdropClassName ?? "labs-rename-backdrop"} dismissDisabled={saving} onClose={() => resolve(false)}>
     <h2>{input.save ? `Save ${input.name} before leaving?` : `Discard ${input.name}?`}</h2>
@@ -60,6 +61,6 @@ export function useDraftNavigation(input: { dirty: boolean; busy?: boolean; name
         finally { if (mounted.current) setSaving(false); }
       }}>{saving ? "Saving…" : "Save and continue"}</button> : null}
     </div>
-  </AppDialog> : null;
+  </AppDialog>, document.body) : null;
   return { dialog, allowNextNavigation() { allowNext.current = true; }, async requestLeave(action: () => void) { if (await beforeLeave() && mounted.current) action(); } };
 }

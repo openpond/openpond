@@ -1,31 +1,37 @@
+import { useCollectionWindow } from "../workspace/ui/CollectionNextPage";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type {
   CreateImproveRun,
   TrainingStateResponse,
 } from "@openpond/contracts";
 
-import { Search } from "../icons";
+import { WorkspaceCollectionSearch } from "../workspace/dock/WorkspaceCollectionSearch";
+import { WorkspaceActionButton } from "../workspace/ui/WorkspaceFrame";
+import { GitCompare, ListFilter } from "lucide-react";
+import { CatalogRefreshButton } from "./workspace/CatalogRefreshButton";
+import { useHostedModelCatalog } from "../../hooks/useHostedModelCatalog";
 import type { ClientConnection } from "../../api";
 import { createWorkspaceApi } from "./workspace/workspace-api";
 import { DropdownSelect } from "../DropdownSelect";
 import type { useTraining } from "../../hooks/useTraining";
+import { useProjectLearningScope } from "../../hooks/useProjectLearningScope";
 import type { HostedModelProjectCatalog } from "../../hooks/hosted-model-project-types";
 import type { LabWorkproductSummary } from "./lab-workproducts";
 import {
   ModelsTable,
-  Pagination,
   type ModelTableRow,
 } from "./LabsRouteSections";
 import { ModelProjectPageHeader } from "./ModelProjectPageHeader";
 
-const PAGE_SIZE = 10;
 
 export function LabModelsPage({
-  activeProfileId,
+  activeProfileId, expectedTeamId,
   hostedScope,
   hostedApiOrigin,
   connection,
   actorId,
+  query,
+  onSearch,
   items,
   loading,
   runs,
@@ -40,10 +46,13 @@ export function LabModelsPage({
   onConfigure,
 }: {
   activeProfileId: string;
+  expectedTeamId: string | null;
   hostedScope: string | null;
   hostedApiOrigin: string | null;
   connection: ClientConnection | null;
   actorId: string | null;
+  query: string;
+  onSearch: (query: string) => void;
   items: LabWorkproductSummary[];
   loading: boolean;
   runs: CreateImproveRun[];
@@ -57,7 +66,7 @@ export function LabModelsPage({
   onUseModel: (modelId: string) => void;
   onConfigure: (modelId: string) => void;
 }) {
-  const listHostedModelProjects = training.actions.listHostedModelProjects;
+  const projectScope = useProjectLearningScope();
   const opening = useRef(false);
   const liveScope = useRef(hostedScope);
   liveScope.current = hostedScope;
@@ -66,10 +75,8 @@ export function LabModelsPage({
     return () => { liveScope.current = null; };
   }, [hostedScope]);
   const [profileId, setProfileId] = useState("all");
-  const [query, setQuery] = useState("");
-  const [page, setPage] = useState(1);
-  const [hostedResult, setHostedResult] = useState<{ scope: string; catalog: HostedModelProjectCatalog } | null>(null);
-  const hostedCatalog = hostedResult?.scope === hostedScope ? hostedResult.catalog : null;
+  const { hostedCatalog, loadingHosted, failed, retryHosted } =
+    useHostedModelCatalog(connection, activeProfileId, hostedScope, expectedTeamId);
   const hostedTeamId = hostedCatalog?.teamId;
   const servingApi = useMemo(() => connection && actorId && hostedTeamId && hostedScope
     ? createWorkspaceApi(connection, { teamId: hostedTeamId, actorId, accountKey: hostedScope, projectId: null })
@@ -91,7 +98,8 @@ export function LabModelsPage({
     [activeProfileId, items],
   );
   const rows = useMemo<ModelTableRow[]>(() => {
-    const hostedProjects = hostedCatalog?.projects ?? [];
+    const hostedProjects = (hostedCatalog?.projects ?? []).filter(({ project }) =>
+      projectScope.allows("model", "hosted", project.id));
     const linkedByLocalId = new Map(hostedProjects.flatMap((item) =>
       item.localProjectId && item.localState !== "local_conflict"
         ? [[item.localProjectId, item] as const] : [],
@@ -115,8 +123,11 @@ export function LabModelsPage({
           updatedAt: hosted.project.updatedAt,
         })),
     ];
-  }, [hostedCatalog?.projects, items]);
+  }, [hostedCatalog?.projects, items, projectScope]);
+  const selectedHostedRow = rows.find(row => row.hosted?.project.id === query.trim());
+  const selectedHostedModel = selectedHostedRow?.hosted;
   const filtered = useMemo(() => {
+    if (selectedHostedRow) return [selectedHostedRow];
     const normalized = query.trim().toLowerCase();
     const localProjects = new Map(state?.modelProjects.map(project => [project.id, project]));
     return rows
@@ -147,47 +158,13 @@ export function LabModelsPage({
         );
       })
       .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
-  }, [profileId, query, rows, state?.modelProjects]);
-  const visiblePage = Math.min(page, Math.max(1, Math.ceil(filtered.length / PAGE_SIZE)));
-  const visible = filtered.slice((visiblePage - 1) * PAGE_SIZE, visiblePage * PAGE_SIZE);
+  }, [profileId, query, rows, selectedHostedRow, state?.modelProjects]);
+  const { visible, nextPage } = useCollectionWindow(filtered);
   const emptyMessage = rows.length
     ? "No Models match this Profile or search."
-    : hostedCatalog ? "No local or hosted Model Projects were found." : "No local Models yet.";
-  const loadingHosted =
-    training.busyAction === "list-hosted-model-projects";
-  const [hostedErrorScope, setHostedErrorScope] = useState<string | null>(null);
-  const waitingForHosted = hostedScope !== null && !hostedCatalog &&
-    (loadingHosted || hostedErrorScope !== hostedScope);
-
-  useEffect(() => {
-    if (!hostedScope) return;
-    let cancelled = false;
-    void (async () => {
-      const cached = await listHostedModelProjects();
-      if (cancelled) return;
-      if (cached) setHostedResult({ scope: hostedScope, catalog: cached });
-      setHostedErrorScope(cached ? null : hostedScope);
-      if (!cached?.cached) return;
-      const refreshed = await listHostedModelProjects({
-        refresh: true,
-        silent: true,
-      });
-      if (cancelled) return;
-      if (refreshed) setHostedResult({ scope: hostedScope, catalog: refreshed });
-      setHostedErrorScope(refreshed ? null : hostedScope);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [listHostedModelProjects, hostedScope]);
-
-  async function retryHosted() {
-    if (!hostedScope || loadingHosted) return;
-    const catalog = await listHostedModelProjects({ refresh: true });
-    if (liveScope.current !== hostedScope) return;
-    setHostedErrorScope(catalog ? null : hostedScope);
-    if (catalog) setHostedResult({ scope: hostedScope, catalog });
-  }
+    : projectScope.projectKey ? "No models here yet. Open the project menu and choose Manage project to link one."
+      : hostedCatalog ? "No local or hosted Model Projects were found." : "No local Models yet.";
+  const waitingForHosted = projectScope.loading || (loadingHosted && !hostedCatalog);
 
   async function pullHostedProject(
     item: HostedModelProjectCatalog["projects"][number],
@@ -198,8 +175,7 @@ export function LabModelsPage({
     );
     if (!result) return;
     onPulled(result.project.name);
-    const catalog = await listHostedModelProjects({ silent: true });
-    if (catalog && hostedScope && liveScope.current === hostedScope) setHostedResult({ scope: hostedScope, catalog });
+    if (liveScope.current === hostedScope) await retryHosted();
   }
 
   async function selectModel(key: string) {
@@ -228,27 +204,12 @@ export function LabModelsPage({
       <ModelProjectPageHeader
         title="Models"
       />
-      <div className="labs-workproduct-toolbar">
-        <label className="labs-search">
-          <Search size={14} />
-          <input
-            aria-label="Search Models"
-            placeholder="Search Models"
-            value={query}
-            onChange={(event) => {
-              setQuery(event.target.value);
-              setPage(1);
-            }}
-          />
-        </label>
-        <div className="labs-model-toolbar-actions">
-          {hostedScope && hostedErrorScope === hostedScope ? (
-            <button type="button" className="training-button secondary" disabled={loadingHosted}
-              onClick={() => void retryHosted()}>Retry hosted Models</button>
-          ) : null}
-          <DropdownSelect
-            className="labs-model-profile-filter"
+      <div className="workspace-collection-toolbar" role="group" aria-label="Model catalog controls">
+        <WorkspaceCollectionSearch label="Search Models" value={query} modelSearch onChange={onSearch} />
+        {profileIds.length || profileId !== "all" ? (
+          <DropdownSelect compact floating topLayer floatingMenuWidth={210}
             label="Filter Models by Profile"
+            icon={<ListFilter size={14} aria-hidden />}
             value={profileId}
             options={[
               { value: "all", label: "All profiles" },
@@ -257,25 +218,22 @@ export function LabModelsPage({
                 label: `${candidate}${candidate === activeProfileId ? " (active)" : ""}`,
               })),
             ]}
-            onChange={(value) => {
-              setProfileId(value);
-              setPage(1);
-            }}
+            onChange={setProfileId}
           />
-          <button
-            className="training-button secondary"
-            disabled={comparableRunCount < 1}
-            type="button"
-            onClick={onCompare}
-          >
-            Compare runs
-          </button>
-        </div>
+        ) : null}
+        {comparableRunCount > 0 ? <WorkspaceActionButton label="Compare runs" icon={<GitCompare />} action={onCompare} /> : null}
+        {selectedHostedModel ? <WorkspaceActionButton label="Open hosted Model"
+          disabled={training.busyAction === `open-hosted-model-project:${selectedHostedModel.project.id}`}
+          action={() => void openHostedModel(selectedHostedModel)} /> : null}
+        {hostedScope ? <CatalogRefreshButton label="hosted models" error={failed}
+          fetching={loadingHosted} snapshots={[hostedCatalog ? { ...hostedCatalog, updatedAt: hostedCatalog.generatedAt,
+            refreshing: hostedCatalog.refreshing ?? false } : undefined]} onRefresh={() => void retryHosted()} /> : null}
       </div>
       <ModelsTable
         busyAction={training.busyAction}
         emptyMessage={emptyMessage}
         rows={visible}
+        nextPage={nextPage}
         loading={loading || waitingForHosted}
         runs={runs}
         state={state}
@@ -288,7 +246,6 @@ export function LabModelsPage({
         onUseModel={onUseModel}
         onConfigure={onConfigure}
       />
-      <Pagination page={visiblePage} total={filtered.length} onChange={setPage} />
     </div>
   );
 }

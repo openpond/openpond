@@ -1,3 +1,4 @@
+import { TechnicalTableHead } from "../../common/TechnicalTableHead";
 import { ErrorToast } from "../../common/ErrorToast";
 import { DropdownSelect } from "../../DropdownSelect";
 import { useState } from "react";
@@ -31,11 +32,11 @@ export function LocalSavedDatasetPage({ api, route, navigate }: { api: Workspace
     <p className="evaluation-meta-line">{profileDisplayName(dataset?.profileTarget?.profileId)}, {dataset?.profileTarget?.workflowId ?? "No workflow binding"}, Revision {draft.revision}, Desktop</p>
     <nav className="evaluation-workspace-tabs" aria-label="Dataset sections">{["tasks", "graders", "experiments", "versions"].map(value =>
       <button key={value} aria-selected={tab === value} onClick={() => { setTaskId(null); navigate({ ...route, detailTab: value }); }}>{value[0]!.toUpperCase() + value.slice(1)}</button>)}</nav>
-    {tab === "tasks" ? <div className="evaluation-table-scroll evaluation-table-frame"><table className="training-data-table evaluation-workspace-table"><thead><tr><th>Task</th><th>Input</th><th>Split</th></tr></thead><tbody>
+    {tab === "tasks" ? <div className="evaluation-table-scroll evaluation-table-frame"><table className="training-data-table evaluation-workspace-table"><TechnicalTableHead><tr><th>Task</th><th>Input</th><th>Split</th></tr></TechnicalTableHead><tbody>
       {draft.tasks.map(task => <tr key={task.id}><td><button className="training-text-button" onClick={() => { setTaskId(task.id); controls?.select({ id: "task", label: "Task", onSelect: () => {} }); }}>{task.id}</button></td>
         <td><code className="evaluation-cell-text evaluation-task-input">{JSON.stringify(task.input).slice(0, 200)}</code></td><td>{task.split}</td></tr>)}
       <EvaluationTableState columns={3} empty={!draft.tasks.length}>This Dataset has no saved tasks.</EvaluationTableState></tbody></table></div>
-      : tab === "graders" ? <div className="evaluation-table-scroll evaluation-table-frame"><table className="training-data-table evaluation-workspace-table"><thead><tr><th>Grader</th><th>Type</th><th>Version</th><th>Checks</th></tr></thead><tbody>
+      : tab === "graders" ? <div className="evaluation-table-scroll evaluation-table-frame"><table className="training-data-table evaluation-workspace-table"><TechnicalTableHead><tr><th>Grader</th><th>Type</th><th>Version</th><th>Checks</th></tr></TechnicalTableHead><tbody>
         {graders.map(grader => <tr key={grader.id}><td><button className="training-text-button" onClick={() => navigate({ ...route, page: "graders", resourceId: grader.id,
           revision: draft.revision, contentHash: grader.configurationHash, detailTab: "overview", executionLocation: "local" })}>{grader.name}</button></td>
           <td>{grader.kind.replaceAll("_", " ")}</td><td>{grader.version}</td><td>{grader.checkState}</td></tr>)}

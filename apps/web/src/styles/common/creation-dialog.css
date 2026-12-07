@@ -1,0 +1,45 @@
+.creation-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  background: var(--backdrop);
+  -webkit-app-region: no-drag;
+}
+
+.creation-backdrop > .creation-dialog {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: min(var(--creation-width, 640px), calc(100vw - 48px));
+  min-width: 0;
+  max-height: calc(100dvh - 48px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface-panel);
+  color: var(--text-primary);
+  box-shadow: 0 18px 56px var(--shadow-color);
+  outline: none;
+}
+
+.creation-notifications {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+
+/* Leave the form's close control reachable when a notification arrives. */
+.creation-notifications .app-toast-region {
+  top: 80px;
+}
+
+@media (min-width: 1160px) {
+  .creation-notifications .app-toast-position {
+    width: clamp(220px, calc((100vw - var(--creation-width, 640px)) / 2 - 32px), 360px);
+  }
+}

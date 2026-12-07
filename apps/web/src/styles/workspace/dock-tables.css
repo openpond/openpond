@@ -1,0 +1,343 @@
+.dock-collection-disclosure, .dock-collection-detail-label {
+  display: none;
+}
+
+.workspace-dock-host :is(.training-table-wrap, .evaluation-table-scroll).dock-collection-frame:has(> table) {
+  --collection-inset: var(--workspace-inset, 12px);
+  container: collection-table / inline-size;
+  width: calc(100% + 2 * var(--collection-inset));
+  max-width: none;
+  max-height: none;
+  margin-inline: calc(-1 * var(--collection-inset));
+  overflow: visible;
+}
+
+.workspace-dock-host .dock-collection-frame:has(> table[data-manual-columns]) {
+  overflow-x: auto;
+}
+
+.workspace-dock-host .dock-collection-frame.benchmark-collection-frame {
+  /* The number of Benchmark grader columns varies with the runs. */
+  --collection-always-compact: true;
+}
+
+.workspace-dock-host .dock-collection-table td {
+  overflow-wrap: anywhere;
+}
+
+.workspace-dock-host .local-benchmark-drafts .training-data-table {
+  table-layout: fixed;
+}
+
+.workspace-dock-host .local-benchmark-drafts :is(th, td, button) {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.workspace-dock-host .local-benchmark-drafts .model-build-actions {
+  flex-wrap: wrap;
+}
+
+@container collection-table (width < 1120px) or style(--collection-always-compact: true) {
+  .workspace-dock-host .dock-collection-table {
+    display: block;
+    table-layout: auto;
+    width: 100% !important;
+    min-width: 0 !important;
+    --summary-medium: 0px;
+    --summary-wide: 0px;
+  }
+
+  .dock-collection-table.benchmark-collection-table {
+    --collection-columns: [select] 28px [status] 28px [name] minmax(0, 1.5fr)
+      [cost] var(--summary-cost, 0px) [type] var(--summary-medium) [model] var(--summary-wide)
+      [progress] var(--summary-medium) [disclosure] 34px;
+  }
+
+  .dock-collection-table.benchmark-collection-table[data-run-evidence] {
+    --summary-cost: max(90px, 10%);
+  }
+
+  .dock-collection-table.labs-models-table {
+    --collection-columns: [name] minmax(0, 1.8fr) [base-model] var(--summary-wide)
+      [status] minmax(0, 1fr) [runs] var(--summary-medium)
+      [updated] var(--summary-wide) [disclosure] 34px;
+  }
+
+  .dock-collection-table.dataset-collection-table {
+    --collection-columns: [name] minmax(0, 1.8fr) [tasks] 60px
+      [profile] var(--summary-medium) [status] minmax(min(112px, 35cqw), 1fr)
+      [updated] var(--summary-wide) [disclosure] 34px;
+  }
+
+  .dock-collection-table.grader-collection-table {
+    --collection-columns: [name] minmax(0, 1.8fr) [type] minmax(0, 1fr)
+      [version] var(--summary-medium) [checks] var(--summary-wide) [disclosure] 34px;
+  }
+
+  .dock-collection-table.serving-collection-table {
+    --collection-columns: [name] minmax(0, 1.8fr) [base-model] var(--summary-medium)
+      [updated] var(--summary-wide) [serving] 80px [disclosure] 34px;
+  }
+
+  .dock-collection-table > colgroup,
+  .dock-collection-table > thead button.technical-column-grip {
+    display: none;
+  }
+
+  .dock-collection-table > :is(thead, tbody) {
+    display: block;
+  }
+
+  .dock-collection-table > thead {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--surface-raised);
+  }
+
+  .dock-collection-table > :is(thead, tbody) > tr {
+    display: grid;
+    grid-template-columns: var(--collection-columns);
+    align-items: center;
+  }
+
+  .workspace-dock-host table.dock-collection-table > :is(thead, tbody) > tr {
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .workspace-dock-host table.dock-collection-table > :is(thead, tbody) > tr > :is(th, td) {
+    min-width: 0;
+    width: auto !important;
+    max-width: none;
+    height: auto;
+    border: 0;
+    box-shadow: none;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+  .workspace-dock-host table.dock-collection-table > thead > tr > th {
+    position: static;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-family: inherit;
+  }
+
+  .dock-collection-table [data-row-column="select"] { --row-column: select; }
+  .dock-collection-table [data-row-column="status"] { --row-column: status; }
+  .dock-collection-table [data-row-column="name"] { --row-column: name; }
+  .dock-collection-table [data-row-column="cost"] { --row-column: cost; }
+  .dock-collection-table [data-row-column="type"] { --row-column: type; }
+  .dock-collection-table [data-row-column="model"] { --row-column: model; }
+  .dock-collection-table [data-row-column="progress"] { --row-column: progress; }
+  .dock-collection-table [data-row-column="base-model"] { --row-column: base-model; }
+  .dock-collection-table [data-row-column="runs"] { --row-column: runs; }
+  .dock-collection-table [data-row-column="updated"] { --row-column: updated; }
+  .dock-collection-table [data-row-column="tasks"] { --row-column: tasks; }
+  .dock-collection-table [data-row-column="profile"] { --row-column: profile; }
+  .dock-collection-table [data-row-column="version"] { --row-column: version; }
+  .dock-collection-table [data-row-column="checks"] { --row-column: checks; }
+  .dock-collection-table [data-row-column="serving"] { --row-column: serving; }
+
+  .dock-collection-table :is([data-row-column], .dock-collection-disclosure) {
+    grid-row: 1;
+    grid-column: var(--row-column, disclosure);
+  }
+
+  .dock-collection-table .dock-collection-disclosure {
+    display: flex;
+    justify-content: center;
+    padding-inline: 2px !important;
+  }
+
+  .dock-collection-detail-toggle {
+    display: grid;
+    place-items: center;
+    width: 25px;
+    height: 25px;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--text-secondary);
+    cursor: pointer;
+  }
+
+  .dock-collection-detail-toggle:is(:hover, [aria-expanded="true"]) {
+    color: var(--text-primary);
+    background: var(--state-hover);
+  }
+
+  .dock-collection-detail-toggle[aria-expanded="true"] > svg {
+    transform: rotate(180deg);
+  }
+
+  .dock-collection-table [data-row-priority="medium"] {
+    --row-summary: var(--medium-summary);
+  }
+
+  .dock-collection-table [data-row-priority="wide"] {
+    --row-summary: var(--wide-summary);
+  }
+
+  .dock-collection-table [data-row-priority] {
+    display: var(--row-summary, none);
+  }
+
+  .dock-collection-table tr[data-collection-expanded] > td[data-row-priority] {
+    display: var(--row-summary, grid);
+    grid-row: auto;
+    grid-column: 1 / -1;
+    grid-template-columns: minmax(85px, 0.35fr) minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .dock-collection-table tr[data-collection-expanded] .dock-collection-detail-label {
+    display: block;
+    color: var(--text-muted);
+    font-family: var(--font-ui);
+    text-align: left;
+  }
+
+  .dock-collection-table .dock-collection-value {
+    min-width: 0;
+  }
+
+  .dock-collection-table tr[data-collection-expanded] .dock-collection-value {
+    text-align: var(--collection-value-align, left);
+  }
+
+  .workspace-dock-host .dataset-collection-table td[data-row-column="status"] {
+    padding-inline: 4px;
+  }
+
+  .dataset-collection-table .evaluation-status {
+    max-width: 100%;
+    box-sizing: border-box;
+    gap: 4px;
+    padding: 4px 5px;
+    font-size: var(--ui-caption);
+    line-height: 1.3;
+    white-space: normal;
+  }
+
+  .dataset-collection-table .evaluation-status svg {
+    flex: none;
+  }
+
+  .dock-collection-table .labs-workproduct-actions {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .dock-collection-table :is(.evaluation-cell-text, .evaluation-identity-name, .labs-model-table-summary > span) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .dock-collection-table :is(td[colspan], tr[aria-hidden="true"] > td:first-child) {
+    grid-column: 1 / -1;
+  }
+
+  .dock-collection-table tr[aria-hidden="true"] > td:not(:first-child) {
+    display: none;
+  }
+
+  .workspace-dock-host table.dock-collection-table td[colspan] > :is(.labs-table-empty, .evaluation-table-empty) {
+    width: 100%;
+    position: static;
+  }
+}
+
+@container collection-table (width >= 500px) and ((width < 1120px) or style(--collection-always-compact: true)) {
+  .workspace-dock-host .dock-collection-table {
+    --summary-medium: minmax(0, 0.8fr);
+    --medium-summary: block;
+  }
+
+  .dock-collection-table tr[data-collection-expanded] > td[data-row-priority="medium"] {
+    grid-row: 1;
+    grid-column: var(--row-column);
+    --collection-value-align: inherit;
+  }
+
+  .dock-collection-table tr[data-collection-expanded] > td[data-row-priority="medium"] > .dock-collection-detail-label {
+    display: none;
+  }
+}
+
+@container collection-table (width >= 720px) and ((width < 1120px) or style(--collection-always-compact: true)) {
+  .workspace-dock-host .dock-collection-table {
+    --summary-wide: minmax(0, 0.9fr);
+    --wide-summary: block;
+  }
+
+  .dock-collection-table tr[data-collection-expanded] > td[data-row-priority="wide"] {
+    grid-row: 1;
+    grid-column: var(--row-column);
+    --collection-value-align: inherit;
+  }
+
+  .dock-collection-table tr[data-collection-expanded] > td[data-row-priority="wide"] > .dock-collection-detail-label {
+    display: none;
+  }
+}
+
+.collection-next-page {
+  min-height: 1px;
+  text-align: center;
+  font-size: var(--ui-row);
+}
+
+/* A short split must scroll the detail body before its tab strip collapses. */
+.workspace-dock-host .evaluation-workspace-main:has(> .evaluation-workspace-tabs) {
+  grid-auto-rows: max-content;
+}
+.workspace-dock-host .evaluation-workspace-tabs {
+  flex-wrap: wrap;
+  gap: 0 14px;
+  margin: 0 0 8px;
+  min-height: max-content;
+}
+.workspace-dock-host .evaluation-workspace-tabs button {
+  padding-block: 5px;
+}
+.workspace-dock-host .evaluation-workspace-main:has(> .evaluation-workspace-tabs) > .evaluation-table-scroll {
+  width: calc(100% + 2 * var(--workspace-inset));
+  max-width: none;
+  margin-inline: calc(-1 * var(--workspace-inset));
+  box-sizing: border-box;
+}
+.workspace-dock-host[data-dock-tool="graders"] .evaluation-workspace-header:has(+ .evaluation-workspace-tabs) > h1 {
+  position: static;
+  flex: 1 0 100%;
+  width: auto;
+  height: auto;
+  margin: 0;
+  clip: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: var(--ui-label);
+  font-weight: 400;
+}
+.workspace-dock-host .evaluation-workspace-meta {
+  grid-template-columns: minmax(72px, 28%) minmax(0, 1fr);
+  font-size: var(--ui-row);
+}
+.workspace-dock-host .grader-association-table table {
+  width: 100%;
+  min-width: 0;
+  table-layout: fixed;
+  overflow-wrap: anywhere;
+}
+.workspace-dock-host .grader-association-table th {
+  white-space: normal;
+}
+.workspace-dock-host .grader-association-table code {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

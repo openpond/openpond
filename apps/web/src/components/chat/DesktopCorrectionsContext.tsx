@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { DesktopCorrectionsStateSchema, type BootstrapPayload, type DesktopCorrectionsState } from "@openpond/contracts";
 import { apiFetch, type ClientConnection } from "../../api/api-client";
 import { connectionQueryScope } from "../../lib/query-scope";
-import { isDesktopShell } from "../app-shell/WindowControls";
+import { isDesktopShell } from "../navigation/WindowControls";
 import { mainPaneAccountScopeKey } from "../app-shell/main-pane-account-scope";
 
 export function desktopCorrectionsRequest<T>(connection: ClientConnection, teamId: string, value: unknown, signal?: AbortSignal) {

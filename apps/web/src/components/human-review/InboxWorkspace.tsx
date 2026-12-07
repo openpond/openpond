@@ -1,43 +1,158 @@
+import { ApiRequestError } from "../../api/api-client";
+import { History } from "lucide-react";
+import { WorkspaceActionButton } from "../workspace/ui/WorkspaceFrame";
+import { DropdownSelect } from "../DropdownSelect";
+import { TechnicalTableHead } from "../common/TechnicalTableHead";
 import { ErrorToast } from "../common/ErrorToast";
-import {useEffect,useRef,useState} from "react";
-import type {HumanReviewView} from "@openpond/evals/human-review";
-import {WorkspacePanel,useWorkspaceActions,useWorkspaceResourceName} from "../labs/workspace/WorkspacePanel";
-import {humanApi,type HumanInboxContext} from "./api";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { skipToken, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCatalogVisible } from "../labs/workspace/catalog-visibility";
+import type { HumanReviewView } from "@openpond/evals/human-review";
+import { WorkspacePanel, useWorkspaceActions, useWorkspaceResourceName } from "../labs/workspace/WorkspacePanel";
+import { humanApi, inboxQueryScope, type HumanInboxContext } from "./api";
 import "./human-inbox.css";
-import {HumanReviewInspector} from "./HumanReviewInspector";
-export function InboxWorkspace({context,projects=[],selectedId,onSelection,projectId:controlledProject,onProjectChange,onConfigureExecution,onOpenExecution}:{context:HumanInboxContext;projects?:{id:string;name:string}[];selectedId?:string|null;onSelection?:(id:string|null)=>void;projectId?:string|null;onProjectChange?:(id:string|null)=>void;onConfigureExecution?:(record:HumanReviewView)=>void;onOpenExecution?:(id:string)=>void}){
-  const [view,setView]=useState<"mine"|"team"|"approval">("mine"),[history,setHistory]=useState(false),[localProject,setLocalProject]=useState(""),[items,setItems]=useState<HumanReviewView[]>([]),[selected,setSelected]=useState<HumanReviewView|null>(null),[cursor,setCursor]=useState<string|null>(null),[approval,setApproval]=useState(false),[error,setError]=useState<string|null>(null),[loading,setLoading]=useState(false),[refresh,setRefresh]=useState(0);
-  const projectId=controlledProject===undefined?localProject:controlledProject??"";
-  const setProjectId=(id:string)=>{if(onProjectChange)onProjectChange(id||null);else setLocalProject(id);};
-  const epoch=useRef(0),priorScope=useRef<string|null>(null),priorQuery=useRef<string|null>(null),key=`${context.scope}:${context.actorId}:${context.location}`;
-  useWorkspaceResourceName("Inbox");useWorkspaceActions(selected?[{id:"human-review",label:"Assignment",onSelect:()=>{}}]:[]);
-  useEffect(()=>{const controller=new AbortController(),serial=++epoch.current;setLoading(true);setError(null);const queryKey=`${key}:${view}:${history}:${projectId}`;if(priorQuery.current!==queryKey){setItems([]);setCursor(null);priorQuery.current=queryKey;}void humanApi.inbox(context,{view,status:history?"history":"active",...(projectId?{projectId}:{}),limit:50},controller.signal).then(page=>{if(controller.signal.aborted||serial!==epoch.current)return;setItems(page.items);setCursor(page.nextCursor);setApproval(page.approvalAvailable);setSelected(current=>current?page.items.find(r=>r.id===current.id)??current:null);}).catch(e=>{if(!controller.signal.aborted)setError(e.message);}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});return()=>controller.abort();},[key,context.connection,view,history,projectId,refresh]);
-  useEffect(()=>{if(priorScope.current!==null&&priorScope.current!==key){setSelected(null);onSelection?.(null);}priorScope.current=key;},[key]);
-  useEffect(()=>{const reviewId=selectedId??selected?.id;if(!reviewId)return;const controller=new AbortController();void humanApi.get(context,reviewId,controller.signal).then(record=>{if(!controller.signal.aborted)setSelected(record);}).catch(e=>{if(!controller.signal.aborted){setSelected(null);setError(e.message);}});return()=>controller.abort();},[key,context.connection,selectedId,selected?.id,refresh]);
-  useEffect(()=>{const changed=()=>setRefresh(n=>n+1),timer=window.setInterval(()=>{if(document.visibilityState==="visible")changed();},15000);window.addEventListener("human-review-changed",changed);return()=>{clearInterval(timer);window.removeEventListener("human-review-changed",changed);};},[]);
-  async function more(){if(!cursor||loading)return;const serial=epoch.current;setLoading(true);try{const page=await humanApi.inbox(context,{view,status:history?"history":"active",...(projectId?{projectId}:{}),afterId:cursor,limit:50});if(serial!==epoch.current)return;setItems(old=>[...old,...page.items.filter(r=>!old.some(o=>o.id===r.id))]);setCursor(page.nextCursor);}catch(e){if(serial===epoch.current)setError(e instanceof Error?e.message:"Inbox request failed.");}finally{if(serial===epoch.current)setLoading(false);}}
-  return <section className="human-inbox">
-    <header><h1>Inbox</h1><p>{context.location==="local"?"Personal work retained on this computer":"Assignments in the selected workspace"}</p></header>
-    <nav className="human-inbox-views" aria-label="Inbox views">
-      {(["mine","team",...(approval?["approval"]:[])] as const).map(v=><button className="training-button secondary" type="button" key={v} aria-pressed={view===v} onClick={()=>setView(v as "mine"|"team"|"approval")}>{v==="mine"?"My assignments":v==="team"?"Team queue":"Needs approval"}</button>)}
-    </nav>
-    <div className="human-inbox-filters">
-      <label>Project<select value={projectId} onChange={e=>setProjectId(e.target.value)}>
-        <option value="">All Projects</option>
-        {projectId&&!projects.some(p=>p.id===projectId)?<option value={projectId}>Selected Project</option>:null}
-        {projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
-      </select></label>
-      <label className="human-inbox-history"><input type="checkbox" checked={history} onChange={e=>setHistory(e.target.checked)}/>Completion history</label>
+import { HumanReviewInspector } from "./HumanReviewInspector";
+
+export function InboxWorkspace({
+  context, projects = [], selectedId, onSelection, projectId: controlledProject,
+  onProjectChange, onConfigureExecution, onOpenExecution,
+}: {
+  context: HumanInboxContext;
+  projects?: { id: string; name: string }[];
+  selectedId?: string | null;
+  onSelection?: (id: string | null) => void;
+  projectId?: string | null;
+  onProjectChange?: (id: string | null) => void;
+  onConfigureExecution?: (record: HumanReviewView) => void;
+  onOpenExecution?: (id: string) => void;
+}) {
+  const [view, setView] = useState<"mine" | "team" | "approval">("mine");
+  const [history, setHistory] = useState(false);
+  const [localProject, setLocalProject] = useState("");
+  const [selection, setSelection] = useState<{ key: string; id: string } | null>(null);
+  const projectId = controlledProject === undefined ? localProject : controlledProject ?? "";
+  const setProjectId = (id: string) => {
+    setSelection(null);
+    if (onProjectChange) onProjectChange(id || null);
+    else setLocalProject(id);
+  };
+  const active = useCatalogVisible();
+  const queryClient = useQueryClient();
+  const { connection, scope: workspace, actorId, location } = context;
+  const scope = useMemo(() => inboxQueryScope({ connection, scope: workspace, actorId, location }),
+    [connection, workspace, actorId, location]);
+  const key = JSON.stringify(scope);
+  const priorScope = useRef(key);
+  const request = { view, status: history ? "history" as const : "active" as const,
+    ...(projectId ? { projectId } : {}), limit: 50 };
+  const pageQuery = useInfiniteQuery({
+    queryKey: [...scope, "list", view, history, projectId],
+    enabled: active,
+    staleTime: 15_000,
+    retry: false,
+    refetchInterval: active ? refreshInterval : false,
+    initialPageParam: undefined as string | undefined,
+    queryFn: async ({ pageParam, signal }): ReturnType<typeof humanApi.inbox> => {
+      try {
+        const page = await humanApi.inbox(context, { ...request, ...(pageParam ? { afterId: pageParam } : {}) }, signal);
+        if (!projectId && !pageParam) queryClient.setQueryData([...scope, "count"], page.actionCount);
+        return page;
+      } catch (error) {
+        if (!projectId && permissionDenied(error)) queryClient.setQueryData([...scope, "count"], null);
+        throw error;
+      }
+    },
+    getNextPageParam: page => page.nextCursor ?? undefined,
+  });
+  const denied = permissionDenied(pageQuery.error);
+  const first = denied ? undefined : pageQuery.data?.pages[0];
+  const items = denied ? [] : pageQuery.data?.pages.flatMap(page => page.items) ?? [];
+  const localId = selection?.key === key ? selection.id : null;
+  const reviewId = priorScope.current === key ? selectedId ?? localId : null;
+  const detailKey = [...scope, "assignment", reviewId];
+  const detail = useQuery({
+    queryKey: detailKey,
+    queryFn: reviewId && !denied ? ({ signal }) => humanApi.get(context, reviewId, signal) : skipToken,
+    enabled: active,
+    staleTime: 15_000,
+    retry: false,
+    refetchInterval: active && reviewId && !denied ? refreshInterval : false,
+  });
+  const selected = denied || detail.isError ? null : detail.data ?? items.find(record => record.id === reviewId) ?? null;
+  useWorkspaceResourceName("Inbox");
+  useWorkspaceActions(selected ? [{ id: "human-review", label: "Assignment", onSelect: () => {} }] : []);
+
+  useEffect(() => {
+    if (priorScope.current === key) return;
+    priorScope.current = key;
+    setSelection(null);
+    onSelection?.(null);
+  }, [key, onSelection]);
+  useEffect(() => {
+    const changed = () => { void queryClient.invalidateQueries({ queryKey: scope }); };
+    window.addEventListener("human-review-changed", changed);
+    return () => window.removeEventListener("human-review-changed", changed);
+  }, [scope, queryClient]);
+
+  function select(id: string | null) {
+    setSelection(id ? { key, id } : null);
+    onSelection?.(id);
+  }
+
+  const filters = [
+    { value: "mine", label: "My assignments" },
+    { value: "team", label: "Team queue" },
+    ...(first?.approvalAvailable ? [{ value: "approval", label: "Needs approval" }] : []),
+  ];
+  return <section className="human-inbox" aria-label="Inbox assignments">
+    <div className="human-inbox-filters" role="group" aria-label="Assignment filters">
+      <DropdownSelect label="Inbox view" compact floating topLayer value={view} options={filters}
+        onChange={value => setView(value as typeof view)} />
+      <DropdownSelect label="Project" compact floating topLayer searchable={projects.length > 8} value={projectId}
+        options={[{ value: "", label: "All projects" },
+          ...(projectId && !projects.some(project => project.id === projectId) ? [{ value: projectId, label: "Selected project" }] : []),
+          ...projects.map(project => ({ value: project.id, label: project.name })),
+        ]} onChange={setProjectId} />
+      <WorkspaceActionButton label="Completion history" icon={<History size={15} />} active={history} action={() => setHistory(value => !value)} />
+      {context.location === "local" ? <span className="human-inbox-scope">On this device</span> : null}
     </div>
-    {error?<ErrorToast error={error} />:null}
-    <table><thead><tr><th>Assignment</th><th>Kind</th><th>Status</th><th>Updated</th></tr></thead><tbody>
-      {items.map(record=><tr key={record.id}><td><button className="training-button secondary" type="button" onClick={()=>{setSelected(record);onSelection?.(record.id);}}>{record.title}</button></td><td>{record.kind}</td><td>{record.status.replaceAll("_"," ")}</td><td>{record.updatedAt}</td></tr>)}
-    </tbody></table>
-    {!error&&!items.length&&!loading?<p>No assignments in this view.</p>:null}
-    {cursor?<button className="training-button secondary" type="button" disabled={loading} onClick={()=>void more()}>Load more</button>:null}
-    {loading?<p role="status">Loading assignments…</p>:null}
-    {selected?<WorkspacePanel action="human-review" label={selected.title} onRequestClose={()=>{setSelected(null);onSelection?.(null);}}>
-      <HumanReviewInspector key={`${key}:${selected.id}`} context={context} record={selected} onConfigureExecution={onConfigureExecution} onOpenExecution={onOpenExecution} onChanged={record=>{setSelected(record);setRefresh(n=>n+1);}} onClose={()=>{setSelected(null);onSelection?.(null);}}/>
-    </WorkspacePanel>:null}
+    <ErrorToast error={active ? denied
+      ? "This connection does not have permission to read assignments in this workspace."
+      : (pageQuery.error ?? detail.error)?.message : null} />
+    <div className="evaluation-table-scroll human-inbox-table" aria-busy={pageQuery.isLoading}>
+      <table className="training-data-table">
+        <TechnicalTableHead><tr><th>Assignment</th><th>Kind</th><th>Status</th><th>Updated</th></tr></TechnicalTableHead>
+        <tbody>
+          {items.map(record => <tr key={record.id} aria-selected={selected?.id === record.id}>
+            <td><button className="training-text-button" type="button" onClick={() => select(record.id)}>{record.title}</button></td>
+            <td>{record.kind.replaceAll("_", " ")}</td>
+            <td>{record.status.replaceAll("_", " ")}</td>
+            <td><time dateTime={record.updatedAt} title={record.updatedAt}>{new Date(record.updatedAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</time></td>
+          </tr>)}
+          {items.length === 0 ? <tr><td colSpan={4}>{pageQuery.isError
+            ? <button type="button" className="training-text-button" onClick={() => void pageQuery.refetch()}>Retry assignments</button>
+            : <span role="status">{pageQuery.isPending ? "Loading assignments…" : "No assignments in this view."}</span>}</td></tr> : null}
+        </tbody>
+      </table>
+    </div>
+    {!denied && pageQuery.hasNextPage ? <button className="training-button secondary human-inbox-more" type="button" disabled={pageQuery.isFetching} onClick={() => void pageQuery.fetchNextPage()}>Load more</button> : null}
+    {selected ? <WorkspacePanel action="human-review" label={selected.title} onRequestClose={() => select(null)}>
+      <HumanReviewInspector key={`${key}:${selected.id}`} context={context} record={selected}
+        onConfigureExecution={onConfigureExecution} onOpenExecution={onOpenExecution}
+        onChanged={record => {
+          void queryClient.cancelQueries({ queryKey: detailKey, exact: true });
+          queryClient.setQueryData(detailKey, record);
+          void queryClient.invalidateQueries({ queryKey: [...scope, "list"] });
+        }} onClose={() => select(null)} />
+    </WorkspacePanel> : null}
   </section>;
+}
+
+function permissionDenied(error: unknown) {
+  return error instanceof ApiRequestError && (error.status === 401 || error.status === 403 ||
+    error.code === "api_key_scope_denied" || error.message === "api_key_scope_denied");
+}
+
+function refreshInterval({ state }: { state: { error: Error | null } }): number | false {
+  return permissionDenied(state.error) ? false : 15_000;
 }

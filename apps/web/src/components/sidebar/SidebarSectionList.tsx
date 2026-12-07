@@ -1,3 +1,4 @@
+import { useProjectLearningScope } from "../../hooks/useProjectLearningScope";
 import { SidebarInbox } from "./SidebarInbox";
 import { sidebarThreadGroups } from "./SidebarThreadGroupIndicator";
 import { nextSidebarChatVisibleCount, previousSidebarChatVisibleCount } from "../../lib/sidebar-pagination";
@@ -6,15 +7,12 @@ import { SidebarModelResource } from "./SidebarModelResource";
 import { SidebarResourceRow } from "./SidebarResourceRow";
 import { sidebarResourceThreads } from "./sidebar-resource-threads";
 import { hostedModelScope } from "../../lib/hosted-model-scope";
-import { SidebarWorkflowGroups } from "./SidebarWorkflowGroups";
-import { FolderOpen, List, SquarePen } from "../icons";
-import { DesktopNewContext } from "../chat/DesktopNewMenu";
+import { FolderOpen, List } from "../icons";
 import { clientChoiceStorage } from "../../lib/client-choice-storage";
 import { orderSidebarInbox, sidebarInboxTime } from "../../lib/sidebar-inbox";
-import { sidebarWorkflowRows, type SidebarWorkflowRow } from "../../lib/sidebar-workflow-list";
 import { useHydratedClientChoice } from "../../lib/client-choice-storage";
 import type { Session } from "@openpond/contracts";
-import { useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   SIDEBAR_TASK_INITIAL_LIMIT,
   type SidebarProjectItem,
@@ -61,7 +59,7 @@ import {
   type SidebarTaskGroupKind,
 } from "./SidebarTaskProjectGroup";
 import { modelsLocation, navigateDesktopRoute, navigateModelsRoute, type ModelsRoute } from "../labs/lab-primary-tab-state";
-import { isDesktopShell } from "../app-shell/WindowControls";
+import { isDesktopShell } from "../navigation/WindowControls";
 
 const EMPTY_TERMINAL_SUMMARIES: Record<string, TerminalScopeSummary> = {};
 const EMPTY_TRAINING_SESSION_IDS: ReadonlySet<string> = new Set();
@@ -106,11 +104,10 @@ export function SidebarSectionList({
   account,
   connection,
   modelContextRequest,
-  modelProjects,
+  modelProjects: availableModels,
   resourceWorkspaceId,
   onSelectModelContext,
   modelTrainingActivityByProjectId,
-  workflowGroups: _workflowGroups = [],
   workflowSessions = [],
   trainingSessionIds = EMPTY_TRAINING_SESSION_IDS,
   activityTimes = {},
@@ -165,7 +162,6 @@ export function SidebarSectionList({
   dragItem,
   renderLayout,
 }: SidebarProps & { renderLayout: (threadControls: ReactNode, sections: ReactNode) => ReactNode }) {
-  const desktopNew = useContext(DesktopNewContext);
   const [presentation, setPresentation] = useState(readSidebarPresentation);
   useHydratedClientChoice(() => setPresentation(readSidebarPresentation()));
   const inboxView = presentation === "inbox";
@@ -200,10 +196,14 @@ export function SidebarSectionList({
     setProjectsCollapsed(false);
   }, [selectedProjectId]);
   const taskNoun = "threads";
-  const projectsSectionRows = projectRows ?? [
-    ...localProjectRows,
-    ...cloudProjectRows,
-  ];
+  const learning = useProjectLearningScope();
+  const modelProjects = useMemo(() => availableModels.filter(model =>
+    learning.allows("model", "local", model.id) || learning.allows("model", "hosted", model.hostedProjectId)),
+    [availableModels, learning]);
+  const projectsSectionRows = useMemo(() => {
+    const rows = projectRows ?? [...localProjectRows, ...cloudProjectRows];
+    return learning.projectKey ? rows.filter(item => item.id === learning.projectKey) : rows;
+  }, [projectRows, localProjectRows, cloudProjectRows, learning.projectKey]);
   const projectLabelById = useMemo(
     () =>
       new Map(
@@ -309,7 +309,6 @@ export function SidebarSectionList({
     ]
   );
   // Ponder delegation is presented in its Agents tool view; ordinary/pinned chats remain individual rows.
-  const workflowGroups: typeof _workflowGroups = [];
   const workflowTaskRows = useMemo(() => sidebarTaskRows({
     activeSessions: workflowSessions.filter(session => !session.archived && !session.hiddenFromDefaultSidebar),
     doneSessions: workflowSessions.filter(session => session.archived && !session.hiddenFromDefaultSidebar),
@@ -320,31 +319,22 @@ export function SidebarSectionList({
     showCodexChats,
     sort: taskSort,
   }), [workflowSessions, taskFilter, inProgressSessionIds, onlyRunningTasks, selectedTasksetId, showCodexChats, taskSort]);
-  const workflowRows = sidebarWorkflowRows(workflowGroups, workflowSessions, workflowTaskRows);
-  const pinnedWorkflowRows = sidebarWorkflowRows(workflowGroups, workflowSessions, workflowSessions.filter(session =>
-    !session.hiddenFromDefaultSidebar && isSidebarTaskPinned(session) && isSidebarTaskVisible(session, {
-      inProgressSessionIds, onlyRunningTasks, showCodexChats,
-    }),
-  )).filter(row => row.pinned);
-  const pinnedWorkflowSessionIds = new Set(pinnedWorkflowRows.flatMap(row => row.members.map(session => session.id)));
   const visiblePinnedRows = useMemo(
     () =>
       pinnedRows.filter(
         (row) =>
           row.type !== "session" ? !inboxView :
-          ((inboxView || !pinnedWorkflowSessionIds.has(row.session.id)) && isSidebarTaskVisible(row.session, {
+          (isSidebarTaskVisible(row.session, {
             inProgressSessionIds,
             onlyRunningTasks,
             showCodexChats,
           }))
       ),
-    [inboxView, inProgressSessionIds, onlyRunningTasks, pinnedRows, pinnedWorkflowSessionIds, showCodexChats],
+    [inboxView, inProgressSessionIds, onlyRunningTasks, pinnedRows, showCodexChats],
   );
-  const workflowSessionIds = useMemo(() => new Set(workflowGroups.flatMap(group => [group.prerequisite.sessionId, group.successor.sessionId,
-    group.workflow?.preparationSessionId].filter((id): id is string => Boolean(id)))), [workflowGroups]);
   const ordinaryFilteredTaskRows = useMemo(
-    () => filteredTaskRows.filter((session) => !isSidebarTaskPinned(session) && !workflowSessionIds.has(session.id)),
-    [filteredTaskRows, workflowSessionIds],
+    () => filteredTaskRows.filter((session) => !isSidebarTaskPinned(session)),
+    [filteredTaskRows],
   );
   const visibleTaskRows = useMemo(
     () =>
@@ -482,7 +472,6 @@ export function SidebarSectionList({
   function childSessionsFor(session: Session): Session[] {
     return (childSessionRowsByParentId[session.id] ?? []).filter((child) =>
       !child.archived &&
-      !workflowSessionIds.has(child.id) &&
       isSidebarTaskVisible(child, {
         inProgressSessionIds,
         onlyRunningTasks,
@@ -846,14 +835,9 @@ export function SidebarSectionList({
     const sessions = [...filteredTaskRows, ...workflowTaskRows, ...inboxChildren].filter(session => !isSidebarTaskPinned(session));
     return orderSidebarInbox(sessions, activityTimes, inProgressSessionIds);
   }, [inboxView, childSessionRowsByParentId, taskFilter, inProgressSessionIds, onlyRunningTasks, selectedTasksetId, showCodexChats, filteredTaskRows, workflowTaskRows, activityTimes]);
-  const showPinnedWorkflows = !inboxView && pinnedWorkflowRows.length > 0;
-
-  function renderWorkflowGroups(groups: SidebarWorkflowRow[]) {
-    return <SidebarWorkflowGroups groups={groups} toggleSessionPinned={toggleSessionPinned}
-      archiveSession={archiveSession} restoreSession={restoreSession}
-      renderSession={session => renderTaskSession(session, { projectLabel: projectLabelForSession(session) })} />;
-  }
-
+  const hasProjects = groupedTaskRows.some(group => group.kind === "project");
+  const hasGroups = !inboxView && (hasProjects || sidebarModels.length > 0 || benchmarks.size > 0 ||
+    groupedTaskRows.some(group => group.key === "training"));
   return renderLayout(
     <div className="sidebar-toolbar-actions" role="group" aria-label="Thread controls">
       {listControls}
@@ -868,23 +852,16 @@ export function SidebarSectionList({
         }}>
         {inboxView ? <FolderOpen size={16} /> : <List size={16} />}
       </button>
-      {desktopNew ? (
-        <button type="button" className="sidebar-icon" aria-label="New thread"
-          data-tooltip="New thread" data-tooltip-placement="bottom"
-          onClick={() => desktopNew.create("chat")}>
-          <SquarePen size={16} />
-        </button>
-      ) : null}
     </div>,
     <div className="sidebar-sections">
-      {visiblePinnedRows.length > 0 || showPinnedWorkflows ? (
+      {visiblePinnedRows.length > 0 ? (
         <div className="sidebar-pinned-rows">
           {visiblePinnedRows.map(renderPinnedRow)}
-          {showPinnedWorkflows ? renderWorkflowGroups(pinnedWorkflowRows) : null}
         </div>
       ) : null}
       {!inboxView && (["model", "benchmark"] as const).map(kind => {
         const isModels = kind === "model";
+        if (isModels ? !sidebarModels.length : !benchmarks.size) return null;
         const page = isModels ? modelsLocation("models") : modelsLocation("experiments", null, { area: "console" });
         return <SidebarSection key={kind} label={isModels ? "Models" : "Benchmarks"}
           className={isModels ? "sidebar-projects-section sidebar-models-section" : "sidebar-projects-section sidebar-benchmarks-section"}
@@ -915,9 +892,8 @@ export function SidebarSectionList({
         </SidebarSection>;
       })}
       {!inboxView && <>
-      {renderWorkflowGroups(workflowRows.filter(row => !row.pinned))}
       {groupedTaskRows.filter(group => group.key === "training").map(renderTaskGroup)}
-      <SidebarSection
+      {hasProjects && <SidebarSection
         label="Projects"
         className="sidebar-projects-section development"
         collapsed={projectsCollapsed}
@@ -942,12 +918,13 @@ export function SidebarSectionList({
           .map((group) => renderTaskGroup(
             !groupByProject ? { ...group, sessions: [] } : group,
           ))}
-      </SidebarSection>
+      </SidebarSection>}
       </>}
       <SidebarSection
         label="Threads"
+        showHeader={hasGroups}
         className="sidebar-task-section sidebar-ordinary-section"
-        collapsed={!inboxView && ordinaryCollapsed}
+        collapsed={hasGroups && ordinaryCollapsed}
         onToggleCollapsed={inboxView ? undefined : () => setOrdinaryCollapsed((current) => !current)}
       >
         {inboxView ? <SidebarInbox rows={inboxRows} count={chatRowsVisibleCount} setCount={setChatRowsVisibleCount}

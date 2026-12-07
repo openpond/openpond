@@ -1,3 +1,4 @@
+import { TechnicalTableHead } from "../common/TechnicalTableHead";
 import { useState } from "react";
 import type {
   ModelArtifactLineage,
@@ -54,9 +55,9 @@ export function TrainingModelComparisons({
   return (
     <div className="training-table-wrap">
       <table className="training-data-table training-model-comparison-table">
-        <thead>
+        <TechnicalTableHead>
           <tr><th>Candidate</th><th>Method</th><th>Compute</th><th>Base</th><th>Frozen Eval</th><th>Binding</th></tr>
-        </thead>
+        </TechnicalTableHead>
         <tbody>
           <BaseRow lineage={latestLineage} referenceJob={latestJob} state={state} />
           {lineages.map((lineage, index) => {

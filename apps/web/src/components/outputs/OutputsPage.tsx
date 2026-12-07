@@ -1,7 +1,11 @@
+import { WorkspaceFrame, WorkspaceHeader } from "../workspace/ui/WorkspaceFrame";
+import { WorkspaceViewer } from "../workspace/ui/WorkspaceViewer";
+import { DropdownSelect } from "../DropdownSelect";
 import { ErrorToast } from "../common/ErrorToast";
 import {
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import type { FileOutputRef } from "@openpond/contracts";
@@ -19,7 +23,6 @@ import {
   ImageIcon,
   Loader2,
   Presentation,
-  X,
   type LucideIcon,
 } from "../icons";
 import {
@@ -29,6 +32,7 @@ import {
 import { useCachedWorkOutputs } from "./useCachedWorkOutputs";
 
 const ALL_FILE_TYPES = "all";
+const ALL_PROJECTS = "all";
 const dateTimeFormatter = new Intl.DateTimeFormat(undefined, {
   dateStyle: "medium",
   timeStyle: "short",
@@ -42,24 +46,47 @@ type OutputPreview = {
 };
 
 export function OutputsPage({
+  active,
   connection,
+  scope,
   onViewChat,
+  project,
+  sessionProjectIds,
 }: {
+  active: boolean;
   connection: ClientConnection | null;
+  scope: string;
   onViewChat: (sessionId: string) => void;
+  project?: { id: string; name: string };
+  sessionProjectIds: Readonly<Record<string, string | null | undefined>>;
 }) {
-  const { error: outputsError, loading, outputs } = useCachedWorkOutputs(connection);
+  const { error: outputsError, loading, outputs: accessibleOutputs } = useCachedWorkOutputs(connection, scope, active);
+  const [includeAll, setIncludeAll] = useState(false);
   const [filter, setFilter] = useState(ALL_FILE_TYPES);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busyOutputKey, setBusyOutputKey] = useState<string | null>(null);
-  const [preview, setPreview] = useState<OutputPreview | null>(null);
+  const [requestedPreview, setPreview] = useState<OutputPreview | null>(null);
+  const mounted = useRef(false);
+  const projectId = includeAll ? undefined : project?.id;
+  const outputs = useMemo(() => projectId
+    ? accessibleOutputs.filter(output => sessionProjectIds[output.sourceTaskId] === projectId)
+    : accessibleOutputs, [accessibleOutputs, projectId, sessionProjectIds]);
+  const preview = requestedPreview && outputs.some(output => outputKey(output) === outputKey(requestedPreview.output))
+    ? requestedPreview : null;
 
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   useEffect(
     () => () => {
-      if (preview?.objectUrl) URL.revokeObjectURL(preview.objectUrl);
+      if (requestedPreview?.objectUrl) URL.revokeObjectURL(requestedPreview.objectUrl);
     },
-    [preview?.objectUrl]
+    [requestedPreview?.objectUrl]
   );
+  useEffect(() => {
+    if (requestedPreview && !preview) setPreview(null);
+  }, [preview, requestedPreview]);
 
   const fileTypes = useMemo(
     () =>
@@ -100,12 +127,13 @@ export function OutputsPage({
       });
       const presentation = outputFilePresentation(output);
       const textPreview = presentation.type === "text" || presentation.type === "html";
-      if (preview?.objectUrl) URL.revokeObjectURL(preview.objectUrl);
+      const text = textPreview ? await file.text() : null;
+      if (!mounted.current) return;
       setPreview({
         file,
         objectUrl: textPreview ? null : URL.createObjectURL(file),
         output,
-        text: textPreview ? await file.text() : null,
+        text,
       });
     } catch (caught) {
       setActionError(errorMessage(caught));
@@ -129,23 +157,15 @@ export function OutputsPage({
     >
       <div className="outputs-scroll">
         <div className="outputs-content">
-          {outputs.length > 0 ? (
-            <header className="outputs-header">
-              <label className="outputs-filter">
-                <select
-                  aria-label="Filter files by file type"
-                  onChange={(event) => setFilter(event.target.value)}
-                  value={effectiveFilter}
-                >
-                  <option value={ALL_FILE_TYPES}>All file types</option>
-                  {fileTypes.map((fileType) => (
-                    <option key={fileType} value={fileType}>
-                      {fileType}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </header>
+          {project || outputs.length > 0 ? (
+            <div className="outputs-toolbar" role="group" aria-label="Generated file filters">
+              {project && <DropdownSelect label="Output scope" compact floating topLayer
+                value={projectId ?? ALL_PROJECTS} onChange={value => setIncludeAll(value === ALL_PROJECTS)}
+                options={[{ value: project.id, label: project.name }, { value: ALL_PROJECTS, label: "All accessible" }]} />}
+              {outputs.length > 0 && <DropdownSelect label="File type" compact floating topLayer
+                value={effectiveFilter} onChange={setFilter}
+                options={[{ value: ALL_FILE_TYPES, label: "All file types" }, ...fileTypes.map(value => ({ value, label: value }))]} />}
+            </div>
           ) : null}
 
           {outputsError || actionError ? (
@@ -159,7 +179,7 @@ export function OutputsPage({
               <span>Loading files</span>
             </div>
           ) : outputs.length === 0 ? (
-            <OutputMessage>Files created in Work will appear here.</OutputMessage>
+            <OutputMessage>{projectId ? "No generated files from this project’s chats." : "Files created in Work will appear here."}</OutputMessage>
           ) : visibleOutputs.length === 0 ? (
             <OutputMessage>No files match this file type.</OutputMessage>
           ) : (
@@ -247,19 +267,9 @@ function OutputPreviewPanel({
 }) {
   const presentation = outputFilePresentation(preview.output);
   return (
-    <aside aria-label={`${preview.output.title} preview`} className="output-detail">
-      <header className="output-detail-header">
-        <div>
-          <h2>{preview.output.title}</h2>
-          <p>
-            {presentation.label}, Revision {preview.output.revision}
-          </p>
-        </div>
-        <button aria-label="Close output preview" onClick={onClose} type="button">
-          <X size={16} />
-        </button>
-      </header>
-      <div className="output-preview-surface">
+    <WorkspaceFrame as="aside" panel="generated-preview" aria-label={`${preview.output.title} preview`} className="output-detail">
+      <WorkspaceHeader title={preview.output.title} scope={`${presentation.label}, Revision ${preview.output.revision}`} onHide={onClose} />
+      <WorkspaceViewer className="output-preview-surface">
         {preview.text !== null ? (
           presentation.type === "html" ? (
             <iframe sandbox="" srcDoc={preview.text} title={preview.output.title} />
@@ -280,7 +290,7 @@ function OutputPreviewPanel({
             <p>This file type uses its native application for detailed review.</p>
           </div>
         )}
-      </div>
+      </WorkspaceViewer>
       <div className="output-detail-actions">
         {preview.output.location.kind === "local" ? (
           <>
@@ -304,7 +314,7 @@ function OutputPreviewPanel({
         ) : null}
         <button onClick={onViewChat} type="button">View chat</button>
       </div>
-    </aside>
+    </WorkspaceFrame>
   );
 }
 

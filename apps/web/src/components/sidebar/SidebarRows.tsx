@@ -80,6 +80,7 @@ function prepareSidebarTitleTicker(event: ReactPointerEvent<HTMLSpanElement>) {
 }
 
 export function SidebarSection({
+  showHeader = true,
   label,
   actions,
   actionsVisible = false,
@@ -94,6 +95,7 @@ export function SidebarSection({
   label: string;
   actions?: ReactNode;
   actionsVisible?: boolean;
+  showHeader?: boolean;
   className?: string;
   titleAccessory?: ReactNode;
   children: ReactNode;
@@ -112,7 +114,7 @@ export function SidebarSection({
         .filter(Boolean)
         .join(" ")}
     >
-      <div className="section-header">
+      {showHeader && <div className="section-header">
         <div className="section-title-row">
           {onTitleClick ? (
             <div className="section-title-combo">
@@ -160,7 +162,7 @@ export function SidebarSection({
           {titleAccessory}
         </div>
         {actions && <div className="section-actions">{actions}</div>}
-      </div>
+      </div>}
       {!collapsed && <div className="sidebar-section-body">{children}</div>}
     </section>
   );

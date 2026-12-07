@@ -1,3 +1,4 @@
+import { TechnicalTableHead } from "../../common/TechnicalTableHead";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -119,13 +120,13 @@ export function DatasetReviewTaskSelection({
       ) : null}
       <div className="training-table-wrap">
         <table className="training-data-table evaluation-workspace-table">
-          <thead>
+          <TechnicalTableHead>
             <tr>
               <th>Select</th>
               <th>Example</th>
               <th>Split</th>
             </tr>
-          </thead>
+          </TechnicalTableHead>
           <tbody>
             {rows.map((task, index) => {
               const preview = byId.get(task.id);

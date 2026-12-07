@@ -76,3 +76,5 @@
 .ponder-hosted-wait dd { margin:4px 0; white-space:pre-wrap; overflow-wrap:anywhere; }
 
 .ponder-hosted-outputs button { font-size:11px; border:1px solid var(--border-default); border-radius:6px; padding:5px 8px; background:var(--surface-floating); color:var(--text-primary); cursor:pointer; }
+
+.ponder-agents-empty { margin: 0; color: var(--text-muted); font-size: 12px; }

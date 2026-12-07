@@ -1,4 +1,8 @@
+import { WorkspaceActionButton } from "../workspace/ui/WorkspaceFrame";
+import { DropdownSelect } from "../DropdownSelect";
+import { skipToken, useQuery } from "@tanstack/react-query";
 import { useHydratedClientChoice } from "../../lib/client-choice-storage";
+import { connectionQueryScope } from "../../lib/query-scope";
 import {
   useEffect,
   useMemo,
@@ -14,7 +18,8 @@ import type {
   SavedWorkRecurrence,
   SavedWorkWeekday,
 } from "@openpond/contracts";
-import { api, type ClientConnection, type ProfileWorkflowDiscovery } from "../../api";
+import { api, type ClientConnection } from "../../api";
+import { isApiAccessDenied } from "../../api/api-client";
 import { useErrorToast } from "../../app/AppToastContext";
 import { useHostedSavedWork } from "../../hooks/useHostedSavedWork";
 import { useChatWorkflows } from "../../hooks/useChatWorkflows";
@@ -26,9 +31,9 @@ import {
 } from "../../lib/scheduled-work-view-preference";
 import {
   ExternalLink,
-  ListFilter,
   Pause,
   Play,
+  Plus,
   RefreshCw,
   RotateCcw,
   Save,
@@ -97,6 +102,8 @@ const WEEKDAYS: SavedWorkWeekday[] = [
 ];
 
 export function ScheduledWorkPage({
+  active,
+  scopeKey,
   connection,
   hostedAvailable,
   selectedProfileKey,
@@ -107,6 +114,8 @@ export function ScheduledWorkPage({
   onDetailResizeStart,
   onToggleDetailExpanded,
 }: {
+  active: boolean;
+  scopeKey: string;
   connection: ClientConnection | null;
   hostedAvailable: boolean;
   selectedProfileKey: string | null;
@@ -117,12 +126,17 @@ export function ScheduledWorkPage({
   onDetailResizeStart: (event: ReactPointerEvent<HTMLDivElement>) => void;
   onToggleDetailExpanded: () => void;
 }) {
-  const savedWork = useHostedSavedWork(hostedAvailable ? connection : null);
-  const chatWorkflows = useChatWorkflows(connection);
-  const localSchedules = useLocalAgentSchedules(connection);
-  const [profileCatalog, setProfileCatalog] = useState<ProfileWorkflowDiscovery | null>(null);
-  const [profileLoading, setProfileLoading] = useState(false);
-  const [profileError, setProfileError] = useState<string | null>(null);
+  const savedWork = useHostedSavedWork(hostedAvailable ? connection : null, active, scopeKey);
+  const chatWorkflows = useChatWorkflows(connection, active, scopeKey);
+  const localSchedules = useLocalAgentSchedules(connection, active, scopeKey);
+  const profile = useQuery({
+    queryKey: ["automation-profile-workflows", connectionQueryScope(connection), scopeKey, selectedProfileKey],
+    queryFn: connection && selectedProfileKey ? () => api.availableProfileWorkflows(connection) : skipToken,
+    enabled: active,
+    retry: false,
+  });
+  const profileCatalog = isApiAccessDenied(profile.error) ? null : profile.data ?? null;
+  const profileLoading = profile.isLoading;
   const [filter, setFilter] = useState<ScheduleFilter>("all");
   const [viewMode, setViewMode] = useState<ScheduledWorkViewMode>(
     readScheduledWorkViewMode,
@@ -182,28 +196,10 @@ export function ScheduledWorkPage({
     [combinedRows, profileCatalog],
   );
 
-  useErrorToast(savedWork.error, { prefix: "Workflows" });
-  useErrorToast(localSchedules.error, { prefix: "Local schedules" });
-  useErrorToast(chatWorkflows.error, { prefix: "Chat workflows" });
-  useErrorToast(profileError, { prefix: "Profile workflows" });
-
-  useEffect(() => {
-    if (!connection || !selectedProfileKey) {
-      setProfileCatalog(null);
-      setProfileError(null);
-      return;
-    }
-    let active = true;
-    setProfileLoading(true);
-    void api.profileWorkflows(connection).then((catalog) => {
-      if (active) { setProfileCatalog(catalog); setProfileError(null); }
-    }).catch((caught: unknown) => {
-      if (active) setProfileError(caught instanceof Error ? caught.message : String(caught));
-    }).finally(() => {
-      if (active) setProfileLoading(false);
-    });
-    return () => { active = false; };
-  }, [connection, selectedProfileKey]);
+  useErrorToast(active ? savedWork.error : null, { prefix: "Workflows" });
+  useErrorToast(active ? localSchedules.error : null, { prefix: "Local schedules" });
+  useErrorToast(active ? chatWorkflows.error : null, { prefix: "Chat workflows" });
+  useErrorToast(active ? profile.error : null, { prefix: "Profile workflows" });
 
   useEffect(() => {
     if (selectedScheduleKey && !selectedHosted && !selectedLocal && !selectedChat && !selectedProfile &&
@@ -213,14 +209,14 @@ export function ScheduledWorkPage({
   }, [creatingDraft, editingLocal, profileLoading, selectedChat, selectedHosted, selectedLocal, selectedProfile, selectedScheduleKey]);
 
   useEffect(() => {
-    if (!detailOpen && selectedScheduleKey) setSelectedScheduleKey(null);
-  }, [detailOpen, selectedScheduleKey]);
+    if (creatingDraft ? !active : !detailOpen && selectedScheduleKey) setSelectedScheduleKey(null);
+  }, [active, creatingDraft, detailOpen, selectedScheduleKey]);
 
   useEffect(() => subscribeAutomationDraftIntent((intent) => {
     void requestDesktopViewChange(() => {
       setAuthoring(intent);
       setSelectedScheduleKey("new-draft");
-      onDetailOpenChange(true);
+      onDetailOpenChange(false);
     });
   }), [onDetailOpenChange]);
 
@@ -234,7 +230,7 @@ export function ScheduledWorkPage({
     void requestDesktopViewChange(() => {
       if (key === "new-draft") setAuthoring(null);
       setSelectedScheduleKey(key);
-      onDetailOpenChange(true);
+      onDetailOpenChange(key !== "new-draft");
     });
   }
 
@@ -257,7 +253,7 @@ export function ScheduledWorkPage({
         savedWork.refresh(),
         localSchedules.refresh(),
         chatWorkflows.refresh(),
-        connection && selectedProfileKey ? api.profileWorkflows(connection).then(setProfileCatalog) : Promise.resolve(),
+        connection && selectedProfileKey ? profile.refetch() : Promise.resolve(),
       ]);
     } finally {
       setManualRefreshing(false);
@@ -267,71 +263,23 @@ export function ScheduledWorkPage({
   return (
     <section
       aria-label="Automations"
-      className={`scheduled-work-view${selectedHosted || selectedLocal || selectedChat || selectedProfile || editingLocal || creatingDraft ? " detail-open" : ""}${detailExpanded ? " detail-expanded" : ""}`}
+      className={`scheduled-work-view${selectedHosted || selectedLocal || selectedChat || selectedProfile || editingLocal ? " detail-open" : ""}${detailExpanded ? " detail-expanded" : ""}`}
     >
       <div className="scheduled-work-scroll">
         <div className="scheduled-work-content">
-          <header className="scheduled-work-header">
-            <div
-              aria-label="Workflow view"
-              className="scheduled-view-tabs"
-              role="tablist"
-            >
-              <button
-                aria-selected={viewMode === "calendar"}
-                className={viewMode === "calendar" ? "active" : undefined}
-                onClick={() => selectViewMode("calendar")}
-                role="tab"
-                type="button"
-              >
-                Calendar
-              </button>
-              <button
-                aria-selected={viewMode === "list"}
-                className={viewMode === "list" ? "active" : undefined}
-                onClick={() => selectViewMode("list")}
-                role="tab"
-                type="button"
-              >
-                List
-              </button>
-            </div>
-            <div className="scheduled-work-header-actions">
-              <div className="scheduled-detail-actions">
-                <button disabled={!connection} onClick={() => selectSchedule("new-draft")} type="button">New</button>
-              </div>
-              <button
-                aria-label="Refresh schedules"
-                className="scheduled-icon-button"
-                disabled={!connection || savedWork.loading || localSchedules.loading || chatWorkflows.loading || profileLoading}
-                onClick={() => void refreshSchedules()}
-                title="Refresh schedules"
-                type="button"
-              >
-                <RefreshCw
-                  className={
-                    manualRefreshing
-                      ? "scheduled-spin"
-                      : undefined
-                  }
-                  size={16}
-                />
-              </button>
-              <label className="scheduled-filter">
-                <ListFilter aria-hidden="true" size={16} />
-                <select
-                  aria-label="Schedule filter"
-                  onChange={(event) =>
-                    setFilter(event.target.value as ScheduleFilter)
-                  }
-                  value={filter}
-                >
-                  <option value="active">Active</option>
-                  <option value="paused">Paused</option>
-                  <option value="all">All</option>
-                </select>
-              </label>
-            </div>
+          <header className="scheduled-work-header" aria-label="Automation controls">
+            <WorkspaceActionButton label="New automation" icon={<Plus size={16} />} disabled={!connection}
+              action={() => selectSchedule("new-draft")} />
+            <DropdownSelect label="View" compact floating topLayer value={viewMode}
+              options={[{ value: "list", label: "List" }, { value: "calendar", label: "Calendar" }]}
+              onChange={value => selectViewMode(value as ScheduledWorkViewMode)} />
+            <DropdownSelect label="Schedule state" value={filter} compact floating topLayer
+              options={[{ value: "all", label: "All states" }, { value: "active", label: "Active" }, { value: "paused", label: "Paused" }]}
+              onChange={value => setFilter(value as ScheduleFilter)} />
+            <WorkspaceActionButton label="Refresh schedules"
+              disabled={!connection || savedWork.loading || localSchedules.loading || chatWorkflows.loading || profileLoading}
+              icon={<RefreshCw className={manualRefreshing ? "scheduled-spin" : undefined} />}
+              action={() => void refreshSchedules()} />
           </header>
 
           <section
@@ -411,7 +359,7 @@ export function ScheduledWorkPage({
         </div>
       </div>
 
-      {connection && (creatingDraft || editingLocal) ? (
+      {connection && ((creatingDraft && active) || editingLocal) ? (
         <LocalAutomationEditor
           key={editingLocal?.id ?? authoring?.id ?? "new-local"}
           connection={connection}
@@ -422,6 +370,7 @@ export function ScheduledWorkPage({
           onCreated={async (id) => {
             await chatWorkflows.refresh();
             setSelectedScheduleKey(chatWorkflowKey(id));
+            onDetailOpenChange(true);
           }}
           onClose={closeDetail}
           onDetailResizeStart={onDetailResizeStart}
@@ -448,7 +397,10 @@ export function ScheduledWorkPage({
             closeDetail();
           }}
           onRun={() => savedWork.run(selectedHosted.schedule.id)}
-          onSave={(input) => savedWork.update(selectedHosted.schedule.id, input)}
+          onSave={(input) => savedWork.update(selectedHosted.schedule.id, {
+            ...input,
+            configurationVersion: selectedHosted.schedule.configurationVersion,
+          })}
           onToggle={() =>
             savedWork.update(selectedHosted.schedule.id, {
               enabled: !selectedHosted.schedule.enabled,
@@ -618,8 +570,8 @@ function ScheduleDetail({
   onDetailResizeStart: (event: ReactPointerEvent<HTMLDivElement>) => void;
   onRun: () => Promise<void>;
   onSave: (input: {
-    name: string;
-    prompt: string;
+    name?: string;
+    prompt?: string;
     recurrence: SavedWorkRecurrence;
   }) => Promise<void>;
   onToggleDetailExpanded: () => void;
@@ -640,6 +592,8 @@ function ScheduleDetail({
     recurrence.weekdays?.[0] ?? "monday"
   );
   const [dayOfMonth, setDayOfMonth] = useState(recurrence.dayOfMonth ?? 1);
+  const canEditSettings = !row.definition.requiresDraftForSettings;
+  const canEditSchedule = canEditSettings || (row.definition.runTarget !== "device" && Boolean(row.schedule.expression));
   const latestConversationId = runs[0]?.conversationId ?? null;
   const chatUrl = webBaseUrl
     ? hostedConversationUrl(webBaseUrl, latestConversationId)
@@ -656,9 +610,9 @@ function ScheduleDetail({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!canEditSchedule) return;
     await onSave({
-      name,
-      prompt,
+      ...(canEditSettings ? { name, prompt } : {}),
       recurrence: {
         version: 1,
         kind: frequency,
@@ -708,6 +662,7 @@ function ScheduleDetail({
             <input
               maxLength={180}
               onChange={(event) => setName(event.target.value)}
+              readOnly={!canEditSettings}
               required
               value={name}
             />
@@ -716,6 +671,7 @@ function ScheduleDetail({
             <span>Prompt</span>
             <textarea
               onChange={(event) => setPrompt(event.target.value)}
+              readOnly={!canEditSettings}
               required
               value={prompt}
             />
@@ -723,7 +679,7 @@ function ScheduleDetail({
         </DetailSection>
 
         <DetailSection title="Schedule">
-          <div className="scheduled-field-grid">
+          <fieldset className="scheduled-field-grid" disabled={!canEditSchedule}>
             <label className="scheduled-field">
               <span>Repeat</span>
               <select
@@ -791,20 +747,20 @@ function ScheduleDetail({
                 value={timeZone}
               />
             </label>
-          </div>
+          </fieldset>
           <p className="scheduled-next-run">
             Next run: {formatScheduledRunAt(row.schedule.nextRunAt, recurrence.timeZone)}
           </p>
         </DetailSection>
 
         <div className="scheduled-detail-actions">
-          {dirty ? (
+          {canEditSchedule && dirty ? (
             <button disabled={pending} type="submit">
               <Save size={15} />
               <span>Save</span>
             </button>
           ) : null}
-          <button disabled={pending} onClick={() => void onRun()} type="button">
+          <button disabled={pending || row.definition.canRunNow === false} onClick={() => void onRun()} type="button">
             <RotateCcw size={15} />
             <span>Run now</span>
           </button>

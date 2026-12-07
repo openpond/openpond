@@ -119,7 +119,25 @@
   }
 }
 
+.composer-primary-controls :is(.composer-project-trigger, .composer-profile-trigger, .codex-model-trigger) {
+  width: 100%;
+}
+
 @container (max-width: 460px) {
+  .composer-primary-controls .resource-setup-configure {
+    width: 29px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .composer-primary-controls .resource-setup-configure > span {
+    display: none;
+  }
+
+  .composer-primary-controls .composer-project-trigger > svg {
+    flex-shrink: 0;
+  }
+
   .composer .composer-primary-controls {
     gap: 5px;
     right: 10px;
@@ -173,8 +191,8 @@
   background: transparent;
   color: var(--text-secondary);
   padding: 0 7px;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--ui-row);
+  font-weight: 500;
   transition:
     background-color 140ms ease,
     color 140ms ease;

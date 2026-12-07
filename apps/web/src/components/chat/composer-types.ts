@@ -59,6 +59,7 @@ export type ComposerProps = {
   busy: boolean;
   running?: boolean;
   taskSessionId?: string | null;
+  chatTitle?: string;
   /** Selected chat, including imported history without a live task inbox. */
   conversationId?: string | null;
   goalSessionId?: string | null;

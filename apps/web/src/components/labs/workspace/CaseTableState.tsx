@@ -1,3 +1,4 @@
+import { TechnicalTableHead } from "../../common/TechnicalTableHead";
 import type { ReactNode } from "react";
 import { EvaluationTableState } from "./EvaluationTableState";
 export function CaseTableState({
@@ -13,13 +14,13 @@ export function CaseTableState({
 }) {
   return (
     <table className="training-data-table evaluation-workspace-table">
-      <thead>
+      <TechnicalTableHead>
         <tr>
           {headers.map((header, index) => (
             <th key={index}>{header}</th>
           ))}
         </tr>
-      </thead>
+      </TechnicalTableHead>
       <tbody>
         <EvaluationTableState
           columns={headers.length}

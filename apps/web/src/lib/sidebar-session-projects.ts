@@ -63,14 +63,7 @@ export function sidebarProjectIdForSession(
   }
   if (!shouldInferLocalProjectFromCwd(session)) return null;
 
-  const cwd = normalizeSidebarPath(session.cwd);
-  if (!cwd) return null;
-
-  for (const entry of projectPathIndex) {
-    if (isSameOrInsideSidebarPath(cwd, entry.path)) return entry.projectId;
-  }
-
-  return null;
+  return localProjectIdForSidebarPath(session.cwd, projectPathIndex);
 }
 
 export function sidebarProjectKeyForSession(
@@ -106,14 +99,8 @@ export function sidebarProjectKeyForSession(
   }
   if (!shouldInferLocalProjectFromCwd(session)) return null;
 
-  const cwd = normalizeSidebarPath(session.cwd);
-  if (!cwd) return null;
-
-  for (const entry of projectPathIndex) {
-    if (isSameOrInsideSidebarPath(cwd, entry.path)) return projectSelectionKey("local", entry.projectId);
-  }
-
-  return null;
+  const id = localProjectIdForSidebarPath(session.cwd, projectPathIndex);
+  return id ? projectSelectionKey("local", id) : null;
 }
 
 function localProjectIdForSidebarPath(
@@ -123,11 +110,16 @@ function localProjectIdForSidebarPath(
   const cwd = normalizeSidebarPath(value);
   if (!cwd) return null;
 
+  // Several projects can share the same working folder. Only a unique
+  // longest match can infer an owner for a legacy chat without a project ID.
+  let match: ProjectPathEntry | undefined;
   for (const entry of projectPathIndex) {
-    if (isSameOrInsideSidebarPath(cwd, entry.path)) return entry.projectId;
+    if (match && entry.path.length < match.path.length) break;
+    if (!isSameOrInsideSidebarPath(cwd, entry.path)) continue;
+    if (match && entry.projectId !== match.projectId) return null;
+    match = entry;
   }
-
-  return null;
+  return match?.projectId ?? null;
 }
 
 function shouldInferLocalProjectFromCwd(session: Session): boolean {

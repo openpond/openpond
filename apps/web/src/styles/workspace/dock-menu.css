@@ -1,0 +1,43 @@
+.workspace-rail-insertion {
+  position: fixed;
+  height: 2px;
+  z-index: 9999;
+  pointer-events: none;
+  background: var(--focus-ring);
+}
+.workspace-command-menu.workspace-dock-menu {
+  width: min(280px, calc(100vw - 16px));
+  padding: 6px;
+  font-size: var(--ui-label);
+}
+.workspace-dock-menu h3 { margin: 6px 8px 10px; font-size: 13px; }
+.workspace-shortcut-preference, .workspace-shortcut-preference label, .workspace-dock-destination {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.workspace-shortcut-preference label { flex: 1; min-height: 32px; cursor: pointer; }
+.workspace-command-menu .workspace-shortcut-preference button { width: 32px; justify-content: center; }
+.workspace-dock-destination { padding: 6px 8px; border-top: 1px solid var(--border-subtle); }
+.workspace-dock-destination .dropdown-select { flex: 1; min-width: 0; }
+.workspace-dock-moves, .workspace-dock-resize {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px;
+  padding: 4px;
+}
+.workspace-dock-moves button, .workspace-dock-resize button {
+  justify-content: center;
+  background: var(--surface-raised);
+  text-align: center;
+}
+.workspace-dock-moves[data-local="true"] [data-position="top"] { grid-column: 2; }
+.workspace-dock-moves[data-local="true"] [data-position="left"] { grid-column: 1; }
+.workspace-dock-moves[data-local="true"] [data-position="bottom"] { grid-column: 2; }
+.workspace-dock-resize { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.workspace-dock-menu > small { display: block; padding: 4px 8px; color: var(--text-muted); }
+.workspace-dock-grid .dv-sash:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+  background: var(--focus-ring);
+}

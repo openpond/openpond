@@ -1,0 +1,103 @@
+# Desktop workspace checks, December 7
+
+## Project links stay on the device
+
+A project can reference several models, benchmarks, datasets, graders and folders. Two projects can reference the same item. Removing one link leaves the original item and the other project intact. The local store scopes links to the profile, account and workspace. Hosted references still require access to the underlying resource. Existing cloud project browsing, explicit uploads and local checkout associations remain separate.
+
+On an existing signed-in profile, three local projects were available. The picker offered 106 device-local model links, including 73 hosted references. No team link action or remote project membership request appeared. A local persistence check reopened the store, removed one of two links to the same item and verified the other survived. The selected workspace had no cloud project for a Source tab check.
+
+## Loading
+
+Open a tool from a fresh window, wait for useful content, close it and reopen it. Repeat after changing project and account. Time the controls and actual records separately. Check hidden requests, denied access and scroll beyond the first batch. Keep active sessions and drafts intact.
+
+The renderer reuses scoped queries. Desktop can persist bounded catalog summaries and refresh eligible snapshots in the background after checking access. Selected evidence, live revisions and permissions still require current reads. Closing a tool pauses optional work. Startup overlaps bootstrap with module loading and defers speculative history reads.
+
+These Linux development observations used two existing profiles. CPU load, disk activity, development reloads and hosted availability varied. The samples came from several revisions during the work. They are diagnostic observations, not release thresholds.
+
+| Surface | Observation |
+| --- | --- |
+| Conversations and Chat | Larger profile reached the rail in 4.75 seconds, then 2.75 seconds on reload. Earlier visits took about 10 seconds. A separate development cold load took 21.57 seconds. |
+| Projects, Files, Changes and Editor | Opened a local file in 1.78 seconds. Changes took 2.07 seconds after a switch. The earlier project membership read took about six seconds before removing team synchronization. |
+| Chat beside, Details, Agents, Browser and Terminal | Opened the cards and revisited them. Browser navigation, terminal execution and agent submissions were outside this check. |
+| Models, Benchmarks, Datasets, Graders, Overview and Serving | On one profile cached rows reappeared in 19–22 ms. Reload took about 4–9 seconds. Some larger-profile cold reads exceeded the observation window. Scrolling exposed additional rows in both Datasets and Graders. |
+| Results | Larger profile showed 76 rows in 6.93 seconds. Reopening the Training filter showed 30 rows in 480 ms. |
+| Logs | Closing with previews underway stopped new preview and catalog requests for the next 16 seconds. A separate cold visit had no retained entries by 12 seconds. |
+| Generated files | Final indexed query returned a confirmed empty list in 601 ms. The card settled in 1.49 seconds and reopened in 360 ms. Verify populated previews separately. |
+| Automations and Inbox | Automations shared initial reads and stopped polling while closed. Inbox showed access denial and Retry. Populated assignments need an authorized profile. |
+| Activity, Harness, Providers and Connected Apps | Opened and revisited each. Activity showed 100 cached records. Harness requested the selected history. |
+| Team chat, Communities and Walkthroughs | Opened and revisited without sending messages. |
+
+In light and dark appearances, inspected Main menu, Layout, New, account, Project and the Open project dialog. Each showed a single neutral one-pixel edge. Docked cards kept their existing treatment.
+
+Before release, repeat on the packaged app, verify slow hosted reads under normal load and confirm access changes clear protected rows during background refresh.
+
+## Chat preset and navigation
+
+In the signed-in Linux web preview, checked the default at 1440 × 950 and 980 × 680. Chat filled the height beside Conversations and Automations. Switching from Research to Chat restored that split. Reload upgraded the unmodified previous default and retained a named layout, a custom placement and an intentional Chat unpin. Checked light and dark appearance. At the default left width the scope caption previously clipped Automations. The compact header now shows its full title and keeps scope in the placement tooltip.
+
+On the larger profile, selected a local project, opened Files and Changes, opened a Markdown document in Editor and returned Home. This checks navigation and reads. Writable saves and dirty recovery still need separate coverage.
+
+The default Automations card exposed a startup error on a modified local Profile. Its optional discovery request now returns a successful null catalog when the selected local revision is dirty or uncommitted. Confirmed HTTP 200 and no workflow error on reload. Other schedules remain available. Explicit workflow discovery still requires a valid revision.
+
+## Cold hosted reads
+
+Timing probes on the smaller existing profile separated local access checks (5–33 ms), disk reads (5–61 ms) and writes (3–8 ms) from remote work. One Models request waited 2.60 s for membership before an 8.29 s collection read. One Datasets trace spent 7.71 s resolving the account, then 1.91 s on membership and roughly 4 s fetching collections. Concurrent waiters can share one account lookup. Do not sum their durations.
+
+With independent cold reads overlapping membership, a concurrent fresh probe returned 73 models, 15 benchmarks, 30 authored datasets, 30 releases and 30 graders. Membership took 2.69 s, collection reads took 7.15–11.71 s and observed requests finished in 7.85–12.39 s. The membership wait overlapped the data reads. Different upstream times prevent inferring a fixed speedup. Protected data still requires current authority before display or persistence. The desktop catalog cache now uses version 2, so older snapshots rebuild on first use. Project revision checks still precede dependent reads. Timing probes were removed.
+
+After restarting without probes, checked all six cards in a signed-in renderer. Controls appeared in 0.34–0.70 s. These visits had mixed cache states.
+
+| Card | First visible records |
+| --- | --- |
+| Models | First hosted row in 7.28 s. Verified 23 Hosted badges among 25 rows. |
+| Benchmarks | 15 rows in 7.45 s |
+| Datasets | 25 rows in 6.69 s. The separate live pin lookup followed the table. |
+| Graders | 25 rows in 1.65 s |
+| Serving | 25 rows in 0.71 s |
+| Overview | First names in 0.89 s, eventually 18 table rows |
+
+## Logs
+
+Measure from opening Logs to a selectable source and to an actual retained event separately. An empty preview proves neither absence of other runs nor a failed fetch.
+
+| Existing profile | Earlier behavior | Revised behavior |
+| --- | --- | --- |
+| Smaller | Frame at 175 ms. Empty hosted evaluation previews occupied all three slots. Training started at 11.47 s. First event at 18.37 s. | In a successful pass, verified sources at 2.86 s and first event at 14.52 s. Two automatic previews instead of eight eventual reads. Another pass hit a hosted 503. |
+| Larger | First local event at 10.11 s. | One cold pass showed sources at 7.47 s and 100 events at 14.62 s. Another took 9.69 s for sources. No consistent cold improvement established here. |
+
+In a later smaller-profile pass without concurrent builds, the shell appeared at 231 ms, verified sources at 4.16 s and events at 9.25 s. Reopening took 156 ms, 1.50 s and 3.56 s respectively, including reauthorization. Switching from All to Training removed evaluation rows. Opening one training run showed ten entries in 2.46 s with one desktop logs request.
+
+In the final larger-profile pass without concurrent builds, the shell appeared at 209 ms, verified sources at 2.42 s and 100 events at 7.37 s. Reopening took 283 ms, 1.19 s and 2.20 s respectively. No cached rows appeared before verification. Twelve sources produced three automatic preview reads. Earlier slower samples above are retained to show variability.
+
+On the larger profile, loading older runs added four choices without fetching their diagnostics. Selecting a run opened its view in 384 ms and showed 100 events another 975 ms later. An unmatched search hid entries and disabled Copy. Closing the card with refresh enabled started no further catalog or preview reads for 16 seconds. Aggregate search covers loaded previews. Use the explicit control to include all displayed runs.
+
+Local evidence still depends on account and workspace verification. Personal workspace resolution can require remote organization reads before and after local access. Measure those separately on a slow profile before changing authorization behavior. Consider returning one bounded preview with the authorized list if the second round trip dominates.
+
+## Earlier loading validation
+
+Existing tests passed for catalog sharing and model hosting (8), plus workspace refresh, workspace diff, local harness workspaces and local experiment lifecycle (38). The repository structure, reachability, theme and dependency checks passed. The web and server TypeScript projects passed with standard tsc. The production web build passed with bundler warnings. No tsgo ran. Focused lint and whitespace checks passed. The separate repository-wide lint command reported 216 errors across 126 files, including earlier dock layout validation. The full CI suite and packaged desktop acceptance were outside this pass.
+
+## Phase 6 cleanup and creation dialogs
+
+Used two existing signed-in development profiles in fresh browser contexts. Both opened Chat with Conversations above Automations. Changes to test layouts stayed in browser storage. No hosted creation was submitted.
+
+### New actions
+
+- Open Model, Benchmark, Dataset, Grader and Automation from the workspace. At 1540 × 930 in dark appearance and 960 × 640 in light appearance, all five centered on the window without horizontal overflow. Escape returned focus.
+- Repeat the four resource forms at 390 × 780. Name received focus, Tab stayed in the dialog and dismissal by Escape, Cancel, close or backdrop preserved the route. Canceling produced no draft writes. Continue to Chat and successful hosted saves still need write coverage.
+- At 620 × 620 the automation form scrolled to Enable and Cancel. An open picker consumed Escape first. Checked dirty dismissal separately.
+- Also exercised project creation, adding a folder, app connection, Fix-it, personalization, skill pack setup, grader creation, training run setup and New experiment from a published dataset. Selecting a task opened one centered experiment dialog and closing it returned to the dataset. The live project membership request returned HTTP 503 and left Link resources disabled. Retry with live membership. Organization reads also intermittently returned HTTP 500.
+
+### Navigation and layout
+
+- Open Editor beside Chat and close it. Conversations retained its 320 px width. Previously it expanded to 723 px. After dragging to 403 px it measured 402 px after close and reload. Closing Conversations explicitly survived reload.
+- Save a temporary arrangement, reload, rename, update, cancel deletion and then delete that arrangement. Save and edit opened centered over the workspace.
+- Exercise Benchmarks from the rail and by direct navigation, reload the experiments route, visit Results History and return to Chat. Checked direct Projects, Apps, Automations and account settings routes. In the larger profile, Files displayed 25 tree items. Opening the project README reached Editor and allowed return to Home.
+
+### Source checks and limits
+
+The six existing suites covering sidebar tasks, workspace diff and commands, terminal scope, layout preference writes and refresh coordination passed 46 tests. Removed the obsolete test for grouping workflows that the sidebar no longer renders. Repository structure, reachability, theme, dependencies, changed-file lint and whitespace checks passed. Repository-wide lint still reported 209 findings across 122 unchanged files.
+
+Standard TypeScript checks passed for web and server. No tsgo ran. The web build passed with browser externalization and chunk size warnings. Gzipped entry, MainPane and LabsRoute chunks changed from 66.55, 41.89 and 42.38 kB to 66.49, 43.18 and 49.59 kB respectively. Moving route ownership changed chunk contents. These measurements do not establish a total loading improvement.
+
+Packaged desktop behavior, legacy layout upgrades, successful remote writes, error recovery and full CI remain unverified.

@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { hostedModelScope } from "../../lib/hosted-model-scope";
+import { useProjectResourceLink } from "../../hooks/useProjectResourceLink";
 import { ModelProjectPageHeader } from "./ModelProjectPageHeader";
 import { isBenchmarkCollectionRoute, modelsLocation, type ModelsRoute } from "./models-route";
 import { HostedEvaluationWorkspace } from "./workspace/HostedEvaluationWorkspace";
@@ -21,6 +22,7 @@ export function WorkspaceInventoryRoute({
   profileView, workspaceId, workspaceKey, route, navigate, onResourceName,
 }: Props) {
   const queries = useQueryClient();
+  const linkProjectResource = useProjectResourceLink();
   const actorId = account?.profile?.id ?? null;
   const syncConnection = account?.state === "signed_in" ? profileView.connection : null;
   const showLocalDrafts = isBenchmarkCollectionRoute(route);
@@ -37,9 +39,10 @@ export function WorkspaceInventoryRoute({
         const [{ chatResourceRequest }, { api }] = await Promise.all([
           import("../../api/chat-resource-api"), import("../../api"),
         ]);
-        await chatResourceRequest(syncConnection, "dataset", {
+        const synced = await chatResourceRequest<{ id: string }>(syncConnection, "dataset", {
           action: "context_sync_draft", payload: { sessionId, scopeId, expectedRevision: revision },
         });
+        await linkProjectResource({ kind: "benchmark", location: "hosted", id: synced.id });
         void queries.invalidateQueries({
           predicate: query => query.queryKey[0] === "unified-experiments" && query.queryKey[2] === "drafts",
         });

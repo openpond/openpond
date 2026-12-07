@@ -4,24 +4,36 @@ import { HostedModelServingStatusSchema } from "openpond-sdk/model-projects";
 import { apiFetch, type ClientConnection } from "../../api/api-client";
 import { connectionQueryScope } from "../../lib/query-scope";
 import type { WorkspaceApi } from "./workspace/workspace-api";
+import { useCatalogVisible } from "./workspace/catalog-visibility";
 
 type Scope = { teamId: string; apiOrigin: string };
-type Status = { connection: ClientConnection; teamId: string; actorId: string; managingIds: ReadonlySet<string> };
+type Status = Scope & { connection: ClientConnection; actorId: string; accountHandle: string | null };
 const HostedModelServingStatusContext = createContext<Status | null>(null);
 
-export function HostedModelServingStatusProvider({ connection, scope, actorId, accountHandle, visible, children }: {
+export function HostedModelServingStatusProvider({ connection, scope, actorId, accountHandle, children }: {
   connection: ClientConnection | null;
   scope: Scope | null;
   actorId: string | null;
   accountHandle: string | null;
-  visible: boolean;
   children: ReactNode;
 }) {
   const teamId = scope?.teamId;
   const apiOrigin = scope?.apiOrigin;
+  const value = useMemo(() => connection && teamId && apiOrigin && actorId
+    ? { connection, teamId, apiOrigin, actorId, accountHandle } : null,
+  [connection, teamId, apiOrigin, actorId, accountHandle]);
+  return <HostedModelServingStatusContext.Provider value={value}>{children}</HostedModelServingStatusContext.Provider>;
+}
+
+export function useHostedModelManaging(api: WorkspaceApi | null, modelId: string) {
+  const authority = useContext(HostedModelServingStatusContext);
+  const visible = useCatalogVisible();
+  const scope = api && authority?.connection === api.connection && authority.teamId === api.teamId && authority.actorId === api.actorId
+    ? authority : null;
+  const { connection, apiOrigin, teamId, actorId, accountHandle } = scope ?? {};
   const status = useQuery({
-    queryKey: ["saved-model-serving", "status", connectionQueryScope(connection), apiOrigin, teamId, actorId, accountHandle],
-    enabled: Boolean(connection && teamId && apiOrigin && actorId && visible),
+    queryKey: ["saved-model-serving", "status", connectionQueryScope(connection ?? null), apiOrigin, teamId, actorId, accountHandle],
+    enabled: visible && Boolean(scope && modelId),
     queryFn: async ({ signal }) => {
       const query = new URLSearchParams({ teamId: teamId!, actorId: actorId!, apiOrigin: apiOrigin! });
       const value = HostedModelServingStatusSchema.parse(await apiFetch(connection!, `/v1/training/model-serving-status?${query}`, { signal }));
@@ -32,13 +44,5 @@ export function HostedModelServingStatusProvider({ connection, scope, actorId, a
     refetchInterval: 30_000,
     retry: false,
   });
-  const value = useMemo(() => connection && teamId && actorId && status.data
-    ? { connection, teamId, actorId, managingIds: status.data } : null, [connection, teamId, actorId, status.data]);
-  return <HostedModelServingStatusContext.Provider value={value}>{children}</HostedModelServingStatusContext.Provider>;
-}
-
-export function useHostedModelManaging(api: WorkspaceApi | null, modelId: string) {
-  const status = useContext(HostedModelServingStatusContext);
-  return api && status?.connection === api.connection && status.teamId === api.teamId && status.actorId === api.actorId
-    && status.managingIds.has(modelId);
+  return Boolean(scope && !status.error && status.data?.has(modelId));
 }

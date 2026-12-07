@@ -19,7 +19,6 @@ import {
   type WorkspaceTargetValue,
 } from "../lib/workspace-location";
 import { useAppPanelActions } from "../hooks/useAppPanelActions";
-import { useBrowserRevealRequests } from "../hooks/useBrowserRevealRequests";
 import { useChatActions } from "../hooks/useChatActions";
 import { useCloudSessionReady } from "../hooks/useCloudSessionReady";
 import { useConversationSidebarState } from "../hooks/useConversationSidebarState";
@@ -74,6 +73,7 @@ export function useAppSecondaryRuntime(primary: AppPrimaryRuntime) {
     diffPanelExpanded,
     rightPanelMode,
     rightChatPanels,
+    newProjectDialogOpen,
     newProjectMode,
     newProjectName,
     newProjectBusy,
@@ -137,6 +137,7 @@ export function useAppSecondaryRuntime(primary: AppPrimaryRuntime) {
     activeWorkspaceKind,
     activeWorkspaceLocation,
     appDefaults,
+    projectOrganization,
     selectedSessionProjectId,
     workspaceName,
     accountScopeKey,
@@ -214,6 +215,19 @@ export function useAppSecondaryRuntime(primary: AppPrimaryRuntime) {
     bootstrap?.account.activeProfile, bootstrap?.account.profile?.id, bootstrap?.preferences.defaultTeamId]);
   const navigationScopeRef = useRef(navigationScope);
   navigationScopeRef.current = navigationScope;
+  const newCloudProjectScope = useRef<string | null>(null);
+  useEffect(() => {
+    if (!newProjectDialogOpen || newProjectMode !== "cloud") {
+      newCloudProjectScope.current = null;
+      return;
+    }
+    const owner = JSON.stringify([navigationScope, projectOrganization?.teamId]);
+    if (newCloudProjectScope.current && newCloudProjectScope.current !== owner) {
+      setNewProjectDialogOpen(false);
+    } else {
+      newCloudProjectScope.current = owner;
+    }
+  }, [navigationScope, newProjectDialogOpen, newProjectMode, projectOrganization?.teamId, setNewProjectDialogOpen]);
   const openSessionInChat = useCallback(
     async (sessionId: string, target?: ThreadToastTarget, isOriginCurrent: () => boolean = () => true, created?: Session): Promise<boolean> => {
       const isCurrent = () => navigationScopeRef.current === navigationScope && isOriginCurrent();
@@ -276,7 +290,8 @@ export function useAppSecondaryRuntime(primary: AppPrimaryRuntime) {
     removeProject,
   } = useProjectActions({
     connection,
-    defaultTeamId: appDefaults.defaultTeamId,
+    projectOrganization,
+    scopeKey: navigationScope,
     sessions,
     selectedProjectId,
     confirmProjectAction,
@@ -456,6 +471,9 @@ export function useAppSecondaryRuntime(primary: AppPrimaryRuntime) {
     openPondActionCatalog,
     cloudProjects: bootstrap?.cloudProjects ?? [],
     accountScopeKey,
+    projectOrganization,
+    projectScopeKey: navigationScope,
+    confirmProjectAction,
     selectedCloudProject,
     selectedProject,
     selectedProjectLinkedOpenPondApp,
@@ -515,7 +533,8 @@ export function useAppSecondaryRuntime(primary: AppPrimaryRuntime) {
     cloudSetupDialog,
     cloudProjects: bootstrap?.cloudProjects ?? [],
     connection,
-    defaultTeamId: appDefaults.defaultTeamId,
+    projectOrganization,
+    scopeKey: navigationScope,
     expandProject,
     localProjectById,
     selectedCloudProject,
@@ -767,7 +786,6 @@ export function useAppSecondaryRuntime(primary: AppPrimaryRuntime) {
     account,
     browserConversationId,
     cloudProjectById,
-    cloudProjects: bootstrap?.cloudProjects ?? [],
     diffPanelOpen,
     rightPanelMode,
     selectedProjectId,
@@ -781,6 +799,7 @@ export function useAppSecondaryRuntime(primary: AppPrimaryRuntime) {
     useProjectTargetActions({
       appDispatch,
       connection,
+      scopeKey: navigationScope,
       selectedSession,
       setSessions,
       setWorkspaceBusy,
@@ -810,16 +829,6 @@ export function useAppSecondaryRuntime(primary: AppPrimaryRuntime) {
       showToast,
       workspaceBusy,
     });
-  const browserRevealSessionIds = useMemo(
-    () => sessions.map((session) => session.id),
-    [sessions]
-  );
-  useBrowserRevealRequests({
-    browserConversationId,
-    sessionIds: browserRevealSessionIds,
-    onOpenSession: openSessionInChat,
-    onShowBrowserPanel: showBrowserPanel,
-  });
   const {
     activateRightChatPanel,
     closeRightChatPanel,

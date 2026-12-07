@@ -1,3 +1,4 @@
+import { TechnicalTableHead } from "../../common/TechnicalTableHead";
 import { ErrorToast } from "../../common/ErrorToast";
 import {useState} from "react";
 import {HumanReviewLaunch} from "../../human-review/HumanReviewLaunch";
@@ -42,7 +43,7 @@ export function ExperimentComparisonTables({
   return (
     <>
       <table className="training-data-table evaluation-workspace-table">
-        <thead>
+        <TechnicalTableHead>
           <tr>
             <th>Grader</th>
             <th>Baseline</th>
@@ -52,7 +53,7 @@ export function ExperimentComparisonTables({
             <th>Eligible</th>
             <th>Excluded</th>
           </tr>
-        </thead>
+        </TechnicalTableHead>
         <tbody>
           {!data?.metrics.length ? (
             <EvaluationTableState columns={7} loading={loading} error={error} empty retry={retry}>
@@ -97,7 +98,7 @@ export function ExperimentComparisonTables({
         </label>
       ) : null}
       <table className="training-data-table evaluation-workspace-table">
-        <thead>
+        <TechnicalTableHead>
           <tr>
             <th>Task / seed</th>
             <th>Baseline</th>
@@ -106,7 +107,7 @@ export function ExperimentComparisonTables({
             <th>Eligibility</th>
             <th>Output changed</th>
           </tr>
-        </thead>
+        </TechnicalTableHead>
         <tbody>
           {!data?.cases.length ? (
             <EvaluationTableState columns={6} loading={loading} error={error} empty retry={retry}>

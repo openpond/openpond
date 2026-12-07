@@ -210,6 +210,13 @@
 .training-run-dialog.training-run-workflow-step{
   height:auto;
 }
+.creation-dialog.training-run-dialog {
+  width: min(720px, calc(100vw - 48px));
+  max-height: calc(100dvh - 48px);
+  height: auto;
+  overflow: auto;
+  border-radius: 12px;
+}
 .training-run-dialog .training-dialog-header{
   align-items:center;
 }

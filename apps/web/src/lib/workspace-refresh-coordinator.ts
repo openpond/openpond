@@ -22,7 +22,7 @@ export function createWorkspaceRefreshCoordinator() {
     loader: (signal: AbortSignal) => Promise<T>,
   ): WorkspaceRefreshHandle<T> {
     const existing = inFlight.get(key) as InFlightRequest<T> | undefined;
-    if (existing) {
+    if (existing && !existing.controller.signal.aborted) {
       existing.consumers += 1;
       return handleForRequest(key, existing, true);
     }

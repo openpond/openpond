@@ -29,7 +29,7 @@
 .settings-footnote span,
 .empty-account-list span {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--ui-row);
 }
 
 .account-summary strong {
@@ -139,7 +139,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: var(--ui-row);
   background: var(--state-hover);
   color: var(--text-secondary);
 }
@@ -202,7 +202,7 @@
   max-width: none;
   padding: 0;
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: var(--ui-row);
   white-space: nowrap;
   cursor: pointer;
 }
@@ -339,7 +339,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13px;
+  font-size: var(--ui-label);
   color: var(--text-primary);
 }
 
@@ -350,7 +350,7 @@
   gap: 6px;
   min-width: 0;
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: var(--ui-row);
 }
 
 .provider-row-status span {
@@ -384,7 +384,7 @@
   z-index: 90;
 }
 
-.git-dialog.provider-details-dialog {
+.git-dialog.provider-details-dialog:where(:not(.creation-dialog)) {
   width: min(760px, calc(100vw - 36px));
   max-height: min(760px, calc(100vh - 52px));
   overflow: auto;
@@ -410,7 +410,7 @@
 
 .provider-dialog-header span {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--ui-row);
 }
 
 .provider-dialog-stats {
@@ -435,7 +435,7 @@
 
 .provider-dialog-stats dt {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--ui-row);
 }
 
 .provider-dialog-stats dd {
@@ -445,7 +445,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text-primary);
-  font-size: 13px;
+  font-size: var(--ui-label);
 }
 
 .provider-dialog-body {
@@ -503,7 +503,7 @@
   background: color-mix(in srgb, var(--status-warning) 8%, transparent);
   padding: 10px 12px;
   color: var(--status-warning);
-  font-size: 13px;
+  font-size: var(--ui-label);
 }
 
 .provider-dialog-note.xai-provider-note,
@@ -519,7 +519,7 @@
   padding: 1px 4px;
   color: var(--text-primary);
   font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
-  font-size: 12px;
+  font-size: var(--ui-row);
 }
 
 .codex-provider-actions {
@@ -583,13 +583,13 @@
 
 .lsp-language-label strong {
   color: var(--text-primary);
-  font-size: 13px;
+  font-size: var(--ui-label);
   font-weight: 550;
 }
 
 .lsp-language-label span {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--ui-row);
 }
 
 .lsp-status-row {
@@ -605,7 +605,7 @@
   border-radius: 999px;
   padding: 0 9px;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: var(--ui-row);
   background: var(--state-hover);
   color: var(--text-secondary);
 }
@@ -635,13 +635,13 @@
 
 .settings-select-field span {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--ui-row);
 }
 
 .settings-select-field small {
   min-width: 0;
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: var(--ui-caption);
   line-height: 1.35;
 }
 
@@ -656,7 +656,7 @@
   background: var(--surface-input);
   color: var(--text-primary);
   padding: 0 10px;
-  font-size: 13px;
+  font-size: var(--ui-label);
 }
 
 .settings-select-field select {
@@ -737,13 +737,13 @@
 }
 
 .settings-check-row strong {
-  font-size: 13px;
+  font-size: var(--ui-label);
   font-weight: 500;
 }
 
 .settings-check-row small {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--ui-row);
   line-height: 1.4;
 }
 
@@ -818,7 +818,7 @@
 .subagent-settings-card-header > div > small {
   min-width: 0;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--ui-row);
   line-height: 1.35;
 }
 
@@ -883,7 +883,7 @@
 
 .subagent-role-title small {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--ui-row);
   line-height: 1.35;
 }
 
@@ -969,13 +969,13 @@
 }
 
 .settings-radio-row strong {
-  font-size: 13px;
+  font-size: var(--ui-label);
   font-weight: 500;
 }
 
 .settings-radio-row small {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--ui-row);
   line-height: 1.4;
 }
 
@@ -1041,23 +1041,6 @@
   min-width: 0;
 }
 
-.settings-heading-input {
-  width: min(240px, 34vw);
-  min-width: 120px;
-  height: 32px;
-  border: 1px solid var(--border-default);
-  border-radius: 8px;
-  outline: 0;
-  background: var(--surface-input);
-  color: var(--text-primary);
-  padding: 0 10px;
-  font-size: 13px;
-}
-
-.settings-heading-input:focus {
-  border-color: color-mix(in srgb, var(--accent-info) 45%, transparent);
-}
-
 .settings-primary,
 .settings-secondary,
 .settings-icon-button,
@@ -1076,7 +1059,7 @@
   margin: 0 16px 16px;
   border-radius: 10px;
   padding: 0 12px;
-  font-size: 13px;
+  font-size: var(--ui-label);
 }
 
 .settings-secondary {
@@ -1084,14 +1067,14 @@
   height: 34px;
   border-radius: 10px;
   padding: 0 12px;
-  font-size: 13px;
+  font-size: var(--ui-label);
 }
 
 .settings-secondary.compact {
   height: 28px;
   border-radius: 8px;
   padding: 0 9px;
-  font-size: 12px;
+  font-size: var(--ui-row);
 }
 
 .settings-icon-button {
@@ -1190,3 +1173,12 @@
 .native-agent-setup { padding: 16px 20px; }
 .native-agent-setup .provider-card-form { padding: 0; }
 .native-agent-setup p { margin: 0; }
+
+.personalization-creation {
+  --creation-width: 440px;
+}
+
+.personalization-creation-form {
+  display: grid;
+  gap: 16px;
+}

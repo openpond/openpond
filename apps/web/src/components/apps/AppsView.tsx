@@ -1,3 +1,6 @@
+import { DropdownSelect } from "../DropdownSelect";
+import { CreationDialog } from "../dialogs/CreationDialog";
+import { WorkspaceTabs } from "../workspace/ui/WorkspaceTabs";
 import { ConnectedAgentsView } from "./ConnectedAgentsView";
 import type {
   AccountState,
@@ -6,13 +9,12 @@ import type {
   ConnectedAppId,
   ConnectedAppStatusRow,
 } from "@openpond/contracts";
-import {
-  buildConnectedAppInstallUrl,
-  buildConnectedAppStatusRows,
-} from "@openpond/contracts";
-import { useEffect, useId, useMemo, useState } from "react";
+import { buildConnectedAppInstallUrl } from "@openpond/contracts";
+import { useId, useMemo, useState } from "react";
 import "../../styles/apps/apps.css";
-import { api, type ClientConnection } from "../../api";
+import type { ClientConnection } from "../../api";
+import { useConnectedAppStatus } from "../../hooks/useConnectedAppStatusRows";
+import { openPondAccountScopeKey } from "../../lib/account-scope";
 import { connectedAppIconUrl, OPENPOND_ICON_URL } from "../../lib/public-assets";
 import {
   CheckCircle2,
@@ -27,6 +29,7 @@ type AppsViewProps = {
   payload: BootstrapPayload | null;
   onPayload(payload: BootstrapPayload): void;
   connection: ClientConnection | null;
+  active?: boolean;
   defaultTeamId?: string | null;
   onToast?: (message: string, tone?: "success" | "error" | "info") => void;
 };
@@ -36,16 +39,13 @@ type AppFilter = (typeof APP_FILTERS)[number];
 
 const FEATURED_APP_IDS = new Set<ConnectedAppId>(["slack", "google", "github", "mcp"]);
 
-export function AppsView({ account, connection, defaultTeamId, onToast, payload, onPayload }: AppsViewProps) {
+export function AppsView({ account, active = true, connection, defaultTeamId, onToast, payload, onPayload }: AppsViewProps) {
   const [page, setPage] = useState<"agents" | "apps">("apps");
   const tabsId = useId();
   const [selectedApp, setSelectedApp] = useState<ConnectedAppStatusRow | null>(null);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<AppFilter>("For agents");
-  const [statusRows, setStatusRows] = useState<ConnectedAppStatusRow[]>(() =>
-    buildConnectedAppStatusRows(),
-  );
-  const [statusTeamId, setStatusTeamId] = useState<string | null>(null);
+  const { rows: statusRows, teamId: statusTeamId } = useConnectedAppStatus(connection, openPondAccountScopeKey(account), active && page === "apps");
   const accountBaseUrl = account?.baseUrl ?? account?.activeProfile?.baseUrl ?? null;
   const setupTeamId = connectedAppSetupTeamId(defaultTeamId, statusTeamId);
   const filteredApps = useMemo(
@@ -55,35 +55,6 @@ export function AppsView({ account, connection, defaultTeamId, onToast, payload,
       ),
     [filter, search, statusRows],
   );
-
-  useEffect(() => {
-    let active = true;
-    if (!connection || page !== "apps") {
-      setStatusRows(buildConnectedAppStatusRows());
-      setStatusTeamId(null);
-      return () => {
-        active = false;
-      };
-    }
-    void api
-      .connectedAppStatus(connection, {
-        status: "all",
-      })
-      .then((payload) => {
-        if (!active) return;
-        setStatusRows(payload.apps);
-        setStatusTeamId(payload.teamId?.trim() || null);
-      })
-      .catch((caught) => {
-        if (!active) return;
-        console.warn("Unable to load connected app status.", caught);
-        setStatusRows(buildConnectedAppStatusRows());
-        setStatusTeamId(null);
-      });
-    return () => {
-      active = false;
-    };
-  }, [connection, page]);
 
   function openInstallUrl(app: ConnectedAppStatusRow) {
     const url = buildConnectedAppInstallUrl({
@@ -98,64 +69,19 @@ export function AppsView({ account, connection, defaultTeamId, onToast, payload,
 
   return (
     <div className="apps-workspace-view">
-      <div className="apps-page-tabs" role="tablist" aria-label="Apps pages" onKeyDown={event => {
-        if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-        event.preventDefault();
-        const next = event.key === "Home" ? "apps" : event.key === "End" ? "agents" : page === "agents" ? "apps" : "agents";
-        setPage(next);
-        event.currentTarget.querySelector<HTMLElement>(`#${CSS.escape(`${tabsId}-${next}`)}`)?.focus();
-      }}>{([{ value: "apps", label: "Apps" }, { value: "agents", label: "Fix-it" }] as const).map(item => <button key={item.value} type="button" role="tab" id={`${tabsId}-${item.value}`} aria-controls={`${tabsId}-${item.value}-panel`} tabIndex={page === item.value ? 0 : -1} aria-selected={page === item.value} onClick={() => setPage(item.value)}>{item.label}</button>)}</div>
+      <WorkspaceTabs label="Apps pages" idPrefix={tabsId} className="apps-page-tabs" value={page} onSelect={setPage}
+        tabs={[{ value: "apps", label: "Apps" }, { value: "agents", label: "Fix-it" }]} />
       <div role="tabpanel" id={`${tabsId}-${page}-panel`} aria-labelledby={`${tabsId}-${page}`}>
       {page === "agents" ? <ConnectedAgentsView key={JSON.stringify([account?.activeProfile, defaultTeamId])} connection={connection} payload={payload} onPayload={onPayload} onToast={onToast} /> : <section className="connected-apps-view" aria-label="Apps">
-      <div className="connected-apps-header">
-        <div>
-          <h1>Apps</h1>
-          <p>Connect apps that agents can use for chat, knowledge, files, and workflow actions.</p>
-        </div>
+      <div className="connected-apps-toolbar" role="group" aria-label="Find apps">
         <label className="connected-apps-search">
-          <Search size={15} />
-          <input
-            aria-label="Search apps"
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search apps"
-            type="search"
-            value={search}
-          />
+          <Search size={15} aria-hidden="true" />
+          <input aria-label="Search apps" onChange={event => setSearch(event.target.value)}
+            placeholder="Search apps" type="search" value={search} />
         </label>
-      </div>
-
-      <section className="connected-apps-hero" aria-label="App context">
-        <div className="connected-apps-hero-copy">
-          <span className="connected-apps-hero-icon">
-            <AppIcon appId="github" />
-          </span>
-          <h2>Work with your apps</h2>
-          <p>Bring repositories, documents, chat, calendars, and custom MCP tools into OpenPond.</p>
-        </div>
-        <div className="connected-apps-context-card" aria-hidden="true">
-          <strong>Agent context</strong>
-          <div>
-            <span className="files">Files</span>
-            <span className="chat">Chat</span>
-            <span className="oauth">OAuth</span>
-            <span className="mcp">MCP</span>
-          </div>
-        </div>
-      </section>
-
-      <div className="connected-apps-filters" role="tablist" aria-label="App categories">
-        {APP_FILTERS.map((item) => (
-          <button
-            aria-selected={filter === item}
-            className={filter === item ? "active" : ""}
-            key={item}
-            onClick={() => setFilter(item)}
-            role="tab"
-            type="button"
-          >
-            {item}
-          </button>
-        ))}
+        <DropdownSelect label="App category" value={filter} compact floating topLayer
+          options={APP_FILTERS.map(value => ({ value, label: value }))}
+          onChange={value => setFilter(value as AppFilter)} />
       </div>
 
       <div className="connected-apps-list">
@@ -237,14 +163,7 @@ function ConnectedAppInstallDialog({
 }) {
   const activeConnections = app.connections.filter((connection) => connection.status === "active");
   return (
-    <div
-      className="connected-app-dialog-backdrop"
-      role="presentation"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
-      <section className="connected-app-dialog" role="dialog" aria-modal="true" aria-labelledby="connected-app-dialog-title">
+    <CreationDialog ariaLabel={`Connect ${app.label}`} className="connected-app-dialog" onClose={onClose}>
         <button className="connected-app-dialog-close" type="button" aria-label="Close app details" onClick={onClose}>
           <X size={17} />
         </button>
@@ -259,7 +178,7 @@ function ConnectedAppInstallDialog({
           </span>
           <AppIcon appId={app.id} />
         </div>
-        <h2 id="connected-app-dialog-title">Connect {app.label}</h2>
+        <h2>Connect {app.label}</h2>
         <div className="connected-app-approval">
           <CheckCircle2 size={16} />
           <span>{app.statusLabel}</span>
@@ -296,8 +215,7 @@ function ConnectedAppInstallDialog({
           <span>{app.installLabel}</span>
           <ExternalLink size={15} />
         </button>
-      </section>
-    </div>
+    </CreationDialog>
   );
 }
 

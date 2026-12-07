@@ -7,7 +7,8 @@ import type {
 } from "@openpond/contracts";
 
 import { api, type ClientConnection } from "../../api";
-import { ChevronRight, Github, Loader2, Plus, RefreshCw, Trash2 } from "../icons";
+import { CreationDialog } from "../dialogs/CreationDialog";
+import { ChevronRight, Github, Loader2, Plus, RefreshCw, Trash2, X } from "../icons";
 
 type ExtensionBusyState =
   | "preview"
@@ -32,6 +33,7 @@ export function GithubExtensionsSettings({
   onOpenExtension: (extension: OpenPondExtension) => void;
   onToast?: (message: string, tone?: "success" | "error" | "info") => void;
 }) {
+  const [addOpen, setAddOpen] = useState(false);
   const [source, setSource] = useState("");
   const [requestedRef, setRequestedRef] = useState("");
   const [preview, setPreview] = useState<OpenPondExtensionPreview | null>(null);
@@ -49,6 +51,13 @@ export function GithubExtensionsSettings({
     setLocalError(null);
     onError(null);
   }, [onError]);
+
+  const closeAdd = useCallback(() => {
+    setSource("");
+    setRequestedRef("");
+    setPreview(null);
+    setAddOpen(false);
+  }, []);
 
   const previewExtension = useCallback(async (event?: FormEvent) => {
     event?.preventDefault();
@@ -79,16 +88,14 @@ export function GithubExtensionsSettings({
         ref: preview.requestedRef,
       });
       onCatalog(result.catalog);
-      setSource("");
-      setRequestedRef("");
-      setPreview(null);
+      closeAdd();
       onToast?.(`Installed ${result.extension.owner}/${result.extension.repo}.`, "success");
     } catch (error) {
       reportError(error);
     } finally {
       setBusy(null);
     }
-  }, [busy, clearError, connection, onCatalog, onToast, preview, reportError]);
+  }, [busy, clearError, closeAdd, connection, onCatalog, onToast, preview, reportError]);
 
   const updateExtension = useCallback(async (extension: OpenPondExtension) => {
     if (!connection || busy) return;
@@ -168,6 +175,9 @@ export function GithubExtensionsSettings({
         <span>Third-party extensions</span>
         <div className="github-extensions-heading-actions">
           <small>{catalog.extensions.length} installed from GitHub</small>
+          <button className="settings-secondary compact" disabled={!connection || busy !== null} type="button" onClick={() => setAddOpen(true)}>
+            <Plus size={13} /> Add a GitHub skill pack
+          </button>
           <button
             className="settings-secondary compact"
             disabled={!connection || busy !== null || catalog.extensions.length === 0}
@@ -180,55 +190,48 @@ export function GithubExtensionsSettings({
         </div>
       </div>
 
-      <form className="github-extension-add" onSubmit={(event) => void previewExtension(event)}>
-        <div className="github-extension-add-copy">
-          <strong>Add a GitHub skill pack</strong>
-          <span>Use a skills-CLI-compatible owner/repo or GitHub URL. OpenPond installs it locally without running setup code.</span>
-        </div>
-        <label>
-          <span>Repository</span>
-          <input
-            disabled={!connection || busy !== null}
-            placeholder="owner/repo"
-            value={source}
-            onChange={(event) => sourceChanged(event.target.value)}
-          />
-        </label>
-        <label className="github-extension-ref-input">
-          <span>Branch, tag, or SHA</span>
-          <input
-            disabled={!connection || busy !== null}
-            placeholder="Default branch"
-            value={requestedRef}
-            onChange={(event) => refChanged(event.target.value)}
-          />
-        </label>
-        <button className="settings-secondary" disabled={!connection || !source.trim() || busy !== null} type="submit">
-          {busy === "preview" ? <Loader2 className="settings-spin" size={14} /> : <Github size={14} />}
-          {busy === "preview" ? "Checking" : "Preview"}
-        </button>
-      </form>
-
       {(localError ?? catalog.error) ? (
         <ErrorToast error={localError ?? catalog.error} />
       ) : null}
 
-      {preview ? (
-        <div className="github-extension-preview">
-          <div>
-            <strong>{preview.owner}/{preview.repo}</strong>
-            <span>{preview.skills.length} skill{preview.skills.length === 1 ? "" : "s"} at {preview.resolvedCommit.slice(0, 12)}</span>
-          </div>
-          <div className="github-extension-preview-skills">
-            {preview.skills.map((skill) => (
-              <span key={skill.relativePath}>{skill.name}</span>
-            ))}
-          </div>
-          <button className="settings-secondary" disabled={busy !== null} type="button" onClick={() => void installPreview()}>
-            {busy === "install" ? <Loader2 className="settings-spin" size={14} /> : <Plus size={14} />}
-            {busy === "install" ? "Installing" : "Install extension"}
-          </button>
-        </div>
+      {addOpen ? (
+        <CreationDialog ariaLabel="Add a GitHub skill pack" className="git-dialog github-extension-dialog" dismissDisabled={busy !== null} onClose={closeAdd}>
+          <form className="github-extension-add" onSubmit={(event) => void previewExtension(event)}>
+            <button type="button" className="git-dialog-close" aria-label="Close GitHub skill pack setup" disabled={busy !== null} onClick={closeAdd}><X size={16} /></button>
+            <h2>Add a GitHub skill pack</h2>
+            <p>Use a skills-CLI-compatible owner/repo or GitHub URL. OpenPond installs it locally without running setup code.</p>
+            <label className="git-dialog-field">
+              <span>Repository</span>
+              <input data-autofocus disabled={!connection || busy !== null} placeholder="owner/repo" value={source}
+                onChange={(event) => sourceChanged(event.target.value)} />
+            </label>
+            <label className="git-dialog-field">
+              <span>Branch, tag, or SHA</span>
+              <input disabled={!connection || busy !== null} placeholder="Default branch" value={requestedRef}
+                onChange={(event) => refChanged(event.target.value)} />
+            </label>
+            {preview ? (
+              <div className="github-extension-preview">
+                <div>
+                  <strong>{preview.owner}/{preview.repo}</strong>
+                  <span>{preview.skills.length} skill{preview.skills.length === 1 ? "" : "s"} at {preview.resolvedCommit.slice(0, 12)}</span>
+                </div>
+                <div className="github-extension-preview-skills">
+                  {preview.skills.map((skill) => <span key={skill.relativePath}>{skill.name}</span>)}
+                </div>
+              </div>
+            ) : null}
+            <div className="github-extension-dialog-actions">
+              <button type="button" className="git-dialog-secondary" disabled={busy !== null} onClick={closeAdd}>Cancel</button>
+              <button className={preview ? "git-dialog-secondary" : "git-dialog-primary"} disabled={!connection || !source.trim() || busy !== null} type="submit">
+                {busy === "preview" ? "Checking…" : "Preview"}
+              </button>
+              {preview ? <button className="git-dialog-primary" disabled={busy !== null} type="button" onClick={() => void installPreview()}>
+                {busy === "install" ? "Installing…" : "Install extension"}
+              </button> : null}
+            </div>
+          </form>
+        </CreationDialog>
       ) : null}
 
       {catalog.extensions.length ? catalog.extensions.map((extension) => {

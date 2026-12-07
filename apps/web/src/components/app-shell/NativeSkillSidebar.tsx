@@ -1,6 +1,11 @@
+import { WorkspaceFrame } from "../workspace/ui/WorkspaceFrame";
 import { useState, type PointerEvent as ReactPointerEvent } from "react";
 import { DropdownSelect } from "../DropdownSelect";
 import { FileText, Maximize2, Minimize2, X } from "../icons";
+import { Code2 } from "lucide-react";
+import { contentHash } from "@openpond/harness/common";
+import { WorkspaceActionButton } from "../workspace/ui/WorkspaceFrame";
+import { useOpenWorkspaceSource } from "../workspace-diff/workspace-source-context";
 import type { SkillSourceDocument } from "./skill-source-document";
 import "../../styles/app-shell/native-skill-sidebar.css";
 
@@ -18,6 +23,7 @@ export function NativeSkillSidebar({
   onToggleExpanded: () => void;
 }) {
   const [selected, setSelected] = useState({ skill, path: "SKILL.md" });
+  const openSource = useOpenWorkspaceSource();
   const file =
     skill.files?.find((file) => selected.skill === skill && file.path === selected.path) ??
     skill.files?.[0];
@@ -26,7 +32,7 @@ export function NativeSkillSidebar({
   const fileName = filePath.split("/").at(-1) ?? filePath;
 
   return (
-    <aside
+    <WorkspaceFrame as="aside" panel="skill-source"
       className={`workspace-diff-panel native-skill-sidebar ${expanded ? "expanded" : ""}`}
       aria-label={`Skill source: ${skill.name}`}
     >
@@ -58,6 +64,9 @@ export function NativeSkillSidebar({
           </div>
         )}
         <div className="workspace-diff-toolbar-actions">
+          {openSource ? <WorkspaceActionButton label="Open skill file in Editor" icon={<Code2 />} action={() => openSource({
+            owner: `native-skill/${skill.path}/${contentHash(body)}`, path: filePath, content: body,
+          })} /> : null}
           <button
             className="diff-icon-button"
             type="button"
@@ -88,6 +97,6 @@ export function NativeSkillSidebar({
           <code>{body}</code>
         </pre>
       </div>
-    </aside>
+    </WorkspaceFrame>
   );
 }

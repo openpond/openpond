@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
-import { ChatContextTargetSchema } from "@openpond/contracts";
+import { ChatContextTargetSchema, type ProjectMembershipOrigin, type ProjectMembershipResource } from "@openpond/contracts";
 import {
   CreateSessionResourceDraftRequestSchema,
   SessionResourceDraftSchema,
@@ -68,6 +68,8 @@ export function createSessionResourceDraft(input: {
   storeDir: string;
   store: SqliteStore;
   createReservedSession: (payload: unknown, reservation: ReservedSessionCreation) => Promise<Session>;
+  prepareProjectLink?: (origin: ProjectMembershipOrigin, draftId: string) =>
+    Promise<(resource: ProjectMembershipResource) => Promise<void>>;
   readHistorySourceSession?: (id: string) => Promise<Session | null>;
   access?: HostedBenchmarkAccess;
   readHostedVersion?: (source: Extract<BenchmarkModelVersion, { location: "cloud" }>) => Promise<unknown>;
@@ -75,6 +77,9 @@ export function createSessionResourceDraft(input: {
   const benchmarkScopes = createChatExperimentScopes(input.store);
   return async (raw: unknown) => {
     const request = CreateSessionResourceDraftRequestSchema.parse(raw);
+    if (request.projectOrigin && request.projectOrigin.scope.profileId !== request.profileId)
+      throw new Error("The draft belongs to a different profile.");
+    const link = request.projectOrigin ? await input.prepareProjectLink?.(request.projectOrigin, request.operationId) : undefined;
     const operation = `resource-draft-${request.operationId}`;
     const payloadHash = createHash("sha256").update(JSON.stringify(request)).digest("hex");
     const sessionId = operation;
@@ -91,6 +96,7 @@ export function createSessionResourceDraft(input: {
       profileId: request.profileId,
       benchmarkVersion: request.benchmarkVersion,
       sourceSessionId,
+      projectOrigin: request.projectOrigin,
     });
     const current = resource.kind === "benchmark" ? await input.store.getSession(sessionId) : null;
     const initialized = current && chatExperimentContext(current.metadata).scopes.some(scope => scope.draft?.id === resource.id);
@@ -164,6 +170,7 @@ export function createSessionResourceDraft(input: {
         },
       });
     }
+    if (resource.kind === "model") await link?.({ kind: "model", location: "local", id: resource.id });
     if (resource.kind === "benchmark") {
       if (!initialized) await benchmarkScopes.createDraft(reserved.id, {
         schemaVersion: "openpond.experimentDraft.v1",
@@ -172,6 +179,7 @@ export function createSessionResourceDraft(input: {
         name: title,
         ...(startingModel ? { startingModel } : {}),
       });
+      await link?.({ kind: "benchmark", location: "local", id: resource.id });
       return await input.store.getSession(reserved.id) ?? reserved;
     }
     return reserved;

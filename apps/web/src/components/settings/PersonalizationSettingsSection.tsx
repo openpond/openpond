@@ -1,7 +1,8 @@
 import type { FormEvent } from "react";
 import type { PersonalizationTemplate, PersonalizationTemplateId } from "@openpond/contracts";
-import { Check, Plus, RotateCcw, Save, X } from "../icons";
+import { Plus, RotateCcw, Save, X } from "../icons";
 import { DropdownSelect } from "../DropdownSelect";
+import { CreationDialog } from "../dialogs/CreationDialog";
 import type { DropdownOption } from "../../lib/app-models";
 
 type PersonalizationSettingsSectionProps = {
@@ -43,7 +44,7 @@ export function PersonalizationSettingsSection({
 }: PersonalizationSettingsSectionProps) {
   function submitPersonalization(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    void savePersonalization(saveAsNewOpen);
+    void savePersonalization();
   }
 
   return (
@@ -53,51 +54,17 @@ export function PersonalizationSettingsSection({
         <div className="account-list-heading">
           <span>Agent style</span>
           <div className="settings-heading-actions">
-            {saveAsNewOpen ? (
-              <>
-                <input
-                  className="settings-heading-input"
-                  value={templateNameDraft}
-                  onChange={(event) => setTemplateNameDraft(event.target.value)}
-                  placeholder="Name"
-                  aria-label="Template name"
-                />
-                <button
-                  type="button"
-                  className="settings-icon-button"
-                  title="Cancel"
-                  aria-label="Cancel"
-                  disabled={saving}
-                  onClick={() => setSaveAsNewOpen(false)}
-                >
-                  <X size={15} />
-                </button>
-                <button
-                  type="button"
-                  className="settings-icon-button primary"
-                  title="Save new template"
-                  aria-label="Save new template"
-                  disabled={saving || !soulDraft.trim() || !templateNameDraft.trim()}
-                  onClick={() => void savePersonalization(true)}
-                >
-                  <Check size={15} />
-                </button>
-              </>
-            ) : (
-              <>
-                <small>{selectedTemplateIsCustom ? "Custom template" : "Built-in template"}</small>
-                <button
-                  type="button"
-                  className="settings-icon-button"
-                  title="Save as new"
-                  aria-label="Save as new"
-                  disabled={saving || !selectedPersonalizationTemplate || !soulDraft.trim()}
-                  onClick={openSaveAsNew}
-                >
-                  <Plus size={15} />
-                </button>
-              </>
-            )}
+            <small>{selectedTemplateIsCustom ? "Custom template" : "Built-in template"}</small>
+            <button
+              type="button"
+              className="settings-icon-button"
+              title="Save as new"
+              aria-label="Save as new"
+              disabled={saving || !selectedPersonalizationTemplate || !soulDraft.trim()}
+              onClick={openSaveAsNew}
+            >
+              <Plus size={15} />
+            </button>
           </div>
         </div>
         <div className="provider-settings-grid single">
@@ -139,6 +106,25 @@ export function PersonalizationSettingsSection({
           )}
         </div>
       </form>
+      {saveAsNewOpen ? (
+        <CreationDialog ariaLabel="Save as new template" className="git-dialog personalization-creation" dismissDisabled={saving} onClose={() => setSaveAsNewOpen(false)}>
+          <form className="personalization-creation-form" onSubmit={(event) => {
+            event.preventDefault();
+            if (!saving) void savePersonalization(true);
+          }}>
+            <button type="button" className="git-dialog-close" aria-label="Close new template" disabled={saving} onClick={() => setSaveAsNewOpen(false)}><X size={16} /></button>
+            <h2>Save as new template</h2>
+            <label className="git-dialog-field">
+              <span>Template name</span>
+              <input data-autofocus disabled={saving} value={templateNameDraft} onChange={(event) => setTemplateNameDraft(event.target.value)} />
+            </label>
+            <div className="git-dialog-footer">
+              <button type="button" className="git-dialog-secondary" disabled={saving} onClick={() => setSaveAsNewOpen(false)}>Cancel</button>
+              <button type="submit" className="git-dialog-primary" disabled={saving || !soulDraft.trim() || !templateNameDraft.trim()}>{saving ? "Saving…" : "Save new template"}</button>
+            </div>
+          </form>
+        </CreationDialog>
+      ) : null}
     </section>
   );
 }

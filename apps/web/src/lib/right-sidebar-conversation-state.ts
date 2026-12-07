@@ -63,6 +63,7 @@ export function rightSidebarConversationStatesEqual(
         panel.id === other.id &&
         panel.activationVersion === other.activationVersion &&
         panel.sessionId === other.sessionId &&
+      panel.draftProjectKey === other.draftProjectKey &&
         panel.prompt === other.prompt &&
         panel.provider === other.provider &&
         panel.model === other.model &&

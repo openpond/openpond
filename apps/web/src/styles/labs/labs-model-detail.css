@@ -4,29 +4,28 @@
   gap: 16px;
 }
 
-.labs-model-run-modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 80;
-  display: grid;
-  place-items: center;
-  padding: 24px;
-  background: var(--backdrop);
-}
-
 .labs-model-run-modal {
-  width: min(1100px, 100%);
-  max-height: calc(100vh - 48px);
-  overflow: auto;
-  border: 1px solid var(--border-default);
-  border-radius: 12px;
-  background: var(--surface-page);
-  box-shadow: 0 20px 60px var(--shadow-color);
+  --creation-width: 1040px;
 }
 
 .labs-model-run-modal .model-build-page {
   width: 100%;
   min-height: 0;
+}
+
+.labs-creation-status-dialog {
+  --creation-width: 440px;
+  padding: 20px;
+  gap: 12px;
+}
+
+.labs-creation-status-dialog :is(h2, p) {
+  margin: 0;
+}
+
+.labs-creation-status-dialog label {
+  display: grid;
+  gap: 6px;
 }
 
 .labs-model-section-intro {

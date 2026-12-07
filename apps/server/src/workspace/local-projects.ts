@@ -1,5 +1,5 @@
-import { listLocalRecords, putLocalRecord, deleteLocalRecord } from "@openpond/persistence";
-import { createHash } from "node:crypto";
+import { getLocalRecord, listLocalRecords, putLocalRecord, withLocalDatabase } from "@openpond/persistence";
+import { createHash, randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
@@ -27,10 +27,6 @@ const LocalProjectListSchema = z.array(LocalProjectSchema);
 
 function localProjectId(workspacePath: string): string {
   return `local_${createHash("sha256").update(workspacePath).digest("hex").slice(0, 20)}`;
-}
-
-function localProjectCollectionId(name: string, folders: string[]): string {
-  return `local_${createHash("sha256").update(JSON.stringify(["collection", name, [...folders].sort()])).digest("hex").slice(0, 20)}`;
 }
 
 function defaultProjectName(workspacePath: string): string {
@@ -138,7 +134,7 @@ async function resolveProjectPath(
   let realInputPath: string;
   try {
     realInputPath = await fs.realpath(absolutePath);
-  } catch (error) {
+  } catch {
     throw new Error(`Project folder was not found: ${absolutePath}`);
   }
 
@@ -177,6 +173,8 @@ async function resolveProjectPath(
 function projectFolderName(projectName: string): string {
   const cleaned = projectName
     .trim()
+    // Strip the control bytes forbidden in portable folder names.
+    // oxlint-disable-next-line no-control-regex
     .replace(/[<>:"/\\|?*\x00-\x1F]+/g, " ")
     .replace(/\s+/g, " ")
     .replace(/[. ]+$/g, "")
@@ -373,7 +371,7 @@ export async function upsertLocalProject(
   const timestamp = now();
   if (sourceFolders && existing) return { project: existing, created: false };
   const project: LocalProject = {
-    id: existing?.id ?? (sourceFolders ? localProjectCollectionId(input.name!.trim(), sourceFolders) : localProjectId(resolved.workspacePath)),
+    id: existing?.id ?? (sourceFolders ? `local_${randomUUID()}` : localProjectId(resolved.workspacePath)),
     name: input.name?.trim() || existing?.name || defaultProjectName(resolved.workspacePath),
     path: resolved.selectedPath,
     workspacePath: resolved.workspacePath,
@@ -391,8 +389,44 @@ export async function upsertLocalProject(
   return { project, created: !existing };
 }
 
+export class ProjectFolderError extends Error {
+  constructor(message: string, readonly status = 400) { super(message); }
+}
+
+// Folder membership is mutable. Keep the project ID and working directory stable
+// so removing a shared root cannot retarget existing chats or resource links.
+export async function changeLocalProjectFolder(store: SqliteStore, projectId: string, payload: unknown) {
+  const input = z.object({ action: z.enum(["add", "remove"]), path: z.string().min(1) }).strict().parse(payload);
+  if (!path.isAbsolute(input.path)) throw new ProjectFolderError("Choose an absolute folder path.");
+  // Allow removal even after a drive was disconnected or the folder was deleted.
+  const folder = input.action === "add"
+    ? (await resolveProjectPath(input.path, { detectGitRoot: false }).catch(error => {
+        throw new ProjectFolderError(error instanceof Error ? error.message : "Unable to open the folder.");
+      })).selectedPath
+    : input.path;
+  const record = getLocalRecord<LocalProject>(store.home, "saved_local_projects", projectId);
+  if (!record) throw new ProjectFolderError("Project workspace not found.", 404);
+  const project = LocalProjectSchema.parse(record.value);
+  const roots = project.sourceFolders ?? [project.workspacePath];
+  if (input.action === "remove" && (folder === project.path || folder === project.workspacePath)) {
+    throw new ProjectFolderError("The primary working folder must stay in the project.");
+  }
+  if (roots.includes(folder) === (input.action === "add")) return project;
+  const sourceFolders = input.action === "add" ? [...roots, folder] : roots.filter(root => root !== folder);
+  const updated = LocalProjectSchema.parse({ ...project, sourceFolders, updatedAt: now() });
+  putLocalRecord(store.home, "saved_local_projects", projectId, updated, record.revision);
+  return updated;
+}
+
 export async function findLocalProject(store: Pick<SqliteStore, "home">, projectId: string): Promise<LocalProject | null> {
   return (await listLocalProjects(store)).find((project) => project.id === projectId) ?? null;
+}
+
+export function hasLocalProjectFolder(store: Pick<SqliteStore, "home">, projectId: string, folder: string): boolean {
+  const record = getLocalRecord<LocalProject>(store.home, "saved_local_projects", projectId);
+  if (!record) return false;
+  const project = LocalProjectSchema.parse(record.value);
+  return (project.sourceFolders ?? [project.workspacePath]).includes(folder);
 }
 
 export async function refreshLocalProjectGitMetadata(store: SqliteStore, projectId: string): Promise<LocalProject> {
@@ -441,7 +475,20 @@ export async function updateLocalProjectAgentSetup(
 }
 
 export async function deleteLocalProject(store: SqliteStore, projectId: string): Promise<void> {
-  deleteLocalRecord(store.home, "saved_local_projects", projectId);
+  withLocalDatabase(store.home, db => {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const projectKey = `local:${projectId}`;
+      db.prepare("DELETE FROM desktop_project_memberships WHERE project_key = ?").run(projectKey);
+      db.prepare("DELETE FROM desktop_project_membership_operations WHERE project_key = ?").run(projectKey);
+      db.prepare("DELETE FROM desktop_project_checkouts WHERE local_project_key = ?").run(projectKey);
+      db.prepare("DELETE FROM saved_local_projects WHERE id = ?").run(projectId);
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+  });
 }
 
 export async function linkLocalProjectOpenPondApp(

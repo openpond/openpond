@@ -1,0 +1,196 @@
+import { createContext, useContext, useEffect, useMemo, type ReactNode } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  ProjectMembershipListSchema,
+  projectResourceIdentity,
+  type AccountState,
+  type OpenPondProfileState,
+  type ProjectCheckoutAssociation,
+  type ProjectMembership,
+  type ProjectMembershipResource,
+  type ProjectMembershipScope,
+  type TrainingNavigationResponse,
+} from "@openpond/contracts";
+import { ApiRequestError, apiFetch, type ClientConnection } from "../api/api-client";
+import { connectionQueryScope } from "../lib/query-scope";
+import type { FileDraft } from "../components/workspace-diff/workspace-diff-panel-model";
+
+type ProjectMemberships = {
+  checkoutDrafts?: Map<string, Record<string, FileDraft>>;
+  projectKey: string | null;
+  owner: string;
+  scopedModelProjects: TrainingNavigationResponse["projects"];
+  checkouts: readonly ProjectCheckoutAssociation[];
+  uploadedCheckouts: readonly ProjectCheckoutAssociation[];
+  loading: boolean;
+  refreshing: boolean;
+  available: boolean;
+  error: unknown;
+  cloudError: string | null;
+  membershipsFor(projectKey: string | null): readonly ProjectMembership[];
+  has(projectKey: string, resource: ProjectMembershipResource): boolean;
+  link(projectKey: string, resource: ProjectMembershipResource): Promise<void>;
+  unlink(membership: ProjectMembership): Promise<void>;
+  changeCheckout(action: "associate_checkout" | "detach_checkout", association: ProjectCheckoutAssociation): Promise<void>;
+  linkDraftResource(sessionId: string, resource: ProjectMembershipResource): Promise<void>;
+  refresh(): void;
+};
+
+const noMemberships: readonly ProjectMembership[] = [];
+const noCheckouts: readonly ProjectCheckoutAssociation[] = [];
+const membershipStaleTime = 15_000;
+const unavailable = async () => { throw new Error("Wait for OpenPond to reconnect to the project."); };
+const MembershipContext = createContext<ProjectMemberships>({
+  projectKey: null,
+  owner: "disconnected",
+  scopedModelProjects: [],
+  checkouts: noCheckouts,
+  uploadedCheckouts: noCheckouts,
+  loading: false,
+  refreshing: false,
+  available: false,
+  error: null,
+  cloudError: null,
+  membershipsFor: () => noMemberships,
+  has: () => false,
+  link: unavailable,
+  unlink: unavailable,
+  changeCheckout: unavailable,
+  linkDraftResource: unavailable,
+  refresh: () => {},
+});
+
+export function projectMembershipScope(
+  account: AccountState | undefined,
+  profile: OpenPondProfileState | undefined,
+  workspaceId: string | null,
+): ProjectMembershipScope | null {
+  if (!account || account.state === "auth_error" || account.state === "signed_in" && !account.profile?.id) return null;
+  const signedIn = account.state === "signed_in";
+  return {
+    profileId: profile?.activeProfile ?? "default",
+    profileRepoPath: profile?.repoPath ?? null,
+    actorId: signedIn ? account.profile?.id?.trim() ?? null : null,
+    accountHandle: signedIn ? account.activeProfile?.handle?.trim() ?? null : null,
+    accountBaseUrl: signedIn ? account.activeProfile?.baseUrl?.trim() ?? null : null,
+    apiBaseUrl: signedIn ? account.apiBaseUrl?.trim() ?? null : null,
+    teamId: signedIn ? workspaceId : null,
+  };
+}
+
+export const projectMembershipQueryKey = (connection: ClientConnection | null) =>
+  ["project-memberships", connectionQueryScope(connection)] as const;
+
+export function ProjectMembershipProvider({ children, connection, scope, projectKey, collectionVisible, scopedModelProjects }: {
+  children: ReactNode;
+  connection: ClientConnection | null;
+  scope: ProjectMembershipScope | null;
+  projectKey: string | null;
+  collectionVisible: boolean;
+  scopedModelProjects: TrainingNavigationResponse["projects"];
+}) {
+  const queryClient = useQueryClient();
+  const connectionScope = connectionQueryScope(connection);
+  const scopeIdentity = JSON.stringify(scope);
+  // Switching project layouts remounts MainPane. Keep dirty local files above
+  // that boundary, and forget them when the authenticated scope changes.
+  const checkoutDrafts = useMemo(() => new Map<string, Record<string, FileDraft>>(), [connectionScope, scopeIdentity]);
+  const scopeQueryKey = useMemo(() => ["project-memberships", connectionScope, scopeIdentity] as const,
+    [connectionScope, scopeIdentity]);
+  const queryKey = [...scopeQueryKey, projectKey] as const;
+  const membershipsQuery = useQuery({
+    queryKey,
+    enabled: Boolean(connection && scope && (projectKey || collectionVisible)),
+    staleTime: membershipStaleTime,
+    gcTime: 60_000,
+    refetchOnWindowFocus: true,
+    refetchInterval: projectKey?.startsWith("cloud:") && scope?.teamId ? 30_000 : false,
+    refetchIntervalInBackground: false,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const result = ProjectMembershipListSchema.safeParse(await apiFetch(connection!, "/v1/project-memberships", {
+        method: "POST",
+        body: JSON.stringify({ action: "list", scope, projectKey }),
+        signal,
+      }));
+      if (!result.success) throw new Error("The project resource list could not be read.");
+      return result.data;
+    },
+  });
+  const membershipAuthorityLost = membershipsQuery.error instanceof ApiRequestError &&
+    [401, 403, 404, 409].includes(membershipsQuery.error.status);
+  useEffect(() => {
+    if (membershipAuthorityLost) queryClient.removeQueries({ queryKey: scopeQueryKey, type: "inactive" });
+  }, [membershipAuthorityLost, queryClient, scopeQueryKey]);
+  const data = membershipAuthorityLost ? undefined : membershipsQuery.data;
+  const memberships = useMemo(() => membershipsQuery.error
+    ? data?.memberships.filter(item => item.projectKey.startsWith("local:")) ?? noMemberships
+    : data?.memberships ?? noMemberships, [data, membershipsQuery.error]);
+  const checkouts = membershipsQuery.error ? noCheckouts : data?.checkouts ?? noCheckouts;
+  const index = useMemo(() => {
+    const entries = new Map<string, ProjectMembership[]>();
+    function add(key: string, membership: ProjectMembership) {
+      const existing = entries.get(key);
+      if (existing) existing.push(membership);
+      else entries.set(key, [membership]);
+    }
+    const cloudByLocal = new Map(checkouts.map(item => [item.localProjectKey, item.cloudProjectKey]));
+    const localByCloud = new Map(checkouts.map(item => [item.cloudProjectKey, item.localProjectKey]));
+    for (const membership of memberships) {
+      const key = membership.projectKey;
+      add(key, membership);
+      const checkoutPeer = cloudByLocal.get(key) ?? localByCloud.get(key);
+      if (checkoutPeer) add(checkoutPeer, membership);
+    }
+    return entries;
+  }, [checkouts, memberships]);
+  const membershipsFor = useMemo(() => (key: string | null) => key ? index.get(key) ?? noMemberships : noMemberships, [index]);
+
+  async function update(command:
+    | ({ action: "link" | "unlink" } & ProjectMembership)
+    | ({ action: "associate_checkout" | "detach_checkout" } & ProjectCheckoutAssociation),
+  ) {
+    if (!connection || !scope) return unavailable();
+    await apiFetch(connection, "/v1/project-memberships", {
+      method: "POST",
+      body: JSON.stringify({ ...command, scope }),
+    });
+    await queryClient.cancelQueries({ queryKey: scopeQueryKey });
+    await queryClient.invalidateQueries({ queryKey: scopeQueryKey });
+  }
+
+  return <MembershipContext.Provider value={{
+    checkoutDrafts,
+    projectKey,
+    owner: JSON.stringify([connectionScope, scopeIdentity]),
+    scopedModelProjects,
+    checkouts,
+    uploadedCheckouts: membershipsQuery.error ? noCheckouts : data?.uploadedCheckouts ?? noCheckouts,
+    loading: membershipsQuery.isLoading,
+    refreshing: membershipsQuery.isFetching,
+    available: Boolean(connection && scope && data && !membershipsQuery.error),
+    error: membershipsQuery.error,
+    cloudError: data?.cloudError ?? null,
+    membershipsFor,
+    has: (key, resource) => {
+      const identity = projectResourceIdentity(resource);
+      return membershipsFor(key).some(item => projectResourceIdentity(item.resource) === identity);
+    },
+    link: (projectKey, resource) => update({ action: "link", projectKey, resource }),
+    unlink: membership => update({ action: "unlink", ...membership }),
+    changeCheckout: (action, association) => update({ action, ...association }),
+    refresh() { if (connection && scope) void membershipsQuery.refetch(); },
+    async linkDraftResource(sessionId, resource) {
+      if (!connection) return unavailable();
+      await apiFetch(connection, "/v1/project-memberships", {
+        method: "POST",
+        body: JSON.stringify({ action: "link_draft", sessionId, resource }),
+      });
+      void queryClient.invalidateQueries({ queryKey: scopeQueryKey });
+    },
+  }}>{children}</MembershipContext.Provider>;
+}
+
+export function useProjectMemberships() {
+  return useContext(MembershipContext);
+}

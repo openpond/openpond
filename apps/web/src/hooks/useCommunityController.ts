@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from "react";
+import { useEffect } from "react";
 import type { ClientConnection } from "../api";
 import type { ShowAppToast } from "../app/app-state";
 import type { AppView } from "../lib/app-models";
@@ -7,14 +7,14 @@ import { useCommunityChat } from "./useCommunityChat";
 
 export function useCommunityController(input: {
   connection: ClientConnection | null;
+  accountScopeKey: string | null;
   currentUserId: string | null;
-  refreshToken: string | null;
   setView: (view: AppView) => void;
   showToast: ShowAppToast;
 }) {
   const communities = useCommunities({
     connection: input.connection,
-    refreshToken: input.refreshToken,
+    accountScopeKey: input.accountScopeKey,
   });
   const chat = useCommunityChat({
     connection: input.connection,
@@ -29,19 +29,6 @@ export function useCommunityController(input: {
   const selectChannel = chat.selectChannel;
   const dismissIncomingNotification = chat.dismissIncomingNotification;
   const { setView, showToast } = input;
-  const discoverCommunities = useCallback(() => {
-    communities.showDiscovery();
-    setView("community");
-  }, [communities.showDiscovery, setView]);
-  const selectCommunityForSidebar = useCallback((communityId: string) => {
-    communities.selectCommunity(communityId);
-    setView("community");
-  }, [communities.selectCommunity, setView]);
-  const selectCommunityChannelForSidebar = useCallback((channelId: string) => {
-    chat.selectChannel(channelId);
-    setView("community");
-  }, [chat.selectChannel, setView]);
-
   useEffect(() => {
     if (!notification) return;
     const community = communityItems.find((item) => item.id === notification.communityId);
@@ -73,17 +60,6 @@ export function useCommunityController(input: {
   return {
     communities,
     chat,
-    sidebar: {
-      communityItems: communities.items,
-      communityChannels: chat.channels,
-      communityLoading: communities.discoveryLoading,
-      communityError: communities.discoveryError,
-      selectedCommunityId: communities.selectedCommunityId,
-      selectedCommunityChannelId: chat.selectedChannelId,
-      discoverCommunities,
-      selectCommunity: selectCommunityForSidebar,
-      selectCommunityChannel: selectCommunityChannelForSidebar,
-    },
     view: { communities, chat, currentUserId: input.currentUserId },
   };
 }

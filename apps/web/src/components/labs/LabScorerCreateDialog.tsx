@@ -7,7 +7,7 @@ import type {
   Taskset,
 } from "@openpond/contracts";
 
-import { AppDialog } from "../dialogs/AppDialog";
+import { CreationDialog } from "../dialogs/CreationDialog";
 import { X } from "../icons";
 import {
   chatModelFromValue,
@@ -116,9 +116,8 @@ export function LabScorerCreateDialog({
   }
 
   return (
-    <AppDialog
+    <CreationDialog
       ariaLabel="New scorer"
-      backdropClassName="labs-rename-backdrop"
       className="labs-rename-dialog labs-model-create-dialog labs-scorer-create-dialog"
       dismissDisabled={busy}
       onClose={onClose}
@@ -201,7 +200,7 @@ export function LabScorerCreateDialog({
           <button disabled={!valid || busy} type="submit">{busy ? "Publishing…" : "Create scorer"}</button>
         </footer>
       </form>
-    </AppDialog>
+    </CreationDialog>
   );
 }
 

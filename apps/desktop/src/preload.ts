@@ -14,6 +14,10 @@ const updates: DesktopUpdatesBridge = {
 };
 
 contextBridge.exposeInMainWorld("openpond", {
+  workspaceLayouts: {
+    read: (scope: string) => ipcRenderer.invoke("openpond:layout:read", scope),
+    save: (request: unknown) => ipcRenderer.invoke("openpond:layout:save", request),
+  },
   analytics: {
     account: (value: unknown, loginSucceeded: boolean) => ipcRenderer.invoke("openpond:analytics:account", value, loginSucceeded),
   },

@@ -26,6 +26,10 @@ export function BrowserViewport({
       emitBounds(null);
       return;
     }
+    if (document.querySelector("dialog[open], [popover]:popover-open:not([aria-hidden=true]), [aria-modal=true]:not([hidden])")) {
+      emitBounds(null);
+      return;
+    }
     const rect = element.getBoundingClientRect();
     const width = Math.max(0, Math.round(rect.width));
     const height = Math.max(0, Math.round(rect.height));
@@ -59,6 +63,9 @@ export function BrowserViewport({
     }
     const observer = new ResizeObserver(scheduleReportBounds);
     observer.observe(element);
+    const dialogs = new MutationObserver(scheduleReportBounds);
+    dialogs.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["open", "aria-modal"] });
+    document.addEventListener("toggle", scheduleReportBounds, true);
     window.addEventListener("resize", scheduleReportBounds);
     window.addEventListener("scroll", scheduleReportBounds, true);
     return () => {
@@ -67,6 +74,8 @@ export function BrowserViewport({
         reportFrameRef.current = null;
       }
       observer.disconnect();
+      dialogs.disconnect();
+      document.removeEventListener("toggle", scheduleReportBounds, true);
       window.removeEventListener("resize", scheduleReportBounds);
       window.removeEventListener("scroll", scheduleReportBounds, true);
       emitBounds(null);

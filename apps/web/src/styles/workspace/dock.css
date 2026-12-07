@@ -1,0 +1,561 @@
+.app-shell.desktop-panel-shell.docked-workspace-shell:has(> .desktop-navigation-rail) {
+  --desktop-rail-width: 44px;
+  grid-template-columns: var(--desktop-rail-width) minmax(0, 1fr) var(--desktop-rail-width);
+}
+.docked-workspace-shell[hidden] {
+  display: none !important;
+}
+.app-shell.desktop-panel-shell.docked-workspace-shell > .content-shell {
+  grid-column: 2;
+}
+
+.workspace-dock-grid, .workspace-dock-slot, .workspace-dock-host {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+}
+.workspace-dock-grid {
+  --dv-background-color: var(--surface-navigation);
+  --dv-group-view-background-color: var(--surface-panel);
+  --dv-tabs-and-actions-container-background-color: var(--surface-navigation);
+  --dv-activegroup-visiblepanel-tab-background-color: var(--surface-panel);
+  --dv-activegroup-hiddenpanel-tab-background-color: var(--surface-navigation);
+  --dv-inactivegroup-visiblepanel-tab-background-color: var(--surface-panel);
+  --dv-inactivegroup-hiddenpanel-tab-background-color: var(--surface-navigation);
+  --dv-activegroup-visiblepanel-tab-color: var(--text-primary);
+  --dv-activegroup-hiddenpanel-tab-color: var(--text-muted);
+  --dv-inactivegroup-visiblepanel-tab-color: var(--text-primary);
+  --dv-inactivegroup-hiddenpanel-tab-color: var(--text-muted);
+  --dv-tabs-container-scrollbar-color: var(--scrollbar-thumb);
+  --dv-tab-divider-color: transparent;
+  --dv-separator-border: transparent;
+  --dv-paneview-active-outline-color: var(--focus-ring);
+  --dv-sash-color: transparent;
+  --dv-sash-hover-color: var(--focus-ring);
+  --dv-sash-active-color: var(--focus-ring);
+  --dv-border-radius: 10px;
+  --dv-tabs-and-actions-container-height: 42px;
+  --dv-sash-size: 6px;
+}
+.workspace-dock-grid .dv-tab {
+  cursor: default;
+  flex: 0 1 auto;
+  padding: 0;
+}
+.workspace-dock-tab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  align-self: stretch;
+  min-width: 0;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 0 8px;
+  font-size: var(--ui-label);
+  line-height: 18px;
+  font-weight: 400;
+  user-select: none;
+  touch-action: none;
+}
+.workspace-dock-tab > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.workspace-dock-tab > svg { flex: none; }
+.workspace-dock-tab:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+.workspace-dock-host > :is(.main-pane, .sidebar, .workspace-diff-panel, .right-chat-dock, .workspace-frame) {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  margin: 0;
+  inset: auto;
+  transform: none;
+  animation: none;
+  border: 0;
+}
+.workspace-dock-host .sidebar-scroll {
+  padding-inline: 6px;
+}
+.workspace-dock-host .workspace-diff-resize-handle {
+  display: none;
+}
+.workspace-dock-host > .guake-terminal-overlay {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  inset: auto;
+  z-index: auto;
+  background: var(--surface-panel);
+}
+.workspace-dock-host .guake-terminal-panel {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+  animation: none;
+  transition: none;
+}
+.workspace-dock-simulation {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+}
+.workspace-drop-guides {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  pointer-events: none;
+  display: grid;
+  grid-template: repeat(3, 1fr) / repeat(3, minmax(0, 1fr));
+}
+.workspace-drop-guides > span {
+  z-index: 2;
+  justify-self: center;
+  align-self: center;
+  padding: 5px 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  color: var(--text-primary);
+  background: var(--surface-floating);
+  font-size: var(--ui-row);
+}
+.workspace-drop-guides > span:nth-child(-n+3) { align-self: start; margin-top: 10px; }
+.workspace-drop-guides > span:nth-child(n+7) { align-self: end; margin-bottom: 10px; }
+.workspace-drop-guides > span:nth-child(3n+1) { justify-self: start; margin-left: 10px; }
+.workspace-drop-guides > span:nth-child(3n) { justify-self: end; margin-right: 10px; }
+.workspace-drop-guides > span[data-position="center"] { visibility: hidden; }
+.workspace-drop-unavailable {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--surface-floating);
+  color: var(--text-primary);
+  font-size: var(--ui-row);
+}
+.workspace-drop-guides > span[data-selected] {
+  border-color: var(--focus-ring);
+}
+.workspace-drop-preview {
+  position: absolute;
+  z-index: 1;
+  box-sizing: border-box;
+  border: 2px solid var(--focus-ring);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent-info) 16%, transparent);
+  display: grid;
+  place-items: center;
+}
+.workspace-drop-preview > strong {
+  padding: 5px 8px;
+  border-radius: 4px;
+  color: var(--text-primary);
+  background: var(--surface-floating);
+  font-size: var(--ui-row);
+}
+.workspace-dock-announcer {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.workspace-dock-empty {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 100%;
+}
+@media (forced-colors: active) {
+  .workspace-drop-preview {
+    border-color: Highlight;
+  }
+}
+.workspace-dock-host .settings-shell.settings-docked {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+.workspace-dock-host .settings-docked.harness-diff-open {
+  grid-template-columns: minmax(0, 1fr) minmax(220px, 40%);
+}
+.workspace-dock-host .settings-docked .settings-content {
+  grid-column: 1;
+  grid-row: 1;
+  width: auto;
+  padding: 12px;
+}
+.workspace-dock-host .settings-docked .settings-window-controls {
+  top: 0;
+  right: 4px;
+}
+.workspace-dock-host .settings-docked.harness-diff-open > .workspace-diff-panel {
+  grid-column: 2;
+  width: 100%;
+  min-width: 0;
+}
+.workspace-dock-host .settings-docked.harness-diff-expanded {
+  grid-template-columns: minmax(0, 1fr);
+}
+.workspace-dock-host .settings-docked.harness-diff-expanded > .workspace-diff-panel {
+  grid-column: 1;
+}
+.workspace-dock-header-actions {
+  height: var(--dv-tabs-and-actions-container-height);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-inline: 3px;
+}
+.workspace-dock-scope {
+  max-width: 8rem;
+  margin-inline-end: 4px;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 11px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+@container dock-header (width < 360px) {
+  .workspace-dock-scope { display: none; }
+}
+.workspace-dock-header-actions > button {
+  display: grid;
+  place-items: center;
+  height: 28px;
+  width: 28px;
+  padding: 0;
+  color: var(--text-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+}
+.workspace-dock-header-actions > button:hover {
+  color: var(--text-primary);
+  background: var(--state-hover);
+}
+.workspace-dock-host .evaluation-workspace-main:has(> .evaluation-table-scroll > .evaluation-resource-table) {
+  grid-auto-rows: max-content;
+}
+.workspace-dock-host {
+  container: dock-panel / size;
+}
+/* The workspace surface supplies the chrome. Each dock owns one rounded card. */
+.docked-workspace-shell .app-titlebar,
+.docked-workspace-shell .desktop-workspace-scope .dropdown-trigger:not(:hover, .active) {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+.docked-workspace-shell .desktop-workspace-scope {
+  max-width: none;
+  gap: 2px;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+.docked-workspace-shell .desktop-workspace-scope .dropdown-select { width: auto; max-width: min(22vw, 270px); }
+.docked-workspace-shell .desktop-workspace-scope .dropdown-trigger {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: auto;
+  max-width: 100%;
+  padding: 5px 7px;
+  color: var(--text-primary);
+}
+.desktop-workspace-scope .dropdown-trigger svg { flex-shrink: 0; }
+.desktop-workspace-scope .dropdown-menu[popover] {
+  margin: 0;
+  color: var(--text-primary);
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+.desktop-workspace-scope .dropdown-menu[popover]:not(:popover-open) { display: none; }
+.workspace-scope-divider { color: var(--text-muted); }
+.docked-workspace-shell .workspace-dock-grid { isolation: isolate; }
+.docked-workspace-shell .dv-groupview {
+  overflow: hidden;
+  border: 0;
+  box-shadow: none;
+  box-sizing: border-box;
+  border-radius: 12px;
+  background: var(--surface-panel);
+}
+.docked-workspace-shell .dv-groupview .dv-tabs-and-actions-container,
+.docked-workspace-shell .dv-groupview .dv-tab {
+  background: transparent;
+}
+.docked-workspace-shell .dv-groupview .dv-tabs-and-actions-container {
+  container: dock-header / inline-size;
+  border: 0;
+  padding-inline: 4px;
+  box-sizing: border-box;
+}
+.docked-workspace-shell .dv-groupview .dv-single-tab .dv-tab.dv-active-tab {
+  background: transparent;
+}
+.docked-workspace-shell .dv-groupview .dv-single-tab .workspace-dock-tab > svg {
+  display: none;
+}
+.conversation-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-block: 6px;
+}
+.workspace-dock-host .evaluation-workspace-main > .evaluation-workspace-header:first-child { grid-column: 1 / -1; }
+.workspace-dock-host .evaluation-workspace-main > section > h2 { font-size: 14px; margin: 14px 0 8px; }
+.workspace-dock-host .evaluation-workspace-main > section .training-data-table .training-button {
+  min-height: 26px;
+  height: auto;
+  padding: 3px 6px;
+  font-size: var(--ui-row);
+}
+.docked-workspace-shell .dv-groupview .dv-tab.dv-active-tab {
+  color: var(--text-primary);
+  background: var(--state-selected);
+  border-radius: 6px;
+  box-shadow: none;
+}
+.docked-workspace-shell .workspace-dock-host > .workspace-frame {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+@media (max-width: 900px) {
+  .docked-workspace-shell .desktop-workspace-scope .dropdown-trigger { gap: 3px; padding-inline: 3px; }
+  .docked-workspace-shell .desktop-workspace-scope .dropdown-trigger > svg:first-child { display: none; }
+}
+
+/* Paint the gutter once, including the pixels outside each rounded corner. */
+.docked-workspace-shell > .content-shell,
+.workspace-dock-grid,
+.workspace-dock-grid .dv-dockview { background: transparent; }
+.workspace-dock-grid :is(.dv-view, .dv-split-view-container, .dv-view-container) {
+  background: transparent;
+}
+.workspace-dock-grid .dv-view::before { background: transparent; }
+.workspace-dock-host :is(.labs-route, .evaluation-workspace, .evaluation-workspace-main, .labs-panel) {
+  background: var(--surface-panel);
+  min-width: 0;
+}
+.workspace-dock-host .labs-panel > .labs-models-page {
+  margin: 0;
+  width: 100%;
+  max-width: none;
+  padding: 12px;
+  box-sizing: border-box;
+}
+.workspace-dock-host :is(.labs-workproduct-toolbar, .evaluation-workspace-header) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  min-width: 0;
+  margin-inline: 0;
+  max-width: 100%;
+}
+.workspace-dock-host :is(.labs-workproduct-toolbar > .labs-search, .evaluation-workspace-header > input) {
+  flex: 1 1 210px;
+  min-width: min(160px, 100%);
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.workspace-dock-host .labs-search input { width: 100%; min-width: 0; }
+.workspace-dock-host :is(.training-table-wrap, .evaluation-table-scroll):has(> table) {
+  border: 0;
+  box-shadow: none;
+  border-radius: 0;
+  overflow: auto;
+  min-width: 0;
+  max-width: 100%;
+  background: var(--surface-panel);
+}
+.workspace-dock-host .training-data-table > :is(thead,tbody) > tr > :is(th,td) {
+  padding-block: 4px;
+  font-size: var(--ui-row);
+  line-height: 1.4;
+  border-color: var(--border-subtle);
+}
+.workspace-dock-host .training-data-table > thead > tr > th {
+  background: var(--surface-raised);
+  color: var(--text-primary);
+}
+.workspace-dock-host td[colspan] > :is(.labs-table-empty,.evaluation-table-empty) {
+  position: sticky;
+  left: 0;
+  width: min(100%, calc(100cqw - 48px));
+  box-sizing: border-box;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  padding: 16px 8px;
+  color: var(--text-muted);
+}
+@container dock-panel (max-width: 560px) {
+  .workspace-dock-host .labs-workproduct-toolbar > .labs-search { flex-basis: 100%; }
+}
+
+.workspace-dock-host .evaluation-workspace-header:has(> input) {
+  padding-inline: 0;
+  margin-inline: 0;
+  width: 100%;
+  box-sizing: border-box;
+}
+.workspace-dock-host .evaluation-workspace-header:has(> input) > .dropdown-select {
+  width: auto;
+  max-width: 100%;
+}
+.inspection-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding-block: 5px;
+}
+.inspection-actions strong { overflow-wrap: anywhere; margin-right: auto; }
+.inspection-actions button, .result-inspection th button {
+  font: inherit;
+  color: var(--text-primary);
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  padding: 4px 7px;
+}
+.inspection-actions button:is(:hover,[aria-pressed=true]), .result-inspection th button:hover {
+  background: var(--state-hover);
+}
+.workspace-empty-tool, .results-return { padding: 12px; }
+.workspace-dock-host .evaluation-workspace table.evaluation-history-table :is(th,td) {
+  padding: 4px 8px !important;
+}
+.workspace-dock-host .evaluation-history-table .evaluation-col-select,
+.workspace-dock-host .evaluation-history-table .evaluation-col-status { width: 32px; }
+.workspace-dock-host .evaluation-history-table .evaluation-identity-name { font-size: var(--ui-row); }
+.workspace-dock-host .evaluation-history-table .evaluation-identity-text { gap: 1px; }
+.workspace-dock-host .evaluation-workspace-header:has(> input) > h1:empty,
+.workspace-dock-host .evaluation-workspace-header:has(> input) > h1.sr-only { margin: 0; }
+/* Retained totals and actions follow the complete inspector, even in a short dock. */
+.workspace-dock-host .evaluation-workspace-main:has(.result-inspection) {
+  grid-auto-rows: max-content;
+  grid-template-rows: none;
+}
+.workspace-dock-host .labs-panel:has(> .results-return) {
+  display: flex;
+  flex-direction: column;
+}
+.workspace-dock-host .labs-panel > .results-return { flex: none; padding: 2px 8px; }
+.workspace-dock-host .labs-panel > .results-return ~ .evaluation-workspace { flex: 1; min-height: 0; }
+.workspace-dock-host .result-inspection tr[tabindex] { scroll-margin-top: 64px; }
+.workspace-file-sections { display: grid; grid-template-rows: auto minmax(0,1fr); height: 100%; min-width: 0; }
+.workspace-file-sections > .inspection-actions { padding-inline: 10px; }
+.workspace-file-body, .workspace-file-sections > .workspace-frame { position: relative; min-height: 0; min-width: 0; overflow: hidden; }
+.workspace-file-sections :is(.workspace-diff-panel,.workspace-main-pane) {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  inset: auto;
+  border: 0;
+  border-radius: 0;
+  margin: 0;
+}
+
+/* These destinations used to size themselves against the application window. */
+.workspace-dock-host :is(.projects-page,.scheduled-work-content,.outputs-content,.connected-apps-view) {
+  width: calc(100% - 24px);
+  min-width: 0;
+  max-width: none;
+  margin-inline: auto;
+  padding-block: 12px;
+  gap: 12px;
+}
+.workspace-dock-host :is(.projects-page-header,.projects-cloud-actions,.scheduled-work-header,.usage-section-heading) {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.workspace-dock-host :is(.projects-page-header,.scheduled-work-header,.connected-apps-header) h1 {
+  font-size: 15px;
+}
+.workspace-dock-host .settings-shell.settings-docked,
+.workspace-dock-host .settings-docked .settings-content {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: var(--surface-panel);
+}
+.workspace-dock-host .settings-docked .usage-hero-metrics {
+  grid-template-columns: repeat(auto-fit,minmax(min(112px,100%),1fr));
+  gap: 8px;
+}
+.workspace-dock-host .settings-docked .usage-hero-metric::before { display: none; }
+@container dock-panel (max-width: 660px) {
+  .workspace-dock-host :is(.connected-apps-header,.connected-apps-hero,.usage-insight-grid,.usage-breakdown-grid,.usage-metric-grid) {
+    grid-template-columns: minmax(0,1fr);
+    gap: 8px;
+  }
+  .workspace-dock-host .connected-apps-header p { font-size: var(--ui-row); }
+}
+.run-comparison { width: 100%; min-width: 480px; table-layout: fixed; }
+.run-comparison th:first-child { width: 112px; }
+.run-comparison :is(th,td) { vertical-align: top; white-space: normal; }
+.run-comparison pre { margin: 0; }
+.workspace-dock-host .workspace-diff-panel:has(> .dock-file-scope) {
+  grid-template-rows: auto 41px minmax(0,1fr);
+}
+.dock-file-scope {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+  padding: 4px 12px;
+}
+.workspace-dock-host .connected-apps-list {
+  grid-template-columns: repeat(auto-fit,minmax(min(100%,380px),1fr));
+  gap: 4px 12px;
+}
+@container dock-panel (max-width: 460px) {
+  .workspace-dock-host .connected-app-row {
+    grid-template-columns: minmax(0,1fr) 20px;
+    gap: 4px;
+  }
+  .workspace-dock-host .connected-app-row > svg { grid-column: 2; grid-row: 1; }
+  .workspace-dock-host .connected-app-status-pill {
+    grid-column: 1 / -1;
+    width: fit-content;
+    margin-left: 60px;
+  }
+}
+.workspace-file-sections > .workspace-project-files-start {
+  align-content: center;
+  gap: 8px;
+  padding: 16px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.workspace-project-files-start p { margin: 0; }
+.workspace-project-files-start button { max-width: 100%; white-space: normal; }

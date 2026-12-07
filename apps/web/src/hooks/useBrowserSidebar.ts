@@ -5,11 +5,13 @@ const EMPTY_TABS: BrowserTabState[] = [];
 
 export function useBrowserSidebar(conversationId: string) {
   const bridge = window.openpond?.browser;
-  const [state, setState] = useState<BrowserConversationState>(() => ({
+  const [received, setState] = useState<BrowserConversationState>(() => ({
     conversationId,
     activeTabId: null,
     tabs: EMPTY_TABS,
   }));
+  const state = received.conversationId === conversationId
+    ? received : { conversationId, activeTabId: null, tabs: EMPTY_TABS };
 
   useEffect(() => {
     setState({ conversationId, activeTabId: null, tabs: EMPTY_TABS });

@@ -136,6 +136,7 @@ type SetupState = {
   ) => void;
   advancedTarget: AdvancedExperimentTarget | null;
   openAdvanced: (target: AdvancedExperimentTarget) => void;
+  editorOpen: boolean;
   draft: ExperimentSetupDraft | null;
   setDraft: Dispatch<SetStateAction<ExperimentSetupDraft | null>>;
   existing: ExperimentSetupDefinition | null;
@@ -228,6 +229,7 @@ export function EvaluationSetupProvider({
     initialExperiment?.trainingForm?.parent ?? null,
   );
   const [advancedTarget, setAdvancedTarget] = useState<AdvancedExperimentTarget | null>(null);
+  const [editorOpen, setEditorOpen] = useState(Boolean(initialExperiment));
   const [draft, setDraftState] = useState<ExperimentSetupDraft | null>(() => {
     const form =
       initialExperiment?.evaluationForm?.form ??
@@ -374,6 +376,7 @@ export function EvaluationSetupProvider({
     route: ModelsRoute | null = null,
     targetId = "model",
   ) {
+    setEditorOpen(true);
     if (draft && existing?.id === value?.id && (!release || pin(draft.release) === pin(release))) {
       if (route) setReviewRoute(route);
       return;
@@ -420,6 +423,7 @@ export function EvaluationSetupProvider({
     record: ExperimentDraftRecord | null,
     route: ModelsRoute,
   ) {
+    setEditorOpen(true);
     const evaluation = saved.evaluationForm;
     const selectedModel = initialExperimentStartingModel(saved);
     const savedForm = evaluation?.form ?? initialDraft(null, null, "model");
@@ -487,6 +491,7 @@ export function EvaluationSetupProvider({
     const apply = () => {
       applied = true;
       openSelection(release, route);
+      setEditorOpen(!action);
       // Apply the click after opening, so initialization cannot overwrite it.
       if (action && "all" in action) state.selectAll(release, action.all);
       else if (action) state.toggle(release, action.id, action.checked);
@@ -518,7 +523,9 @@ export function EvaluationSetupProvider({
     trainingBaseModel,
     setTrainingBaseModel,
     advancedTarget,
+    editorOpen,
     openAdvanced: (target) => {
+      setEditorOpen(true);
       setAdvancedTarget(target);
       setDraft(null);
       setExisting(null);
@@ -541,6 +548,7 @@ export function EvaluationSetupProvider({
     // name, graders and model configuration. Switching releases starts a new draft.
     openSelection,
     close: () => {
+      setEditorOpen(false);
       setAuthoring(null);
       setStoredRecord(null);
       setTrainingDirty({});

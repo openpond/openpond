@@ -1,7 +1,11 @@
 import { HumanInboxSchema, HumanReviewViewSchema, HumanReviewTransportSchema, HumanInspectionSchema, type HumanReviewTransportRequest } from "@openpond/evals/human-review";
 import { apiFetch, type ClientConnection } from "../../api/api-client";
+import { connectionQueryScope } from "../../lib/query-scope";
 export type HumanInboxLocation = "local" | "hosted";
 export type HumanInboxContext = { connection: ClientConnection; scope: string; actorId: string; location: HumanInboxLocation };
+export function inboxQueryScope(context: HumanInboxContext) {
+  return ["human-inbox", connectionQueryScope(context.connection), context.scope, context.actorId, context.location];
+}
 export async function humanRequest(context: HumanInboxContext, raw: HumanReviewTransportRequest, signal?: AbortSignal) {
   if (raw.scope !== context.scope) throw new Error("Review workspace changed. Reload the assignment.");
   return apiFetch<unknown>(context.connection, `/v1/human-review?location=${context.location}`, { method: "POST", body: JSON.stringify(HumanReviewTransportSchema.parse(raw)), signal });

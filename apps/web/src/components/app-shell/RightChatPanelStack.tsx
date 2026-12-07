@@ -1,3 +1,4 @@
+import { WorkspaceFrame } from "../workspace/ui/WorkspaceFrame";
 import {
   useCallback,
   useEffect,
@@ -28,7 +29,8 @@ import type { ShowAppToast } from "../../app/app-state";
 import type { ConnectedAppMentionOption } from "../../lib/connected-app-mentions";
 import type { SandboxActionCatalogEntry } from "../../lib/sandbox-types";
 import type { RuntimeEventStore } from "../../lib/runtime-event-store";
-import type { WorkspaceTargetState, WorkspaceTargetValue } from "../../lib/workspace-location";
+import { sessionWorkspaceLocation, type WorkspaceTargetState, type WorkspaceTargetValue } from "../../lib/workspace-location";
+import { projectSelectionKey } from "../../lib/app-models";
 import type { ComposerProjectTargetState, ComposerSubmitOptions } from "../chat/Composer";
 import type { ComposerCreateImproveActions } from "../chat/ComposerCreateImproveStrip";
 import type { ComposerSlashCommand } from "../../lib/composer-slash-commands";
@@ -44,6 +46,7 @@ import {
 } from "../../lib/profile-selection";
 import { RightChatPane } from "./RightChatPane";
 import type { RightChatPanelView } from "./right-chat-panel-types";
+import type { WorkspaceDiffOpenFileRequest } from "../workspace-diff/workspace-diff-panel-model";
 
 export type { RightChatPanelView } from "./right-chat-panel-types";
 
@@ -79,7 +82,7 @@ export function RightChatPanelStack({
   onOpenPondCommandAccessModeChange,
   onModelChange,
   onOpenAttachmentInSidebar,
-  onOpenFileInSidebar,
+  onPreviewFile,
   onOpenProfileSettings,
   onOpenSession,
   onOpenPonder,
@@ -128,7 +131,7 @@ export function RightChatPanelStack({
   onOpenPondCommandAccessModeChange: (mode: OpenPondCommandAccessMode, session?: Session | null) => void;
   onModelChange: (panelId: string, model: string) => void;
   onOpenAttachmentInSidebar: (attachment: ChatAttachmentSummary) => Promise<void>;
-  onOpenFileInSidebar: (path: string) => void;
+  onPreviewFile: (conversationId: string, request: WorkspaceDiffOpenFileRequest) => void;
   onOpenProfileSettings: () => void;
   onOpenSession?: (sessionId: string) => void;
   onOpenPonder?: () => void;
@@ -148,7 +151,7 @@ export function RightChatPanelStack({
   ) => Promise<void>;
   onResizeStart: (event: ReactPointerEvent<HTMLDivElement>) => void;
   onSelectFiles: () => void;
-  onShowBrowserPanel: () => void;
+  onShowBrowserPanel: (conversationId: string) => void;
   onStop: (sessionId: string | null) => Promise<boolean>;
   onSubmit: (
     panelId: string,
@@ -170,6 +173,20 @@ export function RightChatPanelStack({
     new Map(panels.map((panel) => [panel.id, panel.activationVersion])),
   );
   const activePanel = panels.find((panel) => panel.id === activePanelId) ?? panels.at(-1) ?? null;
+  const sideSession = activePanel?.session;
+  const sideLocation = sideSession ? sessionWorkspaceLocation(sideSession) : null;
+  const sideProjectKey = sideSession
+    ? sideLocation === "cloud" && sideSession.cloudProjectId
+      ? projectSelectionKey("cloud", sideSession.cloudProjectId)
+      : sideSession.localProjectId ? projectSelectionKey("local", sideSession.localProjectId) : null
+    : activePanel?.draftProjectKey;
+  const sideProject = projectTarget.options.find(option => option.value === sideProjectKey);
+  const scopedProjectTarget = {
+    ...projectTarget,
+    value: sideProjectKey ?? "none",
+    label: sideProject?.label ?? sideSession?.workspaceName ?? (sideProjectKey ? "Project unavailable" : "Home"),
+    detail: sideProject?.detail ?? sideSession?.cwd ?? "",
+  };
   const activeProfileRef = activePanel?.session?.currentProfile ?? profileLibrary.lastUsed;
   const activeProfileState = profileStateForRef(profileLibrary, activeProfileRef);
   const activeProfileSkills = activeProfileState
@@ -269,7 +286,7 @@ export function RightChatPanelStack({
   }, [panels, selectPanel]);
 
   return (
-    <aside className="workspace-diff-panel right-chat-panel-stack" aria-label="Side chats">
+    <WorkspaceFrame as="aside" panel="beside-chat" className="workspace-diff-panel right-chat-panel-stack" aria-label="Side chats">
       <div
         className="workspace-diff-resize-handle"
         role="separator"
@@ -397,19 +414,19 @@ export function RightChatPanelStack({
               scrollTop: activePanel.scrollTop,
               stickyToBottom: activePanel.stickyToBottom,
             }}
-            projectTarget={projectTarget}
+            projectTarget={scopedProjectTarget}
             providerSettings={providerSettings}
             accountBaseUrl={accountBaseUrl}
             billingOrganizationSlug={billingOrganizationSlug}
             billingTeamId={billingTeamId}
             showToast={showToast}
-            workspaceTarget={workspaceTarget}
+            workspaceTarget={{ ...workspaceTarget, value: sideLocation ?? (sideProject?.kind === "local" ? "local" : "cloud") }}
             onCodexPermissionModeChange={onCodexPermissionModeChange}
             onCodexReasoningEffortChange={onCodexReasoningEffortChange}
             onOpenPondCommandAccessModeChange={(mode) => onOpenPondCommandAccessModeChange(mode, activePanel.session)}
             onModelChange={(model) => onModelChange(activePanel.id, model)}
             onOpenAttachmentInSidebar={onOpenAttachmentInSidebar}
-            onOpenFileInSidebar={onOpenFileInSidebar}
+            onPreviewFile={onPreviewFile}
             onOpenProfileSettings={onOpenProfileSettings}
             onOpenSession={onOpenSession}
             onOpenPonder={onOpenPonder}
@@ -427,6 +444,6 @@ export function RightChatPanelStack({
           />
         ) : null}
       </div>
-    </aside>
+    </WorkspaceFrame>
   );
 }

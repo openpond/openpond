@@ -10,12 +10,17 @@ import "../../styles/community/community.css";
 import { useErrorToast } from "../../app/AppToastContext";
 
 export type CommunityViewProps = {
+  active?: boolean;
   communities: ReturnType<typeof useCommunities>;
   chat: ReturnType<typeof useCommunityChat>;
   currentUserId: string | null;
 };
 
-export function CommunityView({ communities, chat, currentUserId }: CommunityViewProps) {
+export function CommunityView({ active = true, communities, chat, currentUserId }: CommunityViewProps) {
+  const { ensureDiscovery } = communities;
+  useEffect(() => {
+    if (active) ensureDiscovery();
+  }, [active, ensureDiscovery]);
   useErrorToast(communities.discoveryError);
   useErrorToast(chat.lostMembership ? "Your membership changed. Refresh the community before continuing." : null);
   useErrorToast(communities.previewError);
@@ -45,11 +50,9 @@ export function CommunityView({ communities, chat, currentUserId }: CommunityVie
 
   if (!communities.selectedSummary) {
     return (
-      <section className="community-empty-page">
+      <section className="community-empty-page" aria-label="Discover communities">
         <div className="community-discovery-card">
-          <UserRound size={30} />
-          <h1>Discover communities</h1>
-          <p>{communities.discoveryLoading && communities.items.length === 0 ? "Finding communities…" : "Preview public conversations and join after accepting each community's rules."}</p>
+          {communities.discoveryLoading && communities.items.length === 0 ? <p role="status">Finding communities…</p> : null}
           {communities.items.length > 0 ? (
             <div className="community-discovery-list">
               {communities.items.map((community) => (
@@ -93,7 +96,7 @@ export function CommunityView({ communities, chat, currentUserId }: CommunityVie
         <div className="community-heading">
           <CommunityIcon name={preview.displayName} imageUrl={preview.imageUrl} />
           <div>
-            <small>{preview.displayName}</small>
+            {chat.selectedChannel ? <small>{preview.displayName}</small> : null}
             <h1>{chat.selectedChannel ? `# ${chat.selectedChannel.displayName}` : preview.displayName}</h1>
             <p>{chat.selectedChannel?.topic || preview.description}</p>
           </div>

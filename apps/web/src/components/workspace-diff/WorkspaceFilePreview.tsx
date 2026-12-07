@@ -1,3 +1,4 @@
+import { WorkspaceViewer } from "../workspace/ui/WorkspaceViewer";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { ChevronUp } from "../icons";
 import type { WorkspaceDiffFile, WorkspaceLspActionResponse, WorkspaceLspDiagnostic } from "@openpond/contracts";
@@ -25,6 +26,7 @@ const DIFF_VIRTUAL_OVERSCAN_ROWS = 12;
 
 export function FilePreview({
   collapsed = false,
+  compactHeading = false,
   diagnostics = [],
   draftContent,
   editable = false,
@@ -36,6 +38,8 @@ export function FilePreview({
   imageSrc,
   loading,
   loadFullFiles,
+  modelScope,
+  monacoReadOnly = false,
   onOpenImage,
   onSelectBreadcrumbPath,
   onDraftContentChange,
@@ -51,6 +55,7 @@ export function FilePreview({
   workspaceRootPath,
 }: {
   collapsed?: boolean;
+  compactHeading?: boolean;
   diagnostics?: WorkspaceLspDiagnostic[];
   draftContent?: string;
   editorRef?: Ref<WorkspaceMonacoEditorHandle>;
@@ -62,6 +67,8 @@ export function FilePreview({
   imageSrc?: string | null;
   loading: boolean;
   loadFullFiles: boolean;
+  modelScope?: string;
+  monacoReadOnly?: boolean;
   onOpenImage?: () => void;
   onSelectBreadcrumbPath?: (path: string | null) => void;
   onDraftContentChange?: (content: string) => void;
@@ -91,7 +98,7 @@ export function FilePreview({
 
   if (imageSrc) {
     return (
-      <div className="workspace-file-preview">
+      <WorkspaceViewer className="workspace-file-preview">
         <div className="workspace-diff-file-heading">
           <div>
             <FileBreadcrumbs
@@ -115,7 +122,7 @@ export function FilePreview({
             <img alt={file.path} decoding="async" src={imageSrc} />
           </button>
         </div>
-      </div>
+      </WorkspaceViewer>
     );
   }
   if ((!loadFullFiles && file.patch) || (!hasContent && file.patch)) {
@@ -145,8 +152,8 @@ export function FilePreview({
     );
   }
   return (
-    <div className={`workspace-file-preview ${wordWrap ? "wrap" : ""} ${shouldRenderDocument ? "document-only" : ""}`}>
-      {!shouldRenderDocument ? (
+    <WorkspaceViewer className={`workspace-file-preview ${wordWrap ? "wrap" : ""} ${shouldRenderDocument || compactHeading ? "document-only" : ""}`}>
+      {!shouldRenderDocument && !compactHeading ? (
         <div className="workspace-diff-file-heading">
           <div>
             <FileBreadcrumbs
@@ -176,14 +183,16 @@ export function FilePreview({
         </Suspense>
       ) : shouldRenderDocument ? (
         <WorkspaceDocumentPreview path={file.path} contentBase64={displayContent} />
-      ) : editable && !contentIsTruncated ? (
+      ) : (editable || monacoReadOnly) && !contentIsTruncated && file.contentEncoding !== "base64" ? (
         <Suspense fallback={<div className="workspace-diff-code-empty">Loading editor</div>}>
           <MonacoFileEditor
             diagnostics={diagnostics}
             filePath={file.path}
+            modelScope={modelScope}
+            readOnly={!editable}
             onChange={(content) => onDraftContentChange?.(content)}
             onLspAction={onLspAction}
-            onSave={() => onSave?.()}
+            onSave={() => { if (editable) onSave?.(); }}
             ref={editorRef}
             value={displayContent}
             wordWrap={wordWrap}
@@ -201,7 +210,7 @@ export function FilePreview({
           ))}
         </div>
       )}
-    </div>
+    </WorkspaceViewer>
   );
 }
 

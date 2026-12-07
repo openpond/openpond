@@ -1,24 +1,13 @@
-import type { SidebarAppPreference, SidebarAppPreferences, SidebarSectionsCollapsed } from "@openpond/contracts";
+import type { SidebarAppPreference, SidebarAppPreferences } from "@openpond/contracts";
 
 export const RECENT_LOCAL_SIDEBAR_APP_PREFERENCE_TTL_MS = 60_000;
-export const RECENT_LOCAL_SIDEBAR_SECTION_PREFERENCE_TTL_MS = 60_000;
 export const RECENT_LOCAL_LAYOUT_WIDTH_PREFERENCE_TTL_MS = 60_000;
 
 export type SidebarAppPreferenceChangeTimes = Record<string, number>;
-type SidebarSectionKey = keyof SidebarSectionsCollapsed;
-export type SidebarSectionPreferenceChangeTimes = Partial<Record<SidebarSectionKey, number>>;
 export type LayoutWidthPreferenceChange = {
   value: number;
   changedAt: number;
 };
-
-const SIDEBAR_SECTION_KEYS: SidebarSectionKey[] = [
-  "pinned",
-  "projects",
-  "cloudProjects",
-  "chats",
-  "savedForLater",
-];
 
 export function recordSidebarAppPreferenceChanges(
   changeTimes: SidebarAppPreferenceChangeTimes,
@@ -51,40 +40,6 @@ export function mergeSidebarAppPreferencesPreservingRecentLocal(
     merged[appId] = currentPreference;
   }
   return merged;
-}
-
-export function recordSidebarSectionPreferenceChanges(
-  changeTimes: SidebarSectionPreferenceChangeTimes,
-  previous: SidebarSectionsCollapsed,
-  next: SidebarSectionsCollapsed,
-  changedAt = Date.now(),
-): void {
-  for (const key of SIDEBAR_SECTION_KEYS) {
-    if (previous[key] !== next[key]) changeTimes[key] = changedAt;
-  }
-}
-
-export function mergeSidebarSectionsCollapsedPreservingRecentLocal(
-  current: SidebarSectionsCollapsed,
-  incoming: SidebarSectionsCollapsed,
-  changeTimes: SidebarSectionPreferenceChangeTimes,
-  now = Date.now(),
-): SidebarSectionsCollapsed {
-  const merged: SidebarSectionsCollapsed = { ...incoming };
-  for (const key of SIDEBAR_SECTION_KEYS) {
-    const changedAt = changeTimes[key];
-    if (changedAt === undefined) continue;
-    if (now - changedAt > RECENT_LOCAL_SIDEBAR_SECTION_PREFERENCE_TTL_MS) {
-      delete changeTimes[key];
-      continue;
-    }
-    if (current[key] === incoming[key]) {
-      delete changeTimes[key];
-      continue;
-    }
-    merged[key] = current[key];
-  }
-  return sameSidebarSectionsCollapsed(current, merged) ? current : merged;
 }
 
 export function recordLayoutWidthPreferenceChange(
@@ -121,13 +76,6 @@ function sameSidebarAppPreference(
     left?.archived === right?.archived &&
     left?.order === right?.order
   );
-}
-
-function sameSidebarSectionsCollapsed(
-  left: SidebarSectionsCollapsed,
-  right: SidebarSectionsCollapsed,
-): boolean {
-  return SIDEBAR_SECTION_KEYS.every((key) => left[key] === right[key]);
 }
 
 function hasOwn(value: object, key: string): boolean {

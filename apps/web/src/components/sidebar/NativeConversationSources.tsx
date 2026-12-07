@@ -14,34 +14,54 @@ type HistoryPayload = {
   warnings: string[];
   collector: CollectorStatus;
 };
-export function useNativeConversationHistory({ connection, selectedSessionId, selectedSession, active = true, onOpen }: { connection: ClientConnection | null; active?: boolean; selectedSessionId: string | null; selectedSession?: Session | null; onOpen(session: Session): boolean | Promise<boolean> }) {
+export function useNativeConversationHistory({ connection, selectedSessionId, selectedSession, active = true, visible = true, onOpen }: { connection: ClientConnection | null; active?: boolean; visible?: boolean; selectedSessionId: string | null; selectedSession?: Session | null; onOpen(session: Session): boolean | Promise<boolean> }) {
   const selectionRef = useRef({ selectedSessionId, active });
   selectionRef.current = { selectedSessionId, active };
   const autoSelection = useRef<string | null>(null);
   const generation = useRef(0);
   const refreshing = useRef<number | null>(null);
-  useEffect(() => { generation.current++; autoSelection.current = null; setBusy(null); setHistory(null); setError(null); setCommand(null); setBranchSelection(null); setFollowing(null); return () => { generation.current++; }; }, [connection]);
+  useEffect(() => { generation.current++; autoSelection.current = null; setBusy(null); setHistory(null); setError(null); setRefreshError(null); setCommand(null); setBranchSelection(null); setFollowing(null); return () => { generation.current++; }; }, [connection]);
   const [following, setFollowing] = useState<{ id: string; sessionId: string } | null>(null);
   const [command, setCommand] = useState<string | null>(null);
   const [history, setHistory] = useState<HistoryPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [refreshError, setRefreshError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [branchSelection, setBranchSelection] = useState<{ id: string; inspection: NativeBranchInspection; originSessionId?: string | null } | null>(null);
-  const refresh = useCallback(async () => {
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
+  const refresh = useCallback(async (background = false) => {
     if (!connection || refreshing.current === generation.current) return;
+    if (background && busyRef.current !== null) return;
     const currentGeneration = generation.current;
     refreshing.current = currentGeneration;
-    setBusy("refresh");
-    try { const value = await apiFetch<HistoryPayload>(connection, "/v1/native-history/list", { method: "POST", body: JSON.stringify({ retain: true }) }); if (currentGeneration === generation.current) { setHistory(value); setError(null); } }
-    catch (error) { if (currentGeneration === generation.current) setError(error instanceof Error ? error.message : "Local history is unavailable."); }
-    finally { if (refreshing.current === currentGeneration) refreshing.current = null; if (currentGeneration === generation.current) setBusy(null); }
+    if (!background) setBusy("refresh");
+    try {
+      const value = await apiFetch<HistoryPayload>(connection, "/v1/native-history/list", {
+        method: "POST",
+        body: JSON.stringify({ retain: true }),
+        priority: background ? "low" : "auto",
+      });
+      if (currentGeneration === generation.current && (!background || busyRef.current === null)) {
+        setHistory(value);
+        setRefreshError(null);
+        if (!background) setError(null);
+      }
+    } catch (error) {
+      if (currentGeneration === generation.current) setRefreshError(error instanceof Error ? error.message : "Local history is unavailable.");
+    } finally {
+      if (refreshing.current === currentGeneration) refreshing.current = null;
+      if (!background && currentGeneration === generation.current) setBusy(null);
+    }
   }, [connection]);
-  useEffect(() => { void refresh(); }, [refresh]);
   useEffect(() => {
-    const timer = window.setInterval(() => { if (!document.hidden) void refresh(); }, 30_000);
-    return () => window.clearInterval(timer);
-  }, [refresh]);
+    if (!connection || !active || !visible) return;
+    const run = () => { if (!document.hidden) void refresh(true); };
+    const initial = window.setTimeout(run, 750);
+    const timer = window.setInterval(run, 30_000);
+    return () => { window.clearTimeout(initial); window.clearInterval(timer); };
+  }, [active, connection, refresh, visible]);
   useEffect(() => {
     if (!active || !connection || !following || following.sessionId !== selectedSessionId) return;
     const currentGeneration = generation.current;
@@ -133,7 +153,7 @@ export function useNativeConversationHistory({ connection, selectedSessionId, se
     if (session.metadata?.nativeHistoryProjection && !session.metadata.nativeBranch && typeof id === "string") void open(id, undefined, session.id);
   }
   const branchHistoryId = selectedSession?.provider === "claude-code" && typeof selectedSession.metadata?.nativeHistoryId === "string" ? selectedSession.metadata.nativeHistoryId : null;
-  return { connection, history, error, busy, command, expanded, branchSelection, branchHistoryId,
+  return { connection, history, error: error ?? refreshError, busy, command, expanded, branchSelection, branchHistoryId,
     setCommand, setExpanded, setBranchSelection, refresh, more, open, inspectBranches, control, connectionControl, connect, select };
 }
 
