@@ -17,7 +17,8 @@ export function WorkspaceAgentLogs({ source, name, memory, tails }: {
   const [live, setLive] = useState<AgentLogEvent[]>(() => tails.get(name)?.events ?? []);
   const [connected, setConnected] = useState(false);
   const [accessError, setAccessError] = useState<Error | null>(null);
-  const lastSequence = useRef(tails.get(name)?.sequence ?? 0);
+  const lastSequence = useRef(tails.get(name)?.sequence);
+  const retainedSequence = useRef<number | undefined>(undefined);
   const { connection } = source.api;
   const query = useInfiniteQuery({
     queryKey: [...workspaceLogQueryKey(connection), "agent", logSourceKey(source)],
@@ -29,22 +30,23 @@ export function WorkspaceAgentLogs({ source, name, memory, tails }: {
   const latestSequence = query.data?.pages[0]?.latestSequence;
   const mayTail = latestSequence !== undefined && !accessError && !query.error;
   useEffect(() => {
-    if (accessError || query.error) {
-      tails.delete(name);
-      return;
-    }
-    tails.delete(name);
-    tails.set(name, { events: live, sequence: lastSequence.current });
-    if (tails.size > 20) tails.delete(tails.keys().next().value!);
-  }, [accessError, live, name, query.error, tails]);
+    retainedSequence.current = latestSequence;
+  }, [latestSequence]);
   useEffect(() => {
     if (!tailing || !mayTail) return;
+    // History establishes the first live cursor. Refreshing its bounded page
+    // cannot skip unread events when an established stream resumes.
+    const afterSequence = lastSequence.current ?? retainedSequence.current;
+    if (afterSequence === undefined) return;
+    lastSequence.current = afterSequence;
     setConnected(false);
     let accessDenied = false;
     const stream = openEventStream(connection, event => {
       if (event.sessionId !== source.id) return;
-      if (event.sequence && Number.isSafeInteger(event.sequence)) {
-        lastSequence.current = Math.max(lastSequence.current, event.sequence);
+      if (event.sequence && Number.isSafeInteger(event.sequence) && event.sequence > (lastSequence.current ?? 0)) {
+        lastSequence.current = event.sequence;
+        const retained = tails.get(name);
+        if (retained) retained.sequence = event.sequence;
       }
       const entry = projectAgentEvent(event, source.id);
       if (entry) setLive(previous => previous.some(item => item.id === entry.id) ? previous : [...previous.slice(-499), entry]);
@@ -52,11 +54,11 @@ export function WorkspaceAgentLogs({ source, name, memory, tails }: {
       setConnected(false);
       if (!accessDenied) return;
       stream.close();
-      lastSequence.current = 0;
+      lastSequence.current = undefined;
       setLive([]);
       setAccessError(new Error("This connection cannot read the selected agent activity."));
     }, () => setConnected(true), {
-      afterSequence: Math.max(latestSequence ?? 0, lastSequence.current),
+      afterSequence,
       sessionId: source.id,
       fetchImpl: async (input, init) => {
         const response = await fetch(input, init);
@@ -65,14 +67,26 @@ export function WorkspaceAgentLogs({ source, name, memory, tails }: {
       },
     });
     return () => stream.close();
-  }, [connection, latestSequence, mayTail, source.id, tailing]);
+  }, [connection, mayTail, name, source.id, tailing, tails]);
+  useEffect(() => {
+    if (accessError || query.error) {
+      tails.delete(name);
+      return;
+    }
+    const sequence = lastSequence.current;
+    if (sequence === undefined) return;
+    tails.delete(name);
+    tails.set(name, { events: live, sequence });
+    if (tails.size > 20) tails.delete(tails.keys().next().value!);
+  }, [accessError, live, name, query.error, tailing, tails]);
   const error = accessError ?? query.error;
+  const liveState = error ? "Agent activity unavailable" : tailing ? connected && mayTail ? "Live" : "Connecting to agent activity" : "Paused";
   const history = query.data?.pages.flatMap(page => page.events) ?? [];
   const entries = error ? [] : [...history, ...live].map(event => ({ ...event, source }));
   return <WorkspaceLogEntries name={name} memory={memory} visible entries={entries}
     error={error} loading={query.isFetching}
     note="Desktop agent lifecycle events. Conversation and tool contents are excluded."
-    refreshing={tailing} liveState={tailing ? connected && mayTail ? "Live" : "Connecting to agent activity" : "Paused"}
+    refreshing={tailing} liveState={liveState}
     toggleRefresh={() => { setConnected(false); setTailing(value => !value); }}
     refresh={() => void query.refetch().then(result => { if (result.isSuccess) setAccessError(null); })}
     more={!error && query.hasNextPage ? { label: "Load older agent events", action: () => void query.fetchNextPage() } : undefined}
