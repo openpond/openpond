@@ -6,6 +6,7 @@ import { useProjectMemberships } from "../../../hooks/useProjectMemberships";
 import { useProjectLearningScope } from "../../../hooks/useProjectLearningScope";
 import { DropdownSelect } from "../../DropdownSelect";
 import { ErrorToast } from "../../common/ErrorToast";
+import { TechnicalTableHead } from "../../common/TechnicalTableHead";
 import { HostedTrainingStop } from "../HostedTrainingStop";
 import { useHostedTrainingRun } from "../use-hosted-training-run";
 import { modelsLocation, type ModelsRoute } from "../models-route";
@@ -16,6 +17,12 @@ import { useResultsEvidenceFollow } from "./results-evidence-follow";
 import { ResultsEvaluationInspection } from "./ResultsEvaluationInspection";
 import { isProjectExecution } from "./project-experiment-scope";
 import { matchesResultsTrainingJob, postTrainingCandidateMatches, resultsTrainingApi, resultsTrainingBenchmarkQuery, resultsTrainingResultQuery } from "./results-training-evidence";
+
+const ValidationMetadata = z.object({
+  kind: z.enum(["baseline", "candidate"]),
+  score: z.number().nullable(),
+  metrics: z.object({ taskCount: z.number().int().nonnegative().optional(), targetTaskCount: z.number().int().positive().optional() }).optional(),
+});
 
 export function ResultsTrainingInspection({ run, route, navigate }: {
   run: TrainingExperimentCollectionRecord;
@@ -34,6 +41,11 @@ export function ResultsTrainingInspection({ run, route, navigate }: {
   });
   const verified = !details.error && matchesResultsTrainingJob(run, details.detail?.job);
   const evals = verified ? details.detail?.evals ?? null : null;
+  const validation = (verified ? details.detail?.outputs.outputs ?? [] : []).flatMap(output => {
+    if (output.kind !== "evaluation" || output.jobId !== id) return [];
+    const parsed = ValidationMetadata.safeParse(output.metadata);
+    return parsed.success ? [{ id: output.id, ...parsed.data }] : [];
+  });
   const summary = !details.error && matchesResultsTrainingJob(run, details.summary) ? details.summary : null;
   const candidate = useQuery({
     ...resultsTrainingResultQuery(run),
@@ -95,7 +107,17 @@ export function ResultsTrainingInspection({ run, route, navigate }: {
       <HostedTrainingStop key={`${api.key}:${id}`} api={api} onUpdate={details.setSummary} refresh={details.refresh}
         job={summary} />}
     {details.loading ? <p role="status">Loading training evidence…</p> : null}
-    {!details.loading && !details.error && !evals && <p>No post-training task results retained.</p>}
+    {validation.length > 0 && <div className="training-table-wrap">
+      <table className="training-data-table" aria-label="Held-out validation">
+        <TechnicalTableHead><tr><th>Held-out validation</th><th>Scored</th><th>Score</th></tr></TechnicalTableHead>
+        <tbody>{validation.map(({ id, kind, score, metrics }) => <tr key={id}>
+          <td>{kind === "baseline" ? "Baseline" : "Candidate"}</td>
+          <td>{metrics?.taskCount === undefined ? "—" : metrics.targetTaskCount ? `${metrics.taskCount}/${metrics.targetTaskCount}` : metrics.taskCount}</td>
+          <td>{score?.toFixed(3) ?? "—"}</td>
+        </tr>)}</tbody>
+      </table>
+    </div>}
+    {verified && status.state === "succeeded" && validation.length === 0 && !evals && <p>No evaluation results retained.</p>}
     {evals && <p>Evaluation {evals.state.replaceAll("_", " ")}. {evals.completed} of {evals.total} complete.</p>}
     {(chatReference || model) && <div className="inspection-actions">
       {model && <button type="button" onClick={() => navigate(model)}>Open evaluated version</button>}
