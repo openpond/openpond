@@ -1,4 +1,5 @@
 import type { ModelProject } from "@openpond/contracts";
+import { loadGlobalConfig } from "@openpond/cloud";
 import {
   createModelProjectsClient,
   type HostedModelProjectSummary,
@@ -43,7 +44,7 @@ export async function listHostedModelProjectCatalog(
     fetch: typeof fetch;
     cache?: DesktopCatalogCache;
   },
-  options: { refresh?: boolean; latest?: boolean; maxAgeMs?: number; resolveLocalProfile?: () => Promise<string | null> } = {},
+  options: { refresh?: boolean; latest?: boolean; maxAgeMs?: number; profileId?: string } = {},
 ) {
   const access = await (input.cache ? input.cache.resolveAccess() : input.resolveAccess());
   const load = async (signal?: AbortSignal) => {
@@ -63,7 +64,7 @@ export async function listHostedModelProjectCatalog(
     readLocalProjects(),
   ]);
   await input.cache?.assertAccess(access, !access.actorId);
-  const localProjects = local && local.profileId === await options.resolveLocalProfile?.() ? local.projects : [];
+  const localProjects = local && local.profileId === await activeRequestedProfile() ? local.projects : [];
   const localById = new Map(localProjects.map(project => [project.id, project] as const));
   return {
     teamId: access.teamId,
@@ -83,8 +84,14 @@ export async function listHostedModelProjectCatalog(
     snapshotId: "snapshotId" in result ? result.snapshotId : undefined,
   };
 
+  async function activeRequestedProfile() {
+    if (!options.profileId) return null;
+    const activeProfile = (await loadGlobalConfig()).openpondProfile?.profile ?? "default";
+    return options.profileId === activeProfile ? activeProfile : null;
+  }
+
   async function readLocalProjects() {
-    const profileId = await options.resolveLocalProfile?.();
+    const profileId = await activeRequestedProfile();
     return profileId ? { profileId, projects: await input.store.listModelProjects(profileId) } : null;
   }
 }

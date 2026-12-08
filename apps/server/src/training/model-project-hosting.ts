@@ -1,6 +1,5 @@
 import { createHostedEvaluationWorkspace } from "./hosted-evaluation-workspace.js";
 import type { DesktopCatalogCache } from "./desktop-catalog-cache.js";
-import { loadGlobalConfig } from "@openpond/cloud";
 import {
   ModelProjectSchema,
   PolicyOptimizationMetricSchema,
@@ -175,16 +174,13 @@ export function createModelProjectHostingService(input: {
   const fetchImpl = input.fetch ?? fetch;
   const loadedJobDetails = new WeakMap<HostedManagedJob, HostedManagedJobDetail>();
 
-  async function listProjects({ profileId, refresh, latest }: { profileId?: string; refresh?: boolean; latest?: boolean } = {}) {
+  async function listProjects(options: { profileId?: string; refresh?: boolean; latest?: boolean } = {}) {
     return listHostedModelProjectCatalog({
       store: input.store,
       resolveAccess: input.resolveAccess,
       fetch: fetchImpl,
       cache: input.catalogCache,
-    }, { refresh, latest, resolveLocalProfile: profileId ? async () => {
-      const activeProfileId = (await loadGlobalConfig()).openpondProfile?.profile ?? "default";
-      return profileId === activeProfileId ? activeProfileId : null;
-    } : undefined });
+    }, options);
   }
 
   async function pullProject(inputValue: {
