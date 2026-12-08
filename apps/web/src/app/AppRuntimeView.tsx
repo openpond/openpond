@@ -1391,6 +1391,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
     <AppToastProvider showToast={showToast}>
       <ProjectMembershipProvider connection={connection} scope={membershipScope}
         projectKey={workspaceSelection.projectKey} trainingFolders={hostedFolders}
+        pendingHostedProjectKey={trainingProjects.loading ? workspaceSelection.pendingHostedKey : null}
         selectionBlock={projectSelectionBlock}
         unavailableFolders={trainingProjects.unavailableFolders} recheckFolders={() => void trainingProjects.refresh()}
         localProjects={visibleWorkspaceProjects.flatMap(item => item.kind === "local" ? [item.project] : [])}

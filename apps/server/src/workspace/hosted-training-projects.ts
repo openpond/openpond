@@ -44,19 +44,22 @@ export async function requireWritableTrainingProject(access: ProjectMembershipAc
 }
 
 export async function readTrainingProjectCatalog(access: ProjectMembershipAccess, home: string, store: Store) {
-  const defaults = await authorized(access, client => client.default(access.signal));
-  const projects = new Map<string, TrainingProject>();
-  await authorized(access, async client => {
-    let cursor: string | undefined;
-    const seen = new Set<string>();
-    do {
-      const page = await client.list({ cursor, signal: access.signal });
-      for (const project of page.projects) projects.set(`training:${project.id}`, project);
-      cursor = page.nextCursor ?? undefined;
-      if (cursor && seen.has(cursor)) throw new Error("Project list repeated a cursor.");
-      if (cursor) seen.add(cursor);
-    } while (cursor);
-  });
+  const [defaults, projects] = await Promise.all([
+    authorized(access, client => client.default(access.signal)),
+    authorized(access, async client => {
+      const projects = new Map<string, TrainingProject>();
+      let cursor: string | undefined;
+      const seen = new Set<string>();
+      do {
+        const page = await client.list({ cursor, signal: access.signal });
+        for (const project of page.projects) projects.set(`training:${project.id}`, project);
+        cursor = page.nextCursor ?? undefined;
+        if (cursor && seen.has(cursor)) throw new Error("Project list repeated a cursor.");
+        if (cursor) seen.add(cursor);
+      } while (cursor);
+      return projects;
+    }),
+  ]);
   const { personalProject, sharedProject } = defaults;
   for (const project of [personalProject, sharedProject]) {
     const key = `training:${project.id}`;

@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode }
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ProjectMembershipListSchema,
+  ProjectMembershipProjectKeySchema,
   DesktopProjectAvailableResourcesSchema,
   projectResourceIdentity,
   type AccountState,
@@ -123,11 +124,12 @@ type ProjectMembershipSource = {
 
 const ProjectMembershipSourceContext = createContext<ProjectMembershipSource | null>(null);
 
-export function ProjectMembershipProvider({ children, projectKey, collectionVisible, selectionBlock, ...source }: ProjectMembershipSource & {
+export function ProjectMembershipProvider({ children, projectKey, collectionVisible, selectionBlock, pendingHostedProjectKey, ...source }: ProjectMembershipSource & {
   children: ReactNode;
   projectKey: string | null;
   collectionVisible: boolean;
   selectionBlock?: ProjectInventoryBlock;
+  pendingHostedProjectKey?: string | null;
 }) {
   const { connection, scope, scopedModelProjects, trainingFolders, localProjects, unavailableFolders, recheckFolders } = source;
   const queryClient = useQueryClient();
@@ -141,11 +143,15 @@ export function ProjectMembershipProvider({ children, projectKey, collectionVisi
   const checkoutDrafts = parent.owner === owner ? parent.checkoutDrafts ?? ownedDrafts : ownedDrafts;
   const scopeQueryKey = useMemo(() => ["project-memberships", connectionScope, scopeIdentity] as const,
     [connectionScope, scopeIdentity]);
-  const queryKey = [...scopeQueryKey, projectKey] as const;
+  // The exact membership read can run while the catalog verifies the retained selection.
+  const pendingLookup = scope?.actorId && scope.teamId && pendingHostedProjectKey?.startsWith("training:") &&
+    ProjectMembershipProjectKeySchema.safeParse(pendingHostedProjectKey).success ? pendingHostedProjectKey : null;
+  const lookupKey = projectKey ?? pendingLookup;
+  const queryKey = [...scopeQueryKey, lookupKey] as const;
   const retainedOperations = useRef(new Map<string, string>());
   const membershipsQuery = useQuery({
     queryKey,
-    enabled: Boolean(connection && scope && (projectKey || collectionVisible)),
+    enabled: Boolean(connection && scope && (lookupKey || collectionVisible)),
     staleTime: membershipStaleTime,
     gcTime: 60_000,
     refetchOnWindowFocus: true,
@@ -155,29 +161,31 @@ export function ProjectMembershipProvider({ children, projectKey, collectionVisi
     queryFn: async ({ signal }) => {
       const result = ProjectMembershipListSchema.safeParse(await apiFetch(connection!, "/v1/project-memberships", {
         method: "POST",
-        body: JSON.stringify({ action: "list", scope, projectKey }),
+        body: JSON.stringify({ action: "list", scope, projectKey: lookupKey }),
         signal,
       }));
       if (!result.success) throw new Error("The project resource list could not be read.");
       return result.data;
     },
   });
-  const membershipAuthorityLost = membershipsQuery.error instanceof ApiRequestError &&
-    [401, 403, 404, 409].includes(membershipsQuery.error.status);
+  const selectedLookup = lookupKey === projectKey;
+  const membershipError = selectedLookup ? membershipsQuery.error : null;
+  const membershipAuthorityLost = membershipError instanceof ApiRequestError &&
+    [401, 403, 404, 409].includes(membershipError.status);
   useEffect(() => {
     if (membershipAuthorityLost) queryClient.removeQueries({ queryKey: scopeQueryKey, type: "inactive" });
   }, [membershipAuthorityLost, queryClient, scopeQueryKey]);
-  const data = membershipAuthorityLost ? undefined : membershipsQuery.data;
+  const data = selectedLookup && !membershipAuthorityLost ? membershipsQuery.data : undefined;
   // Device Project identity comes from bootstrap. Hosted selections also need a
   // successful membership read before any Learning card can open their catalog.
   const hostedSelection = projectKey && !projectKey.startsWith("local:");
-  const inventoryBlock = selectionBlock ?? (hostedSelection && (!data || membershipsQuery.error)
+  const inventoryBlock = selectionBlock ?? (hostedSelection && (!data || membershipError)
     ? connection && scope && membershipsQuery.isPending ? "pending" : "unavailable"
     : null);
-  const memberships = useMemo(() => membershipsQuery.error
+  const memberships = useMemo(() => membershipError
     ? data?.memberships.filter(item => item.projectKey.startsWith("local:")) ?? noMemberships
-    : data?.memberships ?? noMemberships, [data, membershipsQuery.error]);
-  const checkouts = membershipsQuery.error ? noCheckouts : data?.checkouts ?? noCheckouts;
+    : data?.memberships ?? noMemberships, [data, membershipError]);
+  const checkouts = membershipError ? noCheckouts : data?.checkouts ?? noCheckouts;
   const index = useMemo(() => {
     const entries = new Map<string, ProjectMembership[]>();
     function add(key: string, membership: ProjectMembership) {
@@ -231,8 +239,8 @@ export function ProjectMembershipProvider({ children, projectKey, collectionVisi
 
   return <ProjectMembershipSourceContext.Provider value={source}><MembershipContext.Provider value={{
     scope,
-    hostedActivity: !membershipsQuery.error && data?.hostedActivity?.projectKey === projectKey ? data?.hostedActivity : undefined,
-    retainedEvaluations: !membershipsQuery.error && data?.hostedActivity?.projectKey === projectKey ? data?.retainedEvaluations : undefined,
+    hostedActivity: !membershipError && data?.hostedActivity?.projectKey === projectKey ? data?.hostedActivity : undefined,
+    retainedEvaluations: !membershipError && data?.hostedActivity?.projectKey === projectKey ? data?.retainedEvaluations : undefined,
     checkoutDrafts,
     projectKey,
     inventoryBlock,
@@ -242,12 +250,12 @@ export function ProjectMembershipProvider({ children, projectKey, collectionVisi
     unavailableFolders,
     recheckFolders,
     checkouts,
-    uploadedCheckouts: membershipsQuery.error ? noCheckouts : data?.uploadedCheckouts ?? noCheckouts,
-    loading: membershipsQuery.isLoading,
-    refreshing: membershipsQuery.isFetching,
-    available: Boolean(connection && scope && data && !membershipsQuery.error),
+    uploadedCheckouts: membershipError ? noCheckouts : data?.uploadedCheckouts ?? noCheckouts,
+    loading: selectedLookup && membershipsQuery.isLoading,
+    refreshing: selectedLookup && membershipsQuery.isFetching,
+    available: Boolean(connection && scope && data && !membershipError),
     authorityLost: membershipAuthorityLost,
-    error: membershipsQuery.error,
+    error: membershipError,
     cloudError: data?.cloudError ?? null,
     membershipsFor,
     has: (key, resource) => {
