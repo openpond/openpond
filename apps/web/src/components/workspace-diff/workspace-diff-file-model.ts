@@ -11,11 +11,19 @@ const SANDBOX_SOURCE_READBACK_SCHEMA_VERSION = "openpond.sandboxSourceReadback.v
 
 export type EditorWorkspaceFile = WorkspaceDiffFile & { snapshotRevision?: string };
 
+export function hasCompleteWorkspaceText(file: EditorWorkspaceFile): file is EditorWorkspaceFile & { content: string } {
+  return file.content != null && file.contentEncoding !== "base64" && !file.content.endsWith(FILE_TRUNCATED_MARKER);
+}
+
 export function detailedWorkspaceFile(current: EditorWorkspaceFile | undefined, loaded: EditorWorkspaceFile | undefined,
   displayed: EditorWorkspaceFile | undefined, path: string): EditorWorkspaceFile {
+  // A retained checkpoint owns both its patch and its bytes. A cached live
+  // read of the same path is a different document.
+  if (current?.snapshotRevision) return current;
+  if (loaded?.snapshotRevision) return current?.content != null ? current : loaded;
   if (current && loaded?.content != null) {
     return { ...current, content: loaded.content, contentType: loaded.contentType, contentEncoding: loaded.contentEncoding,
-      readVersion: loaded.readVersion, readStamp: loaded.readStamp, snapshotRevision: loaded.snapshotRevision };
+      readVersion: loaded.readVersion, readStamp: loaded.readStamp };
   }
   const hasDetail = (file: EditorWorkspaceFile) => Boolean(file.patch || file.content != null);
   if (current && hasDetail(current)) return current;

@@ -7,6 +7,7 @@ import { useHydratedClientChoice } from "../../lib/client-choice-storage";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode, type RefObject, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import type { RuntimeEvent, SidebarFileBookmark, SubagentLifecycleAction, WorkspaceDiffFile, WorkspaceDiffSummary, WorkspaceEditorPreferences, WorkspaceKind, WorkspaceLspActionResponse, WorkspaceLspDiagnostic, WorkspaceLspServerStatus } from "@openpond/contracts";
+import { sha256 } from "@openpond/harness/common";
 import { api, type ClientConnection } from "../../api";
 import { useWorkspaceImageUrl } from "../../hooks/useWorkspaceImageUrl";
 import { localFileWorkspaceId } from "../../lib/local-file-workspace";
@@ -29,7 +30,7 @@ import { WorkspaceFileRefresh } from "./WorkspaceFileRefresh";
 import { WorkspaceEditorDocumentHeading } from "./WorkspaceEditorDocumentHeading";
 import { FilePreview } from "./WorkspaceFilePreview";
 import { WorkspaceFileBookmarkActions } from "./WorkspaceFileBookmarkActions";
-import { detailedWorkspaceFile, FILE_TRUNCATED_MARKER, readSandboxFile, sandboxChangedFiles, sandboxRepoFiles, sandboxSourceReadbackDiffFromEvents, saveSandboxFile, type EditorWorkspaceFile } from "./workspace-diff-file-model";
+import { detailedWorkspaceFile, FILE_TRUNCATED_MARKER, hasCompleteWorkspaceText, readSandboxFile, sandboxChangedFiles, sandboxRepoFiles, sandboxSourceReadbackDiffFromEvents, saveSandboxFile, type EditorWorkspaceFile } from "./workspace-diff-file-model";
 import type { WorkspaceMonacoEditorHandle, WorkspaceMonacoLspActionInput } from "./WorkspaceMonacoEditor";
 import { useAppToast, useErrorToast } from "../../app/AppToastContext";
 import {
@@ -569,7 +570,7 @@ function WorkspaceDiffPanelInner({
   );
   const rawFiles = displayDiff?.files ?? EMPTY_WORKSPACE_DIFF_FILES;
   const currentDiffFileByPath = useMemo(() => {
-    const byPath = new Map<string, WorkspaceDiffFile>();
+    const byPath = new Map<string, EditorWorkspaceFile>();
     for (const file of rawFiles) {
       const key = activeEditorRoot ? projectEditorKey(activeEditorRoot, normalizeWorkspaceDiffPath(file.path)) : file.path;
       if (key) byPath.set(key, file);
@@ -600,12 +601,12 @@ function WorkspaceDiffPanelInner({
   const openFileContentByPath = useMemo(() => {
     const next: Record<string, string> = {};
     for (const path of openFilePaths) {
-      if (isWorkspaceImagePath(path) || isDocumentPath(path)) continue;
+      if (providedFilePaths.has(path) || isWorkspaceImagePath(path) || isDocumentPath(path)) continue;
       const file = detailedWorkspaceFile(currentDiffFileByPath.get(path), loadedFiles[path], displayDiffFileByPath.get(path), path);
-      if (file.content != null && file.contentEncoding !== "base64" && !file.snapshotRevision) next[path] = file.content;
+      if (!file.snapshotRevision && hasCompleteWorkspaceText(file)) next[path] = file.content;
     }
     return next;
-  }, [currentDiffFileByPath, displayDiffFileByPath, loadedFiles, openFilePaths]);
+  }, [currentDiffFileByPath, displayDiffFileByPath, loadedFiles, openFilePaths, providedFilePaths]);
   const dirtyFilePaths = useMemo(() => {
     const paths = new Set<string>();
     for (const [path, draft] of Object.entries(fileDrafts)) {
@@ -923,14 +924,14 @@ function WorkspaceDiffPanelInner({
       setFileLoadingPath((current) => (current === selectedDetailPath ? null : current));
       return undefined;
     }
-    const forceReload = fileReloadRequest?.path === selectedDetailPath;
+    const reload = fileReloadRequest?.path === selectedDetailPath ? fileReloadRequest : null;
     const diffFile = fileForPath(selectedDetailPath);
     if (readOnly && (diffFile?.content != null || diffFile?.patch || detailWorkspaceId?.startsWith("candidate:"))) {
       setFileError(null);
       setFileLoadingPath((current) => (current === selectedDetailPath ? null : current));
       return undefined;
     }
-    if (!forceReload && (diffFile?.content != null || (diffFile?.patch && !loadFullFiles))) {
+    if (!reload && (diffFile?.content != null || (diffFile?.patch && !loadFullFiles))) {
       setFileError(null);
       setFileLoadingPath((current) => (current === selectedDetailPath ? null : current));
       return undefined;
@@ -950,6 +951,16 @@ function WorkspaceDiffPanelInner({
     request
       .then((file) => {
         if (cancelled) return;
+        // An explicit reread can arrive before any new diff summary. Reset
+        // an older clean baseline from those bytes without discarding edits.
+        if (reload && !readOnly && !file.snapshotRevision && hasCompleteWorkspaceText(file)) {
+          const { content } = file;
+          setFileDrafts((current) => {
+            const draft = current[selectedDetailPath];
+            if (!draft?.savedAt || draft.savedAt >= reload.id || draft.content !== draft.savedContent) return current;
+            return { ...current, [selectedDetailPath]: { content, savedContent: content } };
+          });
+        }
         setLoadedFiles((current) => {
           const currentFile = current[selectedDetailPath];
           if (
@@ -995,6 +1006,7 @@ function WorkspaceDiffPanelInner({
     sandboxMode,
     selectedDetailPath,
     providedFilePaths,
+    setFileDrafts,
   ]);
 
   function replaceNewTab(key: string) {
@@ -1237,13 +1249,14 @@ function WorkspaceDiffPanelInner({
       const target = projectEditorTarget(path, projectRoots);
       const fileWorkspaceId = target?.workspaceId ?? (isProjectEditorPath(path) ? null : appId);
       const requestPath = target?.path ?? path;
-      if (readOnly || providedFilePaths.has(path) || loadedFilesRef.current[path]?.snapshotRevision || usingSandboxSourceReadback || !connection || (!fileWorkspaceId && !sandboxId)) return;
+      const sourceFile = detailedWorkspaceFile(currentDiffFileByPath.get(path), loadedFilesRef.current[path], undefined, path);
+      if (readOnly || providedFilePaths.has(path) || sourceFile.snapshotRevision || usingSandboxSourceReadback || !connection ||
+        !(sandboxMode ? sandboxId : fileWorkspaceId)) return;
       if (savingPathRef.current) return;
       const draft = fileDraftsRef.current[path];
-      if (!draft || draft.content === draft.savedContent) return;
+      if (!draft || draft.content === draft.savedContent || draft.savedContent.endsWith(FILE_TRUNCATED_MARKER)) return;
 
       const contentToSave = draft.content;
-      const savedAt = Date.now();
       savingPathRef.current = path;
       setSavingPath(path);
       setFileSaveErrors((current) => {
@@ -1254,23 +1267,22 @@ function WorkspaceDiffPanelInner({
       });
 
       try {
-        let expectedVersion: string | undefined;
-        if (dockSurfaces) {
-          const current = sandboxMode
-            ? await readSandboxFile(connection, sandboxId!, path)
-            : await api.workspaceFile(connection, fileWorkspaceId!, requestPath);
-          if (current.content !== draft.savedContent) throw new Error("This file changed on disk. Reload its current version before saving.");
-          if (!sandboxMode && current.readVersion?.startsWith("sha256:")) expectedVersion = current.readVersion;
+        if (dockSurfaces && sandboxMode) {
+          const current = await readSandboxFile(connection, sandboxId!, path);
+          if (current.snapshotRevision || !hasCompleteWorkspaceText(current) || current.content !== draft.savedContent) {
+            throw new Error("This file changed on disk. Reload its current version before saving.");
+          }
         }
-        if (target && !mountedRef.current) return;
+        if (!mountedRef.current) return;
         const savedFile = sandboxMode
           ? await saveSandboxFile(connection, sandboxId!, path, contentToSave)
           : await api.saveWorkspaceFile(connection, fileWorkspaceId!, {
             path: requestPath,
             content: contentToSave,
-            expectedVersion,
+            expectedVersion: dockSurfaces ? `sha256:${sha256(draft.savedContent)}` : undefined,
           });
         const savedPath = target ? path : savedFile.path;
+        const savedAt = Date.now();
         setLoadedFiles((current) => ({ ...current, [savedPath]: { ...savedFile, path: savedPath } }));
         setFileDrafts((current) => {
           const currentDraft = current[path];
@@ -1309,6 +1321,7 @@ function WorkspaceDiffPanelInner({
       activeEditorPreferences.languageServers,
       appId,
       connection,
+      currentDiffFileByPath,
       dockSurfaces,
       projectRoots,
       providedFilePaths,
