@@ -87,3 +87,13 @@ The tools accept an exact enabled Profile Agent ID and re-resolve it beneath the
 ## Public Runtime Surface
 
 Actions are the public runtime surface. Workflows, local agents, remote-agent refs, tools, channels, integrations, and schedules stay behind those actions so web UI, chat, MCP, evals, and hosted runs can all call the same action catalog.
+
+## Opt a Project Action into organization MCP
+
+Source-owned server actions authored with `defineAction` from
+`openpond-sdk/actions` may explicitly set `mcp: { enabled: true }`. Actions default
+to disabled. Build/check the action catalog and publish its intended Project
+runtime through the normal workflow; changing source alone does not publish it.
+The organization's OAuth scopes, setup gate and requester permissions still
+apply. Retained asynchronous action handles can be read with
+`openpond_action_run_get`; reading a result never repeats the action.

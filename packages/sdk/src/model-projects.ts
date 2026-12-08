@@ -1,5 +1,7 @@
 import { DEFAULT_API_BASE_URL } from "./endpoints.js";
 import { z } from "zod";
+import { ModelInferenceGuidanceSchema } from "./model-inference-guidance.js";
+export { ModelInferenceGuidanceSchema, type ModelInferenceGuidance } from "./model-inference-guidance.js";
 import { createModelNativeRunClient } from "./model-native-runs.js";
 export * from "./model-native-runs.js";
 import { createModelRegisteredAdaptersClient } from "./model-registered-adapters.js";
@@ -8,6 +10,7 @@ export {
   parseAndVerifyRegisteredAdapterVersion,
   type RegisteredAdapterAttach, type RegisteredAdapterVersion, type RegisteredAdapterAttachReceipt, type RegisteredAdapterBaseProof,
 } from "./model-registered-adapters.js";
+export { uploadLocalAdapterToRegistry } from "./model-adapter-registry-upload.js";
 import { TrainingGpuSelectionSchema } from "./training-compute-selection.js";
 import { ModelInitialLearningSchema, type ModelInitialLearning } from "./model-learning-intent.js";
 export { ModelInitialLearningSchema, type ModelInitialLearning } from "./model-learning-intent.js";
@@ -104,6 +107,7 @@ export const ModelSystemPromptSchema = z.string().trim().min(1).max(4_000);
 export const ModelProjectTrainingSetupSchema = z
   .object({
     systemPrompt: ModelSystemPromptSchema.optional(),
+    inferenceGuidance: ModelInferenceGuidanceSchema.optional(),
     tasksetRef: ModelProjectVersionedRefSchema.nullable().default(null),
     evaluationTasksetRef: ModelProjectVersionedRefSchema.nullable().optional(),
     profileSource: ModelProfileSourceSelectionSchema.nullable().optional(),

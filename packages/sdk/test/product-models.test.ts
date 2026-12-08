@@ -33,6 +33,7 @@ test("named models and AI SDK consumer preserve exact routing, usage and no-repl
   const operations = new Map<string, Operation>();
   let paidPosts = 0;
   let statusReads = 0;
+  let expectedArtifactHeaders: { id: string | undefined; hash: string | undefined } | null = null;
   let observationAbort: AbortController | undefined;
   const retainedCompletion = (operation: Operation) => ({
     id: operation.id, model: operation.model, system_fingerprint: "version-evidence",
@@ -86,6 +87,8 @@ test("named models and AI SDK consumer preserve exact routing, usage and no-repl
       return;
     }
     paidPosts++;
+    expectedArtifactHeaders = { id: req.headers["x-openpond-expected-artifact-id"] as string | undefined,
+      hash: req.headers["x-openpond-expected-artifact-hash"] as string | undefined };
     expect(req.method).toBe("POST");
     expect(req.headers["openpond-api-key"]).toBeUndefined();
     expect(z.uuid().safeParse(req.headers["x-openpond-client-request-id"]).success).toBe(true);
@@ -288,6 +291,24 @@ test("named models and AI SDK consumer preserve exact routing, usage and no-repl
     expect(calls).toBe(before + 1);
     // An accepted request is not an OpenAI completion. Both consumers must
     // observe the same retained operation, including tools and interrupted reads.
+    // A chat tool can return admission without a background polling promise.
+    // Recovering that handle must never buy a second inference operation.
+    mode = "pending";
+    const beforeSubmitPosts = paidPosts, beforeSubmitReads = statusReads;
+    const submittedClientId = crypto.randomUUID();
+    const submitted = await client.models.support.submit({ prompt: "pending", clientRequestId: submittedClientId,
+      expectedArtifact: { id: "reviewed-artifact", contentHash: "a".repeat(64) } });
+    expect(expectedArtifactHeaders).toEqual({ id: "reviewed-artifact", hash: "a".repeat(64) });
+    expect(submitted.kind).toBe("pending");
+    expect(paidPosts).toBe(beforeSubmitPosts + 1);
+    expect(statusReads).toBe(beforeSubmitReads);
+    if (submitted.kind !== "pending") throw new Error("Expected retained admission");
+    expect(submitted.request.clientRequestId).toBe(submittedClientId);
+    await client.models.support.inspectRequest(submitted.request.requestId);
+    expect(await client.models.support.recover(submittedClientId)).toMatchObject({
+      state: "completed", result: { text: "retained hello" },
+    });
+    expect(paidPosts).toBe(beforeSubmitPosts + 1);
     const beforePending = paidPosts;
     const beforeReads = statusReads;
     mode = "pending";

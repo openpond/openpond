@@ -55,6 +55,7 @@ export type ProjectActionDefinition<TInput = unknown, TOutput = unknown> = {
   readonly approval: ProjectActionApprovalPolicy;
   readonly setup: readonly ProjectActionSetupRequirement[];
   readonly invokesModel: boolean;
+  readonly mcp: { readonly enabled: boolean };
   readonly timeoutMs: number;
   readonly concurrency: number | null;
   readonly run: (context: ProjectActionContext, input: TInput) => Promise<TOutput> | TOutput;
@@ -69,6 +70,8 @@ export type DefineProjectActionOptions<TInput, TOutput> = {
   approval?: ProjectActionApprovalPolicy;
   setup?: readonly ProjectActionSetupRequirement[];
   invokesModel?: boolean;
+  /** Explicitly publish this action as an organization MCP tool. */
+  mcp?: { enabled: boolean };
   timeoutMs?: number;
   concurrency?: number | null;
   run: (context: ProjectActionContext, input: TInput) => Promise<TOutput> | TOutput;

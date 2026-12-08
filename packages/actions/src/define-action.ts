@@ -63,6 +63,7 @@ export function defineAction<TInput, TOutput>(
   }
   return Object.freeze({
     kind: "openpond-project-action" as const,
+    mcp: Object.freeze({ enabled: options.mcp?.enabled === true }),
     id: normalizedId,
     label,
     description,

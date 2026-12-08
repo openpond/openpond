@@ -62,7 +62,7 @@ function toCatalogEntry(action: ProjectActionDefinition): ProjectActionCatalogEn
       persistTrace: true,
     },
     setupRequirements: [...action.setup],
-    mcp: { enabled: false },
+    mcp: { enabled: action.mcp?.enabled === true },
     schedulePolicy: { enabled: false, allowAdHoc: true },
     trace: { name: action.id, namespace: "project-actions" },
     implementation: {
