@@ -81,7 +81,7 @@ async function discover(storeDir: string, directory: string) {
 }
 
 /** Shared CLI state and quoted setup commands; reading inventory never starts collection. */
-export async function handleNativeImporter(payload: unknown, storeDir: string) {
+export async function handleNativeImporter(payload: unknown, storeDir: string, signal?: AbortSignal) {
   const { command, connectionId, setup, schedule, query, range, offset, sessionKeys, refresh } = Request.parse(payload);
   const directory = collectorDirectory();
   if (command === "inventory") {
@@ -105,7 +105,11 @@ export async function handleNativeImporter(payload: unknown, storeDir: string) {
     return { sources, collector, directory, statusCommand };
   }
   if (command === "status") return collectorStatus(directory);
-  if (command === "conversations") return uploadConversationPage(await retainedUploadConnection(directory, connectionId), query ?? "", range ?? "all", offset ?? 0, refresh);
+  if (command === "conversations") {
+    signal?.throwIfAborted();
+    const connection = await retainedUploadConnection(directory, connectionId);
+    return uploadConversationPage(connection, { query, range, offset, refresh, signal });
+  }
   if (
     [
       "sync",

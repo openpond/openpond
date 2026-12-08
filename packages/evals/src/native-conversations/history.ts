@@ -40,9 +40,10 @@ async function selectedPath(
     throw new Error("Source file exceeds 32 MiB.");
   return target;
 }
-async function readSelectedFile(source: NativeSource, path: string) {
+async function readSelectedFile(source: NativeSource, path: string, signal?: AbortSignal) {
   const target = await selectedPath(source, path),
-    bytes = await readFile(target);
+    bytes = await readFile(target, { signal });
+  signal?.throwIfAborted();
   if (bytes.byteLength > NATIVE_READ_LIMIT)
     throw new Error("Source changed beyond the retained limit.");
   const decoded = target.endsWith(".zst")
@@ -69,7 +70,8 @@ export async function inspectSessionWindow(source: NativeSource, session: Native
   if (session.sourceInstanceId !== source.instanceId) throw new Error("Native session belongs to another selected source.");
   return inspectCodexWindow({ ...input, path: await selectedPath(source, session.path, false), sessionId: session.nativeSessionId });
 }
-async function pathsBelow(source: NativeSource) {
+async function pathsBelow(source: NativeSource, signal?: AbortSignal) {
+  signal?.throwIfAborted();
   if ((await lstat(source.root)).isFile()) return [""];
   const roots =
     source.source === "codex"
@@ -83,6 +85,7 @@ async function pathsBelow(source: NativeSource) {
             : [""];
   const paths: string[] = [];
   async function walk(directory: string, depth: number) {
+    signal?.throwIfAborted();
     if (depth > 12)
       throw new Error("Selected history exceeds directory depth limit.");
     let entries;
@@ -91,9 +94,11 @@ async function pathsBelow(source: NativeSource) {
         withFileTypes: true,
       });
     } catch (error) {
+      signal?.throwIfAborted();
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
       throw error;
     }
+    signal?.throwIfAborted();
     for (const entry of entries) {
       const path = join(directory, entry.name);
       if (entry.isSymbolicLink()) continue;
@@ -116,6 +121,7 @@ async function pathsBelow(source: NativeSource) {
   for (const root of roots) await walk(root, 0);
   // Explicit export directories need not mimic the application's home layout.
   if (!paths.length && roots[0] !== "") await walk("", 0);
+  signal?.throwIfAborted();
   return paths.sort();
 }
 function sessionFileJson(source: NativeSource, path: string) {
@@ -148,25 +154,27 @@ export async function listSessions(
 }
 
 /** The picker needs the complete inventory, so walk the bounded file tree once. */
-export async function listFileSessionInventory(source: NativeSource) {
+export async function listFileSessionInventory(source: NativeSource, signal?: AbortSignal) {
   if (!source.available || !source.capabilities.history || source.acquisition === "sqlite")
     throw new Error(source.reason ?? "Native file history is unavailable.");
-  return (await listFileSessions(source, { limit: NATIVE_HISTORY_FILE_LIMIT })).items;
+  return (await listFileSessions(source, { limit: NATIVE_HISTORY_FILE_LIMIT, signal })).items;
 }
 
 async function listFileSessions(
   source: NativeSource,
-  input: SessionListInput & { limit: number },
+  input: SessionListInput & { limit: number; signal?: AbortSignal },
 ) {
-  const { limit } = input;
-  const paths = await pathsBelow(source),
+  const { limit, signal } = input;
+  const paths = await pathsBelow(source, signal),
     candidates: NativeSession[] = [];
   for (const path of paths) {
+    signal?.throwIfAborted();
     if (input.parentNativeSessionId && source.source === "claude_code" && !path.replaceAll("\\", "/").includes(`/${input.parentNativeSessionId}/subagents/`)) continue;
     if (input.cursor && path <= input.cursor) continue;
     try {
       const cache = source.source === "claude_code" ? input.claudeMetadataCache : undefined;
       const modified = await (cache ? lstat : stat)(join(source.root, path));
+      signal?.throwIfAborted();
       if (cache && !modified.isFile()) continue;
       if (input.since && modified.mtimeMs < Date.parse(input.since)) continue;
       const storageRevision = [modified.dev, modified.ino, modified.size, modified.mtimeMs, modified.ctimeMs].join(":");
@@ -188,8 +196,10 @@ async function listFileSessions(
       ) {
         const handle = await open(await selectedPath(source, path, false), "r");
         try {
+          signal?.throwIfAborted();
           const buffer = Buffer.alloc(256 * 1024),
             read = await handle.read(buffer, 0, buffer.length, 0);
+          signal?.throwIfAborted();
           const prefix = buffer.subarray(0, read.bytesRead).toString("utf8"),
             end = prefix.lastIndexOf("\n");
           text = prefix;
@@ -203,10 +213,12 @@ async function listFileSessions(
           // Claude appends custom titles and summaries to the end of its log.
           // Read a bounded tail too, without importing the entire conversation.
           const size = (await handle.stat()).size;
+          signal?.throwIfAborted();
           if (source.source === "claude_code" && size > read.bytesRead) {
             const tailStart = Math.max(read.bytesRead, size - buffer.length);
             const tailBuffer = Buffer.alloc(buffer.length + 1);
             const tailRead = await handle.read(tailBuffer, 0, tailBuffer.length, tailStart - 1);
+            signal?.throwIfAborted();
             let tail = tailBuffer.subarray(0, tailRead.bytesRead).toString("utf8");
             const firstEnd = tail.indexOf("\n");
             tail = firstEnd < 0 ? "" : tail.slice(firstEnd + 1);
@@ -220,7 +232,8 @@ async function listFileSessions(
         } finally {
           await handle.close();
         }
-      } else text = await readSelectedFile(source, path);
+      } else text = await readSelectedFile(source, path, signal);
+      signal?.throwIfAborted();
       const rows =
         source.acquisition === "bundle" || sessionFileJson(source, path)
           ? [object(JSON.parse(text))]
@@ -264,13 +277,16 @@ async function listFileSessions(
         : retainedConversationTitle(payload.title, id);
       if (source.source === "grok_build" && path.endsWith("updates.jsonl")) {
         try {
-          const summary = object(JSON.parse(await readSelectedFile(source, join(dirname(path), "summary.json"))));
+          const summary = object(JSON.parse(await readSelectedFile(source, join(dirname(path), "summary.json"), signal)));
           const info = object(summary.info);
           if (info.id === id) {
             cwd = info.cwd;
             if (typeof summary.generated_title === "string") title = summary.generated_title.slice(0, 500);
           }
-        } catch { /* Missing/unreadable metadata leaves history readable without native resume. */ }
+        } catch {
+          signal?.throwIfAborted();
+          // Missing/unreadable metadata leaves history readable without native resume.
+        }
       }
       const candidate: NativeSession = {
         nativeSessionId: id,
@@ -289,6 +305,7 @@ async function listFileSessions(
         if (cache.size > 1_024) cache.delete(cache.keys().next().value!);
       }
     } catch (error) {
+      signal?.throwIfAborted();
       if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
       candidates.push({
         nativeSessionId: basename(path || source.root),
@@ -305,6 +322,7 @@ async function listFileSessions(
     }
     if (candidates.length > limit) break;
   }
+  signal?.throwIfAborted();
   return {
     items: candidates.slice(0, limit),
     nextCursor: candidates.length > limit ? candidates[limit - 1]!.path : null,

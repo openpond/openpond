@@ -1,4 +1,5 @@
 import { contentHash } from "@openpond/harness";
+import { setImmediate } from "node:timers/promises";
 import { z } from "zod";
 import type { NativeSession, NativeSource } from "./contracts.js";
 import { listFileSessionInventory } from "./history.js";
@@ -16,14 +17,21 @@ export function nativeSessionSelectionKey(session: Pick<NativeSession, "path" | 
 }
 
 /** The picker can skip database revision queries. File revisions use the listing stat. */
-export async function nativeUploadInventory(source: NativeSource, input: { includeStorageRevision?: boolean } = {}) {
+export async function nativeUploadInventory(source: NativeSource, input: { includeStorageRevision?: boolean; signal?: AbortSignal } = {}) {
+  const { signal, includeStorageRevision } = input;
+  signal?.throwIfAborted();
   if (!source.available || !source.capabilities.history) throw new Error("The selected conversation source is unavailable.");
-  if (source.acquisition !== "sqlite") return listFileSessionInventory(source);
+  if (source.acquisition !== "sqlite") return listFileSessionInventory(source, signal);
   const items: NativeSession[] = [];
   let cursor: string | undefined;
   const seen = new Set<string>();
   do {
-    const page = listDatabaseSessions(source, { ...input, cursor, limit: 100 });
+    if (signal) {
+      // Let the server observe a disconnected client between synchronous SQLite pages.
+      await setImmediate();
+      signal.throwIfAborted();
+    }
+    const page = listDatabaseSessions(source, { includeStorageRevision, cursor, limit: 100 });
     items.push(...page.items);
     if (items.length > 10_000) throw new Error("Choose a source with no more than 10,000 conversations.");
     cursor = page.nextCursor ?? undefined;

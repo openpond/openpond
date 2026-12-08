@@ -28,7 +28,21 @@ export async function handleSettingsRoutes({
   }
   const nativeHistory = /^\/v1\/native-history\/(list|open|branches|collector|children)$/.exec(requestUrl.pathname);
   if (nativeHistory && request.method === "POST" && deps.nativeHistoryPayload) {
-    sendJson(response, 200, await deps.nativeHistoryPayload(nativeHistory[1]!, await readJson(request)));
+    const action = nativeHistory[1]!, payload = await readJson(request);
+    if (action !== "collector") {
+      sendJson(response, 200, await deps.nativeHistoryPayload(action, payload));
+      return true;
+    }
+    const controller = new AbortController();
+    const cancel = () => { if (!response.writableEnded) controller.abort(); };
+    response.once("close", cancel);
+    if (response.destroyed) cancel();
+    try {
+      const result = await deps.nativeHistoryPayload(action, payload, controller.signal);
+      if (!controller.signal.aborted) sendJson(response, 200, result);
+    } catch (error) {
+      if (!controller.signal.aborted || error !== controller.signal.reason) throw error;
+    } finally { response.off("close", cancel); }
     return true;
   }
   const nativeSetup = /^\/v1\/providers\/([^/]+)\/native-setup$/.exec(requestUrl.pathname);

@@ -295,7 +295,7 @@ export function createNativeHistory(deps: { store: SqliteStore; storeDir: string
       throw error;
     } finally { opening.delete(openingKey); }
   }
-  const handle = async (action: string, payload: unknown) => {
+  const handle = async (action: string, payload: unknown, signal?: AbortSignal) => {
     if (action === "children") {
       const input = z.object({ parentSessionId: z.string().min(1).max(200), beforeOffset: z.number().int().nonnegative().optional(), cursors: z.record(z.string(), z.string()).optional() }).parse(payload);
       let parent = await deps.store.getSession(input.parentSessionId);
@@ -324,18 +324,18 @@ export function createNativeHistory(deps: { store: SqliteStore; storeDir: string
       const { id, branch, retryWorkspace } = z.object({ retryWorkspace: z.boolean().optional(), id: z.string().regex(/^[a-f0-9]{64}$/), branch: z.object({ leafId: z.string().min(1).max(200), revision: z.string().regex(/^[a-f0-9]{64}$/) }).optional() }).parse(payload);
       return open(id, branch, retryWorkspace);
     }
-    if (action === "collector") return handleNativeImporter(payload, deps.storeDir);
+    if (action === "collector") return handleNativeImporter(payload, deps.storeDir, signal);
     throw new Error("Unknown native history action.");
   };
   // Discovery and opening share canonical session writes. A stale inventory must
   // never race another client into inserting the same source-qualified shell.
   let mutationQueue: Promise<unknown> = Promise.resolve();
   let retainedList: Promise<unknown> | null = null;
-  return (action: string, payload: unknown): Promise<unknown> => {
+  return (action: string, payload: unknown, signal?: AbortSignal): Promise<unknown> => {
     const firstRetainedPage = action === "list" && payload !== null && typeof payload === "object" &&
       Object.keys(payload).length === 1 && "retain" in payload && payload.retain === true;
     if (firstRetainedPage && retainedList) return retainedList;
-    const operation = mutationQueue.then(() => handle(action, payload));
+    const operation = mutationQueue.then(() => handle(action, payload, signal));
     mutationQueue = operation.catch(() => undefined);
     if (firstRetainedPage) {
       retainedList = operation.finally(() => { retainedList = null; });

@@ -43,7 +43,7 @@ export type HttpRouteDeps = {
   acpRegistryPayload?: (action: string, payload: unknown) => Promise<unknown>;
   antigravityPayload?: (payload: unknown) => Promise<unknown>;
   nativeAgentSetupPayload?: (provider: string, payload: unknown, signal?: AbortSignal) => Promise<unknown>;
-  nativeHistoryPayload?: (action: string, payload: unknown) => Promise<unknown>;
+  nativeHistoryPayload?: (action: string, payload: unknown, signal?: AbortSignal) => Promise<unknown>;
   configuration?: ReturnType<typeof import("./configuration-payloads.js").createConfigurationPayloads>;
   host: string;
   getActualPort: () => number;

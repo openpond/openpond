@@ -3,17 +3,19 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { CollectorStore, nativeUploadInventory, nativeUploadConversationPage, validateNativeUploadSelection, type CollectorConnection, type NativeSession } from "@openpond/evals/native-conversations";
 
-const inventories = new Map<string, { expires: number; promise: Promise<NativeSession[]> }>();
-function cachedInventory(connection: CollectorConnection, refresh: boolean) {
+// A pending scan belongs to its request. Only complete metadata is reusable.
+const inventories = new Map<string, { expires: number; sessions: NativeSession[] }>();
+async function cachedInventory(connection: CollectorConnection, refresh: boolean, signal?: AbortSignal) {
+  signal?.throwIfAborted();
   const key = JSON.stringify(connection.source);
   const prior = inventories.get(key);
-  if (!refresh && prior && prior.expires > Date.now()) return prior.promise;
-  const promise = nativeUploadInventory(connection.source, { includeStorageRevision: false });
+  if (!refresh && prior && prior.expires > Date.now()) return prior.sessions;
   inventories.delete(key);
-  inventories.set(key, { expires: Date.now() + 15_000, promise });
+  const sessions = await nativeUploadInventory(connection.source, { includeStorageRevision: false, signal });
+  signal?.throwIfAborted();
+  inventories.set(key, { expires: Date.now() + 15_000, sessions });
   if (inventories.size > 8) inventories.delete(inventories.keys().next().value!);
-  void promise.catch(() => { if (inventories.get(key)?.promise === promise) inventories.delete(key); });
-  return promise;
+  return sessions;
 }
 
 export async function retainedUploadConnection(directory: string, id?: string) {
@@ -25,9 +27,10 @@ export async function retainedUploadConnection(directory: string, id?: string) {
   } finally { store.close(); }
 }
 
-export async function uploadConversationPage(connection: CollectorConnection, query: string, range: string, offset: number, refresh = false) {
-  const inventory = await cachedInventory(connection, refresh);
-  return nativeUploadConversationPage(connection, inventory, { query, range, offset });
+export async function uploadConversationPage(connection: CollectorConnection, input: { query?: string; range?: string; offset?: number; refresh?: boolean; signal?: AbortSignal }) {
+  const inventory = await cachedInventory(connection, input.refresh ?? false, input.signal);
+  input.signal?.throwIfAborted();
+  return nativeUploadConversationPage(connection, inventory, input);
 }
 
 /** Frozen CLI input, scoped to the actual retained source; no transcript bytes. */
