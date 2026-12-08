@@ -261,7 +261,7 @@ export function buildDevRunnerPlan(
         "server",
         process.execPath,
         [
-          path.join(root, "apps", "server", "dist", "index.js"),
+          path.join(root, "apps", "server", "dist", "stable.js"),
           "web",
           "--hostname",
           host,
