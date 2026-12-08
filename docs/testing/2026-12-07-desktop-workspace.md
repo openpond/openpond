@@ -80,6 +80,8 @@ A later installed pass at `2a3ee88d7` started with Results already open in the s
 
 The exact `19fd4ab09` Linux candidate repeated the saved-layout sequence with the existing RFQ profile. Results started in the saved layout at `/`. After both tools closed, the Results rail restored the same inspection at `/`. Logs reopened as a tab. Separate card made both tools visible and Logs All followed the same training job with all 11 entries.
 
+On installed Linux `cd20302c4`, two different retained RFQ training runs showed all 11 entries each. Opening a run already inspected selected its existing tab. Keyboard arrows switched between the run tabs, and closing one left History and the other run. Closing and reopening Logs restored the pinned first run and its search. An explicit read of the second run kept the first pin available. Resume following returned All to the second run. App diagnostics kept installation scope. The legacy full inspector retained the exact run and its Diagnostics tab through reload and browser Forward. Return to the filtered Results collection and packaged hosted-evaluation reopen still need verification.
+
 ### Terminal and Python
 
 The existing dev profile opened an explicit Python interpreter, reviewed a multiline selection and used the independent Variables tool. A dock move and a nine-second hide kept the same PID and globals while the selection completed. After a forced websocket reconnect, the same session returned with a stale variable snapshot that refreshed on demand. Ctrl+C restored the ready prompt. Confirmed Restart created a new PID and cleared globals. Explicit Close ended the session.
@@ -167,6 +169,8 @@ A fresh browser context on the existing signed-in profile repeated Manage Projec
 
 On the exact `19fd4ab09` Linux candidate, Manage Projects opened one centered dialog, left the address intact and closed on Escape. The layout parser also removed the retired Projects panel, rail placement and references from the current, named and previous layouts while preserving neighboring Chat. Project reselect is covered by the earlier installed and development passes.
 
+On the exact `cd20302c4` Linux package, the title-bar picker, File menu, `/projects` and a legacy detail link each opened one centered modal outside the dock. The same dock tabs stayed open, and Projects was absent from the rails and Tools. Escape restored focus to the picker. The old detail link used a disposable missing ID and showed its unavailable state in the dialog.
+
 ### Retained evaluations
 
 Opened the retained evaluation manager in native Desktop dev on the existing RFQ profile. An archived page in the attached folder showed five verified tasks before attachment. Closed the review without changing the index. A separate service run on the same profile attached one disposable local page, rejected a stale review after changing the fixture, read the exact page, verified idempotent retry and removed the fixture entry. The original 190 entries matched by identity after removal, and the fixture file stayed intact until test cleanup. The installed-client revocation and detached-folder checks remain in final acceptance.
@@ -233,6 +237,12 @@ The GitHub build for the comparison checkpoint passed x64 Linux packaged startup
 The x64 Linux package assembled from `ab3c83150` used the existing signed-in profile. Projects and Connections opened as centered dialogs. Project selection left the dialog closed, Escape restored focus, and both Connections sections worked by keyboard. RFQ Logs listed 15 training sources and opened 11 exact retained entries. App diagnostics were reachable independently.
 
 The same package retained separate Home and RFQ hosted Dataset snapshots across two bundled backend processes. The first reads after restart returned their prior row identities in 183–193 ms, with background refresh. The Home training snapshot retained 15 rows and returned in 176 ms with background refresh. The direct RFQ hosted Dataset snapshot was empty. Local Dataset files and linked training executions use their own readers. These are samples from one existing account.
+
+The installed `cd20302c4` package opened two disposable local projects with the same filename and kept their file contents separate. Ctrl+S saved the intended file, and a stale save preserved both the external file and the unsaved editor draft. Intercepting the renderer confirmation covered cancel and discard for dirty close. The native confirmation was outside this offscreen run. Both projects could read a shared secondary folder. Unlinking it from one left the other link and its file intact through restart. Attempts to remove the primary root were rejected. Home and one project each recovered their own unsent draft after restart. The second project remained empty.
+
+Installed Linux keyboard checks opened Files and Editor through Tools, moved Files to the bottom through Placement and resized Conversations by 12 px. Escape returned focus to the launcher. At 640 × 730, related groups shared tabs. At 1440 × 900 the five groups returned within 1 px and the draft remained. A 200%-equivalent CDP viewport kept the checked shell controls in bounds. Native application zoom remains open.
+
+At 760 × 620 the installed `cd20302c4` Editor was selected but a legacy responsive rule gave its file area zero width and height. Applying the proposed selector in that running package restored the exact file at 760 × 620 and 640 × 730. Expanding preserved the file. Separately, Chromium verified that docked Changes and Browser became visible, hidden panels stayed hidden, and the legacy sidebar kept its closed and expanded states. The package rebuilt from the fix still needs retesting.
 
 ### Source checks and limits
 
