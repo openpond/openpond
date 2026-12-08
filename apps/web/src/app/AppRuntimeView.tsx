@@ -24,7 +24,6 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
   type CloudProject,
   type Experience,
-  OpenPondExtension,
   type OutputRef,
   projectFolderFromWorkspaceId,
   projectFolderWorkspaceId,
@@ -72,7 +71,6 @@ import {
 import type { SkillSourceDocument } from "../components/app-shell/skill-source-document";
 import type { SkillPackageSourceSelection } from "../components/app-shell/skill-package-source";
 import type { MainPaneProps } from "../components/app-shell/main-pane-types";
-import { extensionSourceSelection } from "../components/settings/extension-source-selection";
 import { AppToastProvider } from "./AppToastContext";
 import { composerSkillsForProfile } from "../lib/profile-selection";
 import { buildExperienceHandoffMetadata } from "../lib/experience-handoff";
@@ -1056,9 +1054,9 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
     composerDraftStore.set(`$openpond-refiner-authoring ${objective}`);
     setView("chat");
   }, [beginNewChat, composerDraftStore, setDraftExperience, setView]);
-  const openExtensionFromSettings = useCallback(
-    (extension: OpenPondExtension) => {
-      setPendingExtensionSkillSidebar(extensionSourceSelection(extension));
+  const openSkillPackageFromSettings = useCallback(
+    (skill: SkillPackageSourceSelection) => {
+      setPendingExtensionSkillSidebar(skill);
       setPendingNativeSkillSidebar(null);
       beginNewChat(null);
     },
@@ -1067,6 +1065,8 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
   useEffect(() => {
     if (
       (!pendingNativeSkillSidebar && !pendingExtensionSkillSidebar) ||
+      desktopRoute?.kind !== "chat" ||
+      desktopRoute.sessionId !== null ||
       view !== "chat" ||
       selectedSessionId ||
       selectedProjectId ||
@@ -1081,6 +1081,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
     setDiffPanelExpanded(false);
     setDiffPanelOpen(true);
   }, [
+    desktopRoute,
     pendingNativeSkillSidebar,
     pendingExtensionSkillSidebar,
     selectedAppId,
@@ -1313,7 +1314,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
     onStartRefinerAuthoring: startRefinerAuthoring,
     onAcceptEvaluationReview: acceptHarnessEvaluationReview,
     onOpenSkill: openSkillFromSettings,
-    onOpenExtension: openExtensionFromSettings,
+    onOpenSkillPackage: openSkillPackageFromSettings,
     teamChatCurrentUserId: teamChat.currentUserId,
     teamChatEnabled: teamChatTeamId !== null,
     teamChatNotificationMode: teamChat.notificationMode,

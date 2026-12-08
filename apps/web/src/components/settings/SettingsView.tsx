@@ -23,7 +23,6 @@ import "../../styles/settings/notifications-settings.css";
 import "../../styles/settings/harness-history.css";
 import type {
   BootstrapPayload,
-  OpenPondExtension,
   RuntimeEvent,
   TeamChatThread,
 } from "@openpond/contracts";
@@ -66,6 +65,7 @@ import { WindowControls, isDesktopShell, isMacPlatform } from "../navigation/Win
 import { PanelRight } from "../icons";
 import { navigateDesktopRoute } from "../labs/lab-primary-tab-state";
 import type { SkillSourceDocument } from "../app-shell/skill-source-document";
+import type { SkillPackageSourceSelection } from "../app-shell/skill-package-source";
 
 const HARNESS_PAGES = [
   { value: "harness", label: "Overview" },
@@ -103,7 +103,7 @@ export function SettingsView({
   onStartRefinerAuthoring,
   onAcceptEvaluationReview,
   onOpenSkill,
-  onOpenExtension,
+  onOpenSkillPackage,
   teamChatCurrentUserId,
   teamChatEnabled,
   teamChatNotificationMode,
@@ -134,7 +134,7 @@ export function SettingsView({
     review: { id: string; contentHash: string },
   ) => Promise<boolean>;
   onOpenSkill: (skill: SkillSourceDocument) => void;
-  onOpenExtension: (extension: OpenPondExtension) => void;
+  onOpenSkillPackage: (skill: SkillPackageSourceSelection) => void;
   teamChatCurrentUserId: string | null;
   teamChatEnabled: boolean;
   teamChatNotificationMode: TeamChatNotificationMode;
@@ -324,7 +324,7 @@ export function SettingsView({
             onError={onError}
             onToast={onToast}
             onOpenSkill={onOpenSkill}
-            onOpenExtension={onOpenExtension}
+            onOpenSkillPackage={onOpenSkillPackage}
           />
         ) : section === "providers" ? (
           <ProviderConnectionsSettings

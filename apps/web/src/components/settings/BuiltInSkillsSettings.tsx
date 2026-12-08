@@ -1,62 +1,15 @@
-import { useEffect, useRef, useState } from "react";
 import type { OpenPondProfileSkill } from "@openpond/contracts";
-import { api, type ClientConnection } from "../../api";
-import type { SkillSourceDocument } from "../app-shell/skill-source-document";
-import { useErrorToast } from "../../app/AppToastContext";
+import type { SkillPackageSourceSelection } from "../app-shell/skill-package-source";
 
 export function BuiltInSkillsSettings({
   skills,
-  connection,
-  onOpenSkill,
+  connected,
+  onOpenSkillPackage,
 }: {
   skills: OpenPondProfileSkill[];
-  connection: ClientConnection | null;
-  onOpenSkill: (skill: SkillSourceDocument) => void;
+  connected: boolean;
+  onOpenSkillPackage: (skill: SkillPackageSourceSelection) => void;
 }) {
-  const [opening, setOpening] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const generation = useRef(0);
-  useErrorToast(error);
-  useEffect(() => {
-    generation.current++;
-    setOpening(null);
-    return () => {
-      generation.current++;
-    };
-  }, [connection]);
-
-  async function open(skill: OpenPondProfileSkill) {
-    if (!connection || opening) return;
-    const request = ++generation.current;
-    setOpening(skill.name);
-    setError(null);
-    try {
-      const files = await Promise.all(
-        ["SKILL.md", ...skill.resourceFiles].map(async (path) => {
-          const source = await api.skillSourceFile(connection, "builtin", skill.name, path);
-          if (source.scope !== "builtin" || source.skillName !== skill.name || source.path !== path)
-            throw new Error("The returned source differs from the selected built-in skill file.");
-          if (source.isBinary || source.content === null)
-            throw new Error("This skill file cannot be displayed as text.");
-          return { path, body: source.content };
-        }),
-      );
-      if (generation.current === request)
-        onOpenSkill({
-          name: skill.name,
-          description: skill.description,
-          path: skill.path,
-          body: files[0]!.body,
-          files,
-        });
-    } catch (cause) {
-      if (generation.current === request)
-        setError(cause instanceof Error ? cause.message : "Could not open this skill.");
-    } finally {
-      if (generation.current === request) setOpening(null);
-    }
-  }
-
   return (
     <div className="account-list native-skills-list">
       <div className="account-list-heading">
@@ -92,11 +45,17 @@ export function BuiltInSkillsSettings({
                   <button
                     className="settings-secondary compact"
                     type="button"
-                    disabled={!connection || !!opening || skill.validationStatus !== "valid"}
-                    onClick={() => void open(skill)}
+                    disabled={!connected || skill.validationStatus !== "valid"}
+                    onClick={() => onOpenSkillPackage({
+                      name: skill.name,
+                      description: skill.description,
+                      scope: "builtin",
+                      packagePath: skill.sourcePath,
+                      files: ["SKILL.md", ...skill.resourceFiles],
+                    })}
                     aria-label={`Open ${skill.name} instructions`}
                   >
-                    {opening === skill.name ? "Opening…" : "Open"}
+                    Open
                   </button>
                 </td>
               </tr>

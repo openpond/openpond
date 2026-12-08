@@ -41,7 +41,8 @@ export type WorkspaceDiffOpenFileRequest = {
   documentRevision?: string;
 };
 
-export type WorkspaceDocumentOrigin = DesktopRoute | { kind: "changes"; owner: string };
+export type WorkspaceDocumentOrigin = DesktopRoute | { kind: "changes"; owner: string } |
+  { kind: "skill"; source: "native-skill" | "skill-package"; owner: string };
 
 export type WorkspaceDiffSideChatTab = {
   id: string;

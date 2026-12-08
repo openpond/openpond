@@ -32,6 +32,7 @@ import { toolForRoute } from "../workspace/dock/workspace-tools";
 import { WorkspaceFrame } from "../workspace/ui/WorkspaceFrame";
 import { WorkspaceTabs } from "../workspace/ui/WorkspaceTabs";
 import type { ProjectFileActions } from "./WorkspaceProjects";
+import { skillPackageSourceOwner } from "./skill-package-source";
 import { useProjectMemberships } from "../../hooks/useProjectMemberships";
 import { OutputsPage, WorkspaceDiffPanel } from "./MainPaneLazyViews";
 import type { MainPaneProps } from "./main-pane-types";
@@ -270,6 +271,13 @@ export function useDockedFilePanes({
                 owner: toolOwner,
                 projectRoots: editorRoots,
                 returnToOrigin: (origin) => {
+                  if (origin.kind === "skill") {
+                    const currentOwner = origin.source === "native-skill" ? pane.nativeSkillSidebar?.path :
+                      pane.extensionSkillSidebar && skillPackageSourceOwner(pane.extensionSkillSidebar);
+                    if (origin.owner === currentOwner) dock.reveal("details");
+                    else pane.showToast("The skill source for this file is no longer selected.", "info");
+                    return;
+                  }
                   if (origin.kind === "changes") {
                     if (origin.owner === changesOwner) dock.setResume("editor", { section: "changes" });
                     else pane.showToast("The Changes source for this file is no longer selected.", "info");

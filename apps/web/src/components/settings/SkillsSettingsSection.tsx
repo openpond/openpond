@@ -3,18 +3,19 @@ import {
   CONNECTED_APP_INTEGRATION_SKILLS,
   connectedAppBundleByProvider,
   type CodexPersonalSkill,
-  type OpenPondExtension,
   type OpenPondExtensionCatalog,
 } from "@openpond/contracts";
 import type { ClientConnection } from "../../api";
 import { ChevronRight, FileText } from "../icons";
 import { GithubExtensionsSettings } from "./GithubExtensionsSettings";
 import type { SkillSourceDocument } from "../app-shell/skill-source-document";
+import type { SkillPackageSourceSelection } from "../app-shell/skill-package-source";
+import { extensionSourceSelection } from "./extension-source-selection";
 import "../../styles/settings/skills-settings.css";
 
 export function SkillsSettingsSection({
   onOpenSkill,
-  onOpenExtension,
+  onOpenSkillPackage,
   personalSkills,
   builtInSkills,
   extensionCatalog,
@@ -24,7 +25,7 @@ export function SkillsSettingsSection({
   onToast,
 }: {
   onOpenSkill: (skill: SkillSourceDocument) => void;
-  onOpenExtension: (extension: OpenPondExtension) => void;
+  onOpenSkillPackage: (skill: SkillPackageSourceSelection) => void;
   personalSkills: CodexPersonalSkill[];
   builtInSkills: import("@openpond/contracts").OpenPondProfileSkill[];
   extensionCatalog: OpenPondExtensionCatalog;
@@ -44,14 +45,14 @@ export function SkillsSettingsSection({
         </div>
       </header>
 
-      <BuiltInSkillsSettings skills={builtInSkills} connection={connection} onOpenSkill={onOpenSkill} />
+      <BuiltInSkillsSettings skills={builtInSkills} connected={Boolean(connection)} onOpenSkillPackage={onOpenSkillPackage} />
 
       <GithubExtensionsSettings
         catalog={extensionCatalog}
         connection={connection}
         onCatalog={onExtensionCatalog}
         onError={onError}
-        onOpenExtension={onOpenExtension}
+        onOpenExtension={extension => onOpenSkillPackage(extensionSourceSelection(extension))}
         onToast={onToast}
       />
 

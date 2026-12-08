@@ -9,7 +9,7 @@ import { htmlContentPreviewUrl, isHtmlFilePath } from "../../lib/html-preview";
 import { useEffect, useCallback, useRef } from "react";
 import type { ChatAttachmentSummary, WorkspaceDiffFile } from "@openpond/contracts";
 import { api } from "../../api";
-import type { WorkspaceDiffOpenFileRequest } from "../workspace-diff/workspace-diff-panel-model";
+import type { WorkspaceDiffOpenFileRequest, WorkspaceDocumentOrigin } from "../workspace-diff/workspace-diff-panel-model";
 import type { MainPaneProps } from "./main-pane-types";
 
 type OpenFile = (request: WorkspaceDiffOpenFileRequest) => void;
@@ -35,13 +35,17 @@ export function useWorkspaceSourceRequests(
     pendingWorkspaceSource.current?.controller.abort();
     pendingWorkspaceSource.current = null;
     const path = workspaceSnapshotPath([accountTeamScopeKey, source.kind, source.owner, source.revision], source.path);
+    let returnOrigin: WorkspaceDocumentOrigin | null = origin ?? desktopRouteFromLocation(window.location) ?? activeDockRoute;
+    if (!origin && returnOrigin?.kind === "chat" && (source.kind === "native-skill" || source.kind === "skill-package")) {
+      returnOrigin = { kind: "skill", source: source.kind, owner: source.owner };
+    }
     setOpenDiffFileRequest({
       id: ++sourceRequestId.current,
       path,
       file: { ...placeholderFile(path), content: source.content },
       source: true,
       range: source.range,
-      origin: origin ?? desktopRouteFromLocation(window.location) ?? activeDockRoute,
+      origin: returnOrigin,
       documentLabel: source.path,
       documentRevision: source.revision,
     });

@@ -18,7 +18,7 @@ import {
   Minimize2,
   X,
 } from "../icons";
-import type { SkillPackageSourceSelection } from "../app-shell/skill-package-source";
+import { skillPackageSourceOwner, type SkillPackageSourceSelection } from "../app-shell/skill-package-source";
 import "../../styles/labs/lab-skill-sidebar.css";
 
 export function LabSkillSidebar({
@@ -36,7 +36,8 @@ export function LabSkillSidebar({
   onResizeStart: (event: ReactPointerEvent<HTMLDivElement>) => void;
   onToggleExpanded: () => void;
 }) {
-  const selectionKey = JSON.stringify([connectionQueryScope(connection), selection.scope, selection.name, selection.packagePath]);
+  const owner = skillPackageSourceOwner(selection);
+  const selectionKey = JSON.stringify([connectionQueryScope(connection), owner]);
   const openSource = useOpenWorkspaceSource();
   const [selectedFile, setSelectedFile] = useState({
     selectionKey,
@@ -109,7 +110,7 @@ export function LabSkillSidebar({
           {openSource && source && source.path === selectedPath && !source.isBinary && source.content != null ?
             <WorkspaceActionButton label="Open skill file in Editor" icon={<Code2 />} action={() => {
               const content = source.content!;
-              openSource({ kind: "skill-package", owner: JSON.stringify([selection.scope, selection.packagePath]), revision: contentHash(content),
+              openSource({ kind: "skill-package", owner, revision: contentHash(content),
                 path: selectedPath, content });
             }} /> : null}
           <button
