@@ -244,7 +244,7 @@ export function createLocalExperimentService(deps:{runtimeEventsForTurn?:(id:str
   async function status(raw:unknown) {const input=LocalExperimentReadSchema.parse(raw);await requireTeam(input.teamId);return publicExecution(input.teamId,input.id);}
   async function diagnostics(raw:unknown) {
     const input=z.object({teamId:z.string().min(1),id:z.string().min(1),afterSequence:z.number().int().nonnegative().optional(),
-      afterCallId:z.string().min(1).optional(),includeCaseReceipts:z.boolean().optional()}).strict().parse(raw);
+      afterCallId:z.string().min(1).optional(),includeCaseReceipts:z.boolean().optional(),caseReceiptId:z.string().min(1).max(500).optional()}).strict().parse(raw);
     const access = await deps.catalogAccess?.();
     const record = access ? await (async () => {
       await requireTeam(input.teamId, access.teamId);
@@ -254,7 +254,8 @@ export function createLocalExperimentService(deps:{runtimeEventsForTurn?:(id:str
       return current;
     })() : await ownedRecord(input.teamId, input.id);
     const result = await readLocalRunDiagnostics(deps.store, record,
-      {afterSequence:input.afterSequence,afterCallId:input.afterCallId}, input.includeCaseReceipts);
+      {afterSequence:input.afterSequence,afterCallId:input.afterCallId},
+      {includeCaseReceipts:input.includeCaseReceipts,caseReceiptId:input.caseReceiptId});
     if (access) {
       const [current] = await Promise.all([access.isCurrent(true), requireActor(access.actorId)]);
       if (!current) throw new LocalExperimentError("local_workspace_denied", "The active workspace changed while reading local diagnostics.", 403);

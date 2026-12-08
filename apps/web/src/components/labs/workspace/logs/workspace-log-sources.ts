@@ -84,20 +84,23 @@ export async function readEvaluationDiagnostics(
   signal: AbortSignal,
   page: { afterSequence?: number; afterCallId?: string } = {},
 ) {
+  const caseReceiptId = api.location === "local" ? receiptId : undefined;
   const diagnostics = verifyRunDiagnostics(
     await (api.location === "local"
-      ? api.local("diagnostics", { id, ...page, ...(receiptId ? { includeCaseReceipts: true } : {}) }, signal)
+      ? api.local("diagnostics", { id, ...page, ...(caseReceiptId ? { caseReceiptId } : {}) }, signal)
       : api.request("diagnostics", { id, manifestHash, ...page }, signal)),
     { teamId: api.teamId, runId: id, manifestHash, ...page },
   );
   if (diagnostics.location !== api.location) throw new Error("Diagnostics came from another execution location.");
+  if (caseReceiptId && diagnostics.events.some(event => event.receiptId !== caseReceiptId))
+    throw new Error("Diagnostics returned events outside the selected case.");
   return diagnostics;
 }
 
 export function useEvaluationDiagnosticPages(source: EvaluationLogSource, enabled: boolean, refreshing: boolean, revalidate = false) {
   return useInfiniteQuery({
     queryKey: [...workspaceLogQueryKey(source.api.connection), "evaluation", logSourceKey(source),
-      ...(source.api.location === "local" && source.receiptId ? ["case-receipts"] : [])],
+      ...(source.api.location === "local" && source.receiptId ? ["case-receipt", source.receiptId] : [])],
     enabled,
     ...workspaceLogReadPolicy,
     refetchOnMount: revalidate ? "always" : true,

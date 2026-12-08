@@ -245,9 +245,10 @@ function ExactEvaluationLogs({ source, visible, name, memory, open, revalidate }
     filtered && (taskEvents.length ? hasCaseAttribution ? "Showing entries attributed to the selected case." : "Showing entries attributed to the task."
       : "No matching attributed entries in the loaded evidence. See whole run for run-level events."),
   ].filter(Boolean).join(" ");
+  const eventScope = source.api.location === "local" && source.receiptId ? "case" : "execution";
   const note = [source.api.location === "local" ? "Desktop evaluation." : "Hosted evaluation.",
-    "Retained execution events.", attribution,
-    pages[0] && `${new Set(events.map(event => event.id)).size} of ${pages[0].eventCount} execution events loaded.`,
+    `Retained ${eventScope} events.`, attribution,
+    pages[0] && `${new Set(events.map(event => event.id)).size} of ${pages[0].eventCount} ${eventScope} events loaded.`,
   ].filter(Boolean).join(" ");
   return <>
     {(filtered || source.passId) && <div className="workspace-log-controls"><button type="button"
