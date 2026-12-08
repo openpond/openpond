@@ -10,10 +10,13 @@ import { BenchmarkCaseConversation } from "./BenchmarkCaseConversation";
 import { EvidenceBlock, TaskEvidence, TracePages } from "./ResultTaskEvidence";
 import { ResultTaskHandoff } from "./ResultTaskHandoff";
 import { useRunLogs } from "./logs/WorkspaceLogs";
+import { useResultsEvidenceFollow } from "./results-evidence-follow";
+import type { ModelsRoute } from "../models-route";
 import type { WorkspaceApi } from "./workspace-api";
 
 /** The admitted population survives a missing or incomplete result. */
-export function AdmittedExperimentTasks({ api, run, loadingResults, retryResults, selectedCaseKey, onSelectCase, onReviewRerun }: {
+export function AdmittedExperimentTasks({ api, run, loadingResults, retryResults, selectedCaseKey, onSelectCase, onReviewRerun,
+  followEvidence = false, followedModel }: {
   api: WorkspaceApi;
   run: ExperimentRunDetails;
   loadingResults: boolean;
@@ -21,6 +24,8 @@ export function AdmittedExperimentTasks({ api, run, loadingResults, retryResults
   selectedCaseKey?: string | null;
   onSelectCase?: (caseKey: string | null) => void;
   onReviewRerun?: (receiptId: string) => void;
+  followEvidence?: boolean;
+  followedModel?: ModelsRoute;
 }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [pageIndex, setPage] = useState(0);
@@ -32,6 +37,8 @@ export function AdmittedExperimentTasks({ api, run, loadingResults, retryResults
     ? experimentCaseKey({ caseId: item.taskId, seed: item.seed, fixtureId: item.fixtureId }) === selectedCaseKey
     : item.receiptId === selected);
   const member = matching.length === 1 ? matching[0] : undefined;
+  useResultsEvidenceFollow({ enabled: followEvidence && Boolean(member), taskId: member?.taskId,
+    dataset: run.request.taskset, projectId, model: followedModel });
   const cursor = tracePage?.receiptId === member?.receiptId ? tracePage?.afterId : undefined;
   const page = selectedCaseKey && member ? Math.floor(run.request.population.indexOf(member) / 25) : pageIndex;
   const inspection = useQuery({
@@ -101,11 +108,15 @@ export function AdmittedExperimentTasks({ api, run, loadingResults, retryResults
           {onReviewRerun && <button type="button" onClick={() => onReviewRerun(member.receiptId)}>Rerun selected</button>}
           {logs && <button type="button" onClick={() => logs.open({
             api, id, manifestHash, taskId: member.taskId, executionProjectId: projectId,
+            receiptId: member.receiptId,
+            taskIdIsUnique: run.request.population.filter(item => item.taskId === member.taskId).length === 1,
             modelProjectId: run.summary.modelProjectId, sourceBenchmarkId: run.configuration.sourceExperimentId,
           })}>Open task logs</button>}
-          {result && <ResultTaskHandoff teamId={api.teamId} projectId={projectId} output={result.output}
-            reference={{ location: "hosted", execution: { id, manifestHash }, dataset: run.request.taskset,
-              taskId: member.taskId, receiptId: member.receiptId, seed: member.seed, evidenceHash: result.contentHash }} />}
+          {result && <ResultTaskHandoff teamId={api.teamId} projectId={projectId}
+            evidence={{ input: result.input, output: result.output }}
+            reference={{ kind: "admitted_benchmark_task", execution: { id, manifestHash }, dataset: run.request.taskset,
+              task: { caseId: member.taskId, seed: member.seed, fixtureId: member.fixtureId },
+              receiptId: member.receiptId, evidenceHash: result.contentHash }} />}
         </>} />
     </>}
   </Inspection>;

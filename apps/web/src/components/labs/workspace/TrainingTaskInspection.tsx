@@ -48,7 +48,8 @@ export function TrainingTaskInspection({ page, projectId, actions }: {
       actions={<>
         {actions?.(task)}
         <ResultTaskHandoff allowChat={projectId !== undefined} teamId={page.teamId} projectId={projectId ?? null}
-          output={task.output} reference={{
+          evidence={{ input: task.input, output: task.output }} reference={{
+            kind: "retained_evaluation_task",
             jobId: page.jobId, evaluation: page.evaluation, role: page.kind, policyVersion: page.policyVersion,
             dataset: page.taskset, pageHash: page.contentHash, taskId: task.taskId,
             taskHash: task.taskSha256, resultHash: task.resultSha256, outputHash: task.outputSha256,

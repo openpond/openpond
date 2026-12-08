@@ -135,6 +135,10 @@ The hosted evaluation Play review displayed the exact run, dataset hash and budg
 
 Hosted training Stop verified the real reviewed job, Model Project and submission fingerprint. A simulated newer job version disabled Confirm. An isolated HTTP proof rejected a mismatched actor, submission and version without sending a mutation. Main hosted training Play and Rerun still need a complete owner recipe. Candidate re-admission and full-population native harness single-case reruns remain unavailable.
 
+### Results handoff to Chat and Logs
+
+The existing RFQ profile opened a retained task and offered Copy reference. It withheld Add to chat for a conversation outside the task’s Project. A development renderer fixture exercised the review with a matching chat, verified that input, output and grader verdicts start unchecked, and compared the approved draft text and destination with the review. Cancel sent no draft event and reopening cleared the switches. No chat message or hosted mutation was sent. A local source probe distinguished two receipts for the same task, omitted the receipt field from legacy responses and excluded private event payloads. Live evidence for case-scoped Logs remains pending a suitable Benchmark.
+
 ### Modification evidence in Results
 
 The existing signed-in Desktop profile opened Results at Home. An isolated browser response used the existing verified activation fixture to supply one local observation from a temporary service store. Its catalog row made zero detail requests until selected. Results then displayed the retained capture and its ungraded provenance without execution controls. Changing one captured value in the served response caused verification to reject it, kept the capture hidden and left Retry available. The temporary store was removed. The six actual hosted modification collections returned HTTP 200 with zero rows here, so installed checks still need a populated hosted execution.

@@ -16,6 +16,8 @@ export type EvaluationLogSource = {
   modelProjectId?: string | null;
   sourceBenchmarkId?: string;
   taskId?: string;
+  receiptId?: string;
+  taskIdIsUnique?: boolean;
   attempt?: number;
   passId?: string;
 };
@@ -63,17 +65,17 @@ export function logSourceKey(source: LogSource) {
 
 export function logViewKey(source: LogSource) {
   return source.kind === "training" || source.kind === "agent" ? logSourceKey(source) :
-    JSON.stringify([logSourceKey(source), source.passId, source.taskId, source.attempt]);
+    JSON.stringify([logSourceKey(source), source.passId, source.taskId, source.receiptId, source.taskIdIsUnique, source.attempt]);
 }
 
 export async function readEvaluationDiagnostics(
-  { api, id, manifestHash }: EvaluationLogSource,
+  { api, id, manifestHash, receiptId }: EvaluationLogSource,
   signal: AbortSignal,
   page: { afterSequence?: number; afterCallId?: string } = {},
 ) {
   const diagnostics = verifyRunDiagnostics(
     await (api.location === "local"
-      ? api.local("diagnostics", { id, ...page }, signal)
+      ? api.local("diagnostics", { id, ...page, ...(receiptId ? { includeCaseReceipts: true } : {}) }, signal)
       : api.request("diagnostics", { id, manifestHash, ...page }, signal)),
     { teamId: api.teamId, runId: id, manifestHash, ...page },
   );
@@ -83,7 +85,8 @@ export async function readEvaluationDiagnostics(
 
 export function useEvaluationDiagnosticPages(source: EvaluationLogSource, enabled: boolean, refreshing: boolean, revalidate = false) {
   return useInfiniteQuery({
-    queryKey: [...workspaceLogQueryKey(source.api.connection), "evaluation", logSourceKey(source)],
+    queryKey: [...workspaceLogQueryKey(source.api.connection), "evaluation", logSourceKey(source),
+      ...(source.api.location === "local" && source.receiptId ? ["case-receipts"] : [])],
     enabled,
     ...workspaceLogReadPolicy,
     refetchOnMount: revalidate ? "always" : true,

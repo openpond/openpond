@@ -1,4 +1,7 @@
 import { useRunLogs } from "./logs/WorkspaceLogs";
+import { useResultsEvidenceFollow } from "./results-evidence-follow";
+import { useProjectLearningScope } from "../../../hooks/useProjectLearningScope";
+import type { ModelsRoute } from "../models-route";
 import { EvidenceValue, Inspection, inspectKey } from "./ResultInspection";
 import { EvidenceBlock, TaskEvidence, TaskVerdicts, TracePages } from "./ResultTaskEvidence";
 import { ResultTaskHandoff } from "./ResultTaskHandoff";
@@ -39,11 +42,12 @@ export function LocalExperimentCases({
   selectedCaseKey,
   onSelectCase,
   graders = [],
-  onOpenGrader, humanContext:contextInput, projectId:projectInput, humanDataset, previewOnly = false, onReviewRerun,
+  onOpenGrader, humanContext:contextInput, projectId:projectInput, humanDataset, previewOnly = false, onReviewRerun, followedModel,
 }: {
   humanContext?:HumanInboxContext; projectId?:string; humanGraders?:{id:string;name:string}[]; humanDataset?:{id:string;revision:number;contentHash:string};
   api: WorkspaceApi;
   previewOnly?: boolean;
+  followedModel?: ModelsRoute;
   result: LocalExperimentResult;
   model: LocalExperimentRecord["model"];
   selectedCaseKey?: string | null;
@@ -91,6 +95,16 @@ export function LocalExperimentCases({
       open: release && onOpenGrader ? () => onOpenGrader(release) : undefined,
     };
   }) : [];
+  const project = useProjectLearningScope();
+  const hostedDataset = humanDataset && project.hostedDatasets.some(({ release }) => release.id === humanDataset.id &&
+    release.revision === humanDataset.revision && release.contentHash === humanDataset.contentHash) ? humanDataset : undefined;
+  const recordedGrades = member ? components(member) : [];
+  const selectedGrader = graderFilter ? recordedGrades.find(check => check.graderId === graderFilter)
+    : recordedGrades.length === 1 ? recordedGrades[0] : undefined;
+  const graderRelease = selectedGrader && graders.find(pin =>
+    pin.id === selectedGrader.graderId && pin.version === selectedGrader.graderVersion)?.release;
+  useResultsEvidenceFollow({ enabled: previewOnly && Boolean(member), taskId: member?.taskId, dataset: hostedDataset,
+    grader: graderRelease ?? undefined, projectId, model: followedModel });
   const logOrigin = result.execution.sourceExecution ?? { id: result.execution.id, executionHash: result.execution.executionHash };
   useWorkspaceActions(!previewOnly && selectedCaseKey && member ? [{ id: "case", label: "Case", onSelect: () => {} }] : []);
   const inspection = useQuery({
@@ -205,14 +219,20 @@ export function LocalExperimentCases({
             {onReviewRerun && <button type="button" onClick={() => onReviewRerun(member.receiptId)}>Rerun selected</button>}
             {logs && <button type="button" onClick={() => logs.open({
               api, id: logOrigin.id, manifestHash: logOrigin.executionHash, taskId: member.taskId,
+              receiptId: member.receiptId,
               passId: result.execution.kind === "scoring" ? result.execution.id : undefined, executionProjectId: projectInput,
             })}>Open task logs</button>}
-            <ResultTaskHandoff teamId={api.teamId} projectId={projectId ?? null} output={member.output}
+            <ResultTaskHandoff teamId={api.teamId} projectId={projectInput ?? null}
+              evidence={{
+                input: { input: member.input, context: member.policyVisibleContext }, output: member.output,
+                verdicts: feedback.map(({ key, label, status, value, passed, revision, fingerprint }) =>
+                  ({ key, label, status, value, passed, revision, fingerprint })),
+              }}
               reference={{
-                location: "local", execution: logOrigin, scoringPass: result.execution.kind === "scoring"
+                kind: "local_benchmark_task", execution: logOrigin, scoringPass: result.execution.kind === "scoring"
                   ? { id: result.execution.id, executionHash: result.execution.executionHash } : null,
                 taskId: member.taskId, receiptId: member.receiptId, seed: member.seed, resultHash: result.contentHash,
-                dataset: humanDataset, model,
+                dataset: humanDataset, model: { providerId: model.providerId, modelId: model.modelId, configurationHash: model.configurationHash },
                 graders: graders.map(({ id, version, contentHash, release }) => ({ id, version, contentHash, release })),
               }} />
           </>} />}

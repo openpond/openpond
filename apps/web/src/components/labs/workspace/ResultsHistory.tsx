@@ -170,7 +170,7 @@ export function ResultsHistory({
     (!selectedRetained.run.model || row.execution.job.modelProjectId === selectedRetained.run.model.projectId)) : undefined;
   const retainedLogs = retainedRun ? runLogSource(retainedRun) : null;
   const title = active === historyTab || active === compareTab ? undefined : selectedRetained?.name || selected?.name || selected?.id || (active === liveTab ? "Live runs" : "Benchmark run");
-  const source = selected ? runLogSource(selected) : null;
+  const source = panelVisible && selected?.kind === "training" ? runLogSource(selected) : null;
   useFollowRunLogs(source, "results");
 
   useLayoutEffect(() => {

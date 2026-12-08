@@ -32,7 +32,7 @@ export function ResultsTrainingInspection({ run, route, navigate }: {
   const details = useHostedTrainingRun(api.connection, api.teamId, id, {
     modelProjectId: job.modelProjectId, executionProjectId: run.executionProjectId, includeGraph: false,
   });
-  const verified = details.detail?.job.submissionHash === job.submissionHash;
+  const verified = !details.error && details.detail?.job.submissionHash === job.submissionHash;
   const evals = verified && details.detail?.evals?.teamId === api.teamId && details.detail.evals.jobId === id
     ? details.detail.evals : null;
   const candidate = useQuery({
@@ -80,10 +80,10 @@ export function ResultsTrainingInspection({ run, route, navigate }: {
     ? scopedModelProjects.find(model => model.hostedProjectId === job.modelProjectId && model.teamId === api.teamId)?.id
     : undefined;
   const model = useMemo(() => modelId && evaluatedHash ? modelsLocation("versions", modelId, {
-    resourceId: `hosted-version:${evaluatedHash}`,
-  }) : undefined, [modelId, evaluatedHash]);
+    resourceId: `hosted-version:${evaluatedHash}`, projectId: route.projectId,
+  }) : undefined, [modelId, evaluatedHash, route.projectId]);
   useResultsEvidenceFollow({ enabled: Boolean(model && !experimentId), model });
-  const reference = !candidate.error ? candidate.data?.reference : undefined;
+  const reference = verified && !candidate.error ? candidate.data?.reference : undefined;
   const status = verified ? details.summary ?? job : job;
   return <section aria-label="Training evidence" className="results-task-inspection">
     <ErrorToast error={details.error ?? candidate.error ?? experiment.error} prefix="Training evidence">
@@ -108,11 +108,7 @@ export function ResultsTrainingInspection({ run, route, navigate }: {
     {evals && <p>Evaluation {evals.state.replaceAll("_", " ")}. {evals.completed} of {evals.total} complete.</p>}
     {(reference || model) && <div className="inspection-actions">
       {model && <button type="button" onClick={() => navigate(model)}>Open evaluated version</button>}
-      {reference && <ResultTaskHandoff teamId={api.teamId} projectId={reference.projectId}
-        reference={reference} output={null} contexts={[{
-          scopeId: `results-training:${reference.executionReceipt.contentHash}`, selectionVersion: 1,
-          executionLocation: "cloud", resources: [], results: [reference],
-        }]} />}
+      {reference && <ResultTaskHandoff teamId={api.teamId} projectId={reference.projectId} reference={reference} />}
     </div>}
     {Boolean(evals?.experimentIds.length) && <DropdownSelect label="Training evaluation" compact floating topLayer
       value={experimentId ?? ""} onChange={setSelection}

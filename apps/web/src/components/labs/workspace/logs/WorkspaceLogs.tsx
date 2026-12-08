@@ -100,7 +100,8 @@ export function LogSources({ children, diagnostics, scope, active, session, exac
     ? savedPin.source.kind !== "agent" && savedPin.source.api.location === "hosted" && sameOwner(savedPin.source)
     : canRead(savedPin.source)) ? savedPin.source : null;
   const switchedRun = exactRoute && linked && linked.exactKey !== exactKey &&
-    (linked.source.id !== exactRoute.id || exactRoute.location && linked.source.api.location !== exactRoute.location);
+    (linked.source.id !== exactRoute.id || exactRoute.location && linked.source.api.location !== exactRoute.location ||
+      linked.source.kind !== "training" && linked.source.kind !== "agent" && linked.source.passId !== exactRoute.passId);
   const expiredLink = Boolean(linked && (switchedRun ||
     scope && linked.projectKey !== project.projectKey && !canRead(linked.source)));
   const explicit = linked && !expiredLink && canRead(linked.source) ? linked.source : null;
@@ -223,14 +224,22 @@ function ExactEvaluationLogs({ source, visible, name, memory, open, revalidate }
   const query = useEvaluationDiagnosticPages(source, visible, refreshing, revalidate);
   const pages = query.error || revalidate && query.dataUpdatedAt < openedAt ? [] : query.data?.pages ?? [];
   const events = pages.flatMap(page => page.events);
-  const taskEvents = events.filter(event => (!source.taskId || event.taskId === source.taskId) &&
-    (source.attempt === undefined || event.attempt === source.attempt));
-  const filtered = source.taskId || source.attempt !== undefined;
+  const taskEvents = events.filter(event => {
+    if (source.attempt !== undefined && event.attempt !== source.attempt) return false;
+    if (source.receiptId && event.receiptId !== undefined) return event.receiptId === source.receiptId;
+    if (source.receiptId && !source.taskIdIsUnique) return false;
+    return !source.taskId || event.taskId === source.taskId;
+  });
+  const filtered = Boolean(source.taskId || source.receiptId || source.attempt !== undefined);
+  const hasCaseAttribution = taskEvents.some(event => event.receiptId === source.receiptId && source.receiptId !== undefined);
   const attribution = [
-    source.passId && `Pass ${source.passId}. This feed covers the original execution.`,
+    source.passId && `Scoring pass ${source.passId}. This feed covers the original execution.`,
     source.taskId && `Task ${source.taskId}.`,
+    source.receiptId && `Case receipt ${source.receiptId}.`,
     source.attempt !== undefined && `Attempt ${source.attempt}.`,
-    filtered && (taskEvents.length ? "Showing attributed entries." : "No matching attributed entries in the loaded evidence."),
+    source.receiptId && source.attempt === undefined && "No numbered attempt is linked to this selection.",
+    filtered && (taskEvents.length ? hasCaseAttribution ? "Showing entries attributed to the selected case." : "Showing entries attributed to the task."
+      : "No matching attributed entries in the loaded evidence. See whole run for run-level events."),
   ].filter(Boolean).join(" ");
   const note = [source.api.location === "local" ? "Desktop evaluation." : "Hosted evaluation.",
     "Retained execution events.", attribution,
@@ -238,7 +247,7 @@ function ExactEvaluationLogs({ source, visible, name, memory, open, revalidate }
   ].filter(Boolean).join(" ");
   return <>
     {(filtered || source.passId) && <div className="workspace-log-controls"><button type="button"
-      onClick={() => open({ ...source, taskId: undefined, attempt: undefined, passId: undefined })}>Show whole run</button></div>}
+      onClick={() => open({ ...source, taskId: undefined, receiptId: undefined, taskIdIsUnique: undefined, attempt: undefined, passId: undefined })}>Show whole run</button></div>}
     <WorkspaceLogEntries name={name} memory={memory} visible={visible} entries={taskEvents.map(event => evaluationEntry(source, event))}
       error={query.error} loading={query.isFetching} refresh={() => void query.refetch()}
       note={note}

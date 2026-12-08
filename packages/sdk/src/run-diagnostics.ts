@@ -16,6 +16,8 @@ export const DiagnosticEventSchema = z
     correlationId: Id.nullable(),
     attempt: Count,
     taskId: Id.nullable(),
+    /** Recorded case identity when supplied by the diagnostics owner. */
+    receiptId: Id.optional(),
     status: z.string().max(100).nullable(),
     errorCode: z.string().max(200).nullable(),
     cleanupComplete: z.boolean().nullable(),

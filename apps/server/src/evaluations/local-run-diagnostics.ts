@@ -11,6 +11,7 @@ export async function readLocalRunDiagnostics(
   store: LocalExperimentStorage,
   execution: LocalExperimentRecord,
   raw: unknown,
+  includeCaseReceipts = false,
 ) {
   const query = RunDiagnosticsQuerySchema.parse(raw);
   const [trace, charges] = await Promise.all([
@@ -31,6 +32,7 @@ export async function readLocalRunDiagnostics(
   const outstanding = charges.filter((row) =>
     ["reserved", "dispatched", "unknown"].includes(row.status),
   );
+  // Older v1 clients strictly parse event keys. Keep receipts opt-in on the local reader.
   return sealRunDiagnostics({
     schemaVersion: "openpond.runDiagnostics.v1",
     teamId: execution.teamId,
@@ -57,8 +59,8 @@ export async function readLocalRunDiagnostics(
         execution.usage.heldUsd === 0,
       receiptCount: settled.length,
     },
-    events: trace.items.map((row) =>
-      diagnosticEvent({
+    events: trace.items.map((row) => ({
+      ...diagnosticEvent({
         id: `local:${row.sequence}`,
         sequence: row.sequence,
         at: null,
@@ -68,7 +70,8 @@ export async function readLocalRunDiagnostics(
           taskId: row.taskId,
         },
       }),
-    ),
+      ...(includeCaseReceipts && row.taskId !== null ? { receiptId: row.case_id } : {}),
+    })),
     eventCount: trace.count,
     nextEventCursor: trace.nextCursor,
     calls: selected.slice(0, 100).map((row) => {

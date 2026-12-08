@@ -111,8 +111,9 @@ export function ExperimentCases({
       member.fixtureId === item.identity.fixtureId,
   );
   const population = matchingMembers?.length === 1 ? matchingMembers[0] : undefined;
-  const graderPin = graders.find(grader => grader.feedbackKey === graderFocus)?.release;
-  const evaluator = evidence.manifest.evaluators.find(grader => grader.feedbackKey === graderFocus)?.release;
+  const selectedGrader = graderFocus || (item?.feedback.length === 1 ? item.feedback[0]?.feedbackKey : undefined);
+  const graderPin = graders.find(grader => grader.feedbackKey === selectedGrader)?.release;
+  const evaluator = item?.feedback.find(value => value.feedbackKey === selectedGrader)?.evaluator;
   const verifiedGrader = graderPin && evaluator && graderPin.id === evaluator.id &&
     graderPin.revision === evaluator.revision && graderPin.contentHash === evaluator.contentHash ? graderPin : undefined;
   useResultsEvidenceFollow({ enabled: previewOnly && Boolean(item), taskId: item?.identity.caseId,
@@ -145,7 +146,8 @@ export function ExperimentCases({
       return data;
     },
   });
-  const nextEventCursor = inspection.data?.nextEventCursor;
+  const retainedCase = inspection.error ? undefined : inspection.data;
+  const nextEventCursor = retainedCase?.nextEventCursor;
   const totalTokens = cases.every((row) => row.usage.totalTokens !== null)
     ? cases.reduce((total, row) => total + row.usage.totalTokens!, 0)
     : null;
@@ -196,7 +198,7 @@ export function ExperimentCases({
     ...(execution && !previewOnly ? [{ id: "grader", label: "Grader", onSelect: openGrading }] : []),
     ...(!previewOnly && selectedCaseKey && item ? [{ id: "case", label: "Case", onSelect: () => {} }] : []),
   ]);
-  const events = inspection.data?.events;
+  const events = retainedCase?.events;
   const feedback = item?.feedback.map(value => {
     const pin = graders.find(candidate => candidate.feedbackKey === value.feedbackKey);
     const release = pin?.release;
@@ -273,8 +275,8 @@ export function ExperimentCases({
         close={() => selectPreview(null)} open={previewOnly && selectedCaseKey ? undefined : () => preview && inspectCase(preview)}
         list={<BenchmarkTaskTable preview={inlineCase} onPreview={selectPreview} key={evidence.manifest.id} evidence={evidence} graders={graders}
         onOpenGrader={onOpenGrader} onInspect={inspectCase} onGrader={setGraderFocus} />}>
-        {item && <TaskEvidence key={key} output={item.output ?? inspection.data?.output}
-          input={<EvidenceBlock title="Frozen policy input"><EvidenceValue value={inspection.data?.input}
+        {item && <TaskEvidence key={key} output={item.output ?? retainedCase?.output}
+          input={<EvidenceBlock title="Frozen policy input"><EvidenceValue value={retainedCase?.input}
             empty={inspection.isFetching ? "Loading retained input…" : "Policy input is unavailable."} /></EvidenceBlock>}
           feedback={<TaskVerdicts verdicts={feedback} />}
           trace={<>
@@ -290,15 +292,22 @@ export function ExperimentCases({
           failure={item.error?.message} error={inspection.error}
           actions={<>
             {population && onReviewRerun && <button type="button" onClick={() => onReviewRerun(population.receiptId)}>Rerun selected</button>}
-            {logs && execution && <button type="button" onClick={() => logs.open({
+            {logs && execution && population && <button type="button" onClick={() => logs.open({
               api, id: execution.summary.id, manifestHash: execution.summary.manifestHash,
               taskId: item.identity.caseId, passId: evidence.passId ?? undefined, label: execution.summary.name,
+              receiptId: population.receiptId,
+              taskIdIsUnique: execution.request.population.filter(member => member.taskId === item.identity.caseId).length === 1,
               executionProjectId: execution.request.project?.id ?? null,
               modelProjectId: execution.summary.modelProjectId, sourceBenchmarkId: execution.configuration.sourceExperimentId,
             })}>Open task logs</button>}
-            {execution && population && <ResultTaskHandoff teamId={api.teamId} projectId={saved.request.project?.id ?? null} output={item.output ?? inspection.data?.output}
+            {execution && population && <ResultTaskHandoff teamId={api.teamId} projectId={saved.request.project?.id ?? null}
+              evidence={{
+                input: retainedCase?.input, output: item.output ?? retainedCase?.output,
+                verdicts: feedback.map(({ key, label, status, value, passed, revision, fingerprint }) =>
+                  ({ key, label, status, value, passed, revision, fingerprint })),
+              }}
               reference={{
-                location: "hosted", execution: { id: execution.summary.id, manifestHash: execution.summary.manifestHash },
+                kind: "hosted_benchmark_task", execution: { id: execution.summary.id, manifestHash: execution.summary.manifestHash },
                 passId: evidence.passId, resultHash: evidence.result.contentHash, resultManifest: evidence.result.manifest,
                 dataset: saved.request.taskset, task: item.identity, receiptId: population.receiptId,
                 graders: item.feedback.map(value => value.evaluator), model: evidence.manifest.target,
