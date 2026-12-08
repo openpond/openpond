@@ -17,7 +17,7 @@ import { EvidenceValue, Inspection } from "./ResultInspection";
 import { DropdownSelect } from "../../DropdownSelect";
 import { emptyResultsComparison, emptyResultsHistorySelection, ResultsHistoryMemory, snapshotResultRun, type ResultsRunSnapshot } from "./results-history-memory";
 import { useProjectLearningScope } from "../../../hooks/useProjectLearningScope";
-import { isProjectExperiment } from "./project-experiment-scope";
+import { isProjectExecution, isProjectExperiment } from "./project-experiment-scope";
 import { createWorkspaceApi, type WorkspaceApi } from "./workspace-api";
 import { useCatalogVisible } from "./catalog-visibility";
 import { useProjectMemberships } from "../../../hooks/useProjectMemberships";
@@ -344,6 +344,7 @@ export function ResultsHistory({
         title={title}
         close={() => returnToHistory(true)}
         open={selected ? () => open(selected) : undefined}
+        openLabel={selected?.kind === "managed-modification" ? "Review run controls" : undefined}
         tabs={{ historyId: `${idPrefix}-${historyTab}`, selectedId: active === historyTab ? null : `${idPrefix}-${active}`,
           canShowHistoryBeside: !scopedKey }}
         list={<>
@@ -510,7 +511,9 @@ export function ResultsHistory({
             {selected.error && <p>{selected.error}</p>}
             {selected.kind === "evaluation" && (
               <>
-                <ResultsEvaluationInspection key={selected.key} run={selected} route={route} navigate={navigate}
+                <ResultsEvaluationInspection key={`${selected.api.key}:${selected.key}`} run={selected} route={route} navigate={navigate}
+                  onOpenRun={isProjectExecution(projectScope, selected.executionProjectId)
+                    ? record => { select(record); leaveScopedRun(record.key); } : undefined}
                   onOpenGrader={release => navigate(modelsLocation("graders", null, {
                     area: route.area, projectId: route.projectId, resourceId: release.id, revision: release.revision,
                     contentHash: release.contentHash, executionLocation: "hosted",

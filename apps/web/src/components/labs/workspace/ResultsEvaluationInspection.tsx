@@ -11,6 +11,7 @@ import { modelsLocation, type ModelsRoute } from "../models-route";
 import { AdmittedExperimentTasks } from "./AdmittedExperimentTasks";
 import { ExperimentCases } from "./ExperimentCases";
 import { LocalExperimentCases } from "./LocalExperimentCases";
+import { ResultsEvaluationControls } from "./ResultsEvaluationControls";
 import { useCatalogVisible } from "./catalog-visibility";
 import { experimentRecordRoute } from "./experiment-record-route";
 import type { EvaluationExperimentCollectionRecord } from "./experiment-collection-record";
@@ -23,6 +24,7 @@ type Props = {
   run: EvaluationExperimentCollectionRecord;
   route: ModelsRoute;
   navigate: (route: ModelsRoute) => void;
+  onOpenRun?: (record: EvaluationExperimentCollectionRecord) => void;
   onOpenGrader: (release: NonNullable<ExperimentGraderPin["release"]>) => void;
 };
 
@@ -43,7 +45,7 @@ export function ResultsEvaluationInspection(props: Props) {
 
 type ExactProps = Props & { exact: ModelsRoute; onSelectPass: (id: string | null) => void };
 
-function HostedResults({ run, exact, navigate, onSelectPass, onOpenGrader }: ExactProps) {
+function HostedResults({ run, exact, navigate, onSelectPass, onOpenGrader, onOpenRun }: ExactProps) {
   const visible = useCatalogVisible();
   const detail = useHostedExperimentDetail(run.api, exact, { enabled: visible, passes: true });
   const execution = detail.execution.data;
@@ -82,20 +84,25 @@ function HostedResults({ run, exact, navigate, onSelectPass, onOpenGrader }: Exa
     </ErrorToast>
     {visible && !denied && !execution && detail.execution.isPending && <p role="status">Loading Benchmark tasks…</p>}
     {execution && !identityMatches && <ErrorToast error="The current Benchmark differs from the selected execution." />}
-    {visible && !denied && execution && identityMatches && (evidence
+    <ResultsEvaluationControls run={run} passId={exact.passId} refresh={detail.refresh} onOpenRun={onOpenRun}
+      source={onOpenRun && visible && !denied && !detail.execution.error && !detail.selectedPass.error && identityMatches && execution
+        ? { location: "hosted", execution, pass } : undefined}>
+    {onReviewRerun => visible && !denied && execution && identityMatches && (evidence
       ? <ExperimentCases key={exact.passId ?? "original"} previewOnly api={run.api} execution={execution}
           evidence={evidence} saved={execution.configuration} graders={pass?.graders ?? execution.configuration.graders}
           busy={false} onOpenGrader={onOpenGrader} followedModel={followedModel}
-          onSelectCase={caseKey => navigate({ ...exact, caseKey })} />
+          onSelectCase={caseKey => navigate({ ...exact, caseKey })} onReviewRerun={onReviewRerun} />
       : exact.passId ? <p role="status">{detail.selectedPass.isPending || pass?.resultAvailable && detail.evidence.isPending
           ? "Loading scoring pass…" : `No task results retained for this scoring pass${pass ? ` (${pass.status})` : ""}.`}</p>
         : <AdmittedExperimentTasks api={run.api} run={execution}
             loadingResults={execution.summary.resultAvailable && detail.evidence.isPending}
-            retryResults={detail.evidence.error ? () => void detail.evidence.refetch() : undefined} />)}
+            retryResults={detail.evidence.error ? () => void detail.evidence.refetch() : undefined}
+            onReviewRerun={onReviewRerun} />)}
+    </ResultsEvaluationControls>
   </section>;
 }
 
-function LocalResults({ run, exact, navigate, onSelectPass, onOpenGrader }: ExactProps) {
+function LocalResults({ run, exact, navigate, onSelectPass, onOpenGrader, onOpenRun }: ExactProps) {
   const visible = useCatalogVisible();
   const detail = useLocalExperimentDetail(run.api, exact, { enabled: visible, comparison: false });
   const execution = detail.execution.data;
@@ -114,11 +121,15 @@ function LocalResults({ run, exact, navigate, onSelectPass, onOpenGrader }: Exac
     </ErrorToast>
     {visible && !denied && detail.result.isPending && <p role="status">Loading local Benchmark tasks…</p>}
     {execution && !identityMatches && <ErrorToast error="The current Benchmark differs from the selected execution." />}
-    {visible && execution && result && <LocalExperimentCases key={exact.passId ?? "original"} previewOnly
+    <ResultsEvaluationControls run={run} passId={exact.passId} refresh={detail.refresh} onOpenRun={onOpenRun}
+      source={onOpenRun && visible && !denied && !detail.execution.error && !detail.selectedPass.error && identityMatches && execution
+        ? { location: "local", execution, pass: detail.selectedPass.data } : undefined}>
+    {onReviewRerun => visible && execution && result && <LocalExperimentCases key={exact.passId ?? "original"} previewOnly
       api={run.api} result={result} model={execution.model} humanDataset={execution.configuration.request.taskset}
       projectId={execution.configuration.request.project?.id}
       graders={exact.passId ? detail.selectedPass.data?.graders ?? [] : execution.graders}
-      onOpenGrader={onOpenGrader} onSelectCase={caseKey => navigate({ ...exact, caseKey })} />}
+      onOpenGrader={onOpenGrader} onSelectCase={caseKey => navigate({ ...exact, caseKey })} onReviewRerun={onReviewRerun} />}
+    </ResultsEvaluationControls>
   </section>;
 }
 

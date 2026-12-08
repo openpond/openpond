@@ -44,7 +44,7 @@ export function ExperimentCases({
   selectedCaseKey,
   onSelectCase,
   graders = saved.graders,
-  onOpenGrader, humanContext:contextInput, projectId:projectInput, previewOnly = false, followedModel,
+  onOpenGrader, humanContext:contextInput, projectId:projectInput, previewOnly = false, followedModel, onReviewRerun,
 }: {
   evidence: ExperimentEvidence;
   humanContext?:HumanInboxContext; projectId?:string; humanGraders?:{id:string;name:string}[]; humanDataset?:{id:string;revision:number;contentHash:string};
@@ -64,6 +64,7 @@ export function ExperimentCases({
   onSelectPass?: (id: string) => void;
   selectedCaseKey?: string | null;
   onSelectCase: (caseKey: string | null) => void;
+  onReviewRerun?: (receiptId: string) => void;
 }) {
   const humanContext=previewOnly?undefined:contextInput??api.humanContext??undefined,projectId=projectInput??api.projectId??undefined;
   const humanChoices=useHumanGraderChoices(humanContext,projectId,saved.request.taskset),humanGraders=humanChoices.choices;
@@ -98,12 +99,13 @@ export function ExperimentCases({
   const key = selectedCaseKey ?? preview;
   const eventCursor = tracePage?.caseKey === key ? tracePage?.cursor : undefined;
   const item = key ? cases.find(row => experimentCaseKey(row.identity) === key) : undefined;
-  const population = execution?.request.population.find(
+  const matchingMembers = execution?.request.population.filter(
     (member) =>
       member.taskId === item?.identity.caseId &&
       member.seed === item.identity.seed &&
       member.fixtureId === item.identity.fixtureId,
   );
+  const population = matchingMembers?.length === 1 ? matchingMembers[0] : undefined;
   const graderPin = graders.find(grader => grader.feedbackKey === graderFocus)?.release;
   const evaluator = evidence.manifest.evaluators.find(grader => grader.feedbackKey === graderFocus)?.release;
   const verifiedGrader = graderPin && evaluator && graderPin.id === evaluator.id &&
@@ -281,6 +283,7 @@ export function ExperimentCases({
           </>}
           failure={item.error?.message} error={inspection.error}
           actions={<>
+            {population && onReviewRerun && <button type="button" onClick={() => onReviewRerun(population.receiptId)}>Rerun selected</button>}
             {logs && execution && <button type="button" onClick={() => logs.open({
               api, id: execution.summary.id, manifestHash: execution.summary.manifestHash,
               taskId: item.identity.caseId, passId: evidence.passId ?? undefined, label: execution.summary.name,

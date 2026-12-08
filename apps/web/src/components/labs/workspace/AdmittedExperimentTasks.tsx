@@ -12,11 +12,12 @@ import { useRunLogs } from "./logs/WorkspaceLogs";
 import type { WorkspaceApi } from "./workspace-api";
 
 /** The admitted population survives a missing or incomplete result. */
-export function AdmittedExperimentTasks({ api, run, loadingResults, retryResults }: {
+export function AdmittedExperimentTasks({ api, run, loadingResults, retryResults, onReviewRerun }: {
   api: WorkspaceApi;
   run: ExperimentRunDetails;
   loadingResults: boolean;
   retryResults?: () => void;
+  onReviewRerun?: (receiptId: string) => void;
 }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [page, setPage] = useState(0);
@@ -84,6 +85,7 @@ export function AdmittedExperimentTasks({ api, run, loadingResults, retryResults
             next={result?.nextEventCursor ? () => setCursor(result.nextEventCursor!) : undefined} />
         </EvidenceBlock>}
         actions={<>
+          {onReviewRerun && <button type="button" onClick={() => onReviewRerun(member.receiptId)}>Rerun selected</button>}
           {logs && <button type="button" onClick={() => logs.open({
             api, id, manifestHash, taskId: member.taskId, executionProjectId: projectId,
             modelProjectId: run.summary.modelProjectId, sourceBenchmarkId: run.configuration.sourceExperimentId,

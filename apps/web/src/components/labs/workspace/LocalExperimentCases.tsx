@@ -39,7 +39,7 @@ export function LocalExperimentCases({
   selectedCaseKey,
   onSelectCase,
   graders = [],
-  onOpenGrader, humanContext:contextInput, projectId:projectInput, humanDataset, previewOnly = false,
+  onOpenGrader, humanContext:contextInput, projectId:projectInput, humanDataset, previewOnly = false, onReviewRerun,
 }: {
   humanContext?:HumanInboxContext; projectId?:string; humanGraders?:{id:string;name:string}[]; humanDataset?:{id:string;revision:number;contentHash:string};
   api: WorkspaceApi;
@@ -50,6 +50,7 @@ export function LocalExperimentCases({
   onSelectCase: (caseKey: string | null) => void;
   graders?: ExperimentGraderPin[];
   onOpenGrader?: (release: NonNullable<ExperimentGraderPin["release"]>) => void;
+  onReviewRerun?: (receiptId: string) => void;
 }) {
   const humanContext=previewOnly?undefined:contextInput??api.humanContext??undefined,projectId=projectInput??api.projectId??undefined;
   const humanChoices=useHumanGraderChoices(humanContext,projectId,humanDataset),humanGraders=humanChoices.choices;
@@ -195,6 +196,7 @@ export function LocalExperimentCases({
           </>}
           failure={member.error} error={inspection.error}
           actions={<>
+            {onReviewRerun && <button type="button" onClick={() => onReviewRerun(member.receiptId)}>Rerun selected</button>}
             {logs && <button type="button" onClick={() => logs.open({
               api, id: logOrigin.id, manifestHash: logOrigin.executionHash, taskId: member.taskId,
               passId: result.execution.kind === "scoring" ? result.execution.id : undefined, executionProjectId: projectInput,
