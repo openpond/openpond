@@ -10,10 +10,11 @@ import type {
   ConnectedAppStatusRow,
 } from "@openpond/contracts";
 import { buildConnectedAppInstallUrl } from "@openpond/contracts";
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import "../../styles/apps/apps.css";
 import type { ClientConnection } from "../../api";
 import { useConnectedAppStatus } from "../../hooks/useConnectedAppStatusRows";
+import { useErrorToast } from "../../app/AppToastContext";
 import { openPondAccountScopeKey } from "../../lib/account-scope";
 import { desktopProfileScope } from "../../lib/desktop-profile-scope";
 import { connectionQueryScope } from "../../lib/query-scope";
@@ -44,15 +45,30 @@ const FEATURED_APP_IDS = new Set<ConnectedAppId>(["slack", "google", "github", "
 export function AppsView({ account, active = true, connection, defaultTeamId, onToast, payload, onPayload }: AppsViewProps) {
   const [page, setPage] = useState<"agents" | "apps">("apps");
   const tabsId = useId();
-  const [selectedApp, setSelectedApp] = useState<ConnectedAppStatusRow | null>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const retryRef = useRef<HTMLButtonElement>(null);
+  const [selection, setSelection] = useState<{ id: ConnectedAppId; owner: string } | null>(null);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<AppFilter>("For agents");
-  const { rows: statusRows, teamId: statusTeamId } = useConnectedAppStatus(
-    connection, openPondAccountScopeKey(account), defaultTeamId ?? null, active && page === "apps",
-  );
+  const accountScopeKey = openPondAccountScopeKey(account);
+  const status = useConnectedAppStatus(connection, accountScopeKey, defaultTeamId ?? null, active && page === "apps");
+  const statusRows = status.rows;
+  const canOpenDetails = !accountScopeKey || status.hasStatus;
+  const owner = JSON.stringify([connectionQueryScope(connection), accountScopeKey, defaultTeamId ?? null]);
+  const selectedApp = active && page === "apps" && canOpenDetails && selection?.owner === owner
+    ? statusRows.find(app => app.id === selection.id) : null;
+  useEffect(() => {
+    if (!selection || selectedApp) return;
+    setSelection(null);
+    if (active && page === "apps" && document.activeElement === document.body) {
+      const retry = retryRef.current;
+      (retry && !retry.disabled ? retry : searchRef.current)?.focus();
+    }
+  }, [active, page, selection, selectedApp]);
+  useErrorToast(status.error, { enabled: active && page === "apps", prefix: "App connections" });
   const accountBaseUrl = account?.baseUrl ?? account?.activeProfile?.baseUrl ?? null;
   const profileScope = desktopProfileScope(payload, defaultTeamId ?? payload?.preferences.defaultTeamId ?? null);
-  const setupTeamId = connectedAppSetupTeamId(defaultTeamId, statusTeamId);
+  const setupTeamId = connectedAppSetupTeamId(defaultTeamId, status.teamId);
   const filteredApps = useMemo(
     () =>
       statusRows.filter((app) => appMatchesFilter(app, filter)).filter((app) =>
@@ -81,20 +97,25 @@ export function AppsView({ account, active = true, connection, defaultTeamId, on
       <div className="connected-apps-toolbar" role="group" aria-label="Find apps">
         <label className="connected-apps-search">
           <Search size={15} aria-hidden="true" />
-          <input aria-label="Search apps" onChange={event => setSearch(event.target.value)}
+          <input ref={searchRef} aria-label="Search apps" onChange={event => setSearch(event.target.value)}
             placeholder="Search apps" type="search" value={search} />
         </label>
         <DropdownSelect label="App category" value={filter} compact floating topLayer
           options={APP_FILTERS.map(value => ({ value, label: value }))}
           onChange={value => setFilter(value as AppFilter)} />
+        {status.error && <button ref={retryRef} type="button" className="training-text-button" disabled={status.fetching}
+          onClick={() => void status.refresh()}>Retry app status</button>}
       </div>
 
+      {!canOpenDetails && (status.fetching ? <p role="status">Loading app status…</p>
+        : !connection ? <p>Connect to OpenPond to check app status.</p> : null)}
       <div className="connected-apps-list">
         {filteredApps.map((app) => (
           <ConnectedAppRow
             app={app}
             key={app.id}
-            onSelect={() => setSelectedApp(app)}
+            available={canOpenDetails}
+            onSelect={() => setSelection({ id: app.id, owner })}
           />
         ))}
         {filteredApps.length === 0 ? <div className="connected-apps-empty">No apps match the current search.</div> : null}
@@ -103,7 +124,7 @@ export function AppsView({ account, active = true, connection, defaultTeamId, on
       {selectedApp ? (
         <ConnectedAppInstallDialog
           app={selectedApp}
-          onClose={() => setSelectedApp(null)}
+          onClose={() => setSelection(null)}
           onInstall={() => openInstallUrl(selectedApp)}
         />
       ) : null}
@@ -125,12 +146,14 @@ export function connectedAppSetupTeamId(
 export function ConnectedAppRow({
   app,
   onSelect,
+  available = true,
 }: {
   app: ConnectedAppStatusRow;
   onSelect: () => void;
+  available?: boolean;
 }) {
   return (
-    <button className="connected-app-row" onClick={onSelect} type="button">
+    <button className="connected-app-row" disabled={!available} onClick={onSelect} type="button">
       <span className="connected-app-row-main">
         <AppIcon appId={app.id} />
         <span className="connected-app-copy">
@@ -151,8 +174,10 @@ export function ConnectedAppRow({
           </span>
         </span>
       </span>
-      <span className={`connected-app-status-pill ${app.status}`}>{app.statusLabel}</span>
-      <ChevronRight size={16} />
+      {available && <>
+        <span className={`connected-app-status-pill ${app.status}`}>{app.statusLabel}</span>
+        <ChevronRight size={16} />
+      </>}
     </button>
   );
 }

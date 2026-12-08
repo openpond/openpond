@@ -1,7 +1,8 @@
 import { buildConnectedAppStatusRows, type ConnectedAppStatusRow } from "@openpond/contracts";
-import { skipToken, useQuery } from "@tanstack/react-query";
+import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 import { api, type ClientConnection } from "../api";
+import { ApiRequestError, isApiAccessDenied } from "../api/api-client";
 import { connectionQueryScope } from "../lib/query-scope";
 
 const disconnectedRows = buildConnectedAppStatusRows();
@@ -19,30 +20,46 @@ function subscribeToComposerRequest(listener: () => void) {
   return () => { composerListeners.delete(listener); };
 }
 
+function deniedAppStatus(error: unknown) {
+  return isApiAccessDenied(error) || error instanceof ApiRequestError && [404, 409].includes(error.status);
+}
+
 export function useConnectedAppStatus(
   connection: ClientConnection | null,
   accountScopeKey: string | null,
   workspaceId: string | null,
   active: boolean,
 ) {
+  const queries = useQueryClient();
+  const queryKey = ["connected-app-status", connectionQueryScope(connection), accountScopeKey, workspaceId];
   const status = useQuery({
-    queryKey: ["connected-app-status", connectionQueryScope(connection), accountScopeKey, workspaceId],
+    queryKey,
     queryFn: connection && accountScopeKey
       ? async ({ signal }) => {
-        const result = await api.connectedAppStatus(connection, {
-          status: "all", teamId: workspaceId ?? undefined,
-        }, signal);
-        if (workspaceId && result.teamId !== workspaceId) throw new Error("Connected apps returned a different workspace.");
-        return result;
+        try {
+          const result = await api.connectedAppStatus(connection, {
+            status: "all", teamId: workspaceId ?? undefined,
+          }, signal);
+          if (workspaceId && result.teamId !== workspaceId) throw new ApiRequestError("Connected apps returned a different workspace.", 403);
+          return result;
+        } catch (error) {
+          if (!signal.aborted && deniedAppStatus(error)) queries.setQueryData(queryKey, null);
+          throw error;
+        }
       }
       : skipToken,
     enabled: active,
     retry: false,
     staleTime: 30_000,
   });
+  const current = deniedAppStatus(status.error) ? undefined : status.data;
   return {
-    rows: status.isError ? disconnectedRows : status.data?.apps ?? disconnectedRows,
-    teamId: status.isError ? null : status.data?.teamId ?? null,
+    rows: current?.apps ?? disconnectedRows,
+    teamId: current?.teamId ?? null,
+    hasStatus: Boolean(current),
+    error: status.error,
+    fetching: status.isFetching,
+    refresh: status.refetch,
   };
 }
 
