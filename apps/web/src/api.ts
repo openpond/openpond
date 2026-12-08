@@ -761,10 +761,10 @@ export const api = {
       `/v1/training/catalog${params.size ? `?${params.toString()}` : ""}`
     );
   },
-  datasetCatalog: (connection: ClientConnection, profileId: string) =>
+  datasetCatalog: (connection: ClientConnection, profileId: string, signal?: AbortSignal) =>
     apiFetch<DatasetCatalogResponse>(
       connection,
-      `/v1/training/datasets?profileId=${encodeURIComponent(profileId)}`
+      `/v1/training/datasets?profileId=${encodeURIComponent(profileId)}`, { signal },
     ),
   trainingRunDetail: (
     connection: ClientConnection,
@@ -806,8 +806,8 @@ export const api = {
           ? undefined
           : JSON.stringify(input),
     }),
-  datasetStorageState: (connection: ClientConnection) =>
-    apiFetch<DatasetStorageState>(connection, "/v1/settings/dataset-storage"),
+  datasetStorageState: (connection: ClientConnection, signal?: AbortSignal) =>
+    apiFetch<DatasetStorageState>(connection, "/v1/settings/dataset-storage", { signal }),
   updateDatasetStorage: (connection: ClientConnection, datasetStorePath: string) =>
     apiFetch<DatasetStorageState>(connection, "/v1/settings/dataset-storage", {
       method: "PATCH",
@@ -1385,8 +1385,8 @@ export const api = {
         method: "POST",
       }
     ),
-  remoteAccess: (connection: ClientConnection) =>
-    apiFetch<RemoteAccessStatus>(connection, "/v1/remote-access"),
+  remoteAccess: (connection: ClientConnection, signal?: AbortSignal) =>
+    apiFetch<RemoteAccessStatus>(connection, "/v1/remote-access", { signal }),
   enableRemoteAccess: (connection: ClientConnection) =>
     apiFetch<RemoteAccessToggleResponse>(
       connection,

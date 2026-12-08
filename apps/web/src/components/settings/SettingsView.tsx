@@ -44,7 +44,7 @@ import { NotificationsSettingsSection } from "./NotificationsSettingsSection";
 import { PersonalizationSettingsSection } from "./PersonalizationSettingsSection";
 import { ProfileSettingsSection } from "./ProfileSettingsSection";
 import { ProviderConnectionsSettings } from "./ProviderConnectionsSettings";
-import { RemoteAccessSettingsSection } from "./RemoteAccessSettingsSection";
+import { DirectRemoteAccessSettings } from "./RemoteAccessSettingsSection";
 import { AccountRemoteAccessSettings } from "./AccountRemoteAccessSettings";
 import { SettingsNavigation } from "./SettingsNavigation";
 import { SkillsSettingsSection } from "./SkillsSettingsSection";
@@ -60,9 +60,8 @@ import { useDefaultsSettings } from "./useDefaultsSettings";
 import { useDiagnosticsSettings } from "./useDiagnosticsSettings";
 import { useEditorSettings } from "./useEditorSettings";
 import { usePersonalizationSettings } from "./usePersonalizationSettings";
-import { useRemoteAccessSettings } from "./useRemoteAccessSettings";
-import { useDatasetStorageState } from "./useDatasetStorageState";
-import { useDatasetStorageSettings } from "./useDatasetStorageSettings";
+import { desktopProfileScope } from "../../lib/desktop-profile-scope";
+import { connectionQueryScope } from "../../lib/query-scope";
 import { WindowControls, isDesktopShell, isMacPlatform } from "../navigation/WindowControls";
 import { PanelRight } from "../icons";
 import { navigateDesktopRoute } from "../labs/lab-primary-tab-state";
@@ -192,29 +191,6 @@ export function SettingsView({
   });
   const personalizationSettings = usePersonalizationSettings({ connection, onError, onPayload, personalization });
   const diagnosticsSettings = useDiagnosticsSettings({ onError, section });
-  const remoteAccessSettings = useRemoteAccessSettings({ connection, enabled: section === "remote", onError, onToast });
-  const datasetStorageEnabled = section === "dataset-storage";
-  const datasetStorageState = useDatasetStorageState({
-    connection,
-    enabled: datasetStorageEnabled,
-    onError,
-  });
-  const datasetStorageSettings = useDatasetStorageSettings({
-    connection,
-    enabled: datasetStorageEnabled,
-    onError,
-    profileId: payload?.profile.activeProfile ?? "default",
-  });
-  const saveDatasetStorage = datasetStorageState.save;
-  const refreshDatasetStorage = useCallback(
-    async () => {
-      await Promise.all([
-        datasetStorageState.refresh(),
-        datasetStorageSettings.refresh(),
-      ]);
-    },
-    [datasetStorageState.refresh, datasetStorageSettings.refresh],
-  );
   const confirmSubagentsNavigation = useCallback(() => {
     if (section !== "subagents" || !defaultsSettings.subagentsDirty) return true;
     return window.confirm("You have unsaved changes. Leave Subagents without saving?");
@@ -256,15 +232,8 @@ export function SettingsView({
   } as CSSProperties;
   const harnessSectionActive = HARNESS_SECTIONS.has(section);
   const harnessSidebarVisible = harnessSectionActive && harnessDiffOpen && harnessDiffSelection;
-  const remoteAccessScopeKey = JSON.stringify([
-    payload?.profile.activeProfile,
-    payload?.account.activeProfile,
-    payload?.account.baseUrl,
-    payload?.account.apiBaseUrl,
-    payload?.account.profile?.id,
-    payload?.account.state,
-    payload?.preferences.defaultTeamId ?? null,
-  ]);
+  const profileScope = desktopProfileScope(payload);
+  const mountedScope = JSON.stringify([connectionQueryScope(connection), profileScope]);
 
   const harnessDiffToggle = harnessSectionActive ? (
     <button type="button" className={`topbar-diff-button ${harnessSidebarVisible ? "active" : ""}`}
@@ -317,7 +286,7 @@ export function SettingsView({
           <HarnessHistorySettingsSection
             embedded={embedded}
             connection={connection}
-            scopeKey={remoteAccessScopeKey}
+            scopeKey={profileScope}
             enabled={visible}
             onAcceptEvaluationReview={onAcceptEvaluationReview}
             onError={onError}
@@ -368,15 +337,14 @@ export function SettingsView({
             onOpenApps={onOpenApps}
           />
         ) : section === "conversation-imports" ? (
-          <Suspense fallback={<p role="status">Loading conversation imports…</p>}><ConversationImportsSettings connection={connection} onOpenApps={onOpenApps} /></Suspense>
+          <Suspense fallback={<p role="status">Loading conversation imports…</p>}><ConversationImportsSettings key={mountedScope} connection={connection} scope={profileScope} enabled={visible} onOpenApps={onOpenApps} /></Suspense>
         ) : section === "dataset-storage" ? (
           <DatasetStorageSettingsSection
-            state={datasetStorageState.state}
-            catalog={datasetStorageSettings.catalog}
-            busy={datasetStorageState.busy}
-            catalogLoading={datasetStorageSettings.loading}
-            onRefresh={refreshDatasetStorage}
-            onSave={saveDatasetStorage}
+            key={mountedScope}
+            connection={connection}
+            scope={profileScope}
+            profileId={payload?.profile.activeProfile ?? "default"}
+            enabled={visible}
           />
         ) : section === "configuration" ? (
           <div className="settings-stacked-sections configuration-page">
@@ -404,8 +372,8 @@ export function SettingsView({
         ) : section === "editor" ? (
           <EditorSettingsSection preferences={preferences} {...editorSettings} />
         ) : section === "remote" ? (
-          <><AccountRemoteAccessSettings key={remoteAccessScopeKey} connection={connection} onError={onError} />
-            <details><summary>Direct Tailscale access</summary><RemoteAccessSettingsSection {...remoteAccessSettings} /></details></>
+          <><AccountRemoteAccessSettings key={mountedScope} connection={connection} account={payload?.account} workspaceId={payload?.preferences.defaultTeamId?.trim() || null} enabled={visible} onError={onError} />
+            <DirectRemoteAccessSettings key={mountedScope} connection={connection} visible={visible} onError={onError} onToast={onToast} /></>
         ) : section === "usage" ? (
           <Suspense fallback={<div className="usage-load-state">Loading activity…</div>}>
             <UsageSettingsSection

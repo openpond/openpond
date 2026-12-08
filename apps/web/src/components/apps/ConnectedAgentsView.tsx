@@ -26,6 +26,7 @@ import "../../styles/settings/provider-connections.css";
 
 export function ConnectedAgentsView(props: {
   connection: ClientConnection | null; payload: BootstrapPayload | null;
+  scope: string; active: boolean;
   onPayload(payload: BootstrapPayload): void;
   onToast?: (message: string, tone?: "success" | "error" | "info") => void;
 }) {
@@ -43,15 +44,19 @@ export function ConnectedAgentsView(props: {
 function ConnectedAgentsHistoryView({
   connection,
   payload,
+  scope,
+  active,
   onPayload,
   onToast,
 }: {
   connection: ClientConnection | null;
   payload: BootstrapPayload | null;
+  scope: string;
+  active: boolean;
   onPayload(payload: BootstrapPayload): void;
   onToast?: (message: string, tone?: "success" | "error" | "info") => void;
 }) {
-  const { inventory, error, loading, refresh } = useAgentInventory(connection);
+  const { inventory, error, loading, refresh } = useAgentInventory(connection, scope, active);
   const [actionError, setActionError] = useState<string | null>(null);
   const [selected, setSelected] = useState<AgentSource | null>(null);
   const [providerRevision, setProviderRevision] = useState(0);
@@ -139,7 +144,7 @@ function ConnectedAgentsHistoryView({
     latest.current = { ...current, payload: next };
     current.onPayload(next);
   }, []);
-  useNativeAgentConnections(connection, payload?.providers, onNativeProvider, providerRevision);
+  useNativeAgentConnections(active ? connection : null, payload?.providers, onNativeProvider, providerRevision);
   const onPreferences = useCallback((value: { preferences: BootstrapPayload["preferences"] }) => {
     const current = latest.current;
     if (current.payload)
@@ -157,13 +162,13 @@ function ConnectedAgentsHistoryView({
     preferences: normalizePreferences(payload?.preferences),
     providers: payload?.providers,
   });
-  const projectState = useAgentProjects(connection, account, teamId);
+  const projectState = useAgentProjects(connection, account, teamId, scope, active);
   const { projects, projectId, loading: projectLoading, error: projectError } = projectState;
   const learning = useLearningOptions(
     connection,
     teamId,
-    JSON.stringify([account?.activeProfile ?? null, account?.profile?.id ?? null]),
-    account?.state === "signed_in",
+    scope,
+    active && account?.state === "signed_in",
   );
   const baseUrl = account?.baseUrl ?? account?.activeProfile?.baseUrl;
   const learningUrl =
@@ -200,6 +205,7 @@ function ConnectedAgentsHistoryView({
             aria-label="Refresh agent connections"
             onClick={() => {
               void refresh();
+              void learning.refresh();
               projectState.refresh();
               setProviderRevision((value) => value + 1);
             }}

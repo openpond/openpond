@@ -15,6 +15,8 @@ import "../../styles/apps/apps.css";
 import type { ClientConnection } from "../../api";
 import { useConnectedAppStatus } from "../../hooks/useConnectedAppStatusRows";
 import { openPondAccountScopeKey } from "../../lib/account-scope";
+import { desktopProfileScope } from "../../lib/desktop-profile-scope";
+import { connectionQueryScope } from "../../lib/query-scope";
 import { connectedAppIconUrl, OPENPOND_ICON_URL } from "../../lib/public-assets";
 import {
   CheckCircle2,
@@ -49,6 +51,7 @@ export function AppsView({ account, active = true, connection, defaultTeamId, on
     connection, openPondAccountScopeKey(account), defaultTeamId ?? null, active && page === "apps",
   );
   const accountBaseUrl = account?.baseUrl ?? account?.activeProfile?.baseUrl ?? null;
+  const profileScope = desktopProfileScope(payload, defaultTeamId ?? payload?.preferences.defaultTeamId ?? null);
   const setupTeamId = connectedAppSetupTeamId(defaultTeamId, statusTeamId);
   const filteredApps = useMemo(
     () =>
@@ -74,7 +77,7 @@ export function AppsView({ account, active = true, connection, defaultTeamId, on
       <WorkspaceTabs label="Apps pages" idPrefix={tabsId} className="apps-page-tabs" value={page} onSelect={setPage}
         tabs={[{ value: "apps", label: "Apps" }, { value: "agents", label: "Fix-it" }]} />
       <div role="tabpanel" id={`${tabsId}-${page}-panel`} aria-labelledby={`${tabsId}-${page}`}>
-      {page === "agents" ? <ConnectedAgentsView key={JSON.stringify([account?.activeProfile, defaultTeamId])} connection={connection} payload={payload} onPayload={onPayload} onToast={onToast} /> : <section className="connected-apps-view" aria-label="Apps">
+      {page === "agents" ? <ConnectedAgentsView key={JSON.stringify([connectionQueryScope(connection), profileScope])} connection={connection} payload={payload} scope={profileScope} active={active} onPayload={onPayload} onToast={onToast} /> : <section className="connected-apps-view" aria-label="Apps">
       <div className="connected-apps-toolbar" role="group" aria-label="Find apps">
         <label className="connected-apps-search">
           <Search size={15} aria-hidden="true" />

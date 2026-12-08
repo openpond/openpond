@@ -5,13 +5,26 @@ import type {
   DatasetCatalogResponse,
 } from "@openpond/contracts";
 import { RefreshCw } from "../icons";
+import { ErrorToast } from "../common/ErrorToast";
 import { DatasetStoragePicker } from "./DatasetStoragePicker";
+import type { ClientConnection } from "../../api";
+import { useDatasetStorageSettings } from "./useDatasetStorageSettings";
 
-export function DatasetStorageSettingsSection({
+export function DatasetStorageSettingsSection(props: {
+  connection: ClientConnection | null;
+  scope: string;
+  profileId: string;
+  enabled: boolean;
+}) {
+  return <DatasetStorageSettingsContent {...useDatasetStorageSettings(props)} />;
+}
+
+function DatasetStorageSettingsContent({
   state,
   catalog,
   busy,
   catalogLoading,
+  error,
   onRefresh,
   onSave,
 }: {
@@ -19,6 +32,7 @@ export function DatasetStorageSettingsSection({
   catalog: DatasetCatalogResponse | null;
   busy: "load" | "save" | null;
   catalogLoading: boolean;
+  error: Error | null;
   onRefresh: () => Promise<void>;
   onSave: (datasetStorePath: string | null) => Promise<boolean>;
 }) {
@@ -70,6 +84,8 @@ export function DatasetStorageSettingsSection({
           />
         </button>
       </div>
+
+      <ErrorToast error={error?.message ?? null} />
 
       <div className="account-summary">
         <div className="account-summary-main compute-summary-main">

@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type {
   BootstrapPayload,
   ChatProvider,
@@ -24,6 +24,7 @@ import "../../styles/workspace/git-dialogs.css";
 import "../../styles/settings/profile-catalog.css";
 import { openPondProfileRefsEqual } from "../../lib/profile-selection";
 import { ProfilePublicationDialog } from "./ProfilePublicationDialog";
+import { desktopProfileScope } from "../../lib/desktop-profile-scope";
 
 type ProfileState = NonNullable<BootstrapPayload["profile"]>;
 type ProfileSkill = ProfileState["skills"][number];
@@ -68,6 +69,14 @@ export function ProfileSettingsSection({
   const [removeProfileTarget, setRemoveProfileTarget] = useState<OpenPondProfileCatalogEntry | null>(null);
   const [publicationTarget, setPublicationTarget] = useState<OpenPondProfileCatalogEntry | null>(null);
   const [evaluationTarget, setEvaluationTarget] = useState<ProfileEvaluationTarget | null>(null);
+  const scope = desktopProfileScope(payload);
+  const latest = useRef({ connection, payload, onPayload, scope });
+  latest.current = { connection, payload, onPayload, scope };
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const profile = payload?.profile ?? null;
   const selectedDefaultTeamId = payload?.preferences.defaultTeamId?.trim() || "";
   const showControls = section === "all" || section === "profile" || section === "controls";
@@ -75,10 +84,21 @@ export function ProfileSettingsSection({
   const showAgents = section === "all" || section === "agents";
   const showSkills = section === "all" || section === "profile";
 
-  async function refreshBootstrapAfterProfileChange(message: string) {
-    if (!connection) return;
-    onPayload(await api.bootstrap(connection));
+  function applyProfileChange(message: string, next: { profile: ProfileState; library: BootstrapPayload["profileLibrary"] }) {
+    const current = latest.current;
+    if (!mounted.current || !current.payload || current.connection !== connection || current.scope !== scope) return;
+    current.onPayload({
+      ...current.payload,
+      profile: next.profile,
+      profileLibrary: next.library,
+    });
     onToast?.(message, "success");
+  }
+
+  async function refreshProfile(message: string) {
+    if (!connection) return;
+    const [profile, library] = await Promise.all([api.profileCurrent(connection), api.profileCatalog(connection)]);
+    applyProfileChange(message, { profile, library });
   }
 
   async function runProfileControl(action: string, task: () => Promise<void>) {
@@ -88,7 +108,8 @@ export function ProfileSettingsSection({
     try {
       await task();
     } catch (caught) {
-      onError(caught instanceof Error ? caught.message : String(caught));
+      if (mounted.current && latest.current.connection === connection && latest.current.scope === scope)
+        onError(caught instanceof Error ? caught.message : String(caught));
     } finally {
       setProfileBusy(null);
     }
@@ -96,8 +117,8 @@ export function ProfileSettingsSection({
 
   function submitProfileInit() {
     void runProfileControl("init", async () => {
-      await api.profileInit(connection!, {});
-      await refreshBootstrapAfterProfileChange("Profile initialized");
+      const profile = await api.profileInit(connection!, {});
+      applyProfileChange("Profile initialized", { profile, library: await api.profileCatalog(connection!) });
     });
   }
 
@@ -107,7 +128,7 @@ export function ProfileSettingsSection({
         message: profileCommitMessage.trim() || null,
       });
       setProfileCommitMessage("");
-      await refreshBootstrapAfterProfileChange("Profile commit complete");
+      await refreshProfile("Profile commit complete");
     });
   }
 
@@ -123,7 +144,7 @@ export function ProfileSettingsSection({
         trainingSourceRevision,
         message: null,
       });
-      await refreshBootstrapAfterProfileChange(result.trainingRelease
+      await refreshProfile(result.trainingRelease
         ? `Profile synced and training release ${result.trainingRelease.harnessRelease.contentHash.slice(0, 12)} published`
         : "Profile synced to hosted profile repo");
     });
@@ -131,8 +152,7 @@ export function ProfileSettingsSection({
 
   function selectProfile(entry: OpenPondProfileCatalogEntry) {
     void runProfileControl(`select:${entry.ref.profileId}`, async () => {
-      await api.profileSelect(connection!, entry.ref);
-      await refreshBootstrapAfterProfileChange(`Using ${entry.name}`);
+      applyProfileChange(`Using ${entry.name}`, await api.profileSelect(connection!, entry.ref));
     });
   }
 
@@ -142,39 +162,37 @@ export function ProfileSettingsSection({
     | { source: "github" | "openpond_git"; repositoryId: string; profile: string | null }
   ) {
     void runProfileControl("add", async () => {
-      if (input.source === "blank") {
-        await api.profileInit(connection!, {
-          path: input.path,
-          profile: input.profile,
-          template: "blank-profile",
-        });
-      } else if (input.source === "local") await api.profileLoad(connection!, input);
-      else await api.profileInstall(connection!, input);
+      let next;
+      if (input.source === "blank" || input.source === "local") {
+        const profile = input.source === "blank"
+          ? await api.profileInit(connection!, { path: input.path, profile: input.profile, template: "blank-profile" })
+          : await api.profileLoad(connection!, input);
+        next = { profile, library: await api.profileCatalog(connection!) };
+      } else {
+        next = await api.profileInstall(connection!, input);
+      }
       setAddProfileOpen(false);
-      await refreshBootstrapAfterProfileChange(
-        input.source === "blank" ? `${input.profile} created` : "Profile added",
-      );
+      applyProfileChange(input.source === "blank" ? `${input.profile} created` : "Profile added", next);
     });
   }
 
   function updateProfile(entry: OpenPondProfileCatalogEntry) {
     void runProfileControl("update", async () => {
-      await api.profileUpdate(connection!, entry.ref);
-      await refreshBootstrapAfterProfileChange(`${entry.name} updated`);
+      applyProfileChange(`${entry.name} updated`, await api.profileUpdate(connection!, entry.ref));
     });
   }
 
   function removeProfile(entry: OpenPondProfileCatalogEntry) {
     void runProfileControl("remove", async () => {
-      await api.profileRemove(connection!, entry.ref);
+      const library = await api.profileRemove(connection!, entry.ref);
       setRemoveProfileTarget(null);
-      await refreshBootstrapAfterProfileChange("Profile removed from this device");
+      applyProfileChange("Profile removed from this device", { profile: await api.profileCurrent(connection!), library });
     });
   }
 
   function refreshProfiles() {
     void runProfileControl("refresh", async () => {
-      await refreshBootstrapAfterProfileChange("Profiles refreshed");
+      await refreshProfile("Profiles refreshed");
     });
   }
 

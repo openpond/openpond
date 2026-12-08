@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { RemoteAccessStatus } from "@openpond/contracts";
 import { api, type ClientConnection } from "../../api";
+import { isApiAccessDenied } from "../../api/api-client";
 import { copyToClipboard } from "../../lib/clipboard";
 
 type RemoteAccessBusy =
@@ -29,19 +30,28 @@ export function useRemoteAccessSettings({
   const [busy, setBusy] = useState<RemoteAccessBusy>(null);
   const [flashTailscaleUp, setFlashTailscaleUp] = useState(false);
   const flashTimer = useRef<number | null>(null);
+  const pending = useRef<AbortController | null>(null);
+  const mutating = useRef(false);
+  const mounted = useRef(false);
 
   const refresh = useCallback(
-    async (options: { quiet?: boolean } = {}) => {
-      if (!connection) return;
+    async (options: { quiet?: boolean; reportError?: boolean } = {}) => {
+      if (!connection || pending.current) return;
+      const request = new AbortController();
+      pending.current = request;
       if (!options.quiet) setBusy("refresh");
       try {
-        const next = await api.remoteAccess(connection);
+        const next = await api.remoteAccess(connection, request.signal);
+        if (request.signal.aborted) return;
         setStatus(next);
         onError(null);
       } catch (error) {
-        onError(error instanceof Error ? error.message : String(error));
+        if (request.signal.aborted) return;
+        if (isApiAccessDenied(error)) setStatus(null);
+        if (options.reportError !== false) onError(error instanceof Error ? error.message : String(error));
       } finally {
-        if (!options.quiet) setBusy(null);
+        if (pending.current === request) pending.current = null;
+        if (!options.quiet) setBusy(current => current === "refresh" ? null : current);
       }
     },
     [connection, onError],
@@ -49,20 +59,28 @@ export function useRemoteAccessSettings({
 
   useEffect(() => {
     if (!enabled || !connection) return;
-    void refresh({ quiet: true });
+    const timer = window.setTimeout(() => {
+      if (!mutating.current) void refresh({ quiet: true });
+    }, 0);
+    return () => {
+      window.clearTimeout(timer);
+      pending.current?.abort();
+      pending.current = null;
+    };
   }, [connection, enabled, refresh]);
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
       if (flashTimer.current !== null) window.clearTimeout(flashTimer.current);
-    },
-    [],
-  );
+    };
+  }, []);
 
   function flashTailscaleUpRow() {
     if (flashTimer.current !== null) window.clearTimeout(flashTimer.current);
     setFlashTailscaleUp(false);
-    window.setTimeout(() => {
+    flashTimer.current = window.setTimeout(() => {
       setFlashTailscaleUp(true);
       flashTimer.current = window.setTimeout(() => {
         setFlashTailscaleUp(false);
@@ -72,21 +90,21 @@ export function useRemoteAccessSettings({
   }
 
   async function handleRemoteAccessError() {
+    if (!mounted.current) return;
     onError(null);
-    if (!connection) return;
-    try {
-      setStatus(await api.remoteAccess(connection));
-    } catch {
-      // Keep remote access failures out of the app-wide toast surface.
-    }
+    if (enabled) await refresh({ quiet: true, reportError: false });
   }
 
   async function enableRemoteAccess(): Promise<RemoteAccessStatus | null> {
-    if (!connection) return null;
+    if (!connection || mutating.current) return null;
+    pending.current?.abort();
+    pending.current = null;
     if (status && !status.tailscale.running) flashTailscaleUpRow();
+    mutating.current = true;
     setBusy("enable");
     try {
       const result = await api.enableRemoteAccess(connection);
+      if (!mounted.current) return null;
       setStatus(result.status);
       onError(null);
       if (!result.status.tailscale.running) {
@@ -106,30 +124,37 @@ export function useRemoteAccessSettings({
       return result.status;
     } catch {
       await handleRemoteAccessError();
+      if (!mounted.current) return null;
       flashTailscaleUpRow();
       onToast?.("Unable to turn on remote access. Run Tailscale up first.", "error");
       return null;
     } finally {
+      mutating.current = false;
       setBusy(null);
     }
   }
 
   async function disableRemoteAccess() {
-    if (!connection) return;
+    if (!connection || mutating.current) return;
     if (
       !window.confirm(
         "Turn off remote access? This runs tailscale serve reset and clears Tailscale Serve config on this device.",
       )
     )
       return;
+    pending.current?.abort();
+    pending.current = null;
+    mutating.current = true;
     setBusy("disable");
     try {
       const result = await api.disableRemoteAccess(connection);
+      if (!mounted.current) return;
       setStatus(result.status);
       onError(null);
     } catch {
       await handleRemoteAccessError();
     } finally {
+      mutating.current = false;
       setBusy(null);
     }
   }

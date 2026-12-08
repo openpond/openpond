@@ -11,8 +11,10 @@ import "../../styles/settings/conversation-imports.css";
 type ImportConnection = CollectorStatus["connections"][number];
 const dateTime = (value: string | null, timeZone: string) => value ? new Date(value).toLocaleString(undefined, { timeZone }) : "Not yet";
 
-export function ConversationImportsSettings({ connection, onOpenApps }: { connection: ClientConnection | null; onOpenApps?(): void }) {
-  const { inventory, loading, error, refresh } = useAgentInventory(connection);
+export function ConversationImportsSettings({ connection, scope, enabled, onOpenApps }: {
+  connection: ClientConnection | null; scope: string; enabled: boolean; onOpenApps?(): void;
+}) {
+  const { inventory, loading, error, refresh } = useAgentInventory(connection, scope, enabled);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [command, setCommand] = useState<string | null>(null);

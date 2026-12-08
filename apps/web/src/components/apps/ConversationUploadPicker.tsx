@@ -1,7 +1,7 @@
 import { ErrorToast } from "../common/ErrorToast";
 import { useConnectionReadRetry } from "../../hooks/useConnectionReadRetry";
 import { useEffect, useRef, useState } from "react";
-import { apiFetch, type ClientConnection } from "../../api/api-client";
+import { apiFetch, isApiAccessDenied, type ClientConnection } from "../../api/api-client";
 import { DropdownSelect } from "../DropdownSelect";
 import "../../styles/labs/evaluation-workspace.css";
 import "../../styles/training/training.css";
@@ -21,11 +21,10 @@ export function ConversationUploadPicker({ connection, connectionId, disabled, p
   const [error, setError] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
   useConnectionReadRetry(connection, error, () => setRevision(value => value + 1));
-  const request = useRef<AbortController | null>(null);
+  const nextPageRequest = useRef<AbortController | null>(null);
   const refreshedRevision = useRef(0);
   useEffect(() => {
     const controller = new AbortController();
-    request.current?.abort(); request.current = controller;
     setLoading(true); setPage(null); setError(null);
     const timer = window.setTimeout(() => {
       const refresh = revision !== refreshedRevision.current;
@@ -33,21 +32,37 @@ export function ConversationUploadPicker({ connection, connectionId, disabled, p
       void apiFetch<Page>(connection, "/v1/native-history/collector", { method: "POST", signal: controller.signal,
         body: JSON.stringify({ command: "conversations", connectionId, query, range, refresh }) })
         .then(value => { if (!controller.signal.aborted) setPage(value); })
-        .catch(failure => { if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "Unable to list conversations."); })
+        .catch(failure => {
+          if (controller.signal.aborted) return;
+          if (isApiAccessDenied(failure)) setSelected(new Map());
+          setError(failure instanceof Error ? failure.message : "Unable to list conversations.");
+        })
         .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     }, 200);
-    return () => { window.clearTimeout(timer); controller.abort(); request.current?.abort(); };
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+      nextPageRequest.current?.abort();
+      nextPageRequest.current = null;
+    };
   }, [connection, connectionId, query, range, revision]);
   async function more() {
-    if (loading || page?.nextOffset == null) return;
-    const controller = new AbortController(); request.current = controller;
+    if (loading || nextPageRequest.current || page?.nextOffset == null) return;
+    const controller = new AbortController();
+    nextPageRequest.current = controller;
     setLoading(true); setError(null);
     try {
       const next = await apiFetch<Page>(connection, "/v1/native-history/collector", { method: "POST", signal: controller.signal,
         body: JSON.stringify({ command: "conversations", connectionId, query, range, offset: page.nextOffset }) });
       if (!controller.signal.aborted) setPage(previous => ({ ...next, items: [...new Map([...(previous?.items ?? []), ...next.items].map(item => [item.key, item])).values()] }));
-    } catch (failure) { if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "Unable to load more conversations."); }
-    finally { if (!controller.signal.aborted) setLoading(false); }
+    } catch (failure) {
+      if (controller.signal.aborted) return;
+      if (isApiAccessDenied(failure)) { setPage(null); setSelected(new Map()); }
+      setError(failure instanceof Error ? failure.message : "Unable to load more conversations.");
+    } finally {
+      if (nextPageRequest.current === controller) nextPageRequest.current = null;
+      if (!controller.signal.aborted) setLoading(false);
+    }
   }
   function toggle(item: Conversation, checked: boolean) {
     setSelected(previous => { const next = new Map(previous); if (checked) next.set(item.key, item); else next.delete(item.key); return next; });

@@ -105,6 +105,14 @@ Routine pull requests and releases no longer run the dev renderer proof or keybo
 
 On the existing signed-in dev profile, opened Connections from the rail with the keyboard. The dialog centered over the existing dock. Arrow keys switched tabs and Apps requests began when Apps opened. Escape dismissed nested dialogs first, then Connections, with focus returned to the launcher. Backdrop dismissal preserved the workspace. Reload and named arrangement tests removed legacy Connections cards and kept the last tab choice. Plan usage opened Providers. Settings → Providers and Apps & learning preserved the Settings surface. Direct `/apps` and a 750 × 620 viewport passed. A signed-out bootstrap fixture kept local Provider controls and showed the sign-in requirement for hosted operations.
 
+### Settings loading and paging
+
+In the existing development profile, Dataset Storage showed two roots and one registered Dataset. Conversation Imports showed seven connectors. Warm reopens made zero Storage or Imports requests. Their explicit refresh actions issued both Storage reads and one Imports inventory read. Account Remote Access displayed the active account and default workspace. Direct Tailscale made zero status requests while collapsed and one when expanded.
+
+One live profile refresh sample used two scoped endpoints in parallel. The longer request took 145 ms, and both transferred 5.7 KB. The full bootstrap sampled in the same profile took 760 ms and transferred 405 KB. These were individual requests from the development server.
+
+Five existing conversation sources returned their first page without a cursor. Two sources exceeded the 22-second read-only sample window. The development installation offered one active OpenPond Profile, so a browser-only fixture used the same connection and a separate profile key to exercise pagination. A delayed old page was canceled and its selection cleared, current paging completed, and a simulated 403 removed protected rows and selection. No conversation was uploaded and no access setting changed.
+
 ### Projects
 
 In native Desktop development with the existing RFQ profile, Manage Projects opened the hosted and local directory in a centered dialog. Opening the RFQ row showed its linked resources inside the same dialog. Escape returned focus to the project picker and preserved the selected project, open Model overview and inspection tab in Results.
