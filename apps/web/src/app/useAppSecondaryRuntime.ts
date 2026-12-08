@@ -181,8 +181,6 @@ export function useAppSecondaryRuntime(primary: AppPrimaryRuntime) {
       ? "Automations"
       : view === "outputs"
       ? "Outputs"
-      : view === "projects"
-      ? "Projects"
       : view === "team"
       ? teamChat.detail
         ? teamChatThreadTitle(teamChat.detail.thread, teamChat.currentUserId)

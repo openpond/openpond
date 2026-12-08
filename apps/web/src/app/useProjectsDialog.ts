@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { DesktopTrainingProjects } from "../hooks/useDesktopTrainingProjects";
-import {
-  clearDesktopRouteForLayout, navigateDesktopRoute, type DesktopRoute,
-} from "../components/labs/lab-primary-tab-state";
+import { desktopPath, replaceDesktopProjectsRoute, type DesktopRoute } from "../components/labs/lab-primary-tab-state";
 import type { SidebarProjectItem } from "../lib/app-models";
 
 export type ProjectFolderBrowse = { projectKey: string; project: SidebarProjectItem; folder: string };
@@ -20,10 +18,12 @@ export function useProjectsDialog({
   const [browseRequest, setBrowseRequest] = useState<(ProjectFolderBrowse & { owner: string }) | null>(null);
   const current = useRef({ owner, route });
   current.current = { owner, route };
-  const previousRoute = useRef<DesktopRoute | null>(null);
+  const previousRoute = useRef<{ owner: string; route: DesktopRoute | null }>({ owner, route: null });
   const sequence = useRef(0);
   const direct = route?.kind === "view" && route.view === "projects" ? route : null;
-  if (!direct) previousRoute.current = route;
+  if (!direct || previousRoute.current.owner !== owner) {
+    previousRoute.current = { owner, route: direct || (route?.kind === "view" && route.view === "apps") ? null : route };
+  }
   const active = selection?.owner === owner && selection.route === route ? selection : null;
   const projectId = active ? active.projectId : direct?.projectId ?? null;
   useEffect(() => {
@@ -34,11 +34,10 @@ export function useProjectsDialog({
   }, [owner]);
 
   function close() {
+    if (current.current.owner !== owner) return;
     sequence.current++;
     setSelection(null);
-    if (direct && /^\/projects(?:\/|$)/.test(window.location.pathname)) {
-      if (previousRoute.current) void navigateDesktopRoute(previousRoute.current, "replace");
-      else clearDesktopRouteForLayout();
+    if (direct && replaceDesktopProjectsRoute(direct, previousRoute.current.route)) {
       requestAnimationFrame(() => {
         if (document.activeElement === document.body) document.querySelector<HTMLElement>(".workspace-project-picker button")?.focus();
       });
@@ -47,8 +46,13 @@ export function useProjectsDialog({
 
   async function open(id: string | null) {
     const request = ++sequence.current;
-    const isCurrent = () => current.current.owner === owner && current.current.route === route && request === sequence.current;
-    setSelection({ owner, route, projectId: id });
+    const destination = direct ? { ...direct, projectId: id ?? undefined } : null;
+    const isCurrent = () => current.current.owner === owner && request === sequence.current && (destination
+      ? window.location.pathname === desktopPath(destination)
+      : current.current.route === route);
+    if (direct && destination) {
+      if (!replaceDesktopProjectsRoute(direct, destination)) return;
+    } else setSelection({ owner, route, projectId: id });
     const catalog = training.catalog;
     if (!id || !catalog || (id !== `training:${catalog.personalProjectId}` && id !== `training:${catalog.sharedProjectId}`)) return;
     try {

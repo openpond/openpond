@@ -44,7 +44,6 @@ export type AppView =
   | "apps"
   | "labs"
   | "outputs"
-  | "projects"
   | "scheduled"
   | "settings";
 export type SettingsSection =

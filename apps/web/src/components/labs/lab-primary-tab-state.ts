@@ -4,12 +4,13 @@ import { modelsPath, modelsRouteFromLocation, type ModelsRoute } from "./models-
 import { diagnosticLocationHash } from "./diagnostic-location";
 export * from "./models-route";
 
+export type ProjectsDesktopRoute = { kind: "view"; view: "projects"; projectId?: string };
 export type DesktopRoute =
   | { kind: "models"; route: ModelsRoute }
   | { kind: "models_unavailable"; pathname: string; search: string }
   | { kind: "settings"; section: SettingsSection; returnTo?: string }
   | { kind: "chat"; sessionId: string | null }
-  | { kind: "view"; view: "projects"; projectId?: string }
+  | ProjectsDesktopRoute
   | { kind: "view"; view: "apps" | "outputs" | "scheduled" | "team" | "community" };
 type NavigationMode = "push" | "replace";
 type NavigationGuard = (destination: string, changingProject?: boolean) => boolean | Promise<boolean>;
@@ -171,6 +172,19 @@ export function useModelsRoute(): ModelsRoute | null {
 export function useDesktopRoute(): DesktopRoute | null {
   return useSyncExternalStore(subscribe, () => { readLocation(); return cachedDesktop; }, () => null);
 }
+/** The Projects dialog sits over the workspace, so its internal navigation is not a workspace exit. */
+export function replaceDesktopProjectsRoute(current: ProjectsDesktopRoute, destination: DesktopRoute | null): boolean {
+  startListening();
+  if (popDecisionPending || deciding || cachedDesktop !== current || locationPath() !== acceptedPath) return false;
+  const path = destination ? desktopPath(destination) : "/";
+  if (path !== acceptedPath) {
+    acceptedPath = path;
+    window.history.replaceState(historyState(acceptedIndex), "", path);
+    notify();
+  }
+  return true;
+}
+
 export async function navigateDesktopRoute(route: DesktopRoute, mode: NavigationMode = "push", isCurrent: () => boolean = () => true, changingProject = false): Promise<boolean> {
   if (typeof window === "undefined" || !isCurrent()) return false;
   startListening();

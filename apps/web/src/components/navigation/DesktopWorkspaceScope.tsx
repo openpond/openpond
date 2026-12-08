@@ -16,7 +16,7 @@ function SharedProjectIcon() {
     data-tooltip="Shared with workspace" data-tooltip-placement="bottom"><Users size={13} aria-hidden /></span>;
 }
 
-export function DesktopWorkspaceScope({ activeProject, activeHostedProject, pendingProject, projects, hostedProjects, hostedFolders, accountBaseUrl, onOpen, onHome, onProject, onProjectDetails, onCreate }: {
+export function DesktopWorkspaceScope({ activeProject, activeHostedProject, pendingProject, projects, hostedProjects, hostedFolders, accountBaseUrl, onOpen, onHome, onProject, onManage, onProjectDetails, onCreate }: {
   activeProject?: SidebarProjectItem;
   activeHostedProject?: DesktopTrainingProject;
   pendingProject?: { key: string; name?: string };
@@ -26,7 +26,8 @@ export function DesktopWorkspaceScope({ activeProject, activeHostedProject, pend
   accountBaseUrl: string | null;
   onOpen: () => void;
   onHome: () => void;
-  onProject: (id: string | null) => void;
+  onProject: (id: string) => void;
+  onManage: () => void;
   onProjectDetails: (id: string) => void;
   onCreate?: () => void;
 }) {
@@ -73,7 +74,7 @@ export function DesktopWorkspaceScope({ activeProject, activeHostedProject, pend
   function choose(key: string) {
     if (key === "home") onHome();
     else if (key === "open") onOpen();
-    else if (key === "projects") onProject(null);
+    else if (key === "projects") onManage();
     else if (key === "create") onCreate?.();
     else if (key.startsWith("project:")) onProject(key.slice("project:".length));
   }

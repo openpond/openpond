@@ -1549,7 +1549,8 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
             accountBaseUrl={bootstrap?.account.baseUrl ?? null}
             onOpen={openExistingProjectPathDialog}
             onHome={() => void openPickerHome()}
-            onProject={id => { if (id === null) void openProjectManager(null); else void selectPickerProject(id); }}
+            onProject={id => void selectPickerProject(id)}
+            onManage={() => void openProjectManager(null)}
             onProjectDetails={id => void openProjectManager(id)}
             onCreate={trainingProjects.available ? openHostedProjectDialog : undefined}
           />,
@@ -1597,7 +1598,6 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
             view !== "labs" &&
             view !== "scheduled" &&
             view !== "outputs" &&
-            view !== "projects" &&
             (
               activeExperience === "development" ||
               (
