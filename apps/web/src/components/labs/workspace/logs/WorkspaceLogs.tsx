@@ -1,8 +1,9 @@
 import "../../../../styles/labs/logs/logs.css";
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useWorkspaceDock } from "../../../workspace/dock/workspace-dock-context";
 import { ErrorToast } from "../../../common/ErrorToast";
-import type { ClientConnection } from "../../../../api/api-client";
+import { ApiRequestError, type ClientConnection } from "../../../../api/api-client";
 import { connectionQueryScope } from "../../../../lib/query-scope";
 import { useProjectLearningScope } from "../../../../hooks/useProjectLearningScope";
 import { useProjectMemberships } from "../../../../hooks/useProjectMemberships";
@@ -12,7 +13,7 @@ import { scopedAgentLogIdentities } from "./agent-log-sources";
 import { WorkspaceAgentLogs, type AgentLogTailStore } from "./WorkspaceAgentLogs";
 import { WorkspaceLogCatalog, type WorkspaceLogScope } from "./WorkspaceLogCatalog";
 import { evaluationEntry, trainingEntry, WorkspaceLogEntries, type LogPreferencesStore } from "./WorkspaceLogEntries";
-import { isDeviceLocalEvaluation, logViewKey, useEvaluationDiagnosticPages, useTrainingLogSnapshot, type AgentLogSource, type EvaluationLogSource, type LogSource, type RunLogSource, type TrainingLogSource } from "./workspace-log-sources";
+import { isDeviceLocalEvaluation, logViewKey, useEvaluationDiagnosticPages, useTrainingLogHistory, useTrainingLogSnapshot, type AgentLogSource, type EvaluationLogSource, type LogSource, type RunLogSource, type TrainingLogSource } from "./workspace-log-sources";
 
 export type { LogSource } from "./workspace-log-sources";
 type SourcePin = { source: LogSource; projectKey: string | null; projectLabel: string };
@@ -219,7 +220,19 @@ export function LogSources({ children, diagnostics, scope, deviceConnection, act
 }
 
 type ExactProps = { visible: boolean; name: string; memory: LogPreferencesStore; revalidate: boolean };
-function ExactTrainingLogs({ source, visible, name, memory, revalidate }: ExactProps & { source: TrainingLogSource }) {
+type ExactTrainingProps = ExactProps & { source: TrainingLogSource };
+function ExactTrainingLogs(props: ExactTrainingProps) {
+  const [history, setHistory] = useState(false);
+  return <>
+    {props.source.api.actorId && <nav className="workspace-log-controls" aria-label="Training log view">
+      <button type="button" aria-pressed={!history} onClick={() => setHistory(false)}>Recent snapshot</button>
+      <button type="button" aria-pressed={history} onClick={() => setHistory(true)}>Retained history</button>
+    </nav>}
+    {history && props.source.api.actorId ? <RetainedTrainingLogs {...props} /> : <TrainingLogSnapshot {...props} />}
+  </>;
+}
+
+function TrainingLogSnapshot({ source, visible, name, memory, revalidate }: ExactTrainingProps) {
   const [openedAt] = useState(Date.now);
   const [refreshing, setRefreshing] = useState(memory.get(name)?.refreshing ?? false);
   const query = useTrainingLogSnapshot(source, visible, refreshing, revalidate);
@@ -228,6 +241,28 @@ function ExactTrainingLogs({ source, visible, name, memory, revalidate }: ExactP
     error={query.error} loading={query.isFetching} refresh={() => void query.refetch()}
     note="Hosted training snapshot. Shows up to 200 recent entries."
     refreshing={refreshing} toggleRefresh={() => setRefreshing(value => !value)} />;
+}
+
+function RetainedTrainingLogs({ source, visible, name, memory }: ExactTrainingProps) {
+  const view = useId();
+  const queryClient = useQueryClient();
+  const { query, queryKey } = useTrainingLogHistory(source, visible, view);
+  const needsRestart = query.error instanceof ApiRequestError && [401, 403, 404, 409].includes(query.error.status);
+  const retryPage = query.isFetchNextPageError && !needsRestart;
+  const pages = !query.error || retryPage ? query.data?.pages ?? [] : [];
+  const entries = pages.flatMap(page => page.items.map(entry => trainingEntry(source, {
+    id: String(entry.sequence), at: entry.createdAt, level: entry.level, message: entry.message,
+  })));
+  return <>
+    <div className="workspace-log-controls"><button type="button" disabled={query.isFetching}
+      onClick={() => void queryClient.resetQueries({ queryKey, exact: true })}>Restart history</button></div>
+    <WorkspaceLogEntries name={`${name}:history`} memory={memory} visible={visible} entries={entries} chronological
+      error={query.error} loading={query.isFetching} refreshing={false}
+      more={(!query.error || retryPage) && query.hasNextPage ? {
+        label: retryPage ? "Retry next page" : "Load next page", action: () => void query.fetchNextPage(),
+      } : undefined}
+      note="Retained training logs, oldest first. A running job can change this order." />
+  </>;
 }
 
 function ExactEvaluationLogs({ source, visible, name, memory, open, revalidate }: ExactProps & { source: EvaluationLogSource; open: (source: EvaluationLogSource) => void }) {

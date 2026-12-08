@@ -27,18 +27,18 @@ export function evaluationEntry(source: LogSource, event: DiagnosticEvent): LogE
   };
 }
 
-export function trainingEntry(source: LogSource, entry: { id: string; at: string; source: string; message: string; level: string }): LogEntry {
+export function trainingEntry(source: LogSource, entry: { id: string; at: string; source?: string; message: string; level: string }): LogEntry {
   const level = entry.level.toLowerCase();
   const severity = level === "error" || level === "fatal" ? "Error"
     : level === "warn" || level === "warning" ? "Warning"
     : level === "info" ? "Info" : level === "debug" ? "Debug" : "Unspecified";
-  return { id: entry.id, at: entry.at, source, severity, message: `${entry.source} / ${entry.message}` };
+  return { id: entry.id, at: entry.at, source, severity, message: entry.source === undefined ? entry.message : `${entry.source} / ${entry.message}` };
 }
 
 type LogPreferences = { search: string; severity: string; wrap: boolean; refreshing: boolean; scrollTop: number };
 export type LogPreferencesStore = Map<string, LogPreferences>;
 
-export function WorkspaceLogEntries({ entries, loading, error, note, refresh, more, open, name, memory, visible, refreshing, toggleRefresh, liveState }: {
+export function WorkspaceLogEntries({ entries, loading, error, note, refresh, more, open, name, memory, visible, refreshing, toggleRefresh, liveState, chronological = false }: {
   entries: LogEntry[];
   loading: boolean;
   error?: Error | null;
@@ -52,6 +52,7 @@ export function WorkspaceLogEntries({ entries, loading, error, note, refresh, mo
   refreshing: boolean;
   toggleRefresh?: () => void;
   liveState?: string;
+  chronological?: boolean;
 }) {
   const prefs = memory.get(name);
   const [search, setSearch] = useState(prefs?.search ?? "");
@@ -79,7 +80,7 @@ export function WorkspaceLogEntries({ entries, loading, error, note, refresh, mo
     (!severity || entry.severity === severity) && (!query ||
       [entry.id, entry.source.label, entry.source.id, entry.at, entry.message, entry.taskId, entry.attempt]
         .join(" ").toLowerCase().includes(query)),
-  ).sort(([, a], [, b]) => (b.at ?? "").localeCompare(a.at ?? ""));
+  ).sort(([, a], [, b]) => (chronological ? 1 : -1) * (a.at ?? "").localeCompare(b.at ?? ""));
   async function copy() {
     try {
       await navigator.clipboard.writeText(matching.map(([, entry]) =>

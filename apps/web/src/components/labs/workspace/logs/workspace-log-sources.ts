@@ -1,6 +1,8 @@
 import { RunStageEvidenceSchema, type LocalExperimentRecord } from "@openpond/contracts";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { verifyRunDiagnostics } from "openpond-sdk/experiments";
+import { TrainingJobLogSchema } from "openpond-sdk/training";
+import { z } from "zod";
 import { apiFetch, type ClientConnection } from "../../../../api/api-client";
 import { connectionQueryScope } from "../../../../lib/query-scope";
 import type { WorkspaceApi } from "../workspace-api";
@@ -138,4 +140,47 @@ export function useTrainingLogSnapshot(source: TrainingLogSource, enabled: boole
     refetchInterval: enabled && refreshing ? workspaceLogPollInterval : false,
     queryFn: ({ signal }) => readTrainingLogs(source, signal),
   });
+}
+
+const TrainingHistoryContinuation = z.object({
+  after: z.number().int().min(1).max(1_000_001),
+  version: z.number().int().nonnegative(),
+  anchorHash: z.string().regex(/^[a-f0-9]{64}$/),
+}).strict();
+const TrainingHistoryPage = z.object({
+  items: z.array(TrainingJobLogSchema).max(50),
+  next: TrainingHistoryContinuation.nullable(),
+}).strict();
+type TrainingHistoryCursor = z.infer<typeof TrainingHistoryContinuation>;
+
+async function readTrainingLogHistoryPage({ api, id, manifestHash, modelProjectId }: TrainingLogSource,
+  cursor: TrainingHistoryCursor | null, signal: AbortSignal) {
+  if (!api.actorId) throw new Error("Choose the workspace that owns this training run.");
+  const query = new URLSearchParams({ teamId: api.teamId, actorId: api.actorId, manifestHash, modelProjectId });
+  if (api.projectId) query.set("projectId", api.projectId);
+  if (cursor) {
+    query.set("after", String(cursor.after));
+    query.set("version", String(cursor.version));
+    query.set("anchorHash", cursor.anchorHash);
+  }
+  const path = `/v1/training/hosted-jobs/${encodeURIComponent(id)}/log-history`;
+  const page = TrainingHistoryPage.parse(await apiFetch(api.connection, `${path}?${query}`, { signal }));
+  const offset = cursor?.after ?? 0;
+  if (page.items.some((item, index) => item.jobId !== id || item.sequence !== offset + index) ||
+      page.next && (page.items.length === 0 || page.next.after !== offset + page.items.length ||
+        cursor && page.next.version !== cursor.version)) throw new Error("The returned log history does not match the selected run or page.");
+  return page;
+}
+
+export function useTrainingLogHistory(source: TrainingLogSource, enabled: boolean, view: string) {
+  const queryKey = [...workspaceLogQueryKey(source.api.connection), "training-history", logSourceKey(source), view];
+  const query = useInfiniteQuery({
+    queryKey, enabled,
+    ...workspaceLogReadPolicy,
+    gcTime: 0,
+    initialPageParam: null as TrainingHistoryCursor | null,
+    queryFn: ({ pageParam, signal }) => readTrainingLogHistoryPage(source, pageParam, signal),
+    getNextPageParam: page => page.next ?? undefined,
+  });
+  return { query, queryKey };
 }
