@@ -16,6 +16,7 @@ import {
 } from "../../lib/app-models";
 import { modelDisplayLabel } from "../../lib/model-display";
 import { modelSelectionForGroup, type ComposerModelGroup } from "./composer-model-options";
+import { ConversationSourceIcon } from "../sidebar/ConversationSourceIcon";
 import type {
   WorkspaceTargetOptionState,
   WorkspaceTargetState,
@@ -576,6 +577,7 @@ export function ComposerModelMenu({
           setOpen(!open);
         }}
       >
+        <ConversationSourceIcon session={{ provider }} showTooltip={false} />
         <span>{triggerLabel}</span>
         <ChevronDown size={14} />
       </button>
