@@ -28,13 +28,14 @@ export function usePersistedWorkspaceFocus({
   const saveQueue = useRef(Promise.resolve());
 
   useEffect(() => {
-    if (!ready || trainingProjects.savedFocusLoading || (savedFocus && !hasFocus) || restoredOwner.current === owner) return;
+    if (!ready || trainingProjects.savedFocusLoading || trainingProjects.savedFocusError ||
+      (savedFocus && !hasFocus) || restoredOwner.current === owner) return;
     restoredOwner.current = owner;
     if (projectId && canRestore) restore(projectId);
-  }, [ready, owner, projectId, canRestore, restore, hasFocus, savedFocus, trainingProjects.savedFocusLoading]);
+  }, [ready, owner, projectId, canRestore, restore, hasFocus, savedFocus, trainingProjects.savedFocusLoading, trainingProjects.savedFocusError]);
 
   useEffect(() => {
-    if (routeOverridesSelection || trainingProjects.savedFocusLoading ||
+    if (routeOverridesSelection || trainingProjects.savedFocusLoading || (trainingProjects.savedFocusError && !hasFocus) ||
       (!hasFocus && (savedFocus || destinationProjectKey)) ||
       (!trainingProjects.resolved && signedIn && !trainingProjects.savedFocus)) return;
     const destination = destinationOrigin && destinationName ? { origin: destinationOrigin, name: destinationName } : null;

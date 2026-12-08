@@ -4,7 +4,7 @@ import { useChatWorkspaceRelations } from "../hooks/useChatWorkspaceRelations";
 import { DesktopWorkspaceScope } from "../components/navigation/DesktopWorkspaceScope";
 import { ProjectLearningEvidenceProvider } from "../hooks/ProjectLearningEvidenceProvider";
 import { useDesktopWorkspaceSelection } from "../hooks/useDesktopWorkspaceSelection";
-import { ProjectMembershipProvider, projectMembershipQueryKey, projectMembershipScope } from "../hooks/useProjectMemberships";
+import { ProjectMembershipProvider, projectMembershipQueryKey, projectMembershipScope, type ProjectInventoryBlock } from "../hooks/useProjectMemberships";
 import { useDesktopTrainingProjects } from "../hooks/useDesktopTrainingProjects";
 import { usePersistedWorkspaceFocus } from "../hooks/usePersistedWorkspaceFocus";
 import { canManageOpenPondOrganization } from "../lib/organization-types";
@@ -722,15 +722,19 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
     owner: workspaceOwner,
     storageKey: "openpond:project-focus:v1:" + JSON.stringify([accountScopeKey, appDefaults.defaultTeamId,
       resourceWorkspaceId, bootstrap?.profile.activeProfile, bootstrap?.profile.repoPath, connection?.serverUrl]),
-    retainedFocus: savedProjectFocus,
+    retainedFocus: trainingProjects.savedFocus === undefined ? undefined : savedProjectFocus ?? null,
     chatProjectKey,
     projects: visibleWorkspaceProjects,
     hostedProjects,
-    hostedCatalogResolved: trainingProjects.resolved,
     chatLinks: chatWorkspaceLinks,
     connection, models: scopedModelProjects, teamId: hostedModels?.teamId, actorId: hostedModels?.actorId,
-    currentRoute: desktopRoute?.kind === "models" && view === "labs" ? desktopRoute.route : null,
+    currentRoute: desktopRoute?.kind === "models" ? desktopRoute.route : null,
   });
+  const projectSelectionBlock: ProjectInventoryBlock = workspaceSelection.restoringFocus
+    ? trainingProjects.savedFocusError ? "unavailable" : "pending"
+    : workspaceSelection.pendingProjectKey
+      ? trainingProjects.loading ? "pending" : "unavailable"
+      : null;
   const [openedProjectOwner, setOpenedProjectOwner] = useState<string | null>(null);
   useEffect(() => {
     if (!openedProjectOwner) return;
@@ -742,8 +746,8 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
     ? hostedFolders.find(folder => folder.localProjectKey === membershipProject.id) : undefined;
   const pairedProject = hostedProjects.find(project => `training:${project.id}` === pairedSource?.projectKey);
   const hostedDestination = workspaceSelection.hostedProject ?? pairedProject ??
-    (!membershipProject && !workspaceSelection.pendingHostedKey ? homeDestination : undefined);
-  const destinationFocus = workspaceSelection.pendingHostedKey ?? workspaceSelection.projectKey;
+    (!membershipProject && !workspaceSelection.pendingProjectKey && !workspaceSelection.restoringFocus ? homeDestination : undefined);
+  const destinationFocus = workspaceSelection.pendingProjectKey ?? workspaceSelection.projectKey;
   const retainedDestination = !hostedDestination && savedProjectFocus?.projectKey === destinationFocus &&
     account?.state === "signed_in" && (trainingProjects.offline || !trainingProjects.available || trainingProjects.loading)
     ? savedProjectFocus.destination : null;
@@ -757,7 +761,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
     ? { projectKey: `training:${hostedDestination.id}`, projectCreatedAt: hostedDestination.createdAt, scope: membershipScope,
       ...(pairedSource ? { sourceProjectKey: pairedSource.localProjectKey } : {}) }
     : offlineDestination?.origin;
-  selectedProjectAwaitingVerification.current = Boolean(workspaceSelection.pendingHostedKey && !hostedOrigin);
+  selectedProjectAwaitingVerification.current = Boolean(workspaceSelection.pendingProjectKey && !hostedOrigin);
   const destinationName = hostedDestination?.name ?? offlineDestination?.name ?? membershipProject?.project.name;
   const destinationProjectKey = hostedOrigin?.projectKey ?? workspaceSelection.projectKey;
   const hostedChatDraftKey = destinationFocus?.startsWith("training:") && hostedOrigin
@@ -787,13 +791,17 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
       ? { projectKey: membershipProject.id, projectCreatedAt: membershipProject.project.createdAt ?? null, scope: membershipScope }
       : null
     : undefined);
-  const submitProjectChatPrompt = useCallback((...args: Parameters<typeof sendPromptFromMainComposer>) => {
+  const submitProjectChatPrompt = useCallback(async (...args: Parameters<typeof sendPromptFromMainComposer>) => {
+    if (!selectedSessionId && selectedProjectAwaitingVerification.current) {
+      showToast("Reconnect to verify this project, or choose Home to work locally.", "info");
+      return false;
+    }
     const [attachments, action, prompt, options] = args;
     const origin = resourceProjectOrigin.current;
     return sendPromptFromMainComposer(attachments, action, prompt, !selectedSessionId && origin?.projectKey.startsWith("training:")
       ? { ...options, sessionMetadata: { ...options?.sessionMetadata, desktopProjectOrigin: origin } }
       : options);
-  }, [selectedSessionId, sendPromptFromMainComposer]);
+  }, [selectedSessionId, sendPromptFromMainComposer, showToast]);
   const startProjectChat = useCallback(async (projectKey: string | null) => {
     const isCurrent = () => workspaceOwnerRef.current === workspaceOwner;
     if (!await navigateDesktopRoute({ kind: "chat", sessionId: null }, "push", isCurrent) || !isCurrent()) return false;
@@ -1234,11 +1242,11 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
       (desktopRoute.kind !== "view" || !["apps", "projects"].includes(desktopRoute.view))) {
     lastWorkspaceRoute.current = desktopRoute;
   }
-  const layoutScope = bootstrap && (account?.state === "signed_out" || account?.state === "auth_error" ||
+  const layoutScope = !workspaceSelection.restoringFocus && bootstrap && (account?.state === "signed_out" || account?.state === "auth_error" ||
       (account?.state === "signed_in" && account.profile?.id)) ? JSON.stringify([
     account?.apiBaseUrl && URL.canParse(account.apiBaseUrl) ? new URL(account.apiBaseUrl).origin : accountWebUrl?.origin ?? null,
     account.state, account.profile?.id ?? null, account.activeProfile?.handle ?? null, appDefaults.defaultTeamId,
-    bootstrap.profile.activeProfile, workspaceSelection.projectKey,
+    bootstrap.profile.activeProfile, destinationFocus,
   ]) : "";
   const sidebarActivity = useMemo(() => sidebarActivityTimes(sidebarEventsBySession(runtimeIndexes.eventsBySessionId)), [runtimeIndexes.eventsBySessionId]);
   const openPickerHome = async () => {
@@ -1383,6 +1391,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
     <AppToastProvider showToast={showToast}>
       <ProjectMembershipProvider connection={connection} scope={membershipScope}
         projectKey={workspaceSelection.projectKey} trainingFolders={hostedFolders}
+        selectionBlock={projectSelectionBlock}
         unavailableFolders={trainingProjects.unavailableFolders} recheckFolders={() => void trainingProjects.refresh()}
         localProjects={visibleWorkspaceProjects.flatMap(item => item.kind === "local" ? [item.project] : [])}
         collectionVisible={false} scopedModelProjects={scopedModelProjects}>
@@ -1397,14 +1406,14 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
         className={appShellClassName}
         style={appShellStyle}
         layoutScope={layoutScope}
-        resetHome={resetHome && !workspaceSelection.projectKey ? () => setResetHome(false) : undefined}
+        resetHome={resetHome && !destinationFocus && !workspaceSelection.restoringFocus ? () => setResetHome(false) : undefined}
         trail={{
           workspace: projectsTeamName,
           project: workspaceSelection.hostedProject?.name ?? workspaceSelection.project?.project.name,
           focus: workspaceSelection.focusLabel,
         }}
         workspaceHidden={view === "settings"}
-        logScope={connection && hostedModels?.actorId && !workspaceSelection.pendingHostedKey ? {
+        logScope={connection && hostedModels?.actorId && !projectSelectionBlock ? {
           connection, teamId: hostedModels.teamId, actorId: hostedModels.actorId,
           accountKey: workspaceOwner, projectId: workspaceSelection.hostedProject?.id ?? null,
           modelIds: logModelId ? { local: logModel?.id ?? null, hosted: logModel?.hostedProjectId ?? null } : undefined,
@@ -1541,7 +1550,8 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
             key={workspaceOwner}
             activeProject={workspaceSelection.project}
             activeHostedProject={workspaceSelection.hostedProject}
-            pendingProject={workspaceSelection.pendingHostedKey ? { key: workspaceSelection.pendingHostedKey,
+            restoring={workspaceSelection.restoringFocus}
+            pendingProject={workspaceSelection.pendingProjectKey ? { key: workspaceSelection.pendingProjectKey,
               name: offlineDestination?.name } : undefined}
             projects={visibleWorkspaceProjects}
             hostedProjects={hostedProjects}

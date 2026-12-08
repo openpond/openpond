@@ -24,7 +24,8 @@ export function createLayoutStore(scope: string) {
   const native = window.openpond?.workspaceLayouts;
   const storage = native ?? browserLayoutStorage;
   let channel: BroadcastChannel | undefined;
-  let ready = false;
+  // Before a workspace has been identified, use the starter layout in memory.
+  let ready = !scope;
   let readable = false;
   let revision: number | null = null;
   let generation = 0;

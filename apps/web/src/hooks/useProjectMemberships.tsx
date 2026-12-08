@@ -18,12 +18,15 @@ import { ApiRequestError, apiFetch, type ClientConnection } from "../api/api-cli
 import { connectionQueryScope } from "../lib/query-scope";
 import type { FileDraft } from "../components/workspace-diff/workspace-diff-panel-model";
 
+export type ProjectInventoryBlock = "pending" | "unavailable" | null;
+
 type ProjectMemberships = {
   scope: ProjectMembershipScope | null;
   hostedActivity?: ReturnType<typeof ProjectMembershipListSchema.parse>["hostedActivity"];
   retainedEvaluations?: ReturnType<typeof ProjectMembershipListSchema.parse>["retainedEvaluations"];
   checkoutDrafts?: Map<string, Record<string, FileDraft>>;
   projectKey: string | null;
+  inventoryBlock: ProjectInventoryBlock;
   owner: string;
   scopedModelProjects: TrainingNavigationResponse["projects"];
   sourceFolders: readonly { path: string; projectName: string; unavailable: boolean }[];
@@ -55,6 +58,7 @@ const unavailable = async () => { throw new Error("Wait for OpenPond to reconnec
 const MembershipContext = createContext<ProjectMemberships>({
   scope: null,
   projectKey: null,
+  inventoryBlock: null,
   owner: "disconnected",
   scopedModelProjects: [],
   sourceFolders: [],
@@ -119,10 +123,11 @@ type ProjectMembershipSource = {
 
 const ProjectMembershipSourceContext = createContext<ProjectMembershipSource | null>(null);
 
-export function ProjectMembershipProvider({ children, projectKey, collectionVisible, ...source }: ProjectMembershipSource & {
+export function ProjectMembershipProvider({ children, projectKey, collectionVisible, selectionBlock, ...source }: ProjectMembershipSource & {
   children: ReactNode;
   projectKey: string | null;
   collectionVisible: boolean;
+  selectionBlock?: ProjectInventoryBlock;
 }) {
   const { connection, scope, scopedModelProjects, trainingFolders, localProjects, unavailableFolders, recheckFolders } = source;
   const queryClient = useQueryClient();
@@ -163,6 +168,12 @@ export function ProjectMembershipProvider({ children, projectKey, collectionVisi
     if (membershipAuthorityLost) queryClient.removeQueries({ queryKey: scopeQueryKey, type: "inactive" });
   }, [membershipAuthorityLost, queryClient, scopeQueryKey]);
   const data = membershipAuthorityLost ? undefined : membershipsQuery.data;
+  // Device Project identity comes from bootstrap. Hosted selections also need a
+  // successful membership read before any Learning card can open their catalog.
+  const hostedSelection = projectKey && !projectKey.startsWith("local:");
+  const inventoryBlock = selectionBlock ?? (hostedSelection && (!data || membershipsQuery.error)
+    ? connection && scope && membershipsQuery.isPending ? "pending" : "unavailable"
+    : null);
   const memberships = useMemo(() => membershipsQuery.error
     ? data?.memberships.filter(item => item.projectKey.startsWith("local:")) ?? noMemberships
     : data?.memberships ?? noMemberships, [data, membershipsQuery.error]);
@@ -224,6 +235,7 @@ export function ProjectMembershipProvider({ children, projectKey, collectionVisi
     retainedEvaluations: !membershipsQuery.error && data?.hostedActivity?.projectKey === projectKey ? data?.retainedEvaluations : undefined,
     checkoutDrafts,
     projectKey,
+    inventoryBlock,
     owner,
     scopedModelProjects,
     sourceFolders,

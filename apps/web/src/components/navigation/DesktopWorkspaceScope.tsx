@@ -16,10 +16,11 @@ function SharedProjectIcon() {
     data-tooltip="Shared with workspace" data-tooltip-placement="bottom"><Users size={13} aria-hidden /></span>;
 }
 
-export function DesktopWorkspaceScope({ activeProject, activeHostedProject, pendingProject, projects, hostedProjects, hostedFolders, accountBaseUrl, onOpen, onHome, onProject, onManage, onProjectDetails, onCreate }: {
+export function DesktopWorkspaceScope({ activeProject, activeHostedProject, pendingProject, restoring, projects, hostedProjects, hostedFolders, accountBaseUrl, onOpen, onHome, onProject, onManage, onProjectDetails, onCreate }: {
   activeProject?: SidebarProjectItem;
   activeHostedProject?: DesktopTrainingProject;
   pendingProject?: { key: string; name?: string };
+  restoring?: boolean;
   projects: SidebarProjectItem[];
   hostedProjects: readonly DesktopTrainingProject[];
   hostedFolders: readonly DesktopTrainingProjectFolder[];
@@ -34,7 +35,7 @@ export function DesktopWorkspaceScope({ activeProject, activeHostedProject, pend
   const selected = activeHostedProject ? `training:${activeHostedProject.id}` : activeProject?.id ?? pendingProject?.key;
   const selectedName = activeHostedProject?.name ?? activeProject?.project.name ??
     (pendingProject ? pendingProject.name ?? "Selected project" : null);
-  const value = selected ? `project:${selected}` : "home";
+  const value = selected ? `project:${selected}` : restoring ? "restoring" : "home";
   const selectedCheck = (key: string) => key === value ? <Check size={14} aria-hidden /> : undefined;
   const local = new Map(projects.flatMap(item => item.kind === "local" ? [[item.id, item.project] as const] : []));
   const attached = new Map<string, Set<string>>();
@@ -95,7 +96,7 @@ export function DesktopWorkspaceScope({ activeProject, activeHostedProject, pend
       className="workspace-project-picker" compact compactText floating topLayer
       floatingMenuWidth={360} floatingMenuMaxHeight={500} value={value} options={options}
       triggerContent={<>{!hostedDetailId && <TriggerIcon size={15} aria-hidden />}
-        <span className="catalog-text catalog-text-compact">{selectedName ?? "Home"}</span>
+        <span className="catalog-text catalog-text-compact">{selectedName ?? (restoring ? "Project scope pending" : "Home")}</span>
         {activeHostedProject?.ownerScope === "workspace" && <SharedProjectIcon />}<ChevronDown size={14} aria-hidden /></>}
       onChange={choose} />
     {hostedDetailId && <button type="button" className="desktop-rail-button workspace-hosted-project-details"

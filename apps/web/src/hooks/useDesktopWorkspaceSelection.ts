@@ -13,7 +13,7 @@ type Focus =
 
 type WindowSelection = {
   owner: string;
-  focus: Focus | null;
+  focus?: Focus | null;
   fixed: Partial<Record<ModelsPage, ModelsRoute>>;
   inspection?: WorkspaceInspection;
   dismissedInspection?: string;
@@ -28,18 +28,17 @@ function inspectionKey(route: ModelsRoute | null) {
 function restoredSelection(owner: string, storageKey: string): WindowSelection {
   let key: string | null = null;
   try { key = sessionStorage.getItem(storageKey) ?? localStorage.getItem(storageKey); } catch { /* Optional navigation memory. */ }
-  return { owner, focus: key ? { kind: "project", key: key === "home" ? null : key } : null, fixed: {} };
+  return { owner, focus: key ? { kind: "project", key: key === "home" ? null : key } : undefined, fixed: {} };
 }
 
 export function useDesktopWorkspaceSelection({ owner, storageKey, retainedFocus, chatProjectKey, projects, hostedProjects,
-  hostedCatalogResolved, currentRoute, chatLinks, connection, models, teamId, actorId }: {
+  currentRoute, chatLinks, connection, models, teamId, actorId }: {
   owner: string;
   storageKey: string;
   retainedFocus: { projectKey: string | null } | null | undefined;
   chatProjectKey: string | null;
   projects: readonly SidebarProjectItem[];
   hostedProjects: readonly DesktopTrainingProject[];
-  hostedCatalogResolved: boolean;
   currentRoute: ModelsRoute | null;
   chatLinks: RelatedWorkspaceView[];
   connection: ClientConnection | null;
@@ -48,20 +47,19 @@ export function useDesktopWorkspaceSelection({ owner, storageKey, retainedFocus,
   actorId?: string | null;
 }) {
   const [stored, setStored] = useState(() => restoredSelection(owner, storageKey));
-  const current = stored.owner === owner ? stored : restoredSelection(owner, storageKey);
-  if (stored.owner !== owner) setStored(current);
-  useEffect(() => {
-    if (!retainedFocus) return;
-    setStored(previous => previous.owner === owner && !previous.focus
-      ? { ...previous, focus: { kind: "project", key: retainedFocus.projectKey } } : previous);
-  }, [owner, retainedFocus]);
+  const owned = stored.owner === owner ? stored : restoredSelection(owner, storageKey);
+  const current: WindowSelection = owned.focus === undefined && retainedFocus !== undefined
+    ? { ...owned, focus: retainedFocus ? { kind: "project", key: retainedFocus.projectKey } : null }
+    : owned;
+  if (current !== stored) setStored(current);
+  const restoringFocus = current.focus === undefined && currentRoute?.projectId === undefined;
   const rememberedKey = current.focus?.kind === "project" ? current.focus.key
     : current.focus ? current.focus.projectKey : chatProjectKey;
   const routeProjectKey = currentRoute?.projectId ? `training:${currentRoute.projectId}` : null;
   const routeOverridesSelection = currentRoute?.projectId !== undefined && routeProjectKey !== rememberedKey;
-  const requestedKey = currentRoute?.projectId === null ? null : routeProjectKey ?? rememberedKey;
+  const requestedKey = restoringFocus || currentRoute?.projectId === null ? null : routeProjectKey ?? rememberedKey;
   const project = projects.find(item => item.id === requestedKey);
-  const hostedProject = hostedProjects.find(item => `training:${item.id}` === requestedKey);
+  const hostedProject = hostedProjects.find(item => !item.archived && `training:${item.id}` === requestedKey);
   const hostedKey = requestedKey?.startsWith("training:") ? requestedKey : null;
   const projectKey = project?.id ?? (hostedProject ? hostedKey : null);
   // Resolve the remembered ID against the active workspace before using it.
@@ -71,17 +69,11 @@ export function useDesktopWorkspaceSelection({ owner, storageKey, retainedFocus,
     try {
       if (explicitKey) {
         sessionStorage.setItem(storageKey, explicitKey);
-        if (hostedCatalogResolved || !explicitKey.startsWith("training:")) localStorage.setItem(storageKey, explicitKey);
+        if (projectKey === explicitKey || explicitKey === "home") localStorage.setItem(storageKey, explicitKey);
       }
       else sessionStorage.removeItem(storageKey);
     } catch { /* The in-memory selection still works. */ }
-  }, [storageKey, explicitKey, hostedCatalogResolved]);
-  const missingRememberedProject = hostedCatalogResolved && explicitKey?.startsWith("training:") &&
-    !hostedProjects.some(item => `training:${item.id}` === explicitKey);
-  useEffect(() => {
-    if (missingRememberedProject) setStored(previous => previous.owner === owner
-      ? { owner, focus: { kind: "project", key: null }, fixed: {} } : previous);
-  }, [missingRememberedProject, owner]);
+  }, [storageKey, explicitKey, projectKey]);
   const receipt = currentRoute ? modelsPath(currentRoute) : null;
   const reportKey = inspectionKey(currentRoute);
   const activeReport = useRef({ owner, receipt });
@@ -113,7 +105,7 @@ export function useDesktopWorkspaceSelection({ owner, storageKey, retainedFocus,
       (currentRoute.resourceId === link.dataset?.id && currentRoute.revision === link.dataset.revision &&
         currentRoute.contentHash === link.dataset.contentHash && currentRoute.executionLocation === link.dataset.location));
   return {
-    focus: current.focus,
+    focus: current.focus ?? null,
     focusLabel: current.focus?.kind === "benchmark" ? current.focus.label : focusModel?.name,
     inspection: current.inspection,
     relatedLinks,
@@ -146,7 +138,9 @@ export function useDesktopWorkspaceSelection({ owner, storageKey, retainedFocus,
     },
     project,
     hostedProject,
-    pendingHostedKey: hostedKey && !hostedProject && (!hostedCatalogResolved || routeProjectKey !== null) ? hostedKey : null,
+    restoringFocus,
+    pendingProjectKey: !projectKey ? requestedKey : null,
+    pendingHostedKey: !hostedProject ? hostedKey : null,
     projectKey,
     routeOverridesSelection,
     currentRoute,

@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { hostedModelScope } from "../../lib/hosted-model-scope";
 import { useProjectResourceLink } from "../../hooks/useProjectResourceLink";
+import { useProjectMemberships } from "../../hooks/useProjectMemberships";
 import { ModelProjectPageHeader } from "./ModelProjectPageHeader";
 import { isBenchmarkCollectionRoute, modelsLocation, type ModelsRoute } from "./models-route";
 import { HostedEvaluationWorkspace } from "./workspace/HostedEvaluationWorkspace";
@@ -19,10 +20,14 @@ type Props = Pick<LabsRouteProps, "account" | "resourceSessions" | "onOpenResour
 
 export function WorkspaceInventoryRoute({
   account, resourceSessions, onOpenResourceChat, onOpenRunConversation, onEvaluationSidebarControl,
-  profileView, workspaceId, workspaceKey, route, navigate, onResourceName,
+  profileView, workspaceId, workspaceKey, route: requestedRoute, navigate, onResourceName,
 }: Props) {
   const queries = useQueryClient();
   const linkProjectResource = useProjectResourceLink();
+  const { projectKey } = useProjectMemberships();
+  const route = requestedRoute.projectId === undefined && projectKey?.startsWith("training:")
+    ? { ...requestedRoute, projectId: projectKey.slice("training:".length) }
+    : requestedRoute;
   const actorId = account?.profile?.id ?? null;
   const syncConnection = account?.state === "signed_in" ? profileView.connection : null;
   const showLocalDrafts = isBenchmarkCollectionRoute({ ...route, projectId: null });

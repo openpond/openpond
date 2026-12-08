@@ -74,6 +74,7 @@ export function useDesktopTrainingProjects(connection: ClientConnection | null, 
     unavailableFolders: folderHealth.data ?? noUnavailableFolders,
     savedFocus: savedFocus.data,
     savedFocusLoading: savedFocus.isPending && !savedFocus.error,
+    savedFocusError: savedFocus.error,
     async rememberFocus(focus: ReturnType<typeof DesktopProjectFocusSchema.parse>) {
       const retainedScope = available || scope?.actorId === null ? scope : savedFocus.data?.scope;
       if (!connection || !retainedScope) return;
