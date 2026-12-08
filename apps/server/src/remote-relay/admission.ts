@@ -22,7 +22,9 @@ export function assertRemoteAdmission(db: OpenPondSqliteConnection, command: Rem
   if (!row) throw new Error("remote_authority_unavailable");
   const authority = JSON.parse(row.payload) as RemoteLocalAuthority;
   const now = Date.now();
-  if (command.actor !== "remote-human" || authority.deviceId !== command.deviceId || authority.fence !== command.fence
+  const automatedStart = command.actor === "automation" && command.action === "start" &&
+    typeof command.automationRunId === "string" && command.automationRunId.length > 0;
+  if ((command.actor !== "remote-human" && !automatedStart) || authority.deviceId !== command.deviceId || authority.fence !== command.fence
     || authority.grantRevision !== command.grantRevision || !(Date.parse(authority.leaseExpiresAt) > now)
     || !(Date.parse(command.deadline) > now) || !(Date.parse(command.permit.expiresAt) > now))
     throw new Error("remote_authority_expired_or_changed");

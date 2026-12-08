@@ -39,7 +39,10 @@ export async function runHostedServingCommand(input: {
   let body: string | undefined;
   let expectedPoolId: string | undefined;
   let expectedBaseProfileId: string | undefined;
-  if (input.action === "hosted-serving-pools") {
+  if (input.action === "hosted-callable-models") {
+    if (input.target) throw new Error("hosted-callable-models does not accept an identifier.");
+    path = "/v1/models";
+  } else if (input.action === "hosted-serving-pools") {
     if (input.target) throw new Error("hosted-serving-pools does not accept an identifier.");
   } else if (input.action === "hosted-base-serving-prepare") {
     if (!input.confirmed) throw new Error("Preparing serving capacity requires --yes. Inference is a separate operation.");
@@ -65,6 +68,12 @@ export async function runHostedServingCommand(input: {
     throw new Error(`Hosted serving request failed (${response.status}). Inspect hosted-serving-pools before retrying a capacity change.`);
   }
   const value: unknown = await response.json();
+  if (input.action === "hosted-callable-models") {
+    return z.object({
+      object: z.literal("list"),
+      data: z.array(z.object({ id: z.string().min(1), object: z.literal("model") }).passthrough()),
+    }).parse(value);
+  }
   if (!body) return z.object({ pools: z.array(PoolSchema) }).parse(value);
   const result = z.object({ pool: PoolSchema }).parse(value);
   if ((expectedPoolId && result.pool.id !== expectedPoolId) ||

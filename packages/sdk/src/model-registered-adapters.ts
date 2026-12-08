@@ -4,10 +4,16 @@ import { assertCanonicalPayloadSize, canonicalJson, canonicalSha256, OpenPondPro
 const id = z.string().trim().min(1).max(191).regex(/^[a-zA-Z0-9_.:-]+$/);
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const ref = z.object({ id, contentHash: hash }).strict();
-export const RegisteredAdapterBaseProofSchema = z.object({
-  modelAssetId: hash, configSha256: hash, tokenizerSha256: hash,
-  tokenizerConfigSha256: hash, chatTemplateSha256: hash, weightsSha256: hash,
+const baseIdentity = z.object({ repository: z.string().min(1), revision: z.string().regex(/^[a-f0-9]{40}$/) }).strict();
+const baseHashes = {
+  configSha256: hash, tokenizerSha256: hash, tokenizerConfigSha256: hash, chatTemplateSha256: hash,
+};
+const desktopBase = z.object({ ...baseHashes, modelAssetId: hash, weightsSha256: hash }).strict();
+const publisherBase = baseIdentity.extend({
+  ...baseHashes,
+  kind: z.literal("publisher_checkpoint"), modelIndexSha256: hash,
 }).strict();
+export const RegisteredAdapterBaseProofSchema = z.union([desktopBase, publisherBase]);
 const artifact = ref.extend({ baseProfileId: id, weightsSha256: hash, configSha256: hash });
 const source = ref.extend({ adapterConfigSha256: hash, base: RegisteredAdapterBaseProofSchema });
 
@@ -18,7 +24,7 @@ export const RegisteredAdapterAttachSchema = z.object({
 export const RegisteredAdapterVersionSchema = z.object({
   schemaVersion: z.literal("openpond.registeredAdapterVersion.v1"),
   id, teamId: id, modelProjectId: id, portableProjectId: id, ownerUserId: id,
-  localVersion: source, artifact, baseModel: z.object({ repository: z.string().min(1), revision: z.string().regex(/^[a-f0-9]{40}$/) }).strict(),
+  localVersion: source, artifact, baseModel: baseIdentity,
   createdAt: z.iso.datetime(), contentHash: hash,
 }).strict();
 export const RegisteredAdapterAttachReceiptSchema = z.object({
@@ -47,6 +53,9 @@ export async function parseAndVerifyRegisteredAdapterVersion(raw: unknown, expec
     !(allowPortableProjectId && version.portableProjectId === expected.modelProjectId)) || version.id !== id ||
     expected.versionHash !== undefined && contentHash !== expected.versionHash || await canonicalSha256(content) !== contentHash)
     throw identityMismatch();
+  const proof = version.localVersion.base;
+  if ("kind" in proof && (proof.repository !== version.baseModel.repository || proof.revision !== version.baseModel.revision ||
+    version.localVersion.adapterConfigSha256 !== version.artifact.configSha256)) throw identityMismatch();
   return version;
 }
 

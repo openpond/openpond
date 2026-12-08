@@ -90,7 +90,7 @@ describe("published desktop automation", () => {
     } finally {
       await queue.drain();
       await store.close();
-      await rm(home, { recursive: true, force: true });
+      await rm(home, { recursive: true, force: true, maxRetries: 3 });
     }
   });
 
@@ -169,7 +169,7 @@ describe("published desktop automation", () => {
     } finally {
       await server.close();
       vi.unstubAllEnvs();
-      await rm(home, { recursive: true, force: true });
+      await rm(home, { recursive: true, force: true, maxRetries: 3 });
     }
   }, 30_000);
 });

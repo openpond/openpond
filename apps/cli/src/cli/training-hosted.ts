@@ -68,7 +68,13 @@ export async function runHostedTrainingCommand(options: Options, rest: string[])
     return response.json();
   };
   if (rest.length > 2) throw new Error(`${action} accepts at most one identifier or input file.`);
-  if (["hosted-serving-pools", "hosted-base-serving-prepare", "hosted-serving-pool-retire"].includes(action ?? "")) {
+  if (action === "hosted-import-adapter") {
+    const { importHostedAdapter } = await import("./training-hosted-adapter-import");
+    print(await importHostedAdapter({ raw: await readInput(), confirmed: parseBooleanOption(options.yes),
+      baseUrl, token: context.token, teamId, headers, request }));
+    return;
+  }
+  if (["hosted-callable-models", "hosted-serving-pools", "hosted-base-serving-prepare", "hosted-serving-pool-retire"].includes(action ?? "")) {
     print(await (await import("./training-hosted-serving")).runHostedServingCommand({
       action: action!, target, baseUrl, headers, request, readInput,
       confirmed: parseBooleanOption(options.yes),

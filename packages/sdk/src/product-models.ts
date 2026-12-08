@@ -27,6 +27,8 @@ export type ProductModelInput = {
   signal?: AbortSignal;
   /** Stable original operation identity for inspect/recover; never authorizes a replay. */
   clientRequestId?: string;
+  /** Fence a reviewed deployed artifact; rejects a rotated alias before dispatch. */
+  expectedArtifact?: { id: string; contentHash: string };
 };
 export type ProductModelUsage = {
   inputTokens: number;
@@ -77,6 +79,9 @@ export type ProductModelRecoveredResult = ProductModelResult & {
 export type ProductModelRequestStatus = Omit<ProductModelWireStatus, "result"> & {
   result: ProductModelRecoveredResult | null;
 };
+export type ProductModelSubmission =
+  | { kind: "pending"; request: ProductModelRequestStatus }
+  | { kind: "completed"; result: ProductModelResult };
 
 /** A named text model. This never resolves a catalogue default or activates serving. */
 export class ProductModel {
@@ -126,10 +131,14 @@ export class ProductModel {
   private async request(
     input: ProductModelInput,
     stream: boolean,
+    waitForCompletion = true,
   ): Promise<Response> {
     if (stream && !this.capabilities.streaming)
       throw new ProductModelError("streaming_unsupported", 0, false);
-    const { signal, clientRequestId: suppliedClientId, ...raw } = input;
+    const { signal, clientRequestId: suppliedClientId, expectedArtifact, ...raw } = input;
+    const expected = expectedArtifact === undefined ? undefined : z.object({
+      id: z.string().min(1).max(191), contentHash: z.string().regex(/^[a-f0-9]{64}$/),
+    }).strict().parse(expectedArtifact);
     const parsed = Input.parse(raw);
     const body = JSON.stringify({
       model: this.id,
@@ -142,10 +151,24 @@ export class ProductModel {
         : { max_tokens: parsed.maxTokens }),
       stream,
     });
-    return this.transport.request(body, { stream, signal, clientRequestId: suppliedClientId });
+    return this.transport.request(body, { stream, signal, clientRequestId: suppliedClientId, waitForCompletion,
+      ...(expected ? { headers: { "x-openpond-expected-artifact-id": expected.id, "x-openpond-expected-artifact-hash": expected.contentHash } } : {}),
+    });
+  }
+  /** Submit once and return durable admission immediately on HTTP 202.
+   * Later observations use inspectRequest/recover, never a replacement POST. */
+  async submit(input: ProductModelInput): Promise<ProductModelSubmission> {
+    const response = await this.request(input, false, false);
+    if (response.status === 202) {
+      return { kind: "pending", request: this.projectStatus(await this.transport.submittedStatus(response)) };
+    }
+    return { kind: "completed", result: await this.completion(response) };
   }
   async generate(input: ProductModelInput): Promise<ProductModelResult> {
     const response = await this.request(input, false);
+    return this.completion(response);
+  }
+  private async completion(response: Response): Promise<ProductModelResult> {
     try {
       const chunk = Chunk.parse(
         await readBoundedJsonResponse(
