@@ -33,6 +33,7 @@ Options:
   --json
   --limit <integer>
   --parent-id <string>
+  --project <string>
   --revision <integer>
   --status <string>
   --team-id <string>
