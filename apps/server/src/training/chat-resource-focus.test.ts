@@ -30,9 +30,12 @@ test("focused chat context reads its exact selection without consulting resource
     const context = () => runtime!.request("dataset", { action: "context", payload: { sessionId: "chat", focusOnly: true } });
     expect(await context()).toMatchObject({ focus: { dataset: null, experiment: null }, selection: null, graders: [] });
     const id = selected.record.workspace.draft.id;
+    const dataset = { id, revision: 1, location: "local", contentHash: selected.record.workspace.contentHash };
     await runtime.request("dataset", { action: "set_focus", payload: { sessionId: "chat", kind: "dataset", id, revision: 1 } });
     const result = await context();
-    expect(result).toMatchObject({ focus: { dataset: { id, revision: 1 } }, selection: { target: { kind: "dataset", id, revision: 1 } } });
+    expect(result).toMatchObject({ focus: { dataset }, selection: { target: { kind: "dataset", id, revision: 1 } } });
+    expect(await runtime.request("dataset", { action: "context_selection", payload: { sessionId: "chat" } }))
+      .toMatchObject({ selection: { dataset } });
     expect(result).not.toHaveProperty("datasets");
     expect(result).not.toHaveProperty("experiments");
     expect(JSON.stringify(result)).not.toContain("UNRELATED_DATASET_CANARY");
