@@ -12,6 +12,7 @@ import { DATASET_PREPARATION_USAGE, runDatasetPreparationCommand } from "./datas
 import { runLocalDatasetsCommand } from "./datasets-local";
 import { isDatasetTransferAction, runDatasetTransferCommand } from "./datasets-transfer";
 import { isDatasetVersionAction, runDatasetVersionCommand } from "./datasets-versions";
+import { attachHostedTrainingToChat } from "./training-chat-attachment";
 import { readFile, stat } from "node:fs/promises";
 
 async function datasetCredential(options: Record<string, string | boolean>, baseUrl: string) {
@@ -166,7 +167,10 @@ export async function runDatasetsCommand(options: Record<string, string | boolea
         if (!operationId) throw new Error("Publish requires a stable --operation-id.");
         const workspaceHash = optionString(options, "workspaceHash"); const packageHash = optionString(options, "packageHash");
         if (!workspaceHash || !packageHash) throw new Error("Publish requires --workspace-hash and --package-hash from the retained validation receipt. Keep these pins and the operation id unchanged on retry.");
-        result = await client.publish(id, { operationId, expectedRevision, workspaceHash, packageHash });
+        const published = await client.publish(id, { operationId, expectedRevision, workspaceHash, packageHash });
+        if (published.publication) await attachHostedTrainingToChat({ teamId, apiOrigin: new URL(baseUrl).origin,
+          projectResource: { kind: "dataset", id: published.datasetId, release: published.publication.release } });
+        result = published;
       }
     }
   }

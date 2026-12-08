@@ -8,6 +8,7 @@ import "./project-workspace-reference.css";
 export const OPEN_PROJECT_WORKSPACE_REFERENCE = "openpond:open-project-workspace-reference";
 export const ProjectWorkspaceSelection = createContext<{ owner: string; reference: ProjectWorkspaceReference } | null>(null);
 export const DismissProjectWorkspaceSelection = createContext<(() => void) | null>(null);
+export const ClearProjectChatScope = createContext<(() => void) | null>(null);
 export const ProjectWorkspaceChatTarget = createContext<{
   sessionId: string | null;
   projectKey: string;
@@ -33,13 +34,18 @@ export function ProjectWorkspaceBadge({ reference, label }: { reference: Project
 }
 
 export function useProjectChatAttachment() {
-  return Boolean(useContext(ProjectWorkspaceChatTarget));
+  const target = useContext(ProjectWorkspaceChatTarget);
+  const clear = useContext(ClearProjectChatScope);
+  return Boolean(target || clear);
 }
 
 export function ProjectChatAttachmentHeading() {
+  const clear = useContext(ClearProjectChatScope);
   return useProjectChatAttachment() ? <th scope="col" data-row-column="attach" className="catalog-chat-attachment"
     data-fixed-column aria-label="Add to chat">
-    <span className="catalog-chat-attachment-icon"><MessageCircle size={13} aria-hidden /></span>
+    {clear ? <button type="button" className="catalog-chat-attachment-icon catalog-chat-scope-clear"
+      aria-label="Clear this card's chat filter" onClick={clear}><MessageCircle size={13} aria-hidden /></button>
+      : <span className="catalog-chat-attachment-icon"><MessageCircle size={13} aria-hidden /></span>}
   </th> : null;
 }
 

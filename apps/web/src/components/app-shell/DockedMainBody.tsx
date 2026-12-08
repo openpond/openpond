@@ -1,5 +1,6 @@
 import { useContext, type ReactNode } from "react";
 import { useProjectMemberships } from "../../hooks/useProjectMemberships";
+import { ClearProjectChatScope } from "../labs/ProjectWorkspaceReference";
 import { ResultsLogOwner } from "../labs/workspace/logs/WorkspaceLogs";
 import { ReportWorkspaceInspection, type WorkspaceInspection } from "../labs/workspace/workspace-relations";
 import { WorkspaceDockBody } from "../workspace/dock/WorkspaceDock";
@@ -11,13 +12,13 @@ export function DockedMainBody({
   chrome,
   children,
   onInspect,
-  researchScoped,
+  clearChatScope,
 }: {
   tool: WorkspaceToolId;
   chrome: boolean;
   children: ReactNode;
   onInspect?: (inspection: WorkspaceInspection) => void;
-  researchScoped?: boolean;
+  clearChatScope?: () => void;
 }) {
   const reportInspection = useContext(ReportWorkspaceInspection);
   const { inventoryBlock, recheckFolders } = useProjectMemberships();
@@ -29,14 +30,15 @@ export function DockedMainBody({
           as="main"
           panel={tool}
           tabIndex={-1}
-          data-research-scoped={researchScoped || undefined}
           className="main-pane workspace-main-pane page-active"
         >
           {projectInventoryBlocked ? <div className="labs-table-empty">
             <p role="status">{projectInventoryBlocked === "pending" ? "Verifying project access…" : "Verify project access to continue."}</p>
             {projectInventoryBlocked === "unavailable" &&
               <button type="button" className="training-button secondary" onClick={recheckFolders}>Retry project</button>}
-          </div> : <ResultsLogOwner.Provider value={tool === "results"}>{children}</ResultsLogOwner.Provider>}
+          </div> : <ClearProjectChatScope.Provider value={clearChatScope ?? null}>
+            <ResultsLogOwner.Provider value={tool === "results"}>{children}</ResultsLogOwner.Provider>
+          </ClearProjectChatScope.Provider>}
         </WorkspaceFrame>
       </ReportWorkspaceInspection.Provider>
     </WorkspaceDockBody>

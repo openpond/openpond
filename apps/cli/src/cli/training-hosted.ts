@@ -5,7 +5,7 @@ import { neuronTrainingHostedActions } from "./training-hosted-neuron-training";
 import { engramHostedActions } from "./training-hosted-engram";
 import { decisionHostedActions } from "./training-hosted-decision";
 import { steeringHostedActions } from "./training-hosted-steering";
-import { attachHostedTrainingToChat } from "./training-chat-attachment";
+import { attachHostedTrainingToChat, readHostedChatProject } from "./training-chat-attachment";
 import { readFile } from "node:fs/promises";
 import { hostedTrainingAccount } from "./hosted-training-account";
 import { createTrainingClient, OpenPondTrainingApiError, parseAndVerifyTrainingJobSubmission, parseAndVerifyTrainingPreparationReceipt, TrainingPreparationRequestSchema, type TrainingInputArtifactUpload, type TrainingEstimateReview } from "openpond-sdk/training";
@@ -410,7 +410,21 @@ export async function runHostedTrainingCommand(options: Options, rest: string[])
   }
   if(action==="hosted-operations") {print(await client.listOperations(teamId,{projectId:optionString(options,"projectId")??undefined,afterId:optionString(options,"cursor")??undefined,limit:parseIntegerOption(options.limit,"--limit")}));return;}
   if(action==="hosted-operation" || action==="hosted-find-operation") {if(!target)throw new Error(`${action} requires its original identifier.`);print(action==="hosted-operation"?await client.getOperation(teamId,target):await client.findOperation(teamId,target));return;}
-  if(action==="hosted-resolve-experiment") {const {TrainingExperimentSetupRequestSchema}=await import("openpond-sdk/training");print(await client.resolveExperiment(TrainingExperimentSetupRequestSchema.parse(await readInput())));return;}
+  if (action === "hosted-resolve-experiment" || action === "hosted-prepare-experiment") {
+    const { TrainingExperimentSetupRequestSchema } = await import("openpond-sdk/training");
+    const input = TrainingExperimentSetupRequestSchema.parse(await readInput());
+    if (input.teamId !== teamId) throw new Error("The inputs belong to another workspace.");
+    const scope = { teamId, apiOrigin: new URL(baseUrl).origin };
+    const projectId = await readHostedChatProject(scope);
+    if (projectId && input.projectId && input.projectId !== projectId) throw new Error("The experiment input names a different Project from this chat.");
+    const scoped = { ...input, projectId: input.projectId ?? projectId };
+    const resolved = action === "hosted-resolve-experiment" ? await client.resolveExperiment(scoped) : await client.prepareExperiment(scoped);
+    print(resolved);
+    const modelProjectId = "preparation" in resolved ? resolved.preparation.plan.source.modelProject.id : resolved.configuration.id;
+    if (projectId && !input.configuration) await attachHostedTrainingToChat({ ...scope, projectResource: { kind: "model", id: modelProjectId } });
+    if (!projectId && action === "hosted-prepare-experiment") await attachModel(modelProjectId);
+    return;
+  }
   if(action==="hosted-review-placement") {const input=TrainingPreparationRequestSchema.parse(await readInput());if(input.teamId!==teamId)throw new Error("The inputs belong to another workspace.");print(await client.reviewPlacement(input,{deadlineAt:optionString(options,"deadlineAt")??undefined}));return;}
   if(action==="hosted-queue") {if(!parseBooleanOption(options.yes))throw new Error("Queueing authorized training requires --yes.");const {TrainingOperationRequestSchema}=await import("openpond-sdk/training");const input=TrainingOperationRequestSchema.parse(await readInput());if(input.request.teamId!==teamId)throw new Error("The inputs belong to another workspace.");print(await client.queueRun(input));return;}
   if(action==="hosted-stop-operation") {if(!target)throw new Error("Provide an operation ID.");const operation=await client.getOperation(teamId,target);print(await client.stopOperation(target,{teamId,expectedRevision:operation.revision}));return;}
@@ -439,13 +453,6 @@ export async function runHostedTrainingCommand(options: Options, rest: string[])
     const input = TrainingExperimentLearningRequestSchema.parse(await readInput());
     if (input.teamId !== teamId) throw new Error("Experiment learning input belongs to a different workspace.");
     print(await client.saveExperimentLearning(input)); return;
-  }
-  if (action === "hosted-prepare-experiment") {
-    const { TrainingExperimentSetupRequestSchema } = await import("openpond-sdk/training");
-    const input = TrainingExperimentSetupRequestSchema.parse(await readInput());
-    if (input.teamId !== teamId) throw new Error("Experiment input belongs to a different workspace.");
-    const result = await client.prepareExperiment(input);
-    print(result); await attachModel(result.preparation.plan.source.modelProject.id); return;
   }
   if (action === "hosted-jobs") {
     print(await client.listJobs({
