@@ -1,10 +1,15 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
-import { CollectorStore, nativeUploadInventory, nativeUploadConversationPage, validateNativeUploadSelection, type CollectorConnection, type NativeSession } from "@openpond/evals/native-conversations";
+import {
+  CollectorStore, listRecentCodexSessions, NATIVE_UPLOAD_PAGE_SIZE, nativeSessionSelectionKey,
+  nativeUploadInventory, nativeUploadConversationPage, validateNativeUploadSelection,
+  type CodexRecentInventory, type CollectorConnection, type NativeSession,
+} from "@openpond/evals/native-conversations";
 
-// A pending scan belongs to its request. Only complete metadata is reusable.
+// Each request owns pending reads. Cache finished inventories and validated page prefixes.
 const inventories = new Map<string, { expires: number; sessions: NativeSession[] }>();
+const recentInventories = new Map<string, { expires: number; inventory: CodexRecentInventory }>();
 async function cachedInventory(connection: CollectorConnection, refresh: boolean, signal?: AbortSignal) {
   signal?.throwIfAborted();
   const key = JSON.stringify(connection.source);
@@ -27,7 +32,26 @@ export async function retainedUploadConnection(directory: string, id?: string) {
   } finally { store.close(); }
 }
 
-export async function uploadConversationPage(connection: CollectorConnection, input: { query?: string; range?: string; offset?: number; refresh?: boolean; signal?: AbortSignal }) {
+export async function uploadConversationPage(connection: CollectorConnection, input: { query?: string; range?: string; offset?: number; recentOnly?: boolean; refresh?: boolean; signal?: AbortSignal }) {
+  const { source } = connection;
+  const key = JSON.stringify(source);
+  if (input.refresh) {
+    inventories.delete(key);
+    recentInventories.delete(key);
+  }
+  const full = inventories.get(key);
+  if (input.recentOnly && source.source === "codex" && source.acquisition === "files" && source.available && source.capabilities.history &&
+    !input.query?.trim() && (input.range ?? "all") === "all" && !(full && full.expires > Date.now())) {
+    const prior = recentInventories.get(key);
+    const inventory = await listRecentCodexSessions(source, (input.offset ?? 0) + NATIVE_UPLOAD_PAGE_SIZE + 1,
+      prior && prior.expires > Date.now() ? prior.inventory : undefined, input.signal);
+    input.signal?.throwIfAborted();
+    recentInventories.delete(key);
+    recentInventories.set(key, { expires: Date.now() + 15_000, inventory });
+    if (recentInventories.size > 8) recentInventories.delete(recentInventories.keys().next().value!);
+    const page = nativeUploadConversationPage(connection, inventory.items, input);
+    return { ...page, total: inventory.nextIndex === inventory.ranked.length ? page.total : null };
+  }
   const inventory = await cachedInventory(connection, input.refresh ?? false, input.signal);
   input.signal?.throwIfAborted();
   return nativeUploadConversationPage(connection, inventory, input);
@@ -35,7 +59,14 @@ export async function uploadConversationPage(connection: CollectorConnection, in
 
 /** Frozen CLI input, scoped to the actual retained source; no transcript bytes. */
 export async function saveUploadSelection(directory: string, connection: CollectorConnection, sessionKeys: string[]) {
-  const selection = await validateNativeUploadSelection(connection.source, { sourceInstanceId: connection.source.instanceId, sessionKeys });
+  const key = JSON.stringify(connection.source);
+  const knownPaths = new Map<string, string>();
+  if (connection.source.source === "codex" && connection.source.acquisition === "files") {
+    for (const items of [inventories.get(key)?.sessions, recentInventories.get(key)?.inventory.items]) {
+      for (const item of items ?? []) if (!item.issue) knownPaths.set(nativeSessionSelectionKey(item), item.path);
+    }
+  }
+  const selection = await validateNativeUploadSelection(connection.source, { sourceInstanceId: connection.source.instanceId, sessionKeys }, knownPaths);
   const text = JSON.stringify(selection);
   const folder = join(directory, "upload-selections");
   await mkdir(folder, { recursive: true, mode: 0o700 });

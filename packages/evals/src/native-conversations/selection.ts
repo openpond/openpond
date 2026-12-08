@@ -11,6 +11,8 @@ export const NativeUploadSelectionSchema = z.object({
   sessionKeys: z.array(z.string().regex(/^[a-f0-9]{64}$/)).min(1).max(10_000),
 }).strict().refine(value => new Set(value.sessionKeys).size === value.sessionKeys.length, "Conversation selection contains duplicates.");
 
+export const NATIVE_UPLOAD_PAGE_SIZE = 50;
+
 /** Includes the source path so duplicate native IDs cannot select a sibling file. */
 export function nativeSessionSelectionKey(session: Pick<NativeSession, "path" | "nativeSessionId">) {
   return contentHash(JSON.stringify([session.path, session.nativeSessionId]));
@@ -41,10 +43,13 @@ export async function nativeUploadInventory(source: NativeSource, input: { inclu
   return items;
 }
 
-export async function validateNativeUploadSelection(source: NativeSource, raw: unknown) {
+export async function validateNativeUploadSelection(source: NativeSource, raw: unknown, knownPaths?: ReadonlyMap<string, string>) {
   const selection = NativeUploadSelectionSchema.parse(raw);
   if (selection.sourceInstanceId !== source.instanceId) throw new Error("Conversation selection belongs to another source installation.");
-  const available = new Set((await nativeUploadInventory(source)).map(nativeSessionSelectionKey));
+  const selectedPaths = source.acquisition === "files" && knownPaths && selection.sessionKeys.every(key => knownPaths.has(key))
+    ? new Set(selection.sessionKeys.map(key => knownPaths.get(key)!)) : undefined;
+  const sessions = selectedPaths ? await listFileSessionInventory(source, undefined, selectedPaths) : await nativeUploadInventory(source);
+  const available = new Set(sessions.filter(session => !selectedPaths || !session.issue).map(nativeSessionSelectionKey));
   if (selection.sessionKeys.some(key => !available.has(key))) throw new Error("A selected conversation is no longer available. Refresh and select it again.");
   return selection;
 }
@@ -58,8 +63,8 @@ export function nativeUploadConversationPage(connection: Pick<CollectorConnectio
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   const approved = connection.selectedSessionKeys ? new Set(connection.selectedSessionKeys) : null;
   return {
-    total: items.length, nextOffset: offset + 50 < items.length ? offset + 50 : null,
-    items: items.slice(offset, offset + 50).map(item => ({
+    total: items.length, nextOffset: offset + NATIVE_UPLOAD_PAGE_SIZE < items.length ? offset + NATIVE_UPLOAD_PAGE_SIZE : null,
+    items: items.slice(offset, offset + NATIVE_UPLOAD_PAGE_SIZE).map(item => ({
       key: nativeSessionSelectionKey(item), title: item.title, cwd: item.cwd,
       nativeSessionId: item.nativeSessionId, updatedAt: item.updatedAt, issue: item.issue ?? null,
       approved: approved === null || approved.has(nativeSessionSelectionKey(item)),

@@ -1,3 +1,4 @@
+import type { Stats } from "node:fs";
 import {
   open,
   lstat,
@@ -167,22 +168,211 @@ export async function listSessions(
   return listFileSessions(source, { ...input, limit });
 }
 
-/** The picker needs the complete inventory, so walk the bounded file tree once. */
-export async function listFileSessionInventory(source: NativeSource, signal?: AbortSignal) {
+/** Walk the bounded file tree once for the full inventory or selected-path validation. */
+export async function listFileSessionInventory(source: NativeSource, signal?: AbortSignal, selectedPaths?: ReadonlySet<string>) {
   if (!source.available || !source.capabilities.history || source.acquisition === "sqlite")
     throw new Error(source.reason ?? "Native file history is unavailable.");
-  return (await listFileSessions(source, { limit: NATIVE_HISTORY_FILE_LIMIT, signal })).items;
+  return (await listFileSessions(source, { limit: NATIVE_HISTORY_FILE_LIMIT, signal, selectedPaths })).items;
+}
+
+const EPOCH = new Date(0).toISOString();
+
+function fileSessionIssue(source: NativeSource, path: string, error: unknown): NativeSession {
+  const name = basename(path || source.root);
+  return {
+    nativeSessionId: name, sourceInstanceId: source.instanceId, path, title: name,
+    cwd: null, updatedAt: EPOCH,
+    issue: error instanceof Error ? error.message : "Unable to inspect native session",
+  };
+}
+
+function fileRevision(modified: Stats) {
+  return [modified.dev, modified.ino, modified.size, modified.mtimeMs, modified.ctimeMs].join(":");
+}
+
+type RankedSessionFile = { path: string; modified: Stats; upperBound: string };
+
+export type CodexRecentInventory = {
+  sourceInstanceId: string;
+  root: string;
+  ranked: RankedSessionFile[];
+  items: NativeSession[];
+  nextIndex: number;
+  recentCount: number;
+};
+
+async function rankCodexSessionFiles(source: NativeSource, signal?: AbortSignal): Promise<CodexRecentInventory> {
+  const ranked: RankedSessionFile[] = [];
+  const items: NativeSession[] = [];
+  for (const path of await pathsBelow(source, signal)) {
+    signal?.throwIfAborted();
+    try {
+      const modified = await stat(join(source.root, path));
+      const date = modified.mtime.getTime() >= 0 ? modified.mtime.toISOString() : EPOCH;
+      // A read error sorts at the epoch even when the file has a different mtime.
+      const upperBound = date.localeCompare(EPOCH) > 0 ? date : EPOCH;
+      ranked.push({ path, modified, upperBound });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") items.push(fileSessionIssue(source, path, error));
+    }
+  }
+  // The stable sort retains the original path order when mtimes are equal.
+  ranked.sort((a, b) => b.upperBound.localeCompare(a.upperBound));
+  return { sourceInstanceId: source.instanceId, root: source.root, ranked, items, nextIndex: 0, recentCount: 0 };
+}
+
+/** Resolve an exact unfiltered prefix, deferring reads that cannot outrank it. */
+export async function listRecentCodexSessions(
+  source: NativeSource, count: number, previous?: CodexRecentInventory, signal?: AbortSignal,
+): Promise<CodexRecentInventory> {
+  if (source.source !== "codex" || source.acquisition !== "files" || !source.available || !source.capabilities.history)
+    throw new Error(source.reason ?? "Native Codex history is unavailable.");
+  const saved = previous?.sourceInstanceId === source.instanceId && previous.root === source.root
+    ? previous : await rankCodexSessionFiles(source, signal);
+  let { recentCount, nextIndex } = saved;
+  const items = [...saved.items];
+  while (nextIndex < saved.ranked.length && recentCount < count) {
+    signal?.throwIfAborted();
+    const { path, modified } = saved.ranked[nextIndex++]!;
+    try {
+      const item = await inspectFileSession(source, path, modified, fileRevision(modified), signal);
+      items.push(item);
+      if (Date.parse(item.updatedAt) >= 0 && item.updatedAt.localeCompare(EPOCH) > 0) recentCount++;
+    } catch (error) {
+      signal?.throwIfAborted();
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") items.push(fileSessionIssue(source, path, error));
+    }
+  }
+  signal?.throwIfAborted();
+  // Full listing breaks equal timestamps (including issues) by the original path order.
+  items.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+  return { ...saved, items, nextIndex, recentCount };
+}
+
+async function inspectFileSession(
+  source: NativeSource, path: string, modified: Stats, storageRevision: string, signal?: AbortSignal,
+): Promise<NativeSession> {
+  let text: string;
+  if (
+    source.acquisition !== "bundle" &&
+    !sessionFileJson(source, path) &&
+    source.source !== "hermes" &&
+    !(path || source.root).endsWith(".zst")
+  ) {
+    const handle = await open(await selectedPath(source, path, false), "r");
+    try {
+      signal?.throwIfAborted();
+      const buffer = Buffer.alloc(256 * 1024),
+        read = await handle.read(buffer, 0, buffer.length, 0);
+      signal?.throwIfAborted();
+      const prefix = buffer.subarray(0, read.bytesRead).toString("utf8"),
+        end = prefix.lastIndexOf("\n");
+      text = prefix;
+      if (!prefix.endsWith("\n")) {
+        try {
+          JSON.parse(prefix.slice(end + 1));
+        } catch {
+          text = prefix.slice(0, end + 1);
+        }
+      }
+      // Claude appends custom titles and summaries to the end of its log.
+      // Read a bounded tail too, without importing the entire conversation.
+      const size = (await handle.stat()).size;
+      signal?.throwIfAborted();
+      if (source.source === "claude_code" && size > read.bytesRead) {
+        const tailStart = Math.max(read.bytesRead, size - buffer.length);
+        const tailBuffer = Buffer.alloc(buffer.length + 1);
+        const tailRead = await handle.read(tailBuffer, 0, tailBuffer.length, tailStart - 1);
+        signal?.throwIfAborted();
+        let tail = tailBuffer.subarray(0, tailRead.bytesRead).toString("utf8");
+        const firstEnd = tail.indexOf("\n");
+        tail = firstEnd < 0 ? "" : tail.slice(firstEnd + 1);
+        if (!tail.endsWith("\n")) {
+          const end = tail.lastIndexOf("\n");
+          try { JSON.parse(tail.slice(end + 1)); }
+          catch { tail = tail.slice(0, end + 1); }
+        }
+        text += `\n${tail}`;
+      }
+    } finally {
+      await handle.close();
+    }
+  } else text = await readSelectedFile(source, path, signal);
+  signal?.throwIfAborted();
+  const rows =
+    source.acquisition === "bundle" || sessionFileJson(source, path)
+      ? [object(JSON.parse(text))]
+      : source.source === "claude_code"
+        ? text.split(/\r?\n/u).filter(Boolean).map((line) => object(JSON.parse(line)))
+        : parseBoundedJsonl(text);
+  const header =
+    rows.find(
+      (row) => row.type === "session" || row.type === "session_meta",
+    ) ??
+    rows[0] ??
+    {};
+  const payload =
+    header.type === "session_meta"
+      ? object(header.payload)
+      : source.source === "grok_build"
+        ? object(header.params)
+        : source.source === "opencode"
+          ? object(header.info)
+          : header;
+  const id = source.source === "claude_code"
+    ? basename(path || source.root).replace(/\.jsonl(?:\.zst)?$/u, "")
+    : typeof payload.id === "string"
+      ? payload.id
+      : typeof payload.sessionId === "string"
+        ? payload.sessionId
+        : basename(path).replace(/\.jsonl(?:\.zst)?$/u, "");
+  // Claude writes queue/history bookkeeping before its first message. The
+  // native session's message metadata owns cwd; encoded project-directory
+  // names are ambiguous and must never be decoded into a guessed path.
+  const claudeWorker = source.source === "claude_code" && /(?:^|\/)subagents\/agent-[^/]+\.jsonl$/u.test(path)
+    ? rows.find(row => row.isSidechain === true && typeof row.agentId === "string" && `agent-${row.agentId}` === id && typeof row.sessionId === "string" && basename(dirname(dirname(path))) === row.sessionId) : undefined;
+  const claudeMessage = source.source === "claude_code"
+    ? rows.find((row) => row.sessionId === (claudeWorker?.sessionId ?? id) && row.type === "user" && typeof row.cwd === "string" && isAbsolute(row.cwd))
+    : undefined;
+  let cwd = claudeMessage?.cwd ?? payload.cwd;
+  let title = source.source === "claude_code"
+    ? claudeConversationTitle(rows, claudeWorker ? String(claudeWorker.sessionId) : id, Boolean(claudeWorker))
+    : retainedConversationTitle(payload.title, id);
+  if (source.source === "grok_build" && path.endsWith("updates.jsonl")) {
+    try {
+      const summary = object(JSON.parse(await readSelectedFile(source, join(dirname(path), "summary.json"), signal)));
+      const info = object(summary.info);
+      if (info.id === id) {
+        cwd = info.cwd;
+        if (typeof summary.generated_title === "string") title = summary.generated_title.slice(0, 500);
+      }
+    } catch {
+      signal?.throwIfAborted();
+      // Missing/unreadable metadata leaves history readable without native resume.
+    }
+  }
+  return {
+    nativeSessionId: id,
+    ...(claudeWorker ? { parentNativeSessionId: String(claudeWorker.sessionId) } : {}),
+    sourceInstanceId: source.instanceId,
+    path,
+    title,
+    cwd: typeof cwd === "string" && isAbsolute(cwd) ? cwd : null,
+    updatedAt: modified.mtime.toISOString(),
+    storageRevision,
+  };
 }
 
 async function listFileSessions(
   source: NativeSource,
-  input: SessionListInput & { limit: number; signal?: AbortSignal },
+  input: SessionListInput & { limit: number; signal?: AbortSignal; selectedPaths?: ReadonlySet<string> },
 ) {
   const { limit, signal } = input;
   const paths = await pathsBelow(source, signal),
     candidates: NativeSession[] = [];
   for (const path of paths) {
     signal?.throwIfAborted();
+    if (input.selectedPaths && !input.selectedPaths.has(path)) continue;
     if (input.parentNativeSessionId && source.source === "claude_code" && !path.replaceAll("\\", "/").includes(`/${input.parentNativeSessionId}/subagents/`)) continue;
     if (input.cursor && path <= input.cursor) continue;
     try {
@@ -191,7 +381,7 @@ async function listFileSessions(
       signal?.throwIfAborted();
       if (cache && !modified.isFile()) continue;
       if (input.since && modified.mtimeMs < Date.parse(input.since)) continue;
-      const storageRevision = [modified.dev, modified.ino, modified.size, modified.mtimeMs, modified.ctimeMs].join(":");
+      const storageRevision = fileRevision(modified);
       const cacheKey = JSON.stringify([source.instanceId, source.root, path]);
       const cached = cache?.get(cacheKey);
       if (cache && cached?.storageRevision === storageRevision) {
@@ -201,115 +391,7 @@ async function listFileSessions(
         if (candidates.length > limit) break;
         continue;
       }
-      let text: string;
-      if (
-        source.acquisition !== "bundle" &&
-        !sessionFileJson(source, path) &&
-        source.source !== "hermes" &&
-        !(path || source.root).endsWith(".zst")
-      ) {
-        const handle = await open(await selectedPath(source, path, false), "r");
-        try {
-          signal?.throwIfAborted();
-          const buffer = Buffer.alloc(256 * 1024),
-            read = await handle.read(buffer, 0, buffer.length, 0);
-          signal?.throwIfAborted();
-          const prefix = buffer.subarray(0, read.bytesRead).toString("utf8"),
-            end = prefix.lastIndexOf("\n");
-          text = prefix;
-          if (!prefix.endsWith("\n")) {
-            try {
-              JSON.parse(prefix.slice(end + 1));
-            } catch {
-              text = prefix.slice(0, end + 1);
-            }
-          }
-          // Claude appends custom titles and summaries to the end of its log.
-          // Read a bounded tail too, without importing the entire conversation.
-          const size = (await handle.stat()).size;
-          signal?.throwIfAborted();
-          if (source.source === "claude_code" && size > read.bytesRead) {
-            const tailStart = Math.max(read.bytesRead, size - buffer.length);
-            const tailBuffer = Buffer.alloc(buffer.length + 1);
-            const tailRead = await handle.read(tailBuffer, 0, tailBuffer.length, tailStart - 1);
-            signal?.throwIfAborted();
-            let tail = tailBuffer.subarray(0, tailRead.bytesRead).toString("utf8");
-            const firstEnd = tail.indexOf("\n");
-            tail = firstEnd < 0 ? "" : tail.slice(firstEnd + 1);
-            if (!tail.endsWith("\n")) {
-              const end = tail.lastIndexOf("\n");
-              try { JSON.parse(tail.slice(end + 1)); }
-              catch { tail = tail.slice(0, end + 1); }
-            }
-            text += `\n${tail}`;
-          }
-        } finally {
-          await handle.close();
-        }
-      } else text = await readSelectedFile(source, path, signal);
-      signal?.throwIfAborted();
-      const rows =
-        source.acquisition === "bundle" || sessionFileJson(source, path)
-          ? [object(JSON.parse(text))]
-          : source.source === "claude_code"
-            ? text.split(/\r?\n/u).filter(Boolean).map((line) => object(JSON.parse(line)))
-            : parseBoundedJsonl(text);
-      const header =
-        rows.find(
-          (row) => row.type === "session" || row.type === "session_meta",
-        ) ??
-        rows[0] ??
-        {};
-      const payload =
-        header.type === "session_meta"
-          ? object(header.payload)
-          : source.source === "grok_build"
-            ? object(header.params)
-            : source.source === "opencode"
-              ? object(header.info)
-              : header;
-      const id = source.source === "claude_code"
-        ? basename(path || source.root).replace(/\.jsonl(?:\.zst)?$/u, "")
-        : typeof payload.id === "string"
-          ? payload.id
-          : typeof payload.sessionId === "string"
-            ? payload.sessionId
-            : basename(path).replace(/\.jsonl(?:\.zst)?$/u, "");
-      // Claude writes queue/history bookkeeping before its first message. The
-      // native session's message metadata owns cwd; encoded project-directory
-      // names are ambiguous and must never be decoded into a guessed path.
-      const claudeWorker = source.source === "claude_code" && /(?:^|\/)subagents\/agent-[^/]+\.jsonl$/u.test(path)
-        ? rows.find(row => row.isSidechain === true && typeof row.agentId === "string" && `agent-${row.agentId}` === id && typeof row.sessionId === "string" && basename(dirname(dirname(path))) === row.sessionId) : undefined;
-      const claudeMessage = source.source === "claude_code"
-        ? rows.find((row) => row.sessionId === (claudeWorker?.sessionId ?? id) && row.type === "user" && typeof row.cwd === "string" && isAbsolute(row.cwd))
-        : undefined;
-      let cwd = claudeMessage?.cwd ?? payload.cwd;
-      let title = source.source === "claude_code"
-        ? claudeConversationTitle(rows, claudeWorker ? String(claudeWorker.sessionId) : id, Boolean(claudeWorker))
-        : retainedConversationTitle(payload.title, id);
-      if (source.source === "grok_build" && path.endsWith("updates.jsonl")) {
-        try {
-          const summary = object(JSON.parse(await readSelectedFile(source, join(dirname(path), "summary.json"), signal)));
-          const info = object(summary.info);
-          if (info.id === id) {
-            cwd = info.cwd;
-            if (typeof summary.generated_title === "string") title = summary.generated_title.slice(0, 500);
-          }
-        } catch {
-          signal?.throwIfAborted();
-          // Missing/unreadable metadata leaves history readable without native resume.
-        }
-      }
-      const candidate: NativeSession = {
-        nativeSessionId: id,
-        ...(claudeWorker ? { parentNativeSessionId: String(claudeWorker.sessionId) } : {}),
-        sourceInstanceId: source.instanceId,
-        path,
-        title,
-        cwd: typeof cwd === "string" && isAbsolute(cwd) ? cwd : null,
-        updatedAt: modified.mtime.toISOString(),
-        storageRevision,
-      };
+      const candidate = await inspectFileSession(source, path, modified, storageRevision, signal);
       candidates.push(candidate);
       if (cache) {
         cache.delete(cacheKey);
@@ -319,18 +401,7 @@ async function listFileSessions(
     } catch (error) {
       signal?.throwIfAborted();
       if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
-      candidates.push({
-        nativeSessionId: basename(path || source.root),
-        sourceInstanceId: source.instanceId,
-        path,
-        title: basename(path || source.root),
-        cwd: null,
-        updatedAt: new Date(0).toISOString(),
-        issue:
-          error instanceof Error
-            ? error.message
-            : "Unable to inspect native session",
-      });
+      candidates.push(fileSessionIssue(source, path, error));
     }
     if (candidates.length > limit) break;
   }

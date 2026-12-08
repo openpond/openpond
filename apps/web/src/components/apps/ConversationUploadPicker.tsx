@@ -7,7 +7,7 @@ import "../../styles/labs/evaluation-workspace.css";
 import "../../styles/training/training.css";
 
 type Conversation = { key: string; title: string; cwd: string | null; nativeSessionId: string; updatedAt: string; approved: boolean; issue: string | null };
-type Page = { items: Conversation[]; total: number; nextOffset: number | null };
+type Page = { items: Conversation[]; total: number | null; nextOffset: number | null };
 
 export function ConversationUploadPicker({ connection, connectionId, disabled, projectName, onUpload, onClose }: {
   connection: ClientConnection; connectionId: string; disabled: boolean; projectName: string;
@@ -30,7 +30,7 @@ export function ConversationUploadPicker({ connection, connectionId, disabled, p
       const refresh = revision !== refreshedRevision.current;
       refreshedRevision.current = revision;
       void apiFetch<Page>(connection, "/v1/native-history/collector", { method: "POST", signal: controller.signal,
-        body: JSON.stringify({ command: "conversations", connectionId, query, range, refresh }) })
+        body: JSON.stringify({ command: "conversations", connectionId, query, range, recentOnly: true, refresh }) })
         .then(value => { if (!controller.signal.aborted) setPage(value); })
         .catch(failure => {
           if (controller.signal.aborted) return;
@@ -53,7 +53,7 @@ export function ConversationUploadPicker({ connection, connectionId, disabled, p
     setLoading(true); setError(null);
     try {
       const next = await apiFetch<Page>(connection, "/v1/native-history/collector", { method: "POST", signal: controller.signal,
-        body: JSON.stringify({ command: "conversations", connectionId, query, range, offset: page.nextOffset }) });
+        body: JSON.stringify({ command: "conversations", connectionId, query, range, recentOnly: true, offset: page.nextOffset }) });
       if (!controller.signal.aborted) setPage(previous => ({ ...next, items: [...new Map([...(previous?.items ?? []), ...next.items].map(item => [item.key, item])).values()] }));
     } catch (failure) {
       if (controller.signal.aborted) return;
@@ -82,7 +82,7 @@ export function ConversationUploadPicker({ connection, connectionId, disabled, p
         options={[{ value: "all", label: "All dates" }, { value: "week", label: "Active last week" }, { value: "day", label: "Active last day" }]} />
     </div>
     <div className="conversation-upload-selection" role="status">
-      <span>{selected.size} selected{hidden ? `, ${hidden} outside this view` : ""}{page ? `, ${page.total} matching` : ""}</span>
+      <span>{selected.size} selected{hidden ? `, ${hidden} outside this view` : ""}{page?.total != null ? `, ${page.total} matching` : ""}</span>
       <button type="button" className="settings-secondary" disabled={disabled || loading} onClick={() => setRevision(value => value + 1)}>Refresh</button>
       <button type="button" className="settings-secondary" disabled={disabled || !selected.size} onClick={() => setSelected(new Map())}>Clear selection</button>
     </div>

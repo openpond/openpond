@@ -56,6 +56,7 @@ const Request = z
     query: z.string().max(500).optional(),
     range: z.enum(["day", "week", "all"]).optional(),
     offset: z.number().int().min(0).max(10_000).optional(),
+    recentOnly: z.boolean().optional(),
     refresh: z.boolean().optional(),
     sessionKeys: z.array(z.string().regex(/^[a-f0-9]{64}$/)).min(1).max(10_000).optional(),
   })
@@ -82,7 +83,7 @@ async function discover(storeDir: string, directory: string) {
 
 /** Shared CLI state and quoted setup commands; reading inventory never starts collection. */
 export async function handleNativeImporter(payload: unknown, storeDir: string, signal?: AbortSignal) {
-  const { command, connectionId, setup, schedule, query, range, offset, sessionKeys, refresh } = Request.parse(payload);
+  const { command, connectionId, setup, schedule, query, range, offset, sessionKeys, recentOnly, refresh } = Request.parse(payload);
   const directory = collectorDirectory();
   if (command === "inventory") {
     const [sources, collector] = await Promise.all([
@@ -108,7 +109,7 @@ export async function handleNativeImporter(payload: unknown, storeDir: string, s
   if (command === "conversations") {
     signal?.throwIfAborted();
     const connection = await retainedUploadConnection(directory, connectionId);
-    return uploadConversationPage(connection, { query, range, offset, refresh, signal });
+    return uploadConversationPage(connection, { query, range, offset, recentOnly, refresh, signal });
   }
   if (
     [
