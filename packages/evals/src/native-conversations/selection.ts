@@ -19,11 +19,11 @@ export function nativeSessionSelectionKey(session: Pick<NativeSession, "path" | 
 }
 
 /** The picker can skip database revision queries. File revisions use the listing stat. */
-export async function nativeUploadInventory(source: NativeSource, input: { includeStorageRevision?: boolean; signal?: AbortSignal } = {}) {
-  const { signal, includeStorageRevision } = input;
+export async function nativeUploadInventory(source: NativeSource, input: { includeStorageRevision?: boolean; signal?: AbortSignal; codexMetadata?: Map<string, NativeSession> } = {}) {
+  const { signal, includeStorageRevision, codexMetadata } = input;
   signal?.throwIfAborted();
   if (!source.available || !source.capabilities.history) throw new Error("The selected conversation source is unavailable.");
-  if (source.acquisition !== "sqlite") return listFileSessionInventory(source, signal);
+  if (source.acquisition !== "sqlite") return listFileSessionInventory(source, signal, undefined, codexMetadata);
   const items: NativeSession[] = [];
   let cursor: string | undefined;
   const seen = new Set<string>();

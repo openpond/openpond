@@ -169,10 +169,10 @@ export async function listSessions(
 }
 
 /** Walk the bounded file tree once for the full inventory or selected-path validation. */
-export async function listFileSessionInventory(source: NativeSource, signal?: AbortSignal, selectedPaths?: ReadonlySet<string>) {
+export async function listFileSessionInventory(source: NativeSource, signal?: AbortSignal, selectedPaths?: ReadonlySet<string>, codexMetadata?: Map<string, NativeSession>) {
   if (!source.available || !source.capabilities.history || source.acquisition === "sqlite")
     throw new Error(source.reason ?? "Native file history is unavailable.");
-  return (await listFileSessions(source, { limit: NATIVE_HISTORY_FILE_LIMIT, signal, selectedPaths })).items;
+  return (await listFileSessions(source, { limit: NATIVE_HISTORY_FILE_LIMIT, signal, selectedPaths, codexMetadata })).items;
 }
 
 const EPOCH = new Date(0).toISOString();
@@ -188,6 +188,19 @@ function fileSessionIssue(source: NativeSource, path: string, error: unknown): N
 
 function fileRevision(modified: Stats) {
   return [modified.dev, modified.ino, modified.size, modified.mtimeMs, modified.ctimeMs].join(":");
+}
+
+async function inspectCodexFile(source: NativeSource, path: string, modified: Stats, signal?: AbortSignal, metadata?: Map<string, NativeSession>) {
+  const revision = fileRevision(modified);
+  const cached = metadata?.get(path);
+  if (cached?.sourceInstanceId === source.instanceId && cached.storageRevision === revision) return cached;
+  const item = await inspectFileSession(source, path, modified, revision, signal);
+  if (metadata) {
+    const after = await lstat(join(source.root, path));
+    signal?.throwIfAborted();
+    if (after.isFile() && fileRevision(after) === revision) metadata.set(path, item);
+  }
+  return item;
 }
 
 type RankedSessionFile = { path: string; modified: Stats; upperBound: string };
@@ -207,7 +220,8 @@ async function rankCodexSessionFiles(source: NativeSource, signal?: AbortSignal)
   for (const path of await pathsBelow(source, signal)) {
     signal?.throwIfAborted();
     try {
-      const modified = await stat(join(source.root, path));
+      const modified = await lstat(join(source.root, path));
+      if (!modified.isFile()) continue;
       const date = modified.mtime.getTime() >= 0 ? modified.mtime.toISOString() : EPOCH;
       // A read error sorts at the epoch even when the file has a different mtime.
       const upperBound = date.localeCompare(EPOCH) > 0 ? date : EPOCH;
@@ -223,7 +237,7 @@ async function rankCodexSessionFiles(source: NativeSource, signal?: AbortSignal)
 
 /** Resolve an exact unfiltered prefix, deferring reads that cannot outrank it. */
 export async function listRecentCodexSessions(
-  source: NativeSource, count: number, previous?: CodexRecentInventory, signal?: AbortSignal,
+  source: NativeSource, count: number, previous?: CodexRecentInventory, signal?: AbortSignal, metadata?: Map<string, NativeSession>,
 ): Promise<CodexRecentInventory> {
   if (source.source !== "codex" || source.acquisition !== "files" || !source.available || !source.capabilities.history)
     throw new Error(source.reason ?? "Native Codex history is unavailable.");
@@ -235,7 +249,7 @@ export async function listRecentCodexSessions(
     signal?.throwIfAborted();
     const { path, modified } = saved.ranked[nextIndex++]!;
     try {
-      const item = await inspectFileSession(source, path, modified, fileRevision(modified), signal);
+      const item = await inspectCodexFile(source, path, modified, signal, metadata);
       items.push(item);
       if (Date.parse(item.updatedAt) >= 0 && item.updatedAt.localeCompare(EPOCH) > 0) recentCount++;
     } catch (error) {
@@ -365,7 +379,7 @@ async function inspectFileSession(
 
 async function listFileSessions(
   source: NativeSource,
-  input: SessionListInput & { limit: number; signal?: AbortSignal; selectedPaths?: ReadonlySet<string> },
+  input: SessionListInput & { limit: number; signal?: AbortSignal; selectedPaths?: ReadonlySet<string>; codexMetadata?: Map<string, NativeSession> },
 ) {
   const { limit, signal } = input;
   const paths = await pathsBelow(source, signal),
@@ -377,10 +391,16 @@ async function listFileSessions(
     if (input.cursor && path <= input.cursor) continue;
     try {
       const cache = source.source === "claude_code" ? input.claudeMetadataCache : undefined;
-      const modified = await (cache ? lstat : stat)(join(source.root, path));
+      const codexMetadata = source.source === "codex" && source.acquisition === "files" ? input.codexMetadata : undefined;
+      const modified = await (cache || codexMetadata ? lstat : stat)(join(source.root, path));
       signal?.throwIfAborted();
-      if (cache && !modified.isFile()) continue;
+      if ((cache || codexMetadata) && !modified.isFile()) continue;
       if (input.since && modified.mtimeMs < Date.parse(input.since)) continue;
+      if (codexMetadata) {
+        candidates.push(await inspectCodexFile(source, path, modified, signal, codexMetadata));
+        if (candidates.length > limit) break;
+        continue;
+      }
       const storageRevision = fileRevision(modified);
       const cacheKey = JSON.stringify([source.instanceId, source.root, path]);
       const cached = cache?.get(cacheKey);

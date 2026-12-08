@@ -12,7 +12,7 @@ import {
 } from "@openpond/evals/native-conversations";
 import { readProvidersFile } from "../../openpond/provider-settings.js";
 import { nativeTerminalCommand } from "./terminal-command.js";
-import { retainedUploadConnection, uploadConversationPage, saveUploadSelection } from "./importer-selection.js";
+import { finishUploadPicker, readUploadPicker, retainedUploadConnection, uploadConversationPage, saveUploadSelection } from "./importer-selection.js";
 
 const Line = z
   .string()
@@ -111,15 +111,15 @@ export async function handleNativeImporter(
   }
   if (command === "status") return collectorStatus(directory);
   if (command === "conversations") {
-    const connection = await queueConnectionRead(() => {
+    const { connection, metadata } = await queueConnectionRead(() => {
       signal?.throwIfAborted();
-      return retainedUploadConnection(directory, connectionId);
+      return readUploadPicker(directory, connectionId);
     });
-    const page = await uploadConversationPage(connection, { query, range, offset, recentOnly, refresh, signal });
+    const page = await uploadConversationPage(connection, { query, range, offset, recentOnly, refresh, signal, metadata });
     signal?.throwIfAborted();
     await queueConnectionRead(() => {
       signal?.throwIfAborted();
-      return retainedUploadConnection(directory, connectionId, connection);
+      return finishUploadPicker(directory, connection, metadata);
     });
     return page;
   }
