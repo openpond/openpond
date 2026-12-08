@@ -78,6 +78,7 @@ export function localGraderSummaries(record:Pick<LocalDatasetRecord,"checks"> & 
     const status=check && check.workspaceHash!==record.workspace.contentHash ? "Checks stale" : scope?.status ?? "Not tested";
     const fixtures=draft.graderFixtures.filter(fixture=>!Array.isArray(fixture.metadata.graderIds) || fixture.metadata.graderIds.includes(grader.id));
     return {kind:"grader",id:`grader-${contentHash([draft.id,grader.id]).slice(0,40)}`,revision:draft.revision,name:grader.label,
+      location:"local",contentHash:contentHash(grader),
       datasetId:draft.id,datasetRevision:draft.revision,graderId:grader.id,graderType:grader.kind,state:status,
       description:grader.kind==="content" && typeof grader.config.operator==="string" ? grader.config.operator : `${grader.kind} grader, ${grader.version}`,
       checkState:scope ? `${scope.checked}/${scope.total} examples checked, ${status}` : status,
