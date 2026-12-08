@@ -49,6 +49,7 @@ export function runtimeStoreMethods(context: SqliteDomainContext, lifecycle: Sto
       "upsertModelUsageRecord",
       "getModelUsageRecordByRequestId",
       "listModelUsageRecords",
+      "usageThreadShells",
       "latestContextUsageForTurn",
     ]),
     ...sidebarPreferences.methods([
