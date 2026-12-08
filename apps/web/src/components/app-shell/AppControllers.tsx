@@ -10,6 +10,7 @@ import { WorkspaceConnections, type ConnectionsSection } from "./WorkspaceConnec
 import { DesktopWorkspaceMenus, DesktopWorkspacePeople } from "../navigation/DesktopWorkspaceMenus";
 import { WorkspaceCommandsContext, workspaceCommands, type LiveTool } from "../workspace/ui/workspace-commands";
 import { WorkspaceDockBody, WorkspaceDockGrid, useWorkspaceDockController } from "../workspace/dock/WorkspaceDock";
+import { useWorkspaceToolLaunch } from "../workspace/dock/useWorkspaceToolLaunch";
 import { WorkspaceDockProvider } from "../workspace/dock/workspace-dock-context";
 import { toolForModelRoute, toolForRoute, workspaceTool, workspaceToolIds, workspaceTools, type WorkspaceToolId } from "../workspace/dock/workspace-tools";
 import { clearDesktopRouteForLayout, navigateDesktopRoute, useDesktopRoute, type DesktopRoute, type ModelsRoute } from "../labs/lab-primary-tab-state";
@@ -108,9 +109,11 @@ function DesktopShell({
     : mainPane.rightPanelMode === "changes" && sideRequest?.tab === "file" ? "editor"
     : mainPane.rightPanelMode === "changes" && sideRequest?.tab === "files" ? "files"
     : mainPane.rightPanelMode === "changes" && sideRequest?.tab === "summary" ? "editor" : "details";
+  const openHiddenTool = useWorkspaceToolLaunch(sidebar, isCurrentOwner);
   const dock = useWorkspaceDockController({
     scope: layoutScope,
     conversations: true,
+    onOpenHiddenTool: openHiddenTool,
     onNewChat: () => { void commands.open({ kind: "route", route: { kind: "chat", sessionId: null } })
       .then(opened => { if (opened) sidebar.openHomeChat(); }); },
     onArrangementApplied(open) {

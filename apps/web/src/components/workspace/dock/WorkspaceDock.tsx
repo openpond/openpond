@@ -26,6 +26,7 @@ type ToolActivation = (id: WorkspaceToolId, shown: boolean) => void;
 type DockProps = {
   scope: string;
   conversations: boolean;
+  onOpenHiddenTool?: (id: WorkspaceToolId, reveal: () => void) => boolean;
   onToolActivation: ToolActivation;
   onNewChat: () => void;
   onArrangementApplied: (open: ReadonlySet<string>) => void;
@@ -69,7 +70,7 @@ function addDefaultChatLayout(view: DockviewApi, conversations: boolean) {
   chat.api.setActive();
 }
 
-export function useWorkspaceDockController({ scope, conversations, onToolActivation, onArrangementApplied, onNewChat }: DockProps) {
+export function useWorkspaceDockController({ scope, conversations, onOpenHiddenTool, onToolActivation, onArrangementApplied, onNewChat }: DockProps) {
   const layouts = useWorkspaceLayouts(scope);
   const toast = useAppToast();
   const viewport = useRef<HTMLDivElement>(null);
@@ -197,6 +198,10 @@ export function useWorkspaceDockController({ scope, conversations, onToolActivat
   function currentTool(id: WorkspaceToolId) { return api.current?.getPanel(id); }
   function isActive(id: WorkspaceToolId) { return api.current?.activePanel?.id === id; }
   function isVisible(id: WorkspaceToolId) { return Boolean(currentTool(id)?.api.isVisible); }
+  function open(id: WorkspaceToolId) {
+    if (layouts.ready && api.current && !isVisible(id) && onOpenHiddenTool?.(id, () => reveal(id, false))) return;
+    reveal(id, true);
+  }
   // A split adds the same minimum size on either side of a group. Try both
   // axes, starting with the largest available card, before covering a tool.
   function splitCard(id: WorkspaceToolId, deliberate: boolean) {
@@ -709,7 +714,7 @@ export function useWorkspaceDockController({ scope, conversations, onToolActivat
       store({ immediate: true });
     }, dismissMenu: () => setMenu(null),
     announcement, destination, focused, toggleFocus, resetLayout, onNewChat, tools, hidden: tools.filter(id => !pins.current.has(id)),
-    open: (id: WorkspaceToolId) => reveal(id, true),
+    open,
     reveal: (id: WorkspaceToolId) => reveal(id, false),
     close: remove,
     separateCard(id: WorkspaceToolId) {
@@ -728,7 +733,7 @@ export function useWorkspaceDockController({ scope, conversations, onToolActivat
       return true;
     },
     toggle: (id: WorkspaceToolId) => isActive(id) || ((id === "conversations" || isConsoleTool(id)) && isVisible(id))
-      ? remove(id) : reveal(id, true),
+      ? remove(id) : open(id),
     visited: (id: WorkspaceToolId) => readyTools.current.has(id),
     isOpen: (id: WorkspaceToolId) => Boolean(currentTool(id)), isActive, isVisible,
     setShortcut, moveShortcut, canMoveShortcut: (id: WorkspaceToolId, delta: number) => Boolean(shortcutNeighbor(id, delta)), moveShortcutToRail, railSide, showAll, startDrag, openToolMenu, openCustomize: () => setMenu("customize"),
