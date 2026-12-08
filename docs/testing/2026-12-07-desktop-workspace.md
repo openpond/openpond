@@ -137,6 +137,8 @@ In native Desktop development with the existing RFQ profile, Manage Projects ope
 
 A separate read-only browser pass exercised direct directory and exact RFQ detail links, Recorded activity, opening its sources, New chat navigation, an unavailable project, and Back and dismissal. At 480 px, local details and nested Add folder stayed navigable, and Browse opened Files. Old current, named and previous layouts discarded their Projects card. Selecting, reselecting and reloading the RFQ project left the dialog closed.
 
+A fresh browser context on the existing signed-in profile repeated Manage Projects and RFQ selection. Manage Projects opened a dialog with no Projects tab in the dock. Escape returned focus to the picker, and selecting RFQ left the dialog closed. The starter Chat layout and explicitly applying Chat opened Agents on Scheduled. Switching to Running survived reload.
+
 ### Retained evaluations
 
 Opened the retained evaluation manager in native Desktop dev on the existing RFQ profile. An archived page in the attached folder showed five verified tasks before attachment. Closed the review without changing the index. A separate service run on the same profile attached one disposable local page, rejected a stale review after changing the fixture, read the exact page, verified idempotent retry and removed the fixture entry. The original 190 entries matched by identity after removal, and the fixture file stayed intact until test cleanup. The installed-client revocation and detached-folder checks remain in final acceptance.

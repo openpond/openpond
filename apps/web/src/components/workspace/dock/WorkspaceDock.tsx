@@ -376,6 +376,9 @@ export function useWorkspaceDockController({ scope, conversations, onToolActivat
       } else {
         addDefaultChatLayout(view, conversations);
       }
+      if (arrangement.current === "Chat" && !customized.current && view.getPanel("agents")) {
+        resume.current["agents.section"] ??= "scheduled";
+      }
       syncOpenRailSides(view);
       for (const panel of view.panels) if (isWorkspaceTool(panel.id)) {
         readyTools.current.add(panel.id);
