@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { openEventStream } from "../../../../api/event-stream";
+import { projectAgentPath } from "../../../ponder/project-agents";
 import { projectAgentEvent, readAgentLogPage, type AgentLogEvent } from "./agent-log-sources";
 import { WorkspaceLogEntries, type LogPreferencesStore } from "./WorkspaceLogEntries";
 import { logSourceKey, workspaceLogQueryKey, workspaceLogReadPolicy, type AgentLogSource } from "./workspace-log-sources";
@@ -23,11 +24,13 @@ export function WorkspaceAgentLogs({ source, name, memory, tails }: {
   const query = useInfiniteQuery({
     queryKey: [...workspaceLogQueryKey(connection), "agent", logSourceKey(source)],
     ...workspaceLogReadPolicy,
+    refetchOnMount: source.projectAgent ? "always" : true,
     initialPageParam: Number.MAX_SAFE_INTEGER,
     queryFn: ({ pageParam, signal }) => readAgentLogPage(source, pageParam, signal),
     getNextPageParam: (page, pages) => pages.length < 20 ? page.olderSequence ?? undefined : undefined,
   });
-  const latestSequence = query.data?.pages[0]?.latestSequence;
+  const verified = !source.projectAgent || query.isFetchedAfterMount;
+  const latestSequence = verified ? query.data?.pages[0]?.latestSequence : undefined;
   const mayTail = latestSequence !== undefined && !accessError && !query.error;
   useEffect(() => {
     retainedSequence.current = latestSequence;
@@ -61,13 +64,21 @@ export function WorkspaceAgentLogs({ source, name, memory, tails }: {
       afterSequence,
       sessionId: source.id,
       fetchImpl: async (input, init) => {
+        if (source.projectAgent) {
+          const original = new URL(String(input));
+          const scoped = new URL(projectAgentPath(source.projectKey, source.id, "events"), original);
+          scoped.pathname = original.pathname.replace(/\/v1\/events$/, scoped.pathname);
+          const after = original.searchParams.get("afterSequence");
+          if (after) scoped.searchParams.set("afterSequence", after);
+          input = scoped;
+        }
         const response = await fetch(input, init);
-        accessDenied = response.status === 401 || response.status === 403 || response.status === 404;
+        accessDenied = [401, 403, 404, 409].includes(response.status);
         return response;
       },
     });
     return () => stream.close();
-  }, [connection, mayTail, name, source.id, tailing, tails]);
+  }, [connection, mayTail, name, source.id, source.projectAgent, source.projectKey, tailing, tails]);
   useEffect(() => {
     if (accessError || query.error) {
       tails.delete(name);
@@ -82,7 +93,7 @@ export function WorkspaceAgentLogs({ source, name, memory, tails }: {
   const error = accessError ?? query.error;
   const liveState = error ? "Agent activity unavailable" : tailing ? connected && mayTail ? "Live" : "Connecting to agent activity" : "Paused";
   const history = query.data?.pages.flatMap(page => page.events) ?? [];
-  const entries = error ? [] : [...history, ...live].map(event => ({ ...event, source }));
+  const entries = error || !verified ? [] : [...history, ...live].map(event => ({ ...event, source }));
   return <WorkspaceLogEntries name={name} memory={memory} visible entries={entries}
     error={error} loading={query.isFetching}
     note="Desktop agent lifecycle events. Conversation and tool contents are excluded."

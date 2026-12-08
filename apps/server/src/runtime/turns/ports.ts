@@ -344,6 +344,7 @@ export type TurnRunnerDependencies = {
   createSession?: (payload: unknown) => Promise<Session>;
   createReservedSession?: ReturnType<typeof import("../../store/session-store.js").createSessionStore>["createReservedSession"];
   localPonderProjects?: () => Promise<Array<{id:string;name:string;workspacePath:string}>>;
+  requireProjectAgentTurn?: (session: Session, turnId: string, request: SendTurnRequest) => Promise<void>;
   localPonderHosted?:ReturnType<typeof import("../../openpond/ponder-hosted-service.js").createPonderHostedService>;
   localPonderProviderSettings?: () => Promise<ProviderSettings>;
   getSession: (sessionId: string) => Promise<Session>;

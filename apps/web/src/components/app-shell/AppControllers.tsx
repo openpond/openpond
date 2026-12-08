@@ -387,7 +387,7 @@ function DesktopShell({
         <PythonWorkspace owner={JSON.stringify([topBar.accountScope,mainPane.terminalScope,mainPane.activeWorkspaceAppId,mainPane.terminalCwd])}
           root={mainPane.terminalCwd} appId={mainPane.activeWorkspaceAppId}>
         <LogSources key={topBar.accountScope} scope={logScope && { ...logScope, agentSessions: mainPane.bootstrap?.sessions }} session={logSession}
-          deviceConnection={deviceLogConnection} active={!workspaceHidden} exactRoute={exactLogRoute} resultsActive={selected === "results"}
+          deviceConnection={deviceLogConnection} projectAgentConnection={mainPane.connection} active={!workspaceHidden} exactRoute={exactLogRoute} resultsActive={selected === "results"}
           diagnostics={<AppSettingsRoute {...settings} embedded initialSection="diagnostics" onBack={() => dock.close("logs")} />}>
         <div className={`${className} desktop-panel-shell docked-workspace-shell`} style={style} hidden={workspaceHidden} inert={workspaceHidden}>
           <AppTopBar {...topBar}

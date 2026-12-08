@@ -39,6 +39,7 @@ export type AgentLogSource = {
   id: string;
   label: string;
   projectKey: string;
+  projectAgent?: true;
 };
 export type LogSource = EvaluationLogSource | TrainingLogSource | AgentLogSource;
 export type RunLogSource = EvaluationLogSource | TrainingLogSource;

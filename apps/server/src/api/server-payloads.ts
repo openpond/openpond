@@ -1,6 +1,7 @@
 import { cloudSourceUploadSummary } from "./cloud-source-upload-summary.js";
 import { loadBuiltInSkill, loadBuiltInSkillCatalog } from "../runtime/built-in-skill-catalog.js";
 import { resolveNativeWorkerParents } from "../native-worker-sessions.js";
+import { isProjectAgentSessionId } from "../openpond/project-agent-origin.js";
 import { isRegisteredAcpProvider } from "@openpond/contracts/providers";
 import { z } from "zod";
 import { createAcpRegistrationService } from "../runtime/native-agents/acp-registrations.js";
@@ -944,10 +945,10 @@ export function createServerPayloads(deps: ServerPayloadDependencies) {
       builtInSkills,
       extensionCatalog,
     ] = await Promise.all([
-      store.sessionShells(),
-      store.recentRuntimeEventWindow(BOOTSTRAP_EVENT_WINDOW_LIMIT),
-      store.recentDiagnostics(BOOTSTRAP_DIAGNOSTIC_LIMIT),
-      store.pendingApprovals(),
+      store.sessionShells().then(sessions => sessions.filter(session => !isProjectAgentSessionId(session.id))),
+      store.recentRuntimeEventWindow(BOOTSTRAP_EVENT_WINDOW_LIMIT, true),
+      store.recentDiagnostics(BOOTSTRAP_DIAGNOSTIC_LIMIT, true),
+      store.pendingApprovals().then(approvals => approvals.filter(approval => !isProjectAgentSessionId(approval.sessionId))),
       loadOpenPondData({ force: bootstrapOptions.forceOpenPond, resolveAccountProfile: bootstrapOptions.resolveAccountProfile }),
       loadAppPreferences(),
       loadPersonalizationSettings(store, storeDir),

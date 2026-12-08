@@ -2,6 +2,8 @@ import { ProjectMembershipOriginSchema, type ProjectMembershipScope, type Runtim
 import { api } from "../../../../api";
 import { sessionInWorkProject } from "../../../../lib/project-work-attribution";
 import type { AgentLogSource } from "./workspace-log-sources";
+import { apiFetch } from "../../../../api/api-client";
+import { projectAgentPath } from "../../../ponder/project-agents";
 
 export type AgentLogIdentity = { id: string; label: string; projectKey: string };
 
@@ -44,7 +46,10 @@ export function projectAgentEvent(event: RuntimeEvent, sessionId: string) {
 export type AgentLogEvent = NonNullable<ReturnType<typeof projectAgentEvent>>;
 
 export async function readAgentLogPage(source: AgentLogSource, beforeSequence: number, signal: AbortSignal) {
-  const page = await api.runtimeEventsPage(source.api.connection, { sessionId: source.id, beforeSequence, limit: 100 }, signal);
+  const page = source.projectAgent
+    ? await apiFetch<Awaited<ReturnType<typeof api.runtimeEventsPage>>>(source.api.connection,
+      projectAgentPath(source.projectKey, source.id, "page") + `&beforeSequence=${beforeSequence}&limit=100`, { signal })
+    : await api.runtimeEventsPage(source.api.connection, { sessionId: source.id, beforeSequence, limit: 100 }, signal);
   if (page.sessionId !== source.id || page.beforeSequence !== beforeSequence ||
       page.events.some(({ event }) => event.sessionId !== source.id)) throw new Error("Agent activity returned another session.");
   return {
@@ -52,7 +57,7 @@ export async function readAgentLogPage(source: AgentLogSource, beforeSequence: n
       const entry = projectAgentEvent(event, source.id);
       return entry ? [entry] : [];
     }),
-    latestSequence: page.events.at(-1)?.sequence ?? 0,
+    latestSequence: page.nextSequence,
     olderSequence: page.hasMore && page.previousSequence > 0 && page.previousSequence < beforeSequence
       ? page.previousSequence : null,
   };

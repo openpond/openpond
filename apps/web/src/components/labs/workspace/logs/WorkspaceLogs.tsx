@@ -10,6 +10,7 @@ import { useProjectMemberships } from "../../../../hooks/useProjectMemberships";
 import { isProjectEvaluation, isProjectExecution } from "../project-experiment-scope";
 import { createWorkspaceApi } from "../workspace-api";
 import { scopedAgentLogIdentities } from "./agent-log-sources";
+import { projectAgentLabel, useProjectAgents } from "../../../ponder/project-agents";
 import { WorkspaceAgentLogs, type AgentLogTailStore } from "./WorkspaceAgentLogs";
 import { WorkspaceLogCatalog, type WorkspaceLogScope } from "./WorkspaceLogCatalog";
 import { evaluationEntry, trainingEntry, WorkspaceLogEntries, type LogPreferencesStore } from "./WorkspaceLogEntries";
@@ -23,6 +24,7 @@ type Registration = { source: RunLogSource; origin: "route" | "results" };
 type Controls = {
   open: (source: LogSource) => void;
   agent: (id: string) => AgentLogSource | undefined;
+  openProjectAgent: (id: string, createdAt: string) => void;
   follow: (registration: Registration, owner: string) => void;
   clear: (owner: string) => void;
 };
@@ -53,11 +55,12 @@ const catalogTabs = [["all", "All"], ["evaluation", "Evaluations"], ["training",
 type CatalogTab = typeof catalogTabs[number][0];
 type LogTab = CatalogTab | "app" | "run" | "pinned";
 
-export function LogSources({ children, diagnostics, scope, deviceConnection, active, session, exactRoute, resultsActive }: {
+export function LogSources({ children, diagnostics, scope, deviceConnection, projectAgentConnection, active, session, exactRoute, resultsActive }: {
   children: ReactNode;
   diagnostics: ReactNode;
   scope: WorkspaceLogScope | null;
   deviceConnection: ClientConnection | null;
+  projectAgentConnection: ClientConnection | null;
   session: LogWorkspaceSession;
   active: boolean;
   exactRoute: { id: string; location?: "local" | "hosted"; passId?: string } | null;
@@ -65,19 +68,33 @@ export function LogSources({ children, diagnostics, scope, deviceConnection, act
 }) {
   const dock = useWorkspaceDock();
   const project = useProjectLearningScope();
-  const { scope: membership, authorityLost, error: membershipError, refresh } = useProjectMemberships();
+  const { scope: membership, owner, available, inventoryBlock, authorityLost, error: membershipError, refresh } = useProjectMemberships();
   const visible = active && dock.isVisible("logs");
   const resultsVisible = active && dock.isVisible("results");
   const [following, setFollowing] = useState<Record<string, Registration>>({});
   const [linked, setLinked] = useState(session.link);
   const [savedPin, setPin] = useState(session.pin);
   const [selectedTab, setTab] = useState<LogTab>(session.link ? "run" : session.pin ? "pinned" : "all");
+  const localKey = project.projectKey?.startsWith("local:") && membership?.actorId && available && !inventoryBlock && !authorityLost
+    && !scope?.modelIds && !scope?.benchmark ? project.projectKey : null;
+  const localCatalog = useProjectAgents(projectAgentConnection, owner, localKey, visible && selectedTab !== "app");
+  const localApi = useMemo(() => projectAgentConnection && localKey && membership?.actorId
+    ? createWorkspaceApi(projectAgentConnection, { accountKey: owner, actorId: membership.actorId,
+      teamId: membership.teamId ?? "", projectId: localKey.slice("local:".length), executionLocation: "local" }) : null,
+  [projectAgentConnection, localKey, membership?.actorId, membership?.teamId, owner]);
+  const localAgent = useCallback((id: string, createdAt: string): AgentLogSource | undefined => localApi && localKey
+    ? { kind: "agent", projectAgent: true, api: localApi, id, projectKey: localKey, label: projectAgentLabel(id, createdAt) } : undefined,
+  [localApi, localKey]);
   const exactKey = exactRoute ? JSON.stringify([exactRoute.id, exactRoute.location, exactRoute.passId]) : null;
   const updateLink = useCallback((link: SourceLink | null) => {
     session.link = link;
     setLinked(link);
   }, [session]);
   const agentSources = useMemo((): AgentLogSource[] => {
+    if (localKey) return localCatalog.error ? [] : (localCatalog.data?.agents ?? []).flatMap(({ id, createdAt }) => {
+      const source = localAgent(id, createdAt);
+      return source ? [source] : [];
+    });
     if (!scope || authorityLost || scope.modelIds || scope.benchmark) return [];
     return scopedAgentLogIdentities(scope.agentSessions ?? [], membership)
       .filter(source => !project.projectKey || source.projectKey === project.projectKey)
@@ -86,13 +103,15 @@ export function LogSources({ children, diagnostics, scope, deviceConnection, act
         projectId: source.projectKey.slice("training:".length), executionLocation: "local",
       }) }));
   }, [scope?.connection, scope?.agentSessions, scope?.accountKey, scope?.actorId, scope?.teamId,
-    scope?.modelIds, scope?.benchmark, membership, project.projectKey, authorityLost]);
+    scope?.modelIds, scope?.benchmark, membership, project.projectKey, authorityLost, localAgent, localCatalog.data, localCatalog.error, localKey]);
   function sameOwner(source: LogSource) {
     return Boolean(scope && source.api.teamId === scope.teamId &&
       source.api.actorId === scope.actorId && connectionQueryScope(source.api.connection) === connectionQueryScope(scope.connection));
   }
   function canRead(source: LogSource) {
     if (authorityLost) return false;
+    if (source.kind === "agent" && source.projectAgent) return agentSources.some(candidate =>
+      candidate.projectAgent && candidate.id === source.id && candidate.api.key === source.api.key);
     // Device ownership is resolved by the exact Results read. Its connection is
     // valid only on Home and never admits a hosted catalog or Project source.
     if (isDeviceLocalEvaluation(source)) return Boolean(deviceConnection && !project.projectKey &&
@@ -115,7 +134,7 @@ export function LogSources({ children, diagnostics, scope, deviceConnection, act
   const switchedRun = exactRoute && linked && linked.exactKey !== exactKey &&
     (linked.source.id !== exactRoute.id || exactRoute.location && linked.source.api.location !== exactRoute.location ||
       linked.source.kind !== "training" && linked.source.kind !== "agent" && linked.source.passId !== exactRoute.passId);
-  const expiredLink = Boolean(linked && (switchedRun ||
+  const expiredLink = Boolean(linked && (switchedRun || linked.source.kind === "agent" && linked.source.projectAgent && linked.projectKey !== localKey ||
     (isDeviceLocalEvaluation(linked.source) || scope && linked.projectKey !== project.projectKey) && !canRead(linked.source)));
   const explicit = linked && !expiredLink && canRead(linked.source) ? linked.source : null;
   const trainingAvailable = !scope?.benchmark && (!scope?.modelIds || Boolean(scope.modelIds.hosted));
@@ -144,8 +163,9 @@ export function LogSources({ children, diagnostics, scope, deviceConnection, act
     setTab("run");
     reveal("logs");
   }, [exactKey, project.projectKey, reveal, updateLink]);
-  const controls = useMemo(() => ({ open, follow, clear, agent: (id: string) => agentSources.find(source => source.id === id) }),
-    [open, follow, clear, agentSources]);
+  const controls = useMemo(() => ({ open, follow, clear, agent: (id: string) => agentSources.find(source => source.id === id),
+    openProjectAgent(id: string, createdAt: string) { const source = localAgent(id, createdAt); if (source) open(source); } }),
+    [open, follow, clear, agentSources, localAgent]);
   const scopedCurrent = scope || deviceConnection ? Object.values(following).reverse().find(({ origin, source }) => {
     if (!canRead(source)) return false;
     const modelId = scope?.modelIds?.[source.api.location];
@@ -195,6 +215,7 @@ export function LogSources({ children, diagnostics, scope, deviceConnection, act
           {visible && tab !== "app" && project.projectKey && membershipError ? (
             <ErrorToast error={membershipError} prefix="Project log scope" />
           ) : null}
+          {visible && localKey && tab !== "app" && <ErrorToast error={localCatalog.error} prefix="Project agent logs" />}
           {!visible ? null : tab === "app" ? <>
             <p className="workspace-log-note">Installation diagnostics across workspaces</p>
             {visible ? diagnostics : null}
@@ -209,6 +230,10 @@ export function LogSources({ children, diagnostics, scope, deviceConnection, act
           )
           : missingExactRun ? <p className="workspace-log-note">{!scopedCurrent
             ? "Verified diagnostics are unavailable for this selection." : "This source does not have entries for the selected run."}</p>
+          : !scope && localKey && isCatalog ? <>
+            {agentSources.map(agent => <button key={agent.id} type="button" onClick={() => open(agent)}>{agent.label}</button>)}
+            {!agentSources.length && !localCatalog.isFetching && <p className="workspace-log-note">No Project agents have logs yet.</p>}
+          </>
           : scope && isCatalog ? <>
             <p className="workspace-log-note">{scope.label}</p>
             <WorkspaceLogCatalog key={catalogName} scope={scope} tab={tab} name={catalogName} memory={session.preferences} open={open} agentSources={agentSources} />

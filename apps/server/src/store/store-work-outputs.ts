@@ -1,5 +1,6 @@
 import type { RuntimeEvent } from "@openpond/contracts";
 import { runtimeEventWithSequence } from "./store-codecs.js";
+import { publicSessionPredicate } from "../openpond/project-agent-origin.js";
 
 export type WorkOutputEventRow = { session_id: string; sequence: number; payload: string };
 
@@ -9,7 +10,7 @@ export async function readWorkOutputEvents(allRows: (sql: string) => Promise<Wor
   // The output projector validates each candidate.
   const rows = await allRows(`SELECT events.session_id, events.sequence, events.payload
     FROM projection_session_shells AS sessions CROSS JOIN events ON events.session_id = sessions.id
-    WHERE json_extract(sessions.payload, '$.experience') = 'work'
+    WHERE json_extract(sessions.payload, '$.experience') = 'work' AND ${publicSessionPredicate("events.session_id")}
       AND instr(events.payload, '"sourceTaskId"') > 0
     ORDER BY sessions.sort_index, events.sequence`);
   const sessions = new Map<string, RuntimeEvent[]>();

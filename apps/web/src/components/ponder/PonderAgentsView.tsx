@@ -10,6 +10,7 @@ import { localPonderError } from "./local-ponder-error";
 import { useWorkspaceDock } from "../workspace/dock/workspace-dock-context";
 import { useProjectMemberships } from "../../hooks/useProjectMemberships";
 import { sessionInWorkProject } from "../../lib/project-work-attribution";
+import { ProjectAgentActions } from "./ProjectAgentActions";
 
 /** Content of the shared right sidebar's Agents tool tab. */
 export function PonderAgentsView({connection, ponder, accountScopeKey, parentSessionId, sessions, onOpenChat, selectionRequest, docked}: {
@@ -18,7 +19,7 @@ export function PonderAgentsView({connection, ponder, accountScopeKey, parentSes
   onOpenChat(sessionId:string): void | Promise<unknown>;
 }) {
   const dock = useWorkspaceDock();
-  const { projectKey, scope } = useProjectMemberships();
+  const { projectKey, scope, owner, available, inventoryBlock, authorityLost } = useProjectMemberships();
   const visible = !docked || dock.isVisible("agents");
   const [agents,setAgents] = useState<LocalPonderAgent[]>([]);
   const [error,setError] = useState<string|null>(null);
@@ -87,5 +88,9 @@ export function PonderAgentsView({connection, ponder, accountScopeKey, parentSes
     }
     await onOpenChat(sessionId);
   }
-  return <><PonderAgentsPanel docked={docked} selectionRequest={selectionRequest} key={JSON.stringify([projectKey, ponder ? accountScopeKey : parentSessionId])} connection={connection} accountScopeKey={accountScopeKey} agents={items} hostedAgents={ponder && !projectKey ? hosted.data?.items ?? [] : []} onControl={control} onOpenChat={openChat}/>{!ponder && children.hasNextPage ? <button type="button" disabled={children.isFetchingNextPage} onClick={() => void children.fetchNextPage()}>Load earlier agents</button> : null}</>;
+  return <>
+    {visible && available && scope?.actorId && projectKey?.startsWith("local:") && !inventoryBlock && !authorityLost &&
+      <ProjectAgentActions key={JSON.stringify([owner, projectKey])} connection={connection} owner={owner} projectKey={projectKey} />}
+    <PonderAgentsPanel docked={docked} selectionRequest={selectionRequest} key={JSON.stringify([projectKey, ponder ? accountScopeKey : parentSessionId])} connection={connection} accountScopeKey={accountScopeKey} agents={items} hostedAgents={ponder && !projectKey ? hosted.data?.items ?? [] : []} onControl={control} onOpenChat={openChat}/>{!ponder && children.hasNextPage ? <button type="button" disabled={children.isFetchingNextPage} onClick={() => void children.fetchNextPage()}>Load earlier agents</button> : null}
+  </>;
 }

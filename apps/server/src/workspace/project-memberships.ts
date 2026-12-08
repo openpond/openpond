@@ -482,6 +482,16 @@ export function createProjectMemberships({
 
     prepareLink,
 
+    async localAgentProject(projectKey: string, refresh: boolean) {
+      const local = await authority.retainedLocalAuthority();
+      if (!local?.scope.actorId || !projectKey.startsWith("local:")) throw membershipAuthorityChanged();
+      const access = refresh ? await authority.authorize(local.scope) : local;
+      const project = localProject(projectKey);
+      if (project.hiddenFromDefaultSidebar) throw new ProjectMembershipError(404, "The local project is unavailable.");
+      await access.assertCurrent();
+      return { project, ownerKey: access.ownerKey, actorId: local.scope.actorId, signal: access.signal };
+    },
+
     async hostedDestination(session: Session | null) {
       return resolveHostedOrigin(readSessionProjectOrigin(session));
     },
