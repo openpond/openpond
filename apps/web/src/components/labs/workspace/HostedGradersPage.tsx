@@ -73,6 +73,7 @@ export function HostedGradersPage({ api, inventory, route, navigate }: {
   async function showVerifier(reward: RewardRelease) {
     const request = ++sourceSequence.current;
     if (!openSource || !client || reward.implementation.kind !== "custom_verifier") return;
+    const origin = { ...latestRoute.current, revision: reward.revision, contentHash: reward.contentHash };
     const reference = reward.implementation.verifierRef;
     try {
       const asset = await client.get("asset", reference.id, 1);
@@ -81,7 +82,7 @@ export function HostedGradersPage({ api, inventory, route, navigate }: {
         (target.revision != null && target.revision !== reward.revision) ||
         (target.contentHash != null && target.contentHash !== reward.contentHash)) return;
       openSource({ kind: "hosted-grader", owner: reward.id, revision: `${reward.revision}:${reward.contentHash}`,
-        path: reference.path, content: verifyLearningTextAsset(asset, reference) });
+        path: reference.path, content: verifyLearningTextAsset(asset, reference) }, { kind: "models", route: origin });
     } catch (error) {
       if (sourceSequence.current === request && latestRoute.current.resourceId === reward.id)
         toast?.(error instanceof Error ? error.message : "The exact grader source could not be opened.", "error");

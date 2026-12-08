@@ -1,8 +1,7 @@
 import { TechnicalTableHead } from "../../common/TechnicalTableHead";
 import { CollectionDetailCell, CollectionDetailsHeading, CollectionDetailsToggle } from "../../common/CollectionRowDetails";
 import { ErrorToast } from "../../common/ErrorToast";
-import { useContext, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 import { useProjectLearningScope } from "../../../hooks/useProjectLearningScope";
 import type { z } from "zod";
 import type { GraderCatalogPageSchema } from "openpond-sdk/learning";
@@ -12,9 +11,7 @@ import { useCollectionWindow } from "../../workspace/ui/CollectionNextPage";
 import type { Inventory, WorkspaceApi } from "./workspace-api";
 import type { ModelsRoute } from "../models-route";
 import { CatalogSourceIcon, CatalogText } from "../CatalogIndicators";
-import { WorkspaceSourceContext } from "../../workspace-diff/workspace-source-context";
-import { desktopRouteFromLocation } from "../lab-primary-tab-state";
-import { localGraderInspectionQuery } from "./local-grader-source";
+import { useSelectLocalGrader } from "./local-grader-source";
 
 type GraderPage = z.infer<typeof GraderCatalogPageSchema>;
 type GraderRow = GraderPage["items"][number];
@@ -30,8 +27,7 @@ export function UnifiedGraderCollection({ nextPage, api, inventory, route, navig
   onSelectHosted: (reward: HostedGrader["reward"] | undefined) => void;
 }) {
   const local = useLocalLearningCatalog(api);
-  const sources = useContext(WorkspaceSourceContext);
-  const queries = useQueryClient();
+  const selectLocalGrader = useSelectLocalGrader(api, route, navigate);
   const scope = useProjectLearningScope();
   const [detailsKey, setDetailsKey] = useState<string | null>(null);
   const associations = useProjectLocalProfiles(api);
@@ -56,24 +52,13 @@ export function UnifiedGraderCollection({ nextPage, api, inventory, route, navig
   const open = (row: typeof rows[number]) => {
     if (row.location === "hosted") {
       onSelectHosted(items.find(({ reward }) => reward.id === row.id && reward.revision === row.revision && reward.contentHash === row.hash)?.reward);
-    } else {
-      const target = row.kind === "custom_verifier" ? localRows.find(({ grader, dataset }) => grader.id === row.id &&
-        grader.configurationHash === row.hash && dataset.summary.revision === row.revision) : undefined;
-      sources?.request(target ? {
-        matchesSelection() {
-          const active = desktopRouteFromLocation(window.location);
-          return active?.kind === "models" && active.route.page === "graders" && active.route.executionLocation === "local" &&
-            active.route.resourceId === row.id && active.route.revision === row.revision && active.route.contentHash === row.hash;
-        },
-        async read() {
-          const result = await queries.fetchQuery(localGraderInspectionQuery(api, { datasetId: target.dataset.summary.id,
-            graderId: target.grader.graderId, revision: row.revision, configurationHash: row.hash }));
-          return result.source;
-        },
-      } : null);
+      navigate({ ...route, resourceId: row.id, executionLocation: row.location,
+        revision: row.revision, contentHash: row.hash, detailTab: "overview", after: null });
+      return;
     }
-    navigate({ ...route, resourceId: row.id, executionLocation: row.location,
-      revision: row.revision, contentHash: row.hash, detailTab: "overview", after: null });
+    const target = localRows.find(({ grader, dataset }) => grader.id === row.id &&
+      grader.configurationHash === row.hash && dataset.summary.revision === row.revision);
+    if (target && row.revision) selectLocalGrader(target.dataset.summary.id, row.revision, target.grader);
   };
   return <>
     {associations.error ? <ErrorToast error={associations.error} prefix="Desktop Profile associations"><button className="training-text-button" onClick={() => void associations.refetch()}>Retry</button></ErrorToast> : null}

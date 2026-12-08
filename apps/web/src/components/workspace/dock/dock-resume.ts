@@ -20,6 +20,7 @@ export function modelResumeReference(route: ModelsRoute): Record<string, string>
   if (route.projectId === null) record.allProjects = "all";
   if (Number.isSafeInteger(route.revision) && route.revision! >= 0) record.revision = String(route.revision);
   if (opaqueId(route.contentHash)) record.contentHash = route.contentHash;
+  if (route.page === "graders" && route.executionLocation === "local" && opaqueId(route.sourceId)) record.sourceId = route.sourceId;
   if (route.datasetKind) record.datasetKind = route.datasetKind;
   if (route.executionKind) record.executionKind = route.executionKind;
   if (route.executionLocation) record.executionLocation = route.executionLocation;
@@ -48,6 +49,7 @@ export function restoreModelRoute(tool: WorkspaceToolId, references: Record<stri
     projectId: opaqueId(field("projectId")) ? field("projectId") : field("allProjects") === "all" ? null : undefined,
     revision: Number.isSafeInteger(revision) && revision >= 0 ? revision : undefined,
     contentHash: opaqueId(field("contentHash")) ? field("contentHash") : undefined,
+    sourceId: page === "graders" && opaqueId(field("sourceId")) ? field("sourceId") : undefined,
     datasetKind: field("datasetKind") === "release" ? "release" : undefined,
     executionKind: field("executionKind") === "recorded_evidence" ? "recorded_evidence" : undefined,
     executionLocation: field("executionLocation") === "local" ? "local" : field("executionLocation") === "hosted" ? "hosted" : undefined,

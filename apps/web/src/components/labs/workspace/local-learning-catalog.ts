@@ -21,6 +21,22 @@ export const LocalDatasetMetadataSchema = z.object({ record: LocalDatasetRecordS
   workspace: LocalDatasetRecordSchema.shape.workspace.omit({ files: true }),
 }), summary: ChatResourceSummarySchema });
 
+export function localDatasetMetadataQuery(api: WorkspaceApi | null, datasetId: string | null, revision?: number) {
+  return {
+    queryKey: ["local-dataset-metadata", api?.key, datasetId, revision],
+    retry: false as const,
+    async queryFn({ signal }: { signal: AbortSignal }) {
+      const result = LocalDatasetMetadataSchema.parse(await api!.localDatasets("read", {
+        view: "metadata", ...(revision ? { revision } : {}),
+      }, datasetId!, signal));
+      const { draft } = result.record.workspace;
+      if (draft.id !== datasetId || result.summary.id !== datasetId || result.summary.revision !== draft.revision ||
+        (revision && draft.revision !== revision)) throw new Error("The saved Dataset differs from the selected revision.");
+      return result;
+    },
+  };
+}
+
 export function localMetadataGraders(record: z.infer<typeof LocalDatasetMetadataSchema>["record"]): LocalLearningDataset["graders"] {
   const draft = record.workspace.draft;
   const check = record.checks.find(check => check.kind === "graders" && check.workspaceHash === record.workspace.contentHash);

@@ -1,8 +1,12 @@
 import { contentHash, sha256 } from "@openpond/harness/common";
+import { useQueryClient } from "@tanstack/react-query";
+import { useContext } from "react";
 import { chatResourceRequest } from "../../../api/chat-resource-api";
 import type { ClientConnection } from "../../../api";
-import type { WorkspaceReadOnlySource } from "../../workspace-diff/workspace-source-context";
+import { WorkspaceSourceContext, type WorkspaceReadOnlySource } from "../../workspace-diff/workspace-source-context";
 import { connectionQueryScope } from "../../../lib/query-scope";
+import { modelsLocation, modelsPath, modelsRouteFromLocation, type ModelsRoute } from "../models-route";
+import type { LocalLearningDataset } from "./local-learning-catalog";
 import type { WorkspaceApi } from "./workspace-api";
 
 export type LocalGraderSourceReference = {
@@ -45,5 +49,33 @@ export function localGraderInspectionQuery(api: WorkspaceApi, reference: LocalGr
     queryKey: ["local-grader-inspection", connectionQueryScope(api.connection), api.accountKey, api.actorId, reference],
     queryFn: ({ signal }: { signal: AbortSignal }) => readLocalGraderInspection(api.connection, reference!, signal),
     staleTime: 30_000,
+  };
+}
+
+export function useSelectLocalGrader(api: WorkspaceApi, route: ModelsRoute, navigate: (route: ModelsRoute) => void) {
+  const sources = useContext(WorkspaceSourceContext);
+  const queries = useQueryClient();
+
+  return (datasetId: string, revision: number, grader: LocalLearningDataset["graders"][number], origin?: ModelsRoute) => {
+    const target = modelsLocation("graders", null, {
+      area: route.area, projectId: route.projectId, query: route.page === "graders" ? route.query : "",
+      resourceId: grader.id, detailTab: "overview", executionLocation: "local", sourceId: datasetId,
+      revision, contentHash: grader.configurationHash,
+    });
+    const path = modelsPath(target);
+    sources?.request(grader.kind === "custom_verifier" ? {
+      origin: { kind: "models", route: origin ?? target },
+      matchesSelection() {
+        const active = modelsRouteFromLocation(window.location);
+        return Boolean(active && modelsPath(active) === path);
+      },
+      async read() {
+        const result = await queries.fetchQuery(localGraderInspectionQuery(api, {
+          datasetId, graderId: grader.graderId, revision, configurationHash: grader.configurationHash,
+        }));
+        return result.source;
+      },
+    } : null);
+    navigate(target);
   };
 }

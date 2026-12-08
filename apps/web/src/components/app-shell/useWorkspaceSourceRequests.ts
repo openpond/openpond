@@ -26,11 +26,12 @@ export function useWorkspaceSourceRequests(
     location: string;
     scope: string;
     matchesSelection: () => boolean;
+    origin?: DesktopRoute;
     result?: WorkspaceReadOnlySource;
   };
   const pendingWorkspaceSource = useRef<PendingWorkspaceSource | null>(null);
   const sourceRequestId = useRef(1_000_000_000);
-  function openWorkspaceSource(source: WorkspaceReadOnlySource) {
+  function openWorkspaceSource(source: WorkspaceReadOnlySource, origin?: DesktopRoute) {
     pendingWorkspaceSource.current?.controller.abort();
     pendingWorkspaceSource.current = null;
     const path = workspaceSnapshotPath([accountTeamScopeKey, source.kind, source.owner, source.revision], source.path);
@@ -40,7 +41,7 @@ export function useWorkspaceSourceRequests(
       file: { ...placeholderFile(path), content: source.content },
       source: true,
       range: source.range,
-      origin: desktopRouteFromLocation(window.location) ?? activeDockRoute,
+      origin: origin ?? desktopRouteFromLocation(window.location) ?? activeDockRoute,
       documentLabel: source.path,
       documentRevision: source.revision,
     });
@@ -58,6 +59,7 @@ export function useWorkspaceSourceRequests(
       location: location.pathname + location.search,
       scope: workspaceSourceScope.current,
       matchesSelection: source.matchesSelection,
+      origin: source.origin,
     };
     pendingWorkspaceSource.current = pending;
     void source
@@ -66,7 +68,7 @@ export function useWorkspaceSourceRequests(
         if (!result || pendingWorkspaceSource.current !== pending || pending.scope !== workspaceSourceScope.current)
           return;
         if (pending.matchesSelection()) {
-          openWorkspaceSource(result);
+          openWorkspaceSource(result, pending.origin);
         } else if (pending.location === location.pathname + location.search) {
           pending.result = result;
           window.setTimeout(() => {
@@ -97,7 +99,7 @@ export function useWorkspaceSourceRequests(
       pending.controller.abort();
       pendingWorkspaceSource.current = null;
     } else if (pending.result && pending.matchesSelection()) {
-      openWorkspaceSource(pending.result);
+      openWorkspaceSource(pending.result, pending.origin);
     }
   }, [accountTeamScopeKey, activeDockRoute]);
   useEffect(() => () => pendingWorkspaceSource.current?.controller.abort(), []);

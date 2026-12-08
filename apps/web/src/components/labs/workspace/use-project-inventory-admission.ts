@@ -8,7 +8,7 @@ import { useProjectLearningScope } from "../../../hooks/useProjectLearningScope"
 import { connectionQueryScope } from "../../../lib/query-scope";
 import { isNativeTrainingResource, type ModelsRoute } from "../models-route";
 import { hostedExperimentRecord, localExperimentRecord } from "./experiment-collection-record";
-import { useLocalLearningCatalog } from "./local-learning-catalog";
+import { localDatasetMetadataQuery, localMetadataGraders, useLocalLearningCatalog } from "./local-learning-catalog";
 import { localRequest } from "./local-workspace-api";
 import { isProjectEvaluation, isProjectExecution, isProjectExperiment } from "./project-experiment-scope";
 import type { WorkspaceApi } from "./workspace-api";
@@ -25,7 +25,11 @@ export function useProjectInventoryAdmission(api: WorkspaceApi | null, route: Mo
   const direct = requiresAdmission && (kind !== "benchmark" || route.collection === "drafts") &&
     scope.allows(kind, location, id, route.revision, route.contentHash);
   const needsProof = Boolean(requiresAdmission && !direct && !scope.loading && api && id);
-  const localGraders = useLocalLearningCatalog(api, needsProof && kind === "grader" && location === "local");
+  const localGraderNeedsProof = needsProof && kind === "grader" && location === "local";
+  const pinnedDatasetId = localGraderNeedsProof && route.sourceId && scope.allows("dataset", "local", route.sourceId, route.revision)
+    ? route.sourceId : null;
+  const localGraders = useLocalLearningCatalog(api, localGraderNeedsProof && !route.sourceId);
+  const pinnedDataset = useQuery({ ...localDatasetMetadataQuery(api, pinnedDatasetId, route.revision), enabled: Boolean(pinnedDatasetId) });
   const type = kind === "dataset" && location === "hosted"
     ? route.datasetKind === "release" ? "released-dataset" : "authored-dataset"
     : kind === "benchmark" && route.collection !== "drafts" && !isNativeTrainingResource(id) &&
@@ -72,14 +76,18 @@ export function useProjectInventoryAdmission(api: WorkspaceApi | null, route: Mo
   const release = proof.data?.kind === "release" ? proof.data.release : publication?.release;
   const datasetIsRelated = release && (scope.allows("dataset", "hosted", release.id, release.revision, release.contentHash) ||
     scope.allows("dataset", "hosted", publication?.tasksetId, release.revision, release.contentHash));
-  const graderIsRelated = localGraders.isSuccess && kind === "grader" && location === "local" &&
+  const savedDataset = pinnedDatasetId ? pinnedDataset.data : undefined;
+  const pinnedGraderIsRelated = savedDataset && scope.allows("dataset", "local", savedDataset.summary.id,
+    savedDataset.summary.revision, savedDataset.record.workspace.contentHash) &&
+    localMetadataGraders(savedDataset.record).some(grader => grader.id === id && grader.configurationHash === route.contentHash);
+  const graderIsRelated = localGraders.isSuccess && localGraderNeedsProof && !route.sourceId &&
     localGraders.data.some(dataset =>
       dataset.graders.some(grader => grader.id === id && (!route.contentHash || route.contentHash === grader.configurationHash)) &&
       (!route.revision || route.revision === dataset.summary.revision) &&
       scope.allows("dataset", "local", dataset.summary.id, dataset.summary.revision, dataset.summary.contentHash));
   const benchmarkIsRelated = proof.isSuccess && proof.data?.kind === "benchmark" && isProjectExperiment(scope, proof.data.run);
   const recordedIsRelated = proof.isSuccess && proof.data?.kind === "recorded" && isProjectEvaluation(scope, "hosted", proof.data);
-  if (!requiresAdmission || managedExecution || direct || datasetIsRelated || graderIsRelated || benchmarkIsRelated || recordedIsRelated) return "allowed";
-  if (scope.loading || scope.evidencePending || proof.isLoading || localGraders.isLoading) return "loading";
+  if (!requiresAdmission || managedExecution || direct || datasetIsRelated || graderIsRelated || pinnedGraderIsRelated || benchmarkIsRelated || recordedIsRelated) return "allowed";
+  if (scope.loading || scope.evidencePending || proof.isLoading || localGraders.isLoading || pinnedDataset.isLoading) return "loading";
   return "unavailable";
 }

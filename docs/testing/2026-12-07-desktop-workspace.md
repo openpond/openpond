@@ -145,6 +145,8 @@ The RFQ profile listed 21 local verifier rows. Selecting a verifier opened its e
 
 The follow-up save proof passed with an external write after renderer preflight. The server returned HTTP 409, preserved the external bytes and kept the dirty Monaco buffer. Simultaneous saves using the same starting version through the checkout and standalone aliases produced one 200 and one 409. The winning bytes matched disk. Changes opened the file and Back returned to the review. A separate renderer fixture verified line and column selection for Codex citations, Markdown anchors and a traceback frame.
 
+The existing RFQ profile opened a saved Dataset’s Grader in read-only Monaco at the exact module, then returned to the Dataset’s Graders tab with Editor Back. A direct pinned Grader link stayed passive. Explicit Open source reached the same module and returned to the pinned Grader. Browser fixtures covered a verifier absent from the current catalog and a non-code grader that stayed in Definition. No profile data changed. Ten existing server, catalog and route tests passed.
+
 ### Authored Dataset sources
 
 Using the existing profile and registered OpenPond checkout, the development membership service discovered a disposable authored Taskset and read its tasks in place. Editing the task document changed the returned content hash and prompt while keeping its source, draft ID and authored revision. Moving the folder made the old source unavailable. The fixture was removed. Installed refresh, offline-folder behavior and existing imported snapshots remain in acceptance.

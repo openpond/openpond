@@ -142,7 +142,9 @@ export function modelsRouteFromLocation(input: { pathname: string; search?: stri
   const permitsReleasePin=["datasets","graders"].includes(page);
   if ((revision !== undefined || contentHash !== undefined) && (!resourceId || !permitsReleasePin || !Number.isSafeInteger(revision) || revision! <= 0 || !/^[a-f0-9]{64}$/.test(contentHash ?? ""))) return null;
   const sourceId = query.get("source");
-  if (sourceId !== null && ((page !== "labeling" && (page !== "evaluations" || collection !== "review")) || !sourceId.trim() || sourceId.length > 500)) return null;
+  const localGraderPin = page === "graders" && query.get("location") === "local" && Boolean(resourceId && revision && contentHash);
+  if (sourceId !== null && ((page !== "labeling" && (page !== "evaluations" || collection !== "review") && !localGraderPin) ||
+    !sourceId.trim() || sourceId.length > 500 || sourceId.includes("\u0000"))) return null;
   if (query.has("dataset") && (page !== "datasets" || !resourceId || query.get("dataset") !== "release")) return null;
   const hosted = hostedCatalogPages.includes(page);
   const nativeTraining = page === "runs" && isNativeTrainingResource(resourceId);
@@ -214,7 +216,8 @@ export function modelsPath(route: ModelsRoute): string {
   if (route.page === "experiments" && route.resourceId && route.executionKind) query.set("kind",route.executionKind);
   if (route.query) query.set("q", route.query);
   if (route.after) query.set("after", route.after);
-  if ((route.page === "labeling" || (route.page === "evaluations" && route.collection === "review")) && route.sourceId) query.set("source", route.sourceId);
+  if (route.sourceId && (route.page === "labeling" || (route.page === "evaluations" && route.collection === "review") ||
+    route.page === "graders" && route.executionLocation === "local" && route.resourceId && route.revision && route.contentHash)) query.set("source", route.sourceId);
   return `${parts.join("/")}${query.size ? `?${query}` : ""}`;
 }
 
@@ -225,5 +228,6 @@ export function changeModelsScope(route: ModelsRoute, modelId: string | null): M
 export function modelsResourceLocation(route: ModelsRoute, resourceId: string | null, detailTab: string | null = null): ModelsRoute {
   return { ...route, resourceId, detailTab, after: null, ...(resourceId !== route.resourceId ? {
     revision: undefined, contentHash: undefined, passId: undefined, caseKey: undefined, executionKind: undefined,
+    ...(route.page === "graders" ? { sourceId: undefined } : {}),
   } : {}) };
 }
