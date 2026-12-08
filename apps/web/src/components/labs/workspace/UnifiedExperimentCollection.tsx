@@ -59,11 +59,12 @@ export function UnifiedExperimentCollection({
   const results = route.page === "experiments" && route.collection === "results";
   const queries = useQueryClient();
   const scope = useProjectLearningScope();
-  const { refresh: refreshProject } = useProjectMemberships();
+  const { refresh: refreshProject, available: projectMembershipAvailable } = useProjectMemberships();
   const active = useCatalogVisible();
   const benchmarksOnly = route.page === "experiments" && !results;
   const showManagedTraining = isProjectExecution(scope, api.projectId) && !benchmarksOnly && !datasetHash && !datasetId;
-  const readManagedTraining = active && showManagedTraining && (!results || !scope.loading);
+  const readManagedIdentity = active && showManagedTraining;
+  const readManagedTraining = readManagedIdentity && (!results || !scope.loading);
   const localApi = useMemo(() => workspaceApiForLocation(api, "local"), [api]);
   const hostedApi = useMemo(() => workspaceApiForLocation(api, "hosted"), [api]);
   const showObservations = !scope.projectKey && showManagedTraining && Boolean(localApi.actorId);
@@ -112,13 +113,17 @@ export function UnifiedExperimentCollection({
         ...(pageParam ? { cursor: pageParam } : {}),
       }),
   });
-  const modificationClient = useManagedModificationClient(hostedApi, readManagedTraining);
-  const decisionClient = useManagedDecisionClient(hostedApi, readManagedTraining);
-  const engramClient = useManagedEngramClient(hostedApi, readManagedTraining);
-  const alphaEditClient = useManagedAlphaEditClient(hostedApi, readManagedTraining);
-  const neuronTrainingClient = useManagedNeuronTrainingClient(hostedApi, readManagedTraining);
-  const weightSpaceClient = useManagedWeightSpaceClient(hostedApi, readManagedTraining);
-  const managedHistory = { api: hostedApi, active: readManagedTraining, results };
+  const modificationClient = useManagedModificationClient(hostedApi, readManagedIdentity);
+  const decisionClient = useManagedDecisionClient(hostedApi, readManagedIdentity);
+  const engramClient = useManagedEngramClient(hostedApi, readManagedIdentity);
+  const alphaEditClient = useManagedAlphaEditClient(hostedApi, readManagedIdentity);
+  const neuronTrainingClient = useManagedNeuronTrainingClient(hostedApi, readManagedIdentity);
+  const weightSpaceClient = useManagedWeightSpaceClient(hostedApi, readManagedIdentity);
+  const useSpareSlot = results && readManagedTraining && projectMembershipAvailable && hostedApi.projectId !== null &&
+    scope.projectKey === `training:${hostedApi.projectId}` &&
+    [local, hosted, training, ...(showDeviceTraining ? [deviceTraining] : [])].every(source =>
+      source.data?.pages[0] && !source.error && !source.failureReason && !source.isFetching);
+  const managedHistory = { api: hostedApi, active: readManagedTraining, results, useSpareSlot };
   const modifications = useManagedHistory(managedHistory, "managed-modifications", modificationClient.data);
   const decisions = useManagedHistory(managedHistory, "managed-decisions", decisionClient.data);
   const engrams = useManagedHistory(managedHistory, "managed-engrams", engramClient.data);
@@ -407,14 +412,14 @@ const managedHistoryRowIsActive = ({ phase }: ManagedHistoryPage["items"][number
   !["prepared", "completed", "cancelled", "failed"].includes(phase);
 
 function useManagedHistory<Page extends ManagedHistoryPage>(
-  { api, active, results }: { api: WorkspaceApi; active: boolean; results: boolean },
+  { api, active, results, useSpareSlot }: { api: WorkspaceApi; active: boolean; results: boolean; useSpareSlot: boolean },
   kind: string,
   client?: { list(query: { limit: number; cursor?: string }, signal: AbortSignal): Promise<Page> },
 ) {
   const enabled = active && Boolean(client);
-  const readPage = (cursor: string | undefined, signal: AbortSignal) => {
+  const readPage = (cursor: string | undefined, signal: AbortSignal, spareSlot = false) => {
     if (!client) throw new Error("Load the execution account first.");
-    return readOptionalHistory(() => client.list({ limit: 25, ...(cursor ? { cursor } : {}) }, signal), signal);
+    return readOptionalHistory(() => client.list({ limit: 25, ...(cursor ? { cursor } : {}) }, signal), signal, spareSlot);
   };
   return useResultsHistoryQuery({
     queryKey: ["unified-experiments", api.key, api.actorId, kind, ...(results ? [resultsHistoryKeyPart] : [])],
@@ -426,7 +431,11 @@ function useManagedHistory<Page extends ManagedHistoryPage>(
       !query.state.error && query.state.data?.pages.some(page => page.items.some(managedHistoryRowIsActive))
         ? 3_000
         : false,
-    queryFn: ({ signal, pageParam }) => readPage(pageParam, signal),
+    queryFn: ({ signal, pageParam, client: queries, queryKey }) => {
+      const spareSlot = useSpareSlot && pageParam === undefined && document.visibilityState === "visible" &&
+        queries.getQueryData(queryKey) === undefined;
+      return readPage(pageParam, signal, spareSlot);
+    },
   }, {
     readPage,
     rowId: row => row.id,
