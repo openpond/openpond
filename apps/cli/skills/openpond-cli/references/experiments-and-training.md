@@ -58,6 +58,11 @@ check a separate evaluation package from the held-out split. A publication
 receipt by itself does not establish that the trainer can score the examples.
 Held-out rows are for scoring and must stay out of the optimizer batch.
 
+For training from a hosted Project chat, keep the Project in the resolved run
+request through placement review and queueing. Return badges for the new Model,
+Dataset, and run as they become available. Open or filter a card only when the
+user asks to see a specific resource.
+
 Once the source, supported model, grader checks and API hourly-rate evidence
 are known, show the proposed bounded run and ask for its total budget before
 bulk per-example grading/review, publication or preparation. Do not spend many
