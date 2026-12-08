@@ -17,6 +17,7 @@ export type ToolbarAction = {
   label: string;
   icon?: ReactNode;
   description?: string;
+  hint?: string;
   action: () => void;
   disabled?: boolean;
   active?: boolean;
@@ -151,10 +152,10 @@ export function WorkspaceCommandMenu({ label, actions = [], groups, icon, showLa
         {canSearch ? <input type="search" aria-label={`Search ${(currentGroup?.label ?? label).toLowerCase()}`}
           value={query} placeholder="Search tools…" onChange={event => setQuery(event.target.value)} /> : null}
         {(!groups || currentGroup) && visibleActions.length === 0 ? <p role="status" className="workspace-command-empty">No tools match.</p> : null}
-        {visibleActions.map(({ id, label: itemLabel, icon: itemIcon, description, action, disabled, active, shortcut }) => (
+        {visibleActions.map(({ id, label: itemLabel, icon: itemIcon, description, hint, action, disabled, active, shortcut }) => (
           <div key={id} className="workspace-command-row" role="presentation">
           <button role={active === undefined ? "menuitem" : "menuitemcheckbox"} type="button"
-            aria-checked={active} disabled={disabled} onClick={() => {
+            aria-checked={active} aria-description={hint} title={hint} disabled={disabled} onClick={() => {
               popover.current?.hidePopover();
               trigger.current?.focus({ preventScroll: true });
               action();

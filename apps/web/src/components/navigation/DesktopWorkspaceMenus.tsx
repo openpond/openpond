@@ -19,7 +19,7 @@ export function DesktopWorkspaceMenus({
 }: { sidebar: SidebarProps; topBar: ComponentProps<typeof AppTopBar> }) {
   const [accountOpen, setAccountOpen] = useState(false);
   const dock = useWorkspaceDock();
-  const toolActions = useDesktopToolActions();
+  const toolActions = useDesktopToolActions(sidebar.relatedWorkspaceTools);
   const { actions: editActions, remember: rememberEditTarget } = useDesktopEditActions();
   const commands = useWorkspaceCommands();
   if (!commands) return null;

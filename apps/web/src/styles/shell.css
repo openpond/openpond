@@ -106,6 +106,7 @@
 }
 .desktop-rail-context-dot {
   position: absolute;
+  pointer-events: none;
   right: -3px;
   top: -2px;
   width: 6px;
