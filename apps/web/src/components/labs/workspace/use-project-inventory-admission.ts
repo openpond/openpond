@@ -11,6 +11,7 @@ import { hostedExperimentRecord, localExperimentRecord } from "./experiment-coll
 import { localDatasetMetadataQuery, localMetadataGraders, useLocalLearningCatalog } from "./local-learning-catalog";
 import { localRequest } from "./local-workspace-api";
 import { isProjectEvaluation, isProjectExecution, isProjectExperiment } from "./project-experiment-scope";
+import { hostedExperimentExecutionQuery } from "./useHostedExperimentDetail";
 import type { WorkspaceApi } from "./workspace-api";
 
 export function useProjectInventoryAdmission(api: WorkspaceApi | null, route: ModelsRoute) {
@@ -35,11 +36,19 @@ export function useProjectInventoryAdmission(api: WorkspaceApi | null, route: Mo
     : kind === "benchmark" && route.collection !== "drafts" && !isNativeTrainingResource(id) &&
       !id?.startsWith("modification-recording:") ? "benchmark"
       : null;
+  const sharedHostedExecution = type === "benchmark" && location === "hosted" && api?.location === "hosted" &&
+    route.resourceId === id && !route.passId && !route.executionKind;
+  const hostedExecution = useQuery({
+    ...hostedExperimentExecutionQuery(api, route.resourceId),
+    enabled: sharedHostedExecution && needsProof,
+    staleTime: 30_000,
+    retry: false,
+  });
   const passSource = type === "benchmark" && location === "hosted" && !route.executionKind && !route.benchmarkId ? route.passId : null;
   const proof = useQuery({
     queryKey: ["desktop-project-route-evidence", connectionQueryScope(api?.connection ?? null), api?.key, type, location, id, route.revision, route.contentHash,
       route.executionKind, passSource],
-    enabled: Boolean(type && needsProof),
+    enabled: Boolean(type && needsProof && !sharedHostedExecution),
     staleTime: 30_000,
     retry: false,
     queryFn: async ({ signal }) => {
@@ -85,9 +94,13 @@ export function useProjectInventoryAdmission(api: WorkspaceApi | null, route: Mo
       dataset.graders.some(grader => grader.id === id && (!route.contentHash || route.contentHash === grader.configurationHash)) &&
       (!route.revision || route.revision === dataset.summary.revision) &&
       scope.allows("dataset", "local", dataset.summary.id, dataset.summary.revision, dataset.summary.contentHash));
-  const benchmarkIsRelated = proof.isSuccess && proof.data?.kind === "benchmark" && isProjectExperiment(scope, proof.data.run);
+  const verifiedExecution = hostedExecution.isSuccess && hostedExecution.data;
+  const benchmarkIsRelated =
+    sharedHostedExecution && verifiedExecution && isProjectEvaluation(scope, "hosted", {
+      id: verifiedExecution.summary.id, executionProjectId: verifiedExecution.request.project?.id,
+    }) || proof.isSuccess && proof.data?.kind === "benchmark" && isProjectExperiment(scope, proof.data.run);
   const recordedIsRelated = proof.isSuccess && proof.data?.kind === "recorded" && isProjectEvaluation(scope, "hosted", proof.data);
   if (!requiresAdmission || managedExecution || direct || datasetIsRelated || graderIsRelated || pinnedGraderIsRelated || benchmarkIsRelated || recordedIsRelated) return "allowed";
-  if (scope.loading || scope.evidencePending || proof.isLoading || localGraders.isLoading || pinnedDataset.isLoading) return "loading";
+  if (scope.loading || scope.evidencePending || hostedExecution.isLoading || proof.isLoading || localGraders.isLoading || pinnedDataset.isLoading) return "loading";
   return "unavailable";
 }

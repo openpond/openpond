@@ -1,10 +1,25 @@
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import type { ExperimentRunDetails, ExperimentScoringPass } from "openpond-sdk/experiments";
+import { queryOptions, useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { verifyExperimentRunDetails, type ExperimentScoringPass } from "openpond-sdk/experiments";
 import type { ConnectedRecordedExecution } from "openpond-sdk/connected-evidence";
 import type { ModelsRoute } from "../models-route";
 import type { ExperimentEvidence, WorkspaceApi } from "./workspace-api";
 const active = (status: string) => ["queued", "running", "cancelling"].includes(status);
 type Passes = { items: ExperimentScoringPass[]; nextCursor: string | null };
+
+export function hostedExperimentExecutionQuery(api: WorkspaceApi | null, executionId: string | null, manifestHash?: string) {
+  return queryOptions({
+    queryKey: ["evaluation-workspace", api?.key, "experiment", executionId, manifestHash],
+    queryFn: async ({ signal }) => {
+      const run = await verifyExperimentRunDetails(await api!.request("experiment", { id: executionId }, signal));
+      if (run.summary.id !== executionId || run.summary.teamId !== api!.teamId)
+        throw new Error("The benchmark differs from the selected workspace or execution.");
+      if (manifestHash && manifestHash !== run.summary.manifestHash)
+        throw new Error("The selected pass's execution pin differs from its retained source.");
+      return run;
+    },
+  });
+}
+
 /** Resolve the selected pass's exact owner kind before requesting its source. */
 export function useHostedExperimentDetail(api: WorkspaceApi, route: ModelsRoute, options: { enabled?: boolean; passes?: boolean } = {}) {
   const { enabled = true, passes: includePasses = false } = options;
@@ -23,13 +38,8 @@ export function useHostedExperimentDetail(api: WorkspaceApi, route: ModelsRoute,
   });
   const recordedKind = route.executionKind === "recorded_evidence" || selectedPass.data?.request.executionKind === "recorded_evidence";
   const execution = useQuery({
-    queryKey: ["evaluation-workspace", api.key, "experiment", executionId, selectedPass.data?.request.execution.contentHash],
+    ...hostedExperimentExecutionQuery(api, executionId, selectedPass.data?.request.execution.contentHash),
     enabled: enabled && Boolean(executionId && !recordedKind && (!route.passId || selectedPass.isSuccess)),
-    queryFn: async ({ signal }) => {
-      const run = await api.request<ExperimentRunDetails>("experiment", { id: executionId }, signal);
-      if (selectedPass.data && selectedPass.data.request.execution.contentHash !== run.summary.manifestHash) throw new Error("The selected pass's execution pin differs from its retained source.");
-      return run;
-    },
     refetchInterval: query => query.state.data && active(query.state.data.summary.status) ? 2_000 : false,
   });
   const recorded = useQuery({
