@@ -9,7 +9,9 @@ import { useHostedModelCatalog } from "../../hooks/useHostedModelCatalog";
 import type { HostedModelProjectCatalog } from "../../hooks/hosted-model-project-types";
 import { type ClientConnection } from "../../api/api-client";
 import { BaseModelIcon } from "./BaseModelIcon";
-import { HostedModelServeAction } from "./HostedModelServingSetup";
+import { HostedModelServeButton } from "./HostedModelServingSetup";
+import { useHostedModelServingStatus } from "./HostedModelServingStatus";
+import { useErrorToast } from "../../app/AppToastContext";
 import { createWorkspaceApi } from "./workspace/workspace-api";
 
 
@@ -25,6 +27,9 @@ export function HostedServingModels({ connection, teamId, actorId, accountKey, m
   const [detailsId, setDetailsId] = useState<string | null>(null);
   const api = useMemo(() => createWorkspaceApi(connection, { teamId, actorId, accountKey, projectId: null }), [connection, teamId, actorId, accountKey]);
   const { hostedCatalog, loadingHosted, failed, retryHosted } = useHostedModelCatalog(connection, profileId, accountKey, teamId);
+  const status = useHostedModelServingStatus(api, !hostedCatalog || hostedCatalog.projects.length > 0);
+  useErrorToast(status.error, { prefix: "Serving status" });
+  const managing = status.error ? undefined : status.data;
   const pending = loadingHosted && !hostedCatalog;
   const rows = (hostedCatalog?.projects ?? []).filter(({ project }) =>
     project.teamId === teamId && (!modelProjectId || project.portableProjectId === modelProjectId)
@@ -33,9 +38,11 @@ export function HostedServingModels({ connection, teamId, actorId, accountKey, m
   return <section className="labs-operational-section" aria-label="Serving models">
     <header className="workspace-collection-toolbar" aria-label="Serving catalog controls">
       <WorkspaceCollectionSearch modelSearch label="Search serving models" value={search} onChange={setSearch} />
-      <WorkspaceActionButton label={failed ? "Retry models" : "Refresh models"} icon={<RefreshCw />} disabled={loadingHosted} action={() => {
-        void retryHosted();
-      }} />
+      <WorkspaceActionButton label={failed || status.error ? "Retry serving catalog" : "Refresh serving catalog"}
+        icon={<RefreshCw />} disabled={loadingHosted || status.isFetching} action={() => {
+          void retryHosted();
+          if (status.data || status.error) void status.refetch();
+        }} />
     </header>
     <div className="training-table-wrap dock-collection-frame"><table className="training-data-table dock-collection-table serving-collection-table" role="table">
       <TechnicalTableHead><tr>
@@ -48,16 +55,17 @@ export function HostedServingModels({ connection, teamId, actorId, accountKey, m
       <tbody>
         {pending ? <tr><td colSpan={4}>Loading serving models…</td></tr> : null}
         {!pending && !failed && !rows.length ? <tr><td colSpan={4}>{search ? "No models match this search." : "No saved models in this workspace yet."}</td></tr> : null}
-        {visible.map(({ project }) => <HostedServingModelRow key={project.id} project={project} api={api}
+        {visible.map(({ project }) => <HostedServingModelRow key={project.id} project={project} api={api} managing={managing?.has(project.id)}
           expanded={detailsId === project.id} onToggle={() => setDetailsId(current => current === project.id ? null : project.id)} />)}
       </tbody>
     </table>{nextPage}</div>
   </section>;
 }
 
-function HostedServingModelRow({ project, api, expanded, onToggle }: {
+function HostedServingModelRow({ project, api, managing, expanded, onToggle }: {
   project: HostedModelProjectCatalog["projects"][number]["project"];
   api: ReturnType<typeof createWorkspaceApi>;
+  managing: boolean | undefined;
   expanded: boolean;
   onToggle: () => void;
 }) {
@@ -69,6 +77,6 @@ function HostedServingModelRow({ project, api, expanded, onToggle }: {
       <span className="labs-base-model"><BaseModelIcon modelId={baseModelId} />{baseModelId ?? "—"}</span>
     </CollectionDetailCell>
     <CollectionDetailCell label="Updated" column="updated" priority="wide">{new Date(project.updatedAt).toLocaleString()}</CollectionDetailCell>
-    <td data-row-column="serving"><HostedModelServeAction api={api} modelId={project.id} name={project.name} compact /></td>
+    <td data-row-column="serving"><HostedModelServeButton api={api} modelId={project.id} name={project.name} managing={managing} compact /></td>
   </tr>;
 }

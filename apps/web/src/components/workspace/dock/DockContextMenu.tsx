@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ArrowDown, ArrowUp, Maximize2, Minimize2, MoreHorizontal } from "lucide-react";
 import { DropdownSelect } from "../../DropdownSelect";
-import { dockPositions, isWorkspaceTool, workspaceTool, type WorkspaceToolId } from "./workspace-tools";
+import { dockPositions, isConsoleTool, isWorkspaceTool, workspaceTool, type WorkspaceToolId } from "./workspace-tools";
 import type { DockTarget } from "./dock-placement";
 import type { DockRailSide } from "./layout-record";
 import { useWorkspaceDock } from "./workspace-dock-context";
@@ -48,7 +48,7 @@ export function DockContextMenu() {
     role="dialog" aria-label="Customize tool rails" onToggle={event => { if (event.newState === "closed") dock.dismissMenu(); }}>
     <h3>Customize tool rails</h3>
     {dock.tools.map(id => <div className="workspace-shortcut-preference" key={id}>
-      <label><input type="checkbox" checked={dock.pinned(id)}
+      <label><input type="checkbox" checked={dock.pinned(id)} disabled={isConsoleTool(id)}
         onChange={event => dock.setShortcut(id, event.currentTarget.checked)} />{workspaceTool(id).label}</label>
       <button type="button" onClick={() => dock.moveShortcutToRail(id, dock.railSide(id) === "left" ? "right" : "left")}
         aria-label={`Move ${workspaceTool(id).label} to ${dock.railSide(id) === "left" ? "right" : "left"} rail`}>{dock.railSide(id) === "left" ? "←" : "→"}</button>
@@ -115,7 +115,7 @@ export function DockContextMenu() {
       </div> : null}
       <button type="button" onClick={() => run(() => dock.resetPosition(id))}>Reset position</button>
     </> : null}
-    <button type="button" onClick={() => run(() => dock.pin(id))}>{dock.pinned(id) ? "Unpin shortcut" : "Pin shortcut"}</button>
+    {!isConsoleTool(id) && <button type="button" onClick={() => run(() => dock.pin(id))}>{dock.pinned(id) ? "Unpin shortcut" : "Pin shortcut"}</button>}
     <button type="button" onClick={() => run(() => dock.moveShortcutToRail(id, dock.railSide(id) === "left" ? "right" : "left"))}>
       Move shortcut to {dock.railSide(id) === "left" ? "right" : "left"} rail
     </button>

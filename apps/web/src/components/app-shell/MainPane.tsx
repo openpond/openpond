@@ -25,7 +25,8 @@ import {
     useCallback,
     useMemo,
     useRef,
-    useState
+    useState,
+    type ComponentProps,
 } from "react";
 import { projectFolderFromWorkspaceId, type ChatProvider, type SidebarFileBookmark } from "@openpond/contracts";
 import { api } from "../../api";
@@ -103,6 +104,7 @@ type DockedMainPaneProps = MainPaneProps & {
   dockedModelRoutes: Partial<Record<WorkspaceToolId, ModelsRoute>>;
   activeDockRoute: DesktopRoute | null;
   workspaceHidden?: boolean;
+  chatHistorySessions?: ComponentProps<typeof MainConversationPane>["historySessions"];
   onResearchSetup: (tool: "models" | "benchmarks") => void;
 };
 
@@ -1063,6 +1065,7 @@ export function MainPane(pane: DockedMainPaneProps) {
       session={selectedNativeSession}
       sessionId={selectedSessionId}
       onOpenSession={onOpenSession}
+      historySessions={pane.chatHistorySessions}
       focusRequestId={mainComposerFocusRequestId}
       ponderMode={Boolean(ponderMode)}
       ponder={ponderMode && connection && bootstrap ? (
@@ -1188,7 +1191,11 @@ export function MainPane(pane: DockedMainPaneProps) {
       }}
     />
     <DockedWorkspacePages pane={pane} workspaceHidden={workspaceHidden}
-      accountTeamScopeKey={accountTeamScopeKey} projectFileActions={filePanes.projectFileActions} />
+      accountTeamScopeKey={accountTeamScopeKey} projectFileActions={filePanes.projectFileActions}
+      runningAgents={<Suspense fallback={null}>{connection ? <PonderAgentsView docked
+        selectionRequest={ponderMode ? agentSelectionRequest : undefined} connection={connection}
+        accountScopeKey={accountTeamScopeKey} ponder={Boolean(ponderMode)} parentSessionId={selectedSessionId}
+        sessions={trainingSessions} onOpenChat={onOpenSession} /> : null}</Suspense>} />
     <DockedResearchPanes pane={pane} dockedModelRoutes={dockedModelRoutes} activeDockRoute={activeDockRoute}
       workspaceHidden={workspaceHidden} forgetModelRoute={forgetModelRoute} onResearchSetup={onResearchSetup}
       liveSessionId={liveSessionId} selectedNativeSession={selectedNativeSession} activeTrainingTasksetId={activeTrainingTasksetId}
@@ -1200,12 +1207,6 @@ export function MainPane(pane: DockedMainPaneProps) {
       }} />
 
     {filePanes.panes}
-    <WorkspaceDockBody tool="agents">
-      <Suspense fallback={null}>{connection ? <PonderAgentsView docked
-        selectionRequest={ponderMode ? agentSelectionRequest : undefined} connection={connection}
-        accountScopeKey={accountTeamScopeKey} ponder={Boolean(ponderMode)} parentSessionId={selectedSessionId}
-        sessions={trainingSessions} onOpenChat={onOpenSession} /> : null}</Suspense>
-    </WorkspaceDockBody>
     {browser.pane}
     <WorkspaceDockBody tool="beside"><Suspense fallback={null}>{rightChatPanel ?? <div className="workspace-empty-tool"><p>Open another conversation alongside Chat.</p><button className="training-button" onClick={onAddRightChat}>New chat</button></div>}</Suspense></WorkspaceDockBody>
     <WorkspaceDockBody tool="details">

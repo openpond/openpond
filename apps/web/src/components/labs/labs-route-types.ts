@@ -17,6 +17,7 @@ export type LabsRouteProps = {
   forgetModelRoute?: () => void;
   dockedRoute?: import("./models-route").ModelsRoute;
   dockedActive?: boolean;
+  inboxProjectName?: string;
   onResearchSetup?: () => void;
   resourceSessions: readonly Session[];
   onOpenResourceChat: (sessionId: string) => void;

@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Check, Copy } from "lucide-react";
+import { CatalogText } from "../CatalogIndicators";
 
 export function useExperimentClock(active: boolean) {
   const [now, setNow] = useState(() => Date.now());
@@ -20,60 +21,10 @@ export function ExperimentIdentity({
   onOpen: () => void;
 }) {
   const [copied, setCopied] = useState(false);
-  const titleRef = useRef<HTMLSpanElement>(null);
-  const animationRef = useRef<Animation | null>(null);
-  function revealTitle() {
-    const node = titleRef.current;
-    if (
-      !node ||
-      animationRef.current ||
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    )
-      return;
-    const distance = node.scrollWidth - node.clientWidth;
-    if (distance <= 0) return;
-    node.style.textOverflow = "clip";
-    node.style.overflow = "visible";
-    animationRef.current = node.animate(
-      [
-        { transform: "translateX(0)", offset: 0 },
-        { transform: "translateX(0)", offset: 0.15 },
-        { transform: `translateX(-${distance}px)`, offset: 0.85 },
-        { transform: `translateX(-${distance}px)`, offset: 1 },
-      ],
-      {
-        duration: Math.max(2500, distance * 35),
-        iterations: Infinity,
-        direction: "alternate",
-        easing: "linear",
-      },
-    );
-  }
-  function resetTitle(event: React.SyntheticEvent<HTMLElement>) {
-    if (event.currentTarget.matches(":hover, :focus-within")) return;
-    animationRef.current?.cancel();
-    animationRef.current = null;
-    if (titleRef.current) {
-      titleRef.current.style.textOverflow = "ellipsis";
-      titleRef.current.style.overflow = "hidden";
-    }
-  }
-  useEffect(() => () => animationRef.current?.cancel(), []);
   return (
     <div className="evaluation-identity">
       <div className="evaluation-identity-text">
-        <button
-          type="button"
-          className="evaluation-identity-name"
-          title={`${title || id}\n${id}`}
-          onClick={event => { event.stopPropagation(); onOpen(); }}
-          onMouseEnter={revealTitle}
-          onFocus={revealTitle}
-          onMouseLeave={resetTitle}
-          onBlur={resetTitle}
-        >
-          <span ref={titleRef}>{title || id}</span>
-        </button>
+        <CatalogText compact label={title || id} onClick={event => { event.stopPropagation(); onOpen(); }} />
         <span className="evaluation-identity-meta">
           <code title={id}>{id.replace(/^(mrun_|local_|observation-)/, "").slice(0, 12)}</code>
           <button

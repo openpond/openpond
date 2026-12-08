@@ -15,7 +15,7 @@ import { HumanReviewInspector } from "./HumanReviewInspector";
 
 export function InboxWorkspace({
   context, projects = [], selectedId, onSelection, projectId: controlledProject,
-  onProjectChange, onConfigureExecution, onOpenExecution,
+  onProjectChange, onProjectFilterOpenChange, projectFilterLoading, onConfigureExecution, onOpenExecution,
 }: {
   context: HumanInboxContext;
   projects?: { id: string; name: string }[];
@@ -23,6 +23,8 @@ export function InboxWorkspace({
   onSelection?: (id: string | null) => void;
   projectId?: string | null;
   onProjectChange?: (id: string | null) => void;
+  onProjectFilterOpenChange?: (open: boolean) => void;
+  projectFilterLoading?: boolean;
   onConfigureExecution?: (record: HumanReviewView) => void;
   onOpenExecution?: (id: string) => void;
 }) {
@@ -112,7 +114,8 @@ export function InboxWorkspace({
         options={[{ value: "", label: "All projects" },
           ...(projectId && !projects.some(project => project.id === projectId) ? [{ value: projectId, label: "Selected project" }] : []),
           ...projects.map(project => ({ value: project.id, label: project.name })),
-        ]} onChange={setProjectId} />
+          ...(projectFilterLoading ? [{ value: "loading", label: "Loading projects…", disabled: true }] : []),
+        ]} onOpenChange={onProjectFilterOpenChange} onChange={setProjectId} />
       <WorkspaceActionButton label="Completion history" icon={<History size={15} />} active={history} action={() => setHistory(value => !value)} />
       {context.location === "local" ? <span className="human-inbox-scope">On this device</span> : null}
     </div>
@@ -142,7 +145,6 @@ export function InboxWorkspace({
         onChanged={record => {
           void queryClient.cancelQueries({ queryKey: detailKey, exact: true });
           queryClient.setQueryData(detailKey, record);
-          void queryClient.invalidateQueries({ queryKey: [...scope, "list"] });
         }} onClose={() => select(null)} />
     </WorkspacePanel> : null}
   </section>;

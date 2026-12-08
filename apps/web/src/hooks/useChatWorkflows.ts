@@ -12,7 +12,7 @@ export function useChatWorkflows(connection: ClientConnection | null, active: bo
   const queryKey = ["chat-workflows", connectionQueryScope(connection), scope];
   const query = useQuery({
     queryKey,
-    queryFn: connection ? () => api.chatWorkflows(connection) : skipToken,
+    queryFn: connection ? ({ signal }) => api.chatWorkflows(connection, null, signal) : skipToken,
     enabled: active,
     staleTime: REFRESH_INTERVAL_MS,
     refetchInterval: active ? REFRESH_INTERVAL_MS : false,
@@ -48,7 +48,7 @@ export function useChatWorkflows(connection: ClientConnection | null, active: bo
     loading: query.isLoading,
     error: actionError ?? query.error?.message ?? null,
     pendingIds,
-    refresh: () => { setActionError(null); return query.refetch(); },
+    refresh: () => { setActionError(null); return query.refetch({ cancelRefetch: false }); },
     update: (id: string, input: UpdateChatWorkflowRequest) =>
       mutate(id, () => api.updateChatWorkflow(connection!, id, input)),
     remove: (id: string) =>

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { Session } from "@openpond/contracts";
 import { useErrorToast } from "../../app/AppToastContext";
 import type { ClientConnection } from "../../api";
@@ -20,6 +20,7 @@ import {
   SquarePen,
 } from "../icons";
 import { ProjectDetailView } from "./ProjectDetailView";
+import { RegisteredProjectFolders } from "./RegisteredProjectFolders";
 import { DesktopHostedProjectDetail, DesktopHostedProjectList, trainingFolderIssueLabels } from "./DesktopHostedProjects";
 import type { CheckoutChangeGuard } from "./ProjectCheckout";
 import type { BrowseProjectFolder, ChangeProjectFolder } from "./ProjectFolders";
@@ -31,6 +32,7 @@ import {
 } from "./project-links";
 
 type ProjectsPageProps = {
+  children?: ReactNode;
   selectedProjectId: string | null;
   onSelectProject: (id: string | null) => void;
   accountBaseUrl: string | null;
@@ -62,6 +64,7 @@ const dateFormatter = new Intl.DateTimeFormat(undefined, {
 });
 
 export function ProjectsPage({
+  children,
   selectedProjectId, onSelectProject: setSelectedProjectId,
   accountBaseUrl,
   connection,
@@ -112,7 +115,9 @@ export function ProjectsPage({
     project={selectedHostedProject} training={trainingProjects} sources={projects} onBack={() => setSelectedProjectId(null)}
     onNewChat={() => onNewHostedProjectChat(selectedHostedProject.id)} onRegisterFolder={onNewLocalProject}
     connection={connection} scope={resourceCatalog} sessions={resourceSessions} workspace={resourceWorkspace}
-    onChangeFolder={onChangeProjectFolder} onBrowseFolder={onBrowseProjectFolder} canDetachFolder={canDetachTrainingFolder} />;
+    onChangeFolder={onChangeProjectFolder} onBrowseFolder={onBrowseProjectFolder} canDetachFolder={canDetachTrainingFolder}>
+    {children}
+  </DesktopHostedProjectDetail>;
 
   if (selectedProject) {
     return (
@@ -277,6 +282,8 @@ export function ProjectsPage({
           </table>
         </div>
       )}
+      <RegisteredProjectFolders />
+      {children}
     </section>
   );
 }

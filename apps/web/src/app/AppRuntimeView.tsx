@@ -40,7 +40,7 @@ import { HostedModelServingStatusProvider } from "../components/labs/HostedModel
 import { NewLearningResourceDialog } from "../components/labs/NewLearningResourceDialog";
 import { newResourceSetup, selectModelSetupMethod, type ResourceSetupCandidate, type ResourceSetupMethod } from "../lib/resource-setup-prompt";
 import {
-  AppSettingsController,
+  type AppSettingsController,
   AppShellController,
 } from "../components/app-shell/AppControllers";
 import {
@@ -83,8 +83,10 @@ import {
   settingsReturnRoute,
   navigateModelsRoute,
   modelsLocation,
+  requestDesktopViewChange,
   useDesktopRoute,
 } from "../components/labs/lab-primary-tab-state";
+import { toolForModelRoute, workspaceTool } from "../components/workspace/dock/workspace-tools";
 
 interface AppRuntimeViewProps {
   primary: AppPrimaryRuntime;
@@ -1200,6 +1202,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
       return;
     }
     if (desktopRoute.kind === "view") {
+      if (desktopRoute.view === "apps") return;
       if (view !== desktopRoute.view) setView(desktopRoute.view);
       return;
     }
@@ -1249,7 +1252,9 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
     training.actions,
   ]);
   const lastWorkspaceRoute = useRef<typeof desktopRoute>(null);
-  if (desktopRoute && desktopRoute.kind !== "settings") lastWorkspaceRoute.current = desktopRoute;
+  if (desktopRoute && desktopRoute.kind !== "settings" && (desktopRoute.kind !== "view" || desktopRoute.view !== "apps")) {
+    lastWorkspaceRoute.current = desktopRoute;
+  }
   const layoutScope = bootstrap && (account?.state === "signed_out" || account?.state === "auth_error" ||
       (account?.state === "signed_in" && account.profile?.id)) ? JSON.stringify([
     account?.apiBaseUrl && URL.canParse(account.apiBaseUrl) ? new URL(account.apiBaseUrl).origin : accountWebUrl?.origin ?? null,
@@ -1290,7 +1295,6 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
       void navigateDesktopRoute(destination);
     },
   } satisfies ComponentProps<typeof AppSettingsController>["settings"];
-  const settings = view === "settings" ? <AppSettingsController settings={settingsProps} toast={toastPresentation} /> : null;
 
   const desktopShell = isDesktopShell();
   const platform = connection?.platform ?? navigator.platform;
@@ -1318,7 +1322,27 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
       setPonderMode(null);
     }
   };
-  const openPickerProject = async (id: string | null) => {
+  const selectPickerProject = async (id: string) => {
+    const sequence = ++pickerSelection.current;
+    const isCurrent = () => workspaceOwnerRef.current === workspaceOwner && pickerSelection.current === sequence;
+    const changing = id !== workspaceSelection.projectKey;
+    const select = () => {
+      if (!isCurrent()) return;
+      if (selectedSessionId) workspaceSelection.selectProject(id);
+      else selectWorkspaceProject(id);
+      if (changing) setProjectList(null);
+    };
+    if (!changing) { select(); return; }
+    if (desktopRoute?.kind === "models" && desktopRoute.route.projectId !== undefined) {
+      const base = workspaceTool(toolForModelRoute(desktopRoute.route)).route;
+      if (base?.kind === "models") {
+        if (await navigateDesktopRoute(base, "replace", isCurrent, true)) select();
+        return;
+      }
+    }
+    await requestDesktopViewChange(select, true);
+  };
+  const openProjectManager = async (id: string | null) => {
     const sequence = ++pickerSelection.current;
     const isDefault = trainingProjects.catalog &&
       (id === `training:${trainingProjects.catalog.personalProjectId}` || id === `training:${trainingProjects.catalog.sharedProjectId}`);
@@ -1556,12 +1580,13 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
             activeHostedProject={workspaceSelection.hostedProject}
             pendingProject={workspaceSelection.pendingHostedKey ? { key: workspaceSelection.pendingHostedKey,
               name: offlineDestination?.name } : undefined}
-            projects={visibleWorkspaceProjects.filter(item => item.id === workspaceSelection.projectKey ||
-              !hostedFolders.some(folder => folder.localProjectKey === item.id))}
+            projects={visibleWorkspaceProjects}
             hostedProjects={hostedProjects}
+            hostedFolders={hostedFolders}
+            accountBaseUrl={bootstrap?.account.baseUrl ?? null}
             onOpen={openExistingProjectPathDialog}
             onHome={() => void openPickerHome()}
-            onProject={id => void openPickerProject(id)}
+            onProject={id => { if (id === null) void openProjectManager(null); else void selectPickerProject(id); }}
             onCreate={trainingProjects.available ? openHostedProjectDialog : undefined}
           />,
           backAction: labDetailNavigation.backAction,
@@ -1662,9 +1687,6 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
             onCodexPermissionModeChange: changeCodexPermissionMode,
             onCodexReasoningEffortChange: changeCodexReasoningEffort,
             onOpenPondCommandAccessModeChange: changeOpenPondCommandAccessMode,
-            onOpenProviderSettings: () => {
-              void navigateDesktopRoute({ kind: "view", view: "apps" });
-            },
             onSendMessage: teamChat.sendMessage,
             onPublishProfileAgent: publishTeamProfileAgent,
             onOpenAiThread: async (conversationId) => {
@@ -1729,7 +1751,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
           workspaceTarget,
           connection,
           fileProject,
-          onOpenProjectResources: id => void openPickerProject(id),
+          onOpenProjectResources: id => void openProjectManager(id),
           projectResourceCatalog: {
             teamId: resourceWorkspaceId, actorId: account?.profile?.id ?? null,
             accountKey: `${account?.apiBaseUrl ?? ""}:${account?.activeProfile?.handle ?? ""}`, models: scopedModelProjects,
@@ -1799,7 +1821,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
           onNewHostedProjectChat: id => void startProjectChat(`training:${id}`),
           projectDetailId: projectList?.owner === workspaceOwner && projectList.projectKey === workspaceSelection.projectKey
             ? null : workspaceSelection.projectKey,
-          onProjectDetail: id => void openPickerProject(id),
+          onProjectDetail: id => void openProjectManager(id),
           projectsScopeKey: JSON.stringify([accountScopeKey, projectsTeamId]),
           projectTaskCounts,
           onNewCloudProject: openCloudProjectDialog,
@@ -1856,9 +1878,6 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
           onError: setError,
           setView,
           onOpenProfileSettings: openProfileSettings,
-          onOpenProviderSettings: () => {
-            void navigateDesktopRoute({ kind: "view", view: "apps" });
-          },
           onOpenTrainingSettings: () => {
             void navigateDesktopRoute({ kind: "settings", section: "training" });
           },
@@ -1914,7 +1933,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
           commitNextStep,
           canPublishOpenPondProject,
           connection,
-          openProject: openPickerProject,
+          openProject: openProjectManager,
           newProjectBusy,
           newProjectDialogOpen,
           newProjectDirectory: appDefaults.defaultNewProjectDirectory,
@@ -1963,7 +1982,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
       />
       {newHostedProjectOwner === workspaceOwner && trainingProjects.available ? <DesktopHostedProjectDialog
         key={newHostedProjectOwner} training={trainingProjects} onClose={() => setNewHostedProjectOwner(null)}
-        onSaved={project => { setNewHostedProjectOwner(null); void openPickerProject(`training:${project.id}`); }} /> : null}
+        onSaved={project => { setNewHostedProjectOwner(null); void openProjectManager(`training:${project.id}`); }} /> : null}
       {newLearningResource?.scope === learningCreationScope ? <NewLearningResourceDialog key={newLearningResource.kind}
         kind={newLearningResource.kind} candidate={newLearningResource.candidate?.label}
         onClose={() => setNewLearningResource(null)}
@@ -1972,7 +1991,6 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
           if (opened) window.requestAnimationFrame(requestMainComposerFocus);
           return opened;
         }} /> : null}
-      {settings}
       </ReportWorkspaceInspection.Provider>
       </ProjectLearningEvidenceProvider>
       </HostedModelServingStatusProvider>

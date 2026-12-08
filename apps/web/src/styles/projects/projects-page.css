@@ -16,6 +16,13 @@
   gap: 28px;
 }
 
+.projects-recorded-activity > summary {
+  cursor: pointer;
+  width: fit-content;
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
 .projects-page-header h1,
 .projects-empty h2 {
   margin: 0;

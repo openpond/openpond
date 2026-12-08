@@ -1,10 +1,20 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
+import { useRunEvidenceTooltip } from "../../training/useRunEvidenceTooltip";
+
+type WorkspaceTab<Value extends string> = {
+  value: Value;
+  label: string;
+  icon?: ReactNode;
+  closable?: boolean;
+  pinned?: boolean;
+  title?: string;
+};
 
 export function WorkspaceTabs<Value extends string>({ label, value, tabs, onSelect, onClose, idPrefix, className }: {
   label: string;
   value: Value;
-  tabs: readonly { value: Value; label: string; icon?: ReactNode; closable?: boolean; pinned?: boolean; title?: string }[];
+  tabs: readonly WorkspaceTab<Value>[];
   onSelect: (value: Value) => void;
   onClose?: (value: Value) => void;
   idPrefix?: string;
@@ -56,16 +66,8 @@ export function WorkspaceTabs<Value extends string>({ label, value, tabs, onSele
     {tabs.map(tab => {
       const closable = Boolean(tab.closable && onClose);
       const active = tab.value === value;
-      const button = <button key={tab.value} type="button" role="tab" title={tab.title}
-        id={idPrefix ? `${idPrefix}-${tab.value}` : undefined}
-        aria-controls={idPrefix ? `${idPrefix}-${tab.value}-panel` : undefined}
-        aria-keyshortcuts={closable ? "Delete" : undefined}
-        aria-selected={active} tabIndex={active ? 0 : -1}
-        data-pinned={tab.pinned || undefined}
-        className={active ? "active" : undefined} onClick={() => onSelect(tab.value)}>
-        {tab.icon ? <span aria-hidden="true">{tab.icon}</span> : null}
-        <span>{tab.label}</span>
-      </button>;
+      const button = <WorkspaceTabButton key={tab.value} tab={tab} active={active} idPrefix={idPrefix}
+        closable={closable} onSelect={() => onSelect(tab.value)} />;
       return closable ? <div className="workspace-tab-with-close" role="presentation" key={tab.value}>
         {button}
         <button type="button" className="workspace-tab-close" tabIndex={-1}
@@ -75,4 +77,23 @@ export function WorkspaceTabs<Value extends string>({ label, value, tabs, onSele
       </div> : button;
     })}
   </div>;
+}
+
+function WorkspaceTabButton({ tab, active, closable, idPrefix, onSelect }: {
+  tab: WorkspaceTab<string>; active: boolean; closable: boolean; idPrefix?: string; onSelect(): void;
+}) {
+  const compact = Boolean(tab.closable || tab.title);
+  const tooltip = useRunEvidenceTooltip(tab.title ?? tab.label);
+  return <>
+    <button type="button" role="tab"
+      id={idPrefix ? `${idPrefix}-${tab.value}` : undefined}
+      aria-controls={idPrefix ? `${idPrefix}-${tab.value}-panel` : undefined}
+      aria-keyshortcuts={closable ? "Delete" : undefined}
+      aria-selected={active} tabIndex={active ? 0 : -1} data-pinned={tab.pinned || undefined}
+      className={active ? "active" : undefined} onClick={onSelect} {...(compact ? tooltip.triggerProps : {})}>
+      {tab.icon ? <span aria-hidden="true">{tab.icon}</span> : null}
+      <span className={compact ? "catalog-text catalog-text-compact" : undefined}>{tab.label}</span>
+    </button>
+    {compact ? tooltip.tooltip : null}
+  </>;
 }

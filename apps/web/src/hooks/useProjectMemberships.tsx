@@ -21,6 +21,7 @@ import type { FileDraft } from "../components/workspace-diff/workspace-diff-pane
 type ProjectMemberships = {
   scope: ProjectMembershipScope | null;
   hostedActivity?: ReturnType<typeof ProjectMembershipListSchema.parse>["hostedActivity"];
+  retainedEvaluations?: ReturnType<typeof ProjectMembershipListSchema.parse>["retainedEvaluations"];
   checkoutDrafts?: Map<string, Record<string, FileDraft>>;
   projectKey: string | null;
   owner: string;
@@ -33,6 +34,7 @@ type ProjectMemberships = {
   loading: boolean;
   refreshing: boolean;
   available: boolean;
+  authorityLost: boolean;
   error: unknown;
   cloudError: string | null;
   membershipsFor(projectKey: string | null): readonly ProjectMembership[];
@@ -63,6 +65,7 @@ const MembershipContext = createContext<ProjectMemberships>({
   loading: false,
   refreshing: false,
   available: false,
+  authorityLost: false,
   error: null,
   cloudError: null,
   membershipsFor: () => noMemberships,
@@ -92,6 +95,14 @@ export function projectMembershipScope(
     teamId: signedIn ? workspaceId : null,
   };
 }
+
+// A cold workspace opens several hosted catalogs together. Let that burst
+// clear without retrying permission failures or replaying any writes.
+export const projectReadRetry = {
+  retry: (attempt: number, error: unknown) =>
+    attempt < 3 && error instanceof ApiRequestError && error.status === 429,
+  retryDelay: (attempt: number) => 5_000 * 2 ** attempt,
+};
 
 export const projectMembershipQueryKey = (connection: ClientConnection | null) =>
   ["project-memberships", connectionQueryScope(connection)] as const;
@@ -127,7 +138,7 @@ export function ProjectMembershipProvider({ children, connection, scope, project
     refetchOnWindowFocus: true,
     refetchInterval: projectKey && !projectKey.startsWith("local:") && scope?.teamId ? 30_000 : false,
     refetchIntervalInBackground: false,
-    retry: false,
+    ...projectReadRetry,
     queryFn: async ({ signal }) => {
       const result = ProjectMembershipListSchema.safeParse(await apiFetch(connection!, "/v1/project-memberships", {
         method: "POST",
@@ -202,6 +213,7 @@ export function ProjectMembershipProvider({ children, connection, scope, project
   return <MembershipContext.Provider value={{
     scope,
     hostedActivity: !membershipsQuery.error && data?.hostedActivity?.projectKey === projectKey ? data?.hostedActivity : undefined,
+    retainedEvaluations: !membershipsQuery.error && data?.hostedActivity?.projectKey === projectKey ? data?.retainedEvaluations : undefined,
     checkoutDrafts,
     projectKey,
     owner: JSON.stringify([connectionScope, scopeIdentity]),
@@ -214,6 +226,7 @@ export function ProjectMembershipProvider({ children, connection, scope, project
     loading: membershipsQuery.isLoading,
     refreshing: membershipsQuery.isFetching,
     available: Boolean(connection && scope && data && !membershipsQuery.error),
+    authorityLost: membershipAuthorityLost,
     error: membershipsQuery.error,
     cloudError: data?.cloudError ?? null,
     membershipsFor,

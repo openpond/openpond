@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChartColumnStacked, ChevronDown, Power, Settings, Shapes, UserRound } from "../icons";
+import { ChevronDown, Power, Settings, Shapes, UserRound } from "../icons";
 import type { AccountState } from "@openpond/contracts";
 import type { OpenPondOrganization } from "../../lib/organization-types";
 import { personalModelWorkspaceId } from "../../lib/hosted-model-scope";
@@ -14,10 +14,7 @@ type AccountMenuProps = {
   organizations: readonly OpenPondOrganization[];
   selectedTeamId: string | null;
   onOpenChange: (open: boolean) => void;
-  onOpenActivity?: () => void;
   onOpenSettings: () => void;
-  onOpenWalkthroughs: () => void;
-  walkthroughsActive: boolean;
   onSelectTeam?: (teamId: string | null) => Promise<void>;
   onLogOut?: () => Promise<void>;
   railTooltip?: string;
@@ -72,11 +69,8 @@ export function AccountMenu({
   open,
   organizations,
   selectedTeamId,
-  onOpenActivity,
   onOpenChange,
   onOpenSettings,
-  onOpenWalkthroughs,
-  walkthroughsActive,
   onSelectTeam,
   onLogOut,
   railTooltip,
@@ -180,20 +174,6 @@ export function AccountMenu({
             />
           ) : null}
           <div className="user-auth-menu-divider" />
-          {onOpenActivity ? (
-            <button
-              type="button"
-              className="user-auth-menu-link"
-              role="menuitem"
-              onClick={() => {
-                onOpenChange(false);
-                onOpenActivity();
-              }}
-            >
-              <ChartColumnStacked size={15} />
-              <span>Activity</span>
-            </button>
-          ) : null}
           <AppearanceMenuItem />
           <button
             type="button"
@@ -208,8 +188,7 @@ export function AccountMenu({
             <span>Settings</span>
           </button>
           <DesktopUpdateMenu hasRunningWork={hasRunningWork} />
-          <AccountHelpSubmenu onOpenWalkthroughs={onOpenWalkthroughs} walkthroughsActive={walkthroughsActive}
-            onCloseAccount={() => onOpenChange(false)} />
+          <AccountHelpSubmenu onCloseAccount={() => onOpenChange(false)} />
           {account?.state === "signed_in" && onLogOut ? (
             <button
               type="button"

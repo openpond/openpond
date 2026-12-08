@@ -14,7 +14,7 @@ export function useHostedSavedWork(connection: ClientConnection | null, active: 
   const queryKey = ["hosted-saved-work", connectionQueryScope(connection), scope];
   const query = useQuery({
     queryKey,
-    queryFn: connection ? () => api.hostedSavedWork(connection) : skipToken,
+    queryFn: connection ? ({ signal }) => api.hostedSavedWork(connection, signal) : skipToken,
     enabled: active,
     staleTime: REFRESH_INTERVAL_MS,
     refetchInterval: active ? REFRESH_INTERVAL_MS : false,
@@ -26,7 +26,7 @@ export function useHostedSavedWork(connection: ClientConnection | null, active: 
 
   async function refresh() {
     setActionError(null);
-    if (connection) await query.refetch();
+    if (connection) await query.refetch({ cancelRefetch: false });
   }
 
   async function create(input: CreateHostedSavedWorkRequest) {

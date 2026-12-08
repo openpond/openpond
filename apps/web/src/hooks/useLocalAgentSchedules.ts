@@ -12,7 +12,7 @@ export function useLocalAgentSchedules(connection: ClientConnection | null, acti
   const queryKey = ["local-agent-schedules", connectionQueryScope(connection), scope];
   const query = useQuery({
     queryKey,
-    queryFn: connection ? () => api.localAgentSchedules(connection) : skipToken,
+    queryFn: connection ? ({ signal }) => api.localAgentSchedules(connection, {}, signal) : skipToken,
     enabled: active,
     staleTime: LOCAL_SCHEDULE_REFRESH_INTERVAL_MS,
     refetchInterval: active ? LOCAL_SCHEDULE_REFRESH_INTERVAL_MS : false,

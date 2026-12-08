@@ -1,19 +1,17 @@
 import { MoreHorizontal } from "lucide-react";
 import { useWorkspaceDock } from "../workspace/dock/workspace-dock-context";
-import { workspaceTool } from "../workspace/dock/workspace-tools";
+import { isConsoleTool, workspaceTool } from "../workspace/dock/workspace-tools";
 import { WorkspaceCommandMenu, type ToolbarAction } from "../workspace/ui/WorkspaceFrame";
-import { useWorkspaceCommands } from "../workspace/ui/workspace-commands";
 
 export function useDesktopToolActions(): ToolbarAction[] {
   const dock = useWorkspaceDock();
-  const commands = useWorkspaceCommands();
   return [
     ...dock.tools.map(id => {
       const { label, Icon, launcher } = workspaceTool(id);
       const pinned = dock.pinned(id);
       return {
-        id, label, icon: <Icon size={16} />, action: () => dock.open(id),
-        shortcut: launcher ? undefined : {
+        id, label, icon: <Icon size={16} />, action: () => isConsoleTool(id) ? dock.toggle(id) : dock.open(id),
+        shortcut: launcher || isConsoleTool(id) ? undefined : {
           visible: pinned,
           toggle: () => dock.pin(id),
           label: `Pin ${label} to a rail`,
@@ -21,8 +19,6 @@ export function useDesktopToolActions(): ToolbarAction[] {
         },
       };
     }),
-    { id: "generated", label: "Generated files", action: () => void commands?.open({ kind: "route", route: { kind: "view", view: "outputs" } }) },
-    ...(dock.tools.includes("team") ? [{ id: "team-communities", label: "Communities", action: () => void commands?.open({ kind: "route", route: { kind: "view", view: "community" } }) }] : []),
     { id: "show-all", label: "Show all tools", action: () => dock.showAll() },
     { id: "customize", label: "Customize rails", action: () => dock.openCustomize() },
     { id: "restore-default", label: "Reset workspace layout", action: () => dock.resetLayout() },

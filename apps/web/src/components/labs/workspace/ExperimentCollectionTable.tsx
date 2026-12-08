@@ -1,10 +1,10 @@
-import { ResultsHistory, type ResultsHistorySources } from "./ResultsHistory";
+import { ResultsHistory } from "./ResultsHistory";
 import { TechnicalTableHead } from "../../common/TechnicalTableHead";
 import { CollectionDetailCell, CollectionDetailsHeading, CollectionDetailsToggle } from "../../common/CollectionRowDetails";
 import { BenchmarkHarnessVersion } from "./BenchmarkHarnessVersion";
 import { modificationSpendLabel } from "./ManagedModificationPrice";
 import { experimentOperationLabel } from "openpond-sdk/training";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useErrorToast } from "../../../app/AppToastContext";
 import type { ExperimentRunDetails } from "openpond-sdk/experiments";
 import { ExperimentIdentity, experimentElapsed, useExperimentClock } from "./ExperimentIdentity";
@@ -22,6 +22,7 @@ import type {
 import { modelsLocation, type ModelsRoute } from "../models-route";
 import { experimentRecordRoute } from "./experiment-record-route";
 import { useProjectLearningScope } from "../../../hooks/useProjectLearningScope";
+import { ResearchResultsFocus } from "./research-results-focus";
 
 export function ExperimentCollectionTable({
   rows,
@@ -30,7 +31,6 @@ export function ExperimentCollectionTable({
   navigate,
   showRunEvidence = true,
   pagination,
-  historySources,
 }: {
   rows: ExperimentCollectionRecord[];
   loading: boolean;
@@ -38,9 +38,9 @@ export function ExperimentCollectionTable({
   navigate: (route: ModelsRoute) => void;
   showRunEvidence?: boolean;
   pagination?: ReactNode;
-  historySources?: ResultsHistorySources;
 }) {
   const { projectKey } = useProjectLearningScope();
+  const focus = useContext(ResearchResultsFocus);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const selected = rows.find(row => row.key === selectedKey);
   const selectionPanel = useRef<HTMLElement>(null);
@@ -64,8 +64,14 @@ export function ExperimentCollectionTable({
       rows.flatMap((row) => row.graders).map((grader) => [graderColumnKey(grader), grader]),
     ).values(),
   ] : [];
-  const open = (row: ExperimentCollectionRecord, detailTab = "tasks") => navigate(experimentRecordRoute(row, route, detailTab));
   const benchmarks = route.page === "experiments" && route.collection === "default";
+  const open = (row: ExperimentCollectionRecord, detailTab = benchmarks ? "overview" : "tasks") => {
+    if (benchmarks && (row.kind === "evaluation" || row.kind === "draft")) {
+      focus?.selectRetainedBenchmark(null);
+      focus?.reportBenchmarkName(row.id, row.name);
+    }
+    navigate(experimentRecordRoute(row, route, detailTab));
+  };
   const selectedBenchmarkKey = benchmarks && selected?.kind === "evaluation" ? selected.key : null;
   useLayoutEffect(() => {
     if (!selectedBenchmarkKey || !selectionPanel.current) return;
@@ -73,8 +79,7 @@ export function ExperimentCollectionTable({
     selectionPanel.current.focus({ preventScroll: true });
   }, [selectedBenchmarkKey]);
   if (route.page === "experiments" && route.collection === "results")
-    return <ResultsHistory rows={rows} loading={loading} route={route} navigate={navigate} pagination={pagination}
-      sources={historySources} />;
+    return <ResultsHistory rows={rows} loading={loading} route={route} navigate={navigate} pagination={pagination} />;
   async function duplicate(row: EvaluationExperimentCollectionRecord) {
     setDuplicateError(undefined);
     setDuplicating(true);

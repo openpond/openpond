@@ -112,7 +112,8 @@ export function LabModelsPage({
       ...items.map((item) => {
         const hosted = linkedByLocalId.get(item.id) ?? null;
         const hostedUpdatedAt = hosted?.project.updatedAt ?? "";
-        return { key: item.key, local: item, hosted, updatedAt: hostedUpdatedAt > item.updatedAt ? hostedUpdatedAt : item.updatedAt };
+        return { key: item.key, local: item, hosted, deviceLinked: Boolean(projectScope.deviceModelName(hosted?.project.id)),
+          updatedAt: hostedUpdatedAt > item.updatedAt ? hostedUpdatedAt : item.updatedAt };
       }),
       ...hostedProjects
         .filter((item) => !linkedHostedIds.has(item.project.id))
@@ -120,6 +121,7 @@ export function LabModelsPage({
           key: `hosted:${hosted.project.id}`,
           local: null,
           hosted,
+          deviceLinked: Boolean(projectScope.deviceModelName(hosted.project.id)),
           updatedAt: hosted.project.updatedAt,
         })),
     ];
@@ -180,6 +182,10 @@ export function LabModelsPage({
 
   async function selectModel(key: string) {
     const row = rows.find(item => item.key === key);
+    if (row?.hosted && projectScope.deviceTraining?.jobs.some(job => job.modelProjectId === row.hosted?.project.id)) {
+      await openHostedModel(row.hosted);
+      return;
+    }
     if (row?.local) { onSelect(key); return; }
     if (row?.hosted) await openHostedModel(row.hosted);
   }
@@ -188,7 +194,8 @@ export function LabModelsPage({
     if (!hostedCatalog || !hostedApiOrigin || opening.current || item.project.teamId !== hostedCatalog.teamId) return;
     opening.current = true;
     try {
-      const result = await training.actions.openHostedModelProject(item.project.id, hostedCatalog.teamId, hostedApiOrigin);
+      const result = await training.actions.openHostedModelProject(item.project.id, hostedCatalog.teamId, hostedApiOrigin,
+        { includeHistory: Boolean(projectScope.deviceTraining?.jobs.some(job => job.modelProjectId === item.project.id)) });
       if (result && liveScope.current === hostedScope) onOpened(result.project.id);
     } finally { opening.current = false; }
   }

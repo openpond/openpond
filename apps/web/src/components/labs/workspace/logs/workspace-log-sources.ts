@@ -27,6 +27,12 @@ export type TrainingLogSource = {
 };
 export type LogSource = EvaluationLogSource | TrainingLogSource;
 
+export const workspaceLogReadPolicy = {
+  retry: false,
+  staleTime: 15_000,
+  refetchOnWindowFocus: false,
+};
+
 export function workspaceLogQueryKey(connection: ClientConnection) {
   return ["workspace-log", connectionQueryScope(connection)] as const;
 }
@@ -61,9 +67,7 @@ export function useEvaluationDiagnosticPages(source: EvaluationLogSource, enable
   return useInfiniteQuery({
     queryKey: [...workspaceLogQueryKey(source.api.connection), "evaluation", logSourceKey(source)],
     enabled,
-    retry: false,
-    staleTime: 0,
-    refetchOnWindowFocus: false,
+    ...workspaceLogReadPolicy,
     refetchInterval: enabled && refreshing ? 15_000 : false,
     initialPageParam: {} as { afterSequence?: number; afterCallId?: string },
     queryFn: ({ pageParam, signal }) => readEvaluationDiagnostics(source, signal, pageParam),
@@ -88,9 +92,7 @@ export function useTrainingLogSnapshot(source: TrainingLogSource, enabled: boole
   return useQuery({
     queryKey: [...workspaceLogQueryKey(source.api.connection), "training", logSourceKey(source)],
     enabled,
-    retry: false,
-    staleTime: 0,
-    refetchOnWindowFocus: false,
+    ...workspaceLogReadPolicy,
     refetchInterval: enabled && refreshing ? 15_000 : false,
     queryFn: ({ signal }) => readTrainingLogs(source, signal),
   });

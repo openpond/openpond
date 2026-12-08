@@ -28,12 +28,31 @@ export function ConfigurationSettings({ connection, bannerOnly = false, onOpen, 
   }, [connection]);
   useEffect(() => {
     setStatus(null); setDraft(null); setEditRevision(null); setMessage(null);
+    if (!connection) return;
     const controller = new AbortController();
-    const refresh = () => { void load(controller.signal).then(() => { if (!controller.signal.aborted) setRequestError(null); }).catch((error) => { if (!controller.signal.aborted) setRequestError(String(error)); }); };
+    let pending = false;
+    const refresh = async () => {
+      if (pending || document.hidden) return;
+      pending = true;
+      try {
+        await load(controller.signal);
+        if (!controller.signal.aborted) setRequestError(null);
+      } catch (error) {
+        if (!controller.signal.aborted) setRequestError(String(error));
+      } finally {
+        pending = false;
+      }
+    };
     refresh();
-    const timer = window.setInterval(refresh, 3000);
-    return () => { loadOrder.current += 1; controller.abort(); window.clearInterval(timer); };
-  }, [load]);
+    const timer = window.setInterval(refresh, bannerOnly ? 30_000 : 3_000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      loadOrder.current += 1;
+      controller.abort();
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [bannerOnly, connection, load]);
   async function act(action: "validate" | "replace" | "restore", revision?: string) {
     if (!connection || !status) return;
     setBusy(true); setMessage(null); setRequestError(null);

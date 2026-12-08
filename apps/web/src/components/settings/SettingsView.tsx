@@ -24,7 +24,6 @@ import "../../styles/settings/harness-history.css";
 import type {
   BootstrapPayload,
   OpenPondExtension,
-  ProviderSettings,
   RuntimeEvent,
   TeamChatThread,
 } from "@openpond/contracts";
@@ -44,7 +43,7 @@ import {
 import { NotificationsSettingsSection } from "./NotificationsSettingsSection";
 import { PersonalizationSettingsSection } from "./PersonalizationSettingsSection";
 import { ProfileSettingsSection } from "./ProfileSettingsSection";
-import { ProviderSettingsSection } from "./ProviderSettingsSection";
+import { ProviderConnectionsSettings } from "./ProviderConnectionsSettings";
 import { RemoteAccessSettingsSection } from "./RemoteAccessSettingsSection";
 import { AccountRemoteAccessSettings } from "./AccountRemoteAccessSettings";
 import { SettingsNavigation } from "./SettingsNavigation";
@@ -61,7 +60,6 @@ import { useDefaultsSettings } from "./useDefaultsSettings";
 import { useDiagnosticsSettings } from "./useDiagnosticsSettings";
 import { useEditorSettings } from "./useEditorSettings";
 import { usePersonalizationSettings } from "./usePersonalizationSettings";
-import { useProviderSettings } from "./useProviderSettings";
 import { useRemoteAccessSettings } from "./useRemoteAccessSettings";
 import { useDatasetStorageState } from "./useDatasetStorageState";
 import { useDatasetStorageSettings } from "./useDatasetStorageSettings";
@@ -101,6 +99,7 @@ export function SettingsView({
   onError,
   onToast,
   onBack,
+  onOpenApps,
   onOpenSourceSession,
   onStartRefinerAuthoring,
   onAcceptEvaluationReview,
@@ -128,6 +127,7 @@ export function SettingsView({
   onError: (message: string | null) => void;
   onToast?: (message: string, tone?: "success" | "error" | "info") => void;
   onBack: () => void;
+  onOpenApps?(): void;
   onOpenSourceSession?: (sessionId: string) => void;
   onStartRefinerAuthoring?: (objective: string) => void;
   onAcceptEvaluationReview: (
@@ -154,18 +154,10 @@ export function SettingsView({
   const [section, setSection] = useState<SettingsSection>(initialSection);
   const [harnessDiffSelection, setHarnessDiffSelection] = useState<HarnessReleaseDiffSelection | null>(null);
   const [harnessDiffOpen, setHarnessDiffOpen] = useState(false);
-  const codex = payload?.codex ?? null;
   const preferences = useMemo(() => normalizePreferences(payload?.preferences), [payload?.preferences]);
   const personalization = payload?.personalization ?? EMPTY_PERSONALIZATION;
   const savedDiagnostics = diagnostics ?? payload?.diagnostics ?? [];
   const isMac = isDesktopShell() && isMacPlatform(connection?.platform);
-  const applyProviderSettings = useCallback(
-    (providers: ProviderSettings) => {
-      if (!payload) return;
-      onPayload({ ...payload, providers });
-    },
-    [onPayload, payload],
-  );
   const applyPreferencesPayload = useCallback(
     (preferencesPayload: PreferencesPayload) => {
       if (!payload) return;
@@ -181,15 +173,6 @@ export function SettingsView({
     [onPayload, payload],
   );
   const accountSettings = useAccountSettings({ connection, onError, onPayload });
-  const providerSettings = useProviderSettings({
-    connection,
-    onError,
-    onPayload,
-    onPreferences: applyPreferencesPayload,
-    onProviders: applyProviderSettings,
-    preferences,
-    providers: payload?.providers ?? null,
-  });
   const defaultsSettings = useDefaultsSettings({
     connection,
     onError,
@@ -375,18 +358,17 @@ export function SettingsView({
             onOpenExtension={onOpenExtension}
           />
         ) : section === "providers" ? (
-          <ProviderSettingsSection
+          <ProviderConnectionsSettings
             embedded={embedded}
             visible={visible}
-            onProvidersChanged={applyProviderSettings}
             connection={connection}
-            account={payload?.account ?? null}
-            codex={codex}
-            providers={payload?.providers ?? null}
-            {...providerSettings}
+            payload={payload}
+            onPayload={onPayload}
+            onError={onError}
+            onOpenApps={onOpenApps}
           />
         ) : section === "conversation-imports" ? (
-          <Suspense fallback={<p role="status">Loading conversation imports…</p>}><ConversationImportsSettings connection={connection} /></Suspense>
+          <Suspense fallback={<p role="status">Loading conversation imports…</p>}><ConversationImportsSettings connection={connection} onOpenApps={onOpenApps} /></Suspense>
         ) : section === "dataset-storage" ? (
           <DatasetStorageSettingsSection
             state={datasetStorageState.state}

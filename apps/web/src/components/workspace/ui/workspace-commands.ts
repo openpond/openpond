@@ -1,6 +1,6 @@
 import type { Session } from "@openpond/contracts";
 import { createContext, useContext } from "react";
-import { modelsLocation, navigateDesktopRoute, type DesktopRoute, type ModelsRoute } from "../../labs/lab-primary-tab-state";
+import { navigateDesktopRoute, type DesktopRoute, type ModelsRoute } from "../../labs/lab-primary-tab-state";
 import type { SidebarProps } from "../../sidebar/Sidebar.types";
 
 export type LiveTool = "files" | "browser" | "agents" | "changes" | "terminal";
@@ -53,7 +53,6 @@ export function workspaceCommands({
       if (visible[tool]) actions[tool].hide?.();
       else actions[tool].show();
     },
-    overview: () => open({ kind: "route", route: { kind: "models", route: modelsLocation("home", null, { area: "console" }) } }),
   };
 }
 

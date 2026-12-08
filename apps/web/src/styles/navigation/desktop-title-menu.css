@@ -21,11 +21,33 @@
 .desktop-workspace-scope .workspace-project-picker .dropdown-trigger > span { flex: 0 1 auto; }
 
 .workspace-project-picker .dropdown-menu button > span > .dropdown-option-label {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  white-space: normal;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
 }
 
-.workspace-project-picker .dropdown-menu button > small { padding-inline-start: 22px; }
+.workspace-project-picker .dropdown-menu .dropdown-compact-detail {
+  display: flex;
+  gap: 4px;
+  padding-inline-start: 22px;
+  white-space: nowrap;
+}
+.project-cloud-folder {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  width: 20px;
+  overflow: visible;
+}
+.project-cloud-folder > :last-child {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  background: var(--surface-panel);
+}
+.project-shared-icon {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  color: var(--text-muted);
+}
+.workspace-project-picker .dropdown-option-end { display: inline-flex; gap: 6px; }

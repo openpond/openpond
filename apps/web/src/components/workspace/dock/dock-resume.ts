@@ -7,7 +7,7 @@ const defaultCollections = new Set(["default", "results", "series", "formats", "
 const knownTab = /^[a-z][a-z-]{0,32}$/;
 
 export function modelResumeReference(route: ModelsRoute): Record<string, string> {
-  if (!opaqueId(route.resourceId) && !opaqueId(route.modelId)) return {};
+  if (route.page !== "serving" && !opaqueId(route.resourceId) && !opaqueId(route.modelId)) return {};
   if (!defaultCollections.has(route.collection)) return {};
   const record: Record<string, string> = { page: route.page, collection: route.collection };
   if (route.area) record.area = route.area;
@@ -32,7 +32,7 @@ export function restoreModelRoute(tool: WorkspaceToolId, references: Record<stri
   const collection = field("collection") as ModelsRoute["collection"];
   const modelId = opaqueId(field("modelId")) ? field("modelId")! : null;
   const resourceId = opaqueId(field("resourceId")) ? field("resourceId")! : null;
-  if (!MODELS_PAGES.includes(page) || !defaultCollections.has(collection) || (!modelId && !resourceId)) return null;
+  if (!MODELS_PAGES.includes(page) || !defaultCollections.has(collection) || (page !== "serving" && !modelId && !resourceId)) return null;
   const revision = Number(field("revision"));
   const detailTab = field("detailTab");
   const route = modelsLocation(page, modelId, {

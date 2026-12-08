@@ -41,6 +41,16 @@ The default Automations card exposed a startup error on a modified local Profile
 
 ## Cold hosted reads
 
+For Project membership, Desktop now uses the existing mixed-kind resource listing with its cursor. The previous Desktop path made four parallel collection requests. With an existing production profile, a shared Project returned the same visible resources in 117 ms across four reads and in 68 ms across one read. A personal Project returned the same set in 113 ms and 72 ms respectively. A follow-up through the changed SDK used one row per page and reproduced the same identities, revisions and owners for both Projects. Separate attempts returned HTTP 429 and 503 while other dev checks were running. These samples measure the upstream listing only. The private Model source retains its separate Model-only authorization check.
+
+In the existing RFQ profile, first Results rows appeared 4.52 seconds after the card attached versus 10.86 seconds in the earlier sample. Project membership completed in 4.61 seconds versus 10.49 seconds. Results mounted 25 rows initially and reached all 190 retained evaluations on scroll. Project and linked hosted execution pages request 15 rows each, and the broader Projects request stayed idle. These samples include hosted response variability and the membership changes above.
+
+In a follow-up, Results dispatched its independent reads while project membership was still pending. First rows appeared about 3.4 seconds after the card mounted, then 2.0 seconds on reload. The linked 15-row execution request returned a continuation cursor. With the general membership response held, Serving resolved its project view in about 1.4 seconds after opening. All deployments showed 24 rows, and the warm toggle returned in about 110 ms without a new catalog or status read. A fixture with one visible deployment, then HTTP 403 on membership, verified that cached deployment rows disappeared. Retry returned to the live RFQ project.
+
+In a warm Logs session, switching to Evaluations took 62 ms and switching to All took 38 ms, with zero API requests after the initial catalog. Refresh completed the three scoped catalog requests in about 332 ms. Running Agents deferred the Scheduled module. Its first opening issued one worklist request, and reopening took 118 ms with zero requests. Usage requested the summary on entry and waited to fetch records until the Requests table approached the viewport. Recorded Activity reopened in 122 ms with zero requests.
+
+In the same profile, Inbox completed its assignment read without requesting the project catalog or training state. Opening the Project filter fetched the catalog once. The prior path fetched the catalog on entry.
+
 Timing probes on the smaller existing profile separated local access checks (5–33 ms), disk reads (5–61 ms) and writes (3–8 ms) from remote work. One Models request waited 2.60 s for membership before an 8.29 s collection read. One Datasets trace spent 7.71 s resolving the account, then 1.91 s on membership and roughly 4 s fetching collections. Concurrent waiters can share one account lookup. Do not sum their durations.
 
 With independent cold reads overlapping membership, a concurrent fresh probe returned 73 models, 15 benchmarks, 30 authored datasets, 30 releases and 30 graders. Membership took 2.69 s, collection reads took 7.15–11.71 s and observed requests finished in 7.85–12.39 s. The membership wait overlapped the data reads. Different upstream times prevent inferring a fixed speedup. Protected data still requires current authority before display or persistence. The desktop catalog cache now uses version 2, so older snapshots rebuild on first use. Project revision checks still precede dependent reads. Timing probes were removed.
@@ -78,6 +88,10 @@ Local evidence still depends on account and workspace verification. Personal wor
 Existing tests passed for catalog sharing and model hosting (8), plus workspace refresh, workspace diff, local harness workspaces and local experiment lifecycle (38). The repository structure, reachability, theme and dependency checks passed. The web and server TypeScript projects passed with standard tsc. The production web build passed with bundler warnings. No tsgo ran. Focused lint and whitespace checks passed. The separate repository-wide lint command reported 216 errors across 126 files, including earlier dock layout validation. The full CI suite and packaged desktop acceptance were outside this pass.
 
 ## Phase 6 cleanup and creation dialogs
+
+### Connections
+
+On the existing signed-in dev profile, opened Connections from the rail with the keyboard. The dialog centered over the existing dock. Arrow keys switched tabs and Apps requests began when Apps opened. Escape dismissed nested dialogs first, then Connections, with focus returned to the launcher. Backdrop dismissal preserved the workspace. Reload and named arrangement tests removed legacy Connections cards and kept the last tab choice. Plan usage opened Providers. Settings → Providers and Apps & learning preserved the Settings surface. Direct `/apps` and a 750 × 620 viewport passed. A signed-out bootstrap fixture kept local Provider controls and showed the sign-in requirement for hosted operations.
 
 Used two existing signed-in development profiles in fresh browser contexts. Both opened Chat with Conversations above Automations. Changes to test layouts stayed in browser storage. No hosted creation was submitted.
 

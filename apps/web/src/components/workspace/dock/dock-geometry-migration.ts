@@ -1,20 +1,19 @@
 import type { SerializedDockview } from "dockview-react";
 import type { WorkspaceLayout } from "./workspace-layouts";
-import type { WorkspaceToolId } from "./workspace-tools";
 
 export function mergeTool(
   layout: WorkspaceLayout,
-  old: "outputs" | "community",
-  owner: "files" | "team",
+  old: string,
+  owner: string,
+  route: Record<string, string>,
 ): WorkspaceLayout {
   const original = layout.geometry;
-  if (!original.panels[old]) return layout;
   type Node = SerializedDockview["grid"]["root"];
   const active = (node: Node): boolean =>
     Array.isArray(node.data)
       ? node.data.some(active)
       : node.data.id === original.activeGroup && node.data.activeView === old;
-  const useOld = !original.panels[owner] || active(original.grid.root);
+  const useOld = Boolean(original.panels[old]) && (!original.panels[owner] || active(original.grid.root));
   const base = original.panels[owner] ? removeFromGeometry(original, useOld ? owner : old) : original;
   const rename = (id: string) => (id === old ? owner : id);
   function visit(node: Node): Node {
@@ -28,21 +27,38 @@ export function mergeTool(
       },
     };
   }
-  const panels = { ...base.panels, [owner]: { ...base.panels[useOld ? old : owner], id: owner } };
+  const panels = { ...base.panels };
+  if (useOld) panels[owner] = { ...base.panels[old], id: owner };
   delete panels[old];
   const placements = { ...layout.placements };
   if (useOld && placements[old]) placements[owner] = placements[old];
   delete placements[old];
+  for (const [id, placement] of Object.entries(placements)) {
+    const neighbor = placement.reopen?.neighbor;
+    if (neighbor === old && placement.reopen) {
+      placements[id] = { ...placement, reopen: { ...placement.reopen, neighbor: id === owner ? undefined : owner } };
+    }
+  }
+  const resume = Object.fromEntries(Object.entries(layout.resume).filter(([key]) =>
+    !key.startsWith(old + ".") && (!useOld || !key.startsWith(owner + "."))));
+  if (useOld) Object.assign(resume, route);
+  const railSides = { ...layout.railSides };
+  if (useOld && railSides[old]) railSides[owner] = railSides[old];
+  delete railSides[old];
   return {
     ...layout,
     placements,
+    railSides,
+    order: [...new Set(layout.order.map(rename))],
+    hidden: [...new Set(layout.hidden.map(rename))],
     pins: [...new Set(layout.pins.map(rename))],
-    resume: useOld ? { ...layout.resume, [owner + ".section"]: old } : layout.resume,
+    resume,
     geometry: { ...base, panels, grid: { ...base.grid, root: visit(base.grid.root) } },
   };
 }
 
-export function removeFromGeometry(geometry: SerializedDockview, id: WorkspaceToolId): SerializedDockview {
+export function removeFromGeometry(geometry: SerializedDockview, id: string): SerializedDockview {
+  if (!geometry.panels[id]) return geometry;
   const panels = { ...geometry.panels };
   delete panels[id];
   type Node = SerializedDockview["grid"]["root"];

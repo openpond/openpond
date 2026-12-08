@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { CircleAlert } from "lucide-react";
+import { CircleAlert, Plug } from "lucide-react";
 import { useConnectionStatus } from "../../hooks/useConnectionStatus";
 import { navigateDesktopRoute } from "../labs/lab-primary-tab-state";
 import { useInboxActionCount } from "../human-review/InboxControl";
@@ -8,10 +8,16 @@ import type { DockRailSide } from "../workspace/dock/layout-record";
 import { useWorkspaceDock } from "../workspace/dock/workspace-dock-context";
 import { toolForModelRoute, workspaceTool, type WorkspaceToolId } from "../workspace/dock/workspace-tools";
 import { PlanUsageControl } from "./PlanUsageControl";
+import type { ConnectionsSection } from "../app-shell/WorkspaceConnections";
 import type { SidebarProps } from "../sidebar/Sidebar.types";
 import "../../styles/navigation/desktop-navigation.css";
 
-export function DesktopNavigationRail({ sidebar, side = "left" }: { sidebar: SidebarProps; side?: DockRailSide }) {
+export function DesktopNavigationRail({ sidebar, side = "left", connectionsOpen, onOpenConnections }: {
+  sidebar: SidebarProps;
+  side?: DockRailSide;
+  connectionsOpen?: boolean;
+  onOpenConnections?(section?: ConnectionsSection): void;
+}) {
   const dock = useWorkspaceDock();
   const connectionStatus = useConnectionStatus(side === "left" ? sidebar.connection : null);
   const actorId = sidebar.account?.profile?.id;
@@ -85,14 +91,18 @@ export function DesktopNavigationRail({ sidebar, side = "left" }: { sidebar: Sid
     </div>}
     <div ref={hint} popover="manual" className="workspace-rail-hint" aria-hidden />
     {side === "left" && <div className="desktop-rail-account">
+      <button type="button" className="desktop-rail-button" aria-label="Connections" aria-haspopup="dialog"
+        aria-expanded={connectionsOpen} data-rail-tooltip="Connections" data-connections-trigger
+        disabled={!onOpenConnections} onClick={() => onOpenConnections?.()}>
+        <Plug size={18} aria-hidden />
+      </button>
       {connectionStatus.error ? <button type="button" className="desktop-rail-button desktop-connection-error"
         aria-label="OpenPond connection interrupted" aria-description={`${connectionStatus.error} Retrying every 5 seconds.`}
         data-rail-tooltip={`${connectionStatus.error} Retrying every 5 seconds.`}
         onClick={() => void navigateDesktopRoute({ kind: "settings", section: "diagnostics" })}>
         <CircleAlert size={18} />
       </button> : null}
-      <PlanUsageControl connection={sidebar.connection}
-        onOpenProviders={() => void navigateDesktopRoute({ kind: "settings", section: "providers" })} />
+      <PlanUsageControl connection={sidebar.connection} onOpenProviders={onOpenConnections && (() => onOpenConnections("providers"))} />
     </div>}
   </nav>;
 }

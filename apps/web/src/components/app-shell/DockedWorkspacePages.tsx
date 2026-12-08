@@ -1,19 +1,22 @@
-import { Suspense, type ComponentProps } from "react";
+import { lazy, Suspense, useEffect, useState, type ComponentProps, type ReactNode } from "react";
 import { hostedModelScope } from "../../lib/hosted-model-scope";
 import { profileStateForRef } from "../../lib/profile-selection";
 import { useWorkspaceDock } from "../workspace/dock/workspace-dock-context";
+import { useProjectMemberships } from "../../hooks/useProjectMemberships";
+import { modelsLocation, navigateModelsRoute } from "../labs/lab-primary-tab-state";
+import { WorkspaceTabs } from "../workspace/ui/WorkspaceTabs";
 import { DockedMainBody } from "./DockedMainBody";
 import {
-  AppsView,
   CollaborationTabs,
   CommunityView,
-  GetStartedView,
   ProjectsPage,
   ScheduledWorkPage,
   TeamChatProView,
   TeamChatView,
 } from "./MainPaneLazyViews";
 import type { MainPaneProps } from "./main-pane-types";
+
+const ConnectedHome = lazy(() => import("../labs/workspace/ConnectedHome").then(module => ({ default: module.ConnectedHome })));
 
 export type ProjectFileActions = Pick<
   ComponentProps<typeof ProjectsPage>,
@@ -25,17 +28,17 @@ export function DockedWorkspacePages({
   workspaceHidden,
   accountTeamScopeKey,
   projectFileActions,
+  runningAgents,
 }: {
   pane: MainPaneProps;
   workspaceHidden?: boolean;
   accountTeamScopeKey: string;
   projectFileActions: ProjectFileActions;
+  runningAgents: ReactNode;
 }) {
   const {
     bootstrap,
-    onPayload,
     connection,
-    showToast,
     view,
     community,
     teamChat,
@@ -67,6 +70,17 @@ export function DockedWorkspacePages({
     onNewHostedProjectChat,
   } = pane;
   const dock = useWorkspaceDock();
+  const { projectKey } = useProjectMemberships();
+  const [showActivity, setShowActivity] = useState(false);
+  const activityProject = projectKey?.startsWith("training:") ? projectKey.slice("training:".length) : null;
+  const actorId = bootstrap?.account.profile?.id ?? null;
+  const activityTeam = projectResourceCatalog?.teamId ?? resourceWorkspaceId;
+  const agentSection = dock.resume["agents.section"] === "scheduled" ? "scheduled" : "running";
+  const scheduledVisible = !workspaceHidden && dock.isVisible("agents") && agentSection === "scheduled";
+  const [scheduledVisited, setScheduledVisited] = useState(false);
+  useEffect(() => {
+    if (scheduledVisible) setScheduledVisited(true);
+  }, [scheduledVisible]);
   const communities = dock.resume["team.section"] === "community";
   // Workflow discovery uses the library selection, independent of the current thread.
   const workflowRef = bootstrap?.profileLibrary?.lastUsed;
@@ -74,19 +88,6 @@ export function DockedWorkspacePages({
     bootstrap?.profileLibrary && profileStateForRef(bootstrap.profileLibrary, workflowRef)?.git;
   return (
     <>
-      <DockedMainBody tool="apps" chrome={view === "apps"}>
-        <Suspense fallback={null}>
-          <AppsView
-            active={!workspaceHidden && dock.isVisible("apps")}
-            payload={bootstrap}
-            onPayload={onPayload}
-            account={bootstrap?.account ?? null}
-            connection={connection}
-            defaultTeamId={bootstrap?.preferences.defaultTeamId ?? null}
-            onToast={showToast}
-          />
-        </Suspense>
-      </DockedMainBody>
       <DockedMainBody tool="team" chrome={view === "team" || view === "community"}>
         <Suspense fallback={null}>
           <CollaborationTabs
@@ -105,26 +106,18 @@ export function DockedWorkspacePages({
           )}
         </Suspense>
       </DockedMainBody>
-      {!dock.tools.includes("team") && (
-        <DockedMainBody tool="community" chrome={view === "community"}>
-          <Suspense fallback={null}>
-            <CommunityView
-              {...community}
-              active={!workspaceHidden && dock.isVisible("community")}
-            />
-          </Suspense>
-        </DockedMainBody>
-      )}
-      <DockedMainBody tool="help" chrome={view === "get-started"}>
-        <Suspense fallback={null}>
-          <GetStartedView />
-        </Suspense>
-      </DockedMainBody>
-      <DockedMainBody tool="automations" chrome={view === "scheduled"}>
-        <Suspense fallback={null}>
+      <DockedMainBody tool="agents" chrome={view === "scheduled"}>
+        <div className="workspace-integrated-tool">
+          <WorkspaceTabs className="workspace-integrated-tabs" label="Agents" value={agentSection} onSelect={section => dock.setResume("agents", { section })}
+            tabs={[{ value: "running", label: "Running" }, { value: "scheduled", label: "Scheduled" }]} />
+          <div className="workspace-integrated-body" hidden={agentSection !== "running"} inert={agentSection !== "running"}>
+            {runningAgents}
+          </div>
+          <div className="workspace-integrated-body" hidden={agentSection !== "scheduled"} inert={agentSection !== "scheduled"}>
+          {scheduledVisible || scheduledVisited ? <Suspense fallback={<p role="status">Loading schedules…</p>}>
           <ScheduledWorkPage
             key={accountTeamScopeKey}
-            active={!workspaceHidden && dock.isVisible("automations")}
+            active={scheduledVisible}
             scopeKey={accountTeamScopeKey}
             connection={connection}
             hostedAvailable={bootstrap?.account.state === "signed_in"}
@@ -140,7 +133,9 @@ export function DockedWorkspacePages({
             onDetailResizeStart={onDiffPanelResizeStart}
             onToggleDetailExpanded={onToggleDiffPanelExpanded}
           />
-        </Suspense>
+          </Suspense> : null}
+          </div>
+        </div>
       </DockedMainBody>
       <DockedMainBody tool="projects" chrome={view === "projects"}>
         <Suspense fallback={null}>
@@ -176,7 +171,17 @@ export function DockedWorkspacePages({
             trainingProjects={trainingProjects}
             onNewHostedProject={onNewHostedProject}
             onNewHostedProjectChat={onNewHostedProjectChat}
-          />
+          >
+            {connection && actorId && activityTeam && (!projectKey || activityProject) &&
+              <details className="projects-recorded-activity" open={showActivity} onToggle={event => setShowActivity(event.currentTarget.open)}>
+                <summary>Recorded activity</summary>
+                {showActivity && !workspaceHidden && dock.isVisible("projects") && <Suspense fallback={<p role="status">Loading activity…</p>}>
+                  <ConnectedHome connection={connection} teamId={activityTeam} actorId={actorId} accountKey={projectsScopeKey}
+                    projectId={activityProject} onOpenSources={projectId =>
+                      void navigateModelsRoute(modelsLocation("datasets", null, { area: "console", projectId }))} />
+                </Suspense>}
+              </details>}
+          </ProjectsPage>
         </Suspense>
       </DockedMainBody>
     </>

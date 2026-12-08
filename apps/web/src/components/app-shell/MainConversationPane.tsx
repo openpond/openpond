@@ -1,4 +1,6 @@
-import { Suspense, useState, type ComponentProps, type ReactNode } from "react";
+import { Suspense, useContext, useState, type ComponentProps, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { Plus } from "lucide-react";
 import type { Session } from "@openpond/contracts";
 import { ApprovalRequestCard } from "../chat/ApprovalRequestCard";
 import { ChatFileResolutionDialog } from "../chat/ChatFileResolutionDialog";
@@ -6,8 +8,11 @@ import { ConversationSurface } from "../chat/ConversationSurface";
 import { DraftBoundComposer, type DraftBoundComposerProps } from "../chat/DraftBoundComposer";
 import { ModelTrainingStarterCards } from "../chat/ModelTrainingStarterCards";
 import { WorkspaceDockBody } from "../workspace/dock/WorkspaceDock";
-import { WorkspaceFrame } from "../workspace/ui/WorkspaceFrame";
+import { WorkspaceCommandMenu, WorkspaceFrame } from "../workspace/ui/WorkspaceFrame";
+import { WorkspaceDockHeaderContext, useWorkspaceDock } from "../workspace/dock/workspace-dock-context";
+import { useWorkspaceCommands } from "../workspace/ui/workspace-commands";
 import { WorkspaceSyncButton, mainPaneViewClass } from "./MainPaneControls";
+import { ChatHistoryPicker } from "./ChatHistoryPicker";
 import { TrainingCreationPanel } from "./MainPaneLazyViews";
 import type { MainPaneProps } from "./main-pane-types";
 
@@ -15,6 +20,7 @@ type Props = {
   session: Session | null;
   sessionId: string | null;
   onOpenSession: MainPaneProps["onOpenSession"];
+  historySessions?: readonly Session[];
   focusRequestId: number;
   ponderMode: boolean;
   ponder: ReactNode;
@@ -37,6 +43,7 @@ export function MainConversationPane({
   session,
   sessionId,
   onOpenSession,
+  historySessions,
   focusRequestId,
   ponderMode,
   ponder,
@@ -58,6 +65,7 @@ export function MainConversationPane({
   const { showChatThread } = conversation.scroll;
   return (
     <WorkspaceDockBody tool="chat">
+      <ChatActions />
       <WorkspaceFrame
         as="main"
         panel="chat"
@@ -65,6 +73,7 @@ export function MainConversationPane({
         data-thread-session={ponderMode ? undefined : (sessionId ?? undefined)}
         className={`main-pane workspace-main-pane ${mainPaneViewClass("chat", showChatThread)}`}
       >
+        {historySessions && <ChatHistoryPicker sessions={historySessions} selected={sessionId} onSelect={onOpenSession} />}
         {fileResolution && <ChatFileResolutionDialog {...fileResolution} />}
         {ponder ??
           (showChatThread ? (
@@ -98,20 +107,22 @@ export function MainConversationPane({
             />
           ) : (
             <section className="start-panel">
-              <div className="start-welcome">
-                <h1>{start.message}</h1>
-                {start.sync && <WorkspaceSyncButton {...start.sync} />}
+              <div className="start-panel-content">
+                <div className="start-welcome">
+                  <h1>{start.message}</h1>
+                  {start.sync && <WorkspaceSyncButton {...start.sync} />}
+                </div>
+                <ModelTrainingStarterCards
+                  draftStore={composer.draftStore}
+                  scopeKey={composer.draftStore.getScopeKey()}
+                  submissionScopeKey={composer.submissionScopeKey}
+                  getCurrentSubmissionScopeKey={composer.getCurrentSubmissionScopeKey}
+                  disabled={composer.running}
+                  resourceKind={start.resourceKind}
+                  onOpenModel={start.onOpenModel}
+                  onFocus={() => setStarterFocusVersion((current) => current + 1)}
+                />
               </div>
-              <ModelTrainingStarterCards
-                draftStore={composer.draftStore}
-                scopeKey={composer.draftStore.getScopeKey()}
-                submissionScopeKey={composer.submissionScopeKey}
-                getCurrentSubmissionScopeKey={composer.getCurrentSubmissionScopeKey}
-                disabled={composer.running}
-                resourceKind={start.resourceKind}
-                onOpenModel={start.onOpenModel}
-                onFocus={() => setStarterFocusVersion((current) => current + 1)}
-              />
               <div className="composer-stack start">
                 {approvalControls}
                 <DraftBoundComposer
@@ -126,4 +137,15 @@ export function MainConversationPane({
       </WorkspaceFrame>
     </WorkspaceDockBody>
   );
+}
+
+function ChatActions() {
+  const header = useContext(WorkspaceDockHeaderContext);
+  const dock = useWorkspaceDock();
+  const commands = useWorkspaceCommands();
+  if (!header) return null;
+  return createPortal(<WorkspaceCommandMenu label="Add chat" icon={<Plus size={16} aria-hidden />} actions={[
+    { id: "new-chat", label: "New chat", action: dock.onNewChat },
+    { id: "split-chat", label: "Split chat", action: () => void commands?.open({ kind: "beside" }) },
+  ]} />, header);
 }

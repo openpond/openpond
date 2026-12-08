@@ -1,3 +1,4 @@
+import { useProjectMemberships } from "../../../hooks/useProjectMemberships";
 import { CollectionNextPage, collectionRows } from "../../workspace/ui/CollectionNextPage";
 import { CatalogRefreshButton } from "./CatalogRefreshButton";
 import { useProjectLearningScope } from "../../../hooks/useProjectLearningScope";
@@ -14,7 +15,7 @@ import {
   type EvaluationSidebarControl,
 } from "./WorkspacePanel";
 import { lazy, Suspense, useMemo } from "react";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { apiFetch, type ClientConnection } from "../../../api/api-client";
 import { connectionQueryScope } from "../../../lib/query-scope";
@@ -110,6 +111,8 @@ function HostedEvaluationWorkspaceContent({
 }) {
   const setup = useEvaluationSetup();
   const catalogVisible = useCatalogVisible();
+  const queryClient = useQueryClient();
+  const memberships = useProjectMemberships();
   const { projectKey } = useProjectLearningScope();
   const linkProjectResource = useProjectResourceLink();
   const storedDraft = route.collection === "drafts" && Boolean(route.resourceId);
@@ -178,9 +181,12 @@ function HostedEvaluationWorkspaceContent({
     [api, setup.reviewRoute?.executionLocation, setup.reviewRoute?.projectId],
   );
   const loadingSetup = setup.editorOpen && Boolean(setup.draft || setup.advancedTarget);
+  const needsProjects = loadingSetup || Boolean(route.projectId && (
+    route.page === "datasets" || route.page === "graders" || route.resourceId
+  ));
   const projects = useQuery({
     queryKey: ["evaluation-workspace", hostedApi?.key, "projects"],
-    enabled: Boolean(hostedApi && !deviceApi && !resolvingDevice && (route.projectId || loadingSetup)),
+    enabled: catalogVisible && Boolean(hostedApi && !deviceApi && !resolvingDevice && needsProjects),
     staleTime: 60_000,
     retry: false,
     queryFn: ({ signal }) => hostedApi!.request<Inventory["projects"]>("projects", {}, signal),
@@ -268,7 +274,7 @@ function HostedEvaluationWorkspaceContent({
   return (
     <WorkspaceResourceName.Provider value={onResourceName}>
       <ExperimentWorkspaceFrame>
-        {projects.error && route.projectId ? (
+        {needsProjects && projects.error && route.projectId ? (
           <ErrorToast error={projects.error} prefix="Projects">
             <button className="training-button secondary" onClick={() => void projects.refetch()}>
               Retry projects
@@ -300,6 +306,8 @@ function HostedEvaluationWorkspaceContent({
                 snapshots={[catalogStatus(datasets.data?.pages[0]), catalogStatus(releasedDatasets.data?.pages[0])]}
                 error={Boolean(datasets.error || releasedDatasets.error)} fetching={datasets.isFetching || releasedDatasets.isFetching}
                 onRefresh={() => {
+                  memberships.refresh();
+                  void queryClient.invalidateQueries({ queryKey: ["installation-learning-catalog"] });
                   hostedApi!.refreshCatalog("datasets");
                   hostedApi!.refreshCatalog("catalogDatasets");
                   void datasets.refetch();

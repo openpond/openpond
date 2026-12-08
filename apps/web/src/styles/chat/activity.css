@@ -784,6 +784,10 @@ button.activity-artifact-name:focus-visible {
   }
 }
 
+.start-panel-content {
+  display: contents;
+}
+
 .start-welcome {
   display: grid;
   justify-items: center;

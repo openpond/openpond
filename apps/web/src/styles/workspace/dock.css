@@ -226,6 +226,16 @@
   gap: 2px;
   padding-inline: 3px;
 }
+.workspace-dock-header-actions .chat-history-picker {
+  order: -1;
+  width: auto;
+}
+.workspace-dock-header-actions .chat-history-picker .dropdown-trigger {
+  width: auto;
+  height: 28px;
+  gap: 4px;
+  padding-inline: 6px;
+}
 .workspace-dock-scope {
   max-width: 8rem;
   margin-inline-end: 4px;
@@ -238,7 +248,8 @@
 @container dock-header (width < 360px) {
   .workspace-dock-scope { display: none; }
 }
-.workspace-dock-header-actions > button {
+.workspace-dock-header-actions > button,
+.workspace-dock-header-actions .research-card-back {
   display: grid;
   place-items: center;
   height: 28px;
@@ -249,7 +260,8 @@
   border: 0;
   border-radius: 4px;
 }
-.workspace-dock-header-actions > button:hover {
+.workspace-dock-header-actions > button:hover,
+.workspace-dock-header-actions .research-card-back:hover {
   color: var(--text-primary);
   background: var(--state-hover);
 }
@@ -258,6 +270,41 @@
 }
 .workspace-dock-host {
   container: dock-panel / size;
+}
+@container dock-panel (width < 600px) {
+  .workspace-dock-host .start-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    padding: 0;
+    overflow: hidden;
+  }
+  .workspace-dock-host .start-panel-content {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    gap: 12px;
+    overflow-y: auto;
+    scrollbar-gutter: stable both-edges;
+    padding-block: 16px 12px;
+  }
+  .workspace-dock-host .start-panel-content > :first-child {
+    flex: none;
+    margin: auto auto 0;
+  }
+  .workspace-dock-host .start-panel-content > :last-child {
+    flex: none;
+    margin-bottom: auto;
+  }
+  .workspace-dock-host .start-panel-content .model-training-starters {
+    align-self: center;
+  }
+  .workspace-dock-host .composer-stack.start {
+    align-self: center;
+    flex: none;
+    padding-bottom: 12px;
+  }
 }
 /* The workspace surface supplies the chrome. Each dock owns one rounded card. */
 .docked-workspace-shell .app-titlebar,
@@ -559,3 +606,29 @@
 }
 .workspace-project-files-start p { margin: 0; }
 .workspace-project-files-start button { max-width: 100%; white-space: normal; }
+.workspace-integrated-tool {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.workspace-integrated-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.workspace-integrated-body[hidden] { display: none; }
+.workspace-editor-surface { position: relative; }
+.workspace-integrated-tabs [role="tab"] {
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  padding: 4px 8px;
+  cursor: pointer;
+}
+.workspace-integrated-tabs [role="tab"]:hover { background: var(--state-hover); }
+.sidebar-open-chats h3 { margin: 8px 10px 4px; font-size: var(--ui-row); font-weight: 500; }

@@ -8,6 +8,7 @@ import { DropdownSelect } from "../DropdownSelect";
 import { CreationDialog } from "../dialogs/CreationDialog";
 import { Plus, RefreshCw } from "../icons";
 import { CatalogRefreshButton } from "../labs/workspace/CatalogRefreshButton";
+import { CatalogText } from "../labs/CatalogIndicators";
 import {
   localProjectBenchmarkResources,
   projectResourceKey,
@@ -52,8 +53,8 @@ function resourceNameCounts(resources: readonly ProjectMembershipResource[]) {
 function ResourceName({ resource, disambiguate }: { resource: ProjectMembershipResource; disambiguate: boolean }) {
   const name = resourceName(resource);
   const id = resource.id;
-  return <span className="project-resource-name" title={id}>
-    <strong>{name}</strong>
+  return <span className="project-resource-name">
+    <strong><CatalogText compact label={name} /></strong>
     {disambiguate && name !== id ? <small>{id.length > 30 ? `${id.slice(0, 16)}…${id.slice(-8)}` : id}</small> : null}
   </span>;
 }
@@ -113,8 +114,8 @@ export function ProjectResources({ project, connection, scope, sessions, workspa
             return <tr key={JSON.stringify([projectKey, projectResourceKey(resource)])}>
               <td><ResourceName resource={resource} disambiguate={disambiguate} /></td>
               <td>{kindLabels[resource.kind]}</td>
-              <td>{membership.source === "hosted" ? "Hosted project" : trainingProject ? "Private link" : displayLocation(resource)}</td>
-              <td>{membership.canUnlink === false ? "Private draft" : <button type="button" className="projects-cloud-button" disabled={busy || !memberships.available || project.archived}
+              <td>{membership.source === "hosted" ? "Hosted project" : membership.source === "device" ? "On this device" : trainingProject ? "Private link" : displayLocation(resource)}</td>
+              <td>{membership.source === "device" ? null : membership.canUnlink === false ? "Private draft" : <button type="button" className="projects-cloud-button" disabled={busy || !memberships.available || project.archived}
                 aria-label={`Unlink ${rowLabel}`} title="Remove the link from this project"
                 onClick={() => void unlink(membership)}>Unlink</button>}</td>
             </tr>;

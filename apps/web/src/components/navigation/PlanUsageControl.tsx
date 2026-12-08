@@ -7,7 +7,7 @@ import "../../styles/navigation/plan-usage-control.css";
 
 export function PlanUsageControl({ connection, onOpenProviders }: {
   connection: ClientConnection | null;
-  onOpenProviders(): void;
+  onOpenProviders?(): void;
 }) {
   const claude = useProviderPlanUsage(connection, "claude-code");
   const codex = useProviderPlanUsage(connection, "codex");
@@ -57,7 +57,11 @@ export function PlanUsageControl({ connection, onOpenProviders }: {
       </span>)}
     </button>
     {open ? <div className="plan-usage-popover" id={popupId} role="dialog" aria-label="Plan usage">
-      <div className="plan-usage-popover-heading"><button type="button" className="plan-usage-popover-title" onClick={() => { setOpen(false); onOpenProviders(); }}>Plan usage</button></div>
+      <div className="plan-usage-popover-heading"><button type="button" className="plan-usage-popover-title" disabled={!onOpenProviders} onClick={() => {
+        trigger.current?.focus();
+        setOpen(false);
+        onOpenProviders?.();
+      }}>Plan usage</button></div>
       {(["claude-code", "codex"] as const).map(source => <section className="plan-usage-popover-provider" key={source}>
         <div className="plan-usage-popover-provider-heading"><h3><img src={`/agent-sources/${source}.svg`} alt="" />{source === "claude-code" ? "Claude" : "Codex"}</h3></div>
         <ProviderPlanUsage connection={connection} provider={source} sharedOnly />

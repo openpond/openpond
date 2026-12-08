@@ -1,11 +1,22 @@
 import { Orientation, type SerializedDockview } from "dockview-react";
 import { z } from "zod";
+import { mergeTool, removeFromGeometry } from "./dock-geometry-migration";
 
 // Only the grid and registry identifiers cross the storage boundary. Dockview
 // params, titles, document contents and native handles belong to live owners.
 const id = z.string().regex(/^[a-zA-Z0-9_.:@-]{1,160}$/).refine(value => !(value in Object.prototype));
 const ids = z.array(id).max(256).refine(values => new Set(values).size === values.length);
 const rail = z.enum(["left", "right"]);
+const retiredTools = new Set(["help", "overview", "activity", "apps", "providers", "connections"]);
+const consolidatedTools: Record<string, string> = {
+  outputs: "files", community: "team", automations: "agents", changes: "editor",
+  serving: "models",
+};
+const currentTools = (items: string[]) =>
+  [...new Set(items.filter(item => !retiredTools.has(item)).map(item => consolidatedTools[item] ?? item))];
+const currentRailSides = (sides: Record<string, DockRailSide>) =>
+  Object.fromEntries(Object.entries(sides).filter(([tool]) => !retiredTools.has(tool))
+    .map(([tool, side]) => [consolidatedTools[tool] ?? tool, side]));
 const railSides = z.record(id, rail);
 export type DockRailSide = z.output<typeof rail>;
 const size = z.number().min(0).max(100000);
@@ -57,7 +68,7 @@ function geometry(value: unknown): SerializedDockview {
   return { ...layout, grid: { ...layout.grid, root } };
 }
 
-export const snapshot = z.object({
+const layoutSnapshot = z.object({
   arrangement: z.enum(["Chat", "Research", "Develop"]).optional(),
   geometry: z.unknown().transform(geometry),
   order: ids, hidden: ids, pins: ids, railSides: railSides.optional(), customized: z.boolean(),
@@ -69,7 +80,38 @@ export const snapshot = z.object({
   })),
   resume: z.record(id, id),
 });
-export type WorkspaceLayout = z.output<typeof snapshot>;
+export type WorkspaceLayout = z.output<typeof layoutSnapshot>;
+export const snapshot = layoutSnapshot.transform(layout => {
+  // Keep the last Connections tab, even though these cards no longer belong to the dock.
+  const connections = ["apps", "providers"].reduce((current, tool) => current.geometry.panels[tool]
+    ? mergeTool(current, tool, "connections", { "connections.section": tool }) : current, layout);
+  const { resume } = connections;
+  return {
+    ...layout,
+    geometry: [...retiredTools].reduce(removeFromGeometry, layout.geometry),
+    order: layout.order.filter(tool => !retiredTools.has(tool)),
+    hidden: layout.hidden.filter(tool => !retiredTools.has(tool)), pins: layout.pins.filter(tool => !retiredTools.has(tool)),
+    ...(layout.railSides ? { railSides: Object.fromEntries(Object.entries(layout.railSides).filter(([tool]) => !retiredTools.has(tool))) } : {}),
+    placements: Object.fromEntries(Object.entries(layout.placements)
+      .filter(([tool]) => !retiredTools.has(tool))
+      .map(([tool, placement]) => [tool, placement.reopen?.neighbor && retiredTools.has(placement.reopen.neighbor)
+        ? { ...placement, reopen: { ...placement.reopen, neighbor: undefined } } : placement])),
+    resume: Object.fromEntries(Object.entries(resume).filter(([key]) => {
+      if (key === "connections.section") return resume[key] === "apps" || resume[key] === "providers";
+      return !retiredTools.has(key.split(".")[0]!);
+    })),
+  };
+}).transform(layout => {
+  const route = (old: string, owner: string): Record<string, string> => {
+    if (old === "serving") {
+      const id = layout.resume["serving.modelId"];
+      return { "models.page": "serving", "models.collection": "default", "models.area": "console", ...(id ? { "models.modelId": id } : {}) };
+    }
+    return { [owner + ".section"]: old === "automations" ? "scheduled" : old };
+  };
+  return Object.entries(consolidatedTools).reduce((current, [old, owner]) =>
+    mergeTool(current, old, owner, route(old, owner)), layout);
+});
 // Saved names must stay on one line and exclude ASCII controls, including DEL.
 // oxlint-disable-next-line no-control-regex
 export const layoutName = z.string().trim().min(1).max(64).regex(/^[^\u0000-\u001f\u007f]+$/);
@@ -77,7 +119,11 @@ const saved = z.object({ id, name: layoutName, layout: snapshot });
 export const layoutRecord = z.object({
   version: z.literal(1),
   revision: z.number().int().nonnegative(),
-  shortcuts: z.object({ order: ids, hidden: ids, pins: ids.optional(), railSides: railSides.optional() }),
+  shortcuts: z.object({ order: ids, hidden: ids, pins: ids.optional(), railSides: railSides.optional() }).transform(shortcuts => ({
+    order: currentTools(shortcuts.order), hidden: currentTools(shortcuts.hidden),
+    ...(shortcuts.pins ? { pins: currentTools(shortcuts.pins) } : {}),
+    ...(shortcuts.railSides ? { railSides: currentRailSides(shortcuts.railSides) } : {}),
+  })),
   current: snapshot.nullable(),
   named: z.array(saved).max(100),
   undo: snapshot.nullable(),

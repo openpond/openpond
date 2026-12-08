@@ -23,6 +23,8 @@ export function EvaluationModel({ name, onOpen }: { name: string; onOpen?: () =>
   return onOpen ? <button type="button" title={label} className="evaluation-model" onClick={event => { event.stopPropagation(); onOpen(); }}>{label}</button> : <span title={label} className="evaluation-model">{label}</span>;
 }
 
+const evaluationTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
 export function EvaluationTime({ value }: { value?: string | null }) {
   const anchor = useRef<HTMLSpanElement>(null);
   const tooltipId = useId();
@@ -45,7 +47,7 @@ export function EvaluationTime({ value }: { value?: string | null }) {
   }, [visible]);
   const date = value ? dayjs(value) : null;
   if (!date?.isValid()) return <span>Unknown</span>;
-  const exact = `${date.format("MMM D, YYYY h:mm:ss A Z")} (${Intl.DateTimeFormat().resolvedOptions().timeZone})`;
+  const exact = `${date.format("MMM D, YYYY h:mm:ss A Z")} (${evaluationTimeZone})`;
   return <span ref={anchor} className="evaluation-time" tabIndex={0} aria-label={exact} aria-describedby={visible ? tooltipId : undefined} onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} onKeyDown={event => { if (event.key === "Escape") { setHovered(false); setFocused(false); } }}><time dateTime={date.toISOString()}>{date.fromNow()}</time>{visible && position ? createPortal(<span id={tooltipId} className="evaluation-time-tooltip" role="tooltip" style={position}>{exact}</span>, document.body) : null}</span>;
 }
 

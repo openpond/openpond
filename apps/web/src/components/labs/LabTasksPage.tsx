@@ -10,6 +10,7 @@ import { AppDialog } from "../dialogs/AppDialog";
 import { ModelProjectPageHeader } from "./ModelProjectPageHeader";
 import { ModelTasksetDraftAction } from "./ModelTasksetDraftAction";
 import { ReadableTaskValue } from "./ReadableTaskValue";
+import { CatalogText } from "./CatalogIndicators";
 
 const status = { configured: "Configured", needs_reward: "Needs reward", needs_checks: "Needs checks" };
 const methods = { code: "Code checks", judge: "LLM judge", human: "Human review" };
@@ -38,8 +39,9 @@ export function LabTasksPage({ state, training, modelId, collectionId, query, af
       {collectionId ? <button className="training-button secondary" type="button" onClick={() => onCollection(null)}>Clear collection filter</button> : null}
     </div>
     {current?.error ? <ErrorToast error={current?.error} /> : !current ? <p role="status">Loading tasks…</p> : <div className="training-table-wrap"><table className="training-data-table"><thead><tr><th>Task</th><th>Collection</th><th>Split</th><th>How scored</th><th>Status</th></tr></thead><tbody>{visible.map(item => <tr key={`${item.draftId ? "draft" : "release"}:${item.tasksetId}:${item.taskId}`}>
-      <td><button className="labs-version-row-button" type="button" onClick={() => setSelected(item)}>{item.title}</button></td>
-      <td><button className="labs-version-row-button" type="button" onClick={() => onCollection(item.tasksetId)}>{item.tasksetName || "Untitled tasks"}<small>{item.draftId ? "Draft" : "Published"}, revision {item.tasksetRevision}</small></button></td>
+      <td><CatalogText compact label={item.title} onClick={() => setSelected(item)} /></td>
+      <td><CatalogText compact label={item.tasksetName || "Untitled tasks"} onClick={() => onCollection(item.tasksetId)} />
+        <small>{item.draftId ? "Draft" : "Published"}, revision {item.tasksetRevision}</small></td>
       <td>{item.split.replaceAll("_", " ")}</td><td>{[...new Set(item.scoring.map(score => methods[score.method]))].join(", ") || "Not configured"}</td><td>{status[item.configuration]}</td>
     </tr>)}{!visible.length ? <tr><td colSpan={5}>No tasks match this view.</td></tr> : null}</tbody></table></div>}
     <div className="model-build-actions">{after ? <button className="training-button secondary" type="button" onClick={() => onPage(null)}>First page</button> : null}{current?.page?.nextCursor ? <button className="training-button secondary" type="button" onClick={() => onPage(current.page!.nextCursor)}>Next page</button> : null}</div>

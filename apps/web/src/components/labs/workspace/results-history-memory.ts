@@ -4,6 +4,14 @@ import type { ExperimentCollectionRecord } from "./experiment-collection-record"
 type WithoutApi<Run> = Run extends ExperimentCollectionRecord ? Omit<Run, "api"> : never;
 export type ResultsRunSnapshot = WithoutApi<ExperimentCollectionRecord>;
 
+export type ResultsComparisonSelection = {
+  mode: "discover" | "selected";
+  retained: string[];
+  native: ResultsRunSnapshot[];
+};
+
+export const emptyResultsComparison: ResultsComparisonSelection = { mode: "discover", retained: [], native: [] };
+
 export function snapshotResultRun({ api: _api, ...row }: ExperimentCollectionRecord): ResultsRunSnapshot {
   return row;
 }
@@ -11,6 +19,8 @@ export function snapshotResultRun({ api: _api, ...row }: ExperimentCollectionRec
 export type ResultsHistorySelection = {
   key: string | null;
   tabs: ResultsRunSnapshot[];
+  retainedTabs: string[];
+  comparisonPanel: string | null;
   baseline: ResultsRunSnapshot | null;
   failed: boolean;
   ascending: boolean;
@@ -19,7 +29,7 @@ export type ResultsHistorySelection = {
 };
 
 export const emptyResultsHistorySelection: ResultsHistorySelection = {
-  key: null, tabs: [], baseline: null, failed: false, ascending: false, kind: "all", follow: false,
+  key: null, tabs: [], retainedTabs: [], comparisonPanel: null, baseline: null, failed: false, ascending: false, kind: "all", follow: false,
 };
 
 function createResultsHistoryMemory() {
@@ -35,7 +45,7 @@ function createResultsHistoryMemory() {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     },
-    scroll: { top: 0, left: 0 },
+    scroll: { top: 0, left: 0, rows: 0 },
     focusTab: null as string | null,
   };
 }

@@ -175,8 +175,6 @@ export function useAppSecondaryRuntime(primary: AppPrimaryRuntime) {
   const title =
     view === "apps"
       ? "Apps"
-      : view === "get-started"
-      ? "Walkthroughs"
       : view === "labs"
       ? "Models"
       : view === "scheduled"

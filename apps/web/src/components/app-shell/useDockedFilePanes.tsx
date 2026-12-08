@@ -25,6 +25,7 @@ import type {
 import { WorkspaceDockBody } from "../workspace/dock/WorkspaceDock";
 import { useWorkspaceDock } from "../workspace/dock/workspace-dock-context";
 import { WorkspaceFrame } from "../workspace/ui/WorkspaceFrame";
+import { WorkspaceTabs } from "../workspace/ui/WorkspaceTabs";
 import type { ProjectFileActions } from "./DockedWorkspacePages";
 import { OutputsPage, WorkspaceDiffPanel } from "./MainPaneLazyViews";
 import type { MainPaneProps } from "./main-pane-types";
@@ -111,6 +112,8 @@ export function useDockedFilePanes({
   } = pane;
   const dock = useWorkspaceDock();
   const generated = dock.resume["files.section"] === "outputs";
+  const editorSection = dock.resume["editor.section"] === "changes" ? "changes" : "files";
+  const editorActive = !workspaceHidden && dock.isVisible("editor");
   const rightSidebarSource = rightSidebarSourceState.source;
   const rightSidebarUsesSandbox = rightSidebarSource === "sandbox";
   const workspaceStatusLoading = workspaceBusy && Boolean(activeWorkspaceAppId) && !workspaceState;
@@ -156,8 +159,8 @@ export function useDockedFilePanes({
     candidateReview: showLabCandidateDiffPanel,
     hasSession: Boolean(selectedSessionId),
     filesVisible:
-      !workspaceHidden && (dock.isVisible("editor") || (!generated && dock.isVisible("files"))),
-    changesVisible: !workspaceHidden && dock.isVisible("changes"),
+      !workspaceHidden && (editorActive && editorSection === "files" || (!generated && dock.isVisible("files"))),
+    changesVisible: editorActive && editorSection === "changes",
     clearRequest: () => setOpenDiffFileRequest(null),
     selectChatSource: setRightSidebarSourceOverride,
   });
@@ -176,8 +179,12 @@ export function useDockedFilePanes({
     rightSidebarSandboxId,
   ]);
   const [explorerTarget, setExplorerTarget] = useState<HTMLDivElement | null>(null);
+  const [editorTarget, setEditorTarget] = useState<HTMLDivElement | null>(null);
   const fileSourceChangeGuard = useRef<(() => boolean) | null>(null);
-  const revealEditor = () => dock.reveal("editor");
+  const revealEditor = () => {
+    dock.setResume("editor", { section: "files" });
+    dock.reveal("editor");
+  };
   const revealExplorer = () => {
     dock.setResume("files", { section: "files" });
     dock.reveal("files");
@@ -211,16 +218,16 @@ export function useDockedFilePanes({
         key={toolOwner}
         visible={
           id === "files"
-            ? dock.isVisible("editor") || (dock.isVisible("files") && !generated)
-            : dock.isVisible(id)
+            ? editorActive && editorSection === "files" || (dock.isVisible("files") && !generated)
+            : id === "changes" ? editorActive && editorSection === "changes" : dock.isVisible("details")
         }
         dockTool={id}
         dockSurfaces={
           id === "files"
             ? {
                 explorer: explorerTarget,
-                editor: dock.visited("editor") ? dock.host("editor") : null,
-                editorVisible: dock.isVisible("editor"),
+                editor: editorTarget,
+                editorVisible: editorActive && editorSection === "files",
                 owner: toolOwner,
                 revealExplorer,
                 revealEditor,
@@ -365,7 +372,7 @@ export function useDockedFilePanes({
                 ? labCandidateReview.refresh(options)
                 : refreshWorkspaceDiff(options))
         }
-        onToggleExpanded={() => dock.toggleFocus(id)}
+        onToggleExpanded={() => dock.toggleFocus(id === "changes" ? "editor" : id)}
         onOpenBrowser={onShowBrowserPanel}
         onOpenSource={
           id === "changes"
@@ -542,8 +549,16 @@ export function useDockedFilePanes({
             <Suspense fallback={null}>{showFileTool("files")}</Suspense>
           </PythonFileContext.Provider>
         ) : null}
-        <WorkspaceDockBody tool="changes">
-          <Suspense fallback={null}>{showFileTool("changes")}</Suspense>
+        <WorkspaceDockBody tool="editor">
+          <div className="workspace-integrated-tool">
+            <WorkspaceTabs className="workspace-integrated-tabs" label="Editor views" value={editorSection} onSelect={section => dock.setResume("editor", { section })}
+              tabs={[{ value: "files", label: "Files" }, { value: "changes", label: "Changes" }]} />
+            <div className="workspace-integrated-body workspace-editor-surface" ref={setEditorTarget}
+              hidden={editorSection !== "files"} inert={editorSection !== "files"} />
+            <div className="workspace-integrated-body workspace-editor-surface" hidden={editorSection !== "changes"} inert={editorSection !== "changes"}>
+              <Suspense fallback={null}>{showFileTool("changes")}</Suspense>
+            </div>
+          </div>
         </WorkspaceDockBody>
       </>
     ),

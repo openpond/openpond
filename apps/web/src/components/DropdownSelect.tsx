@@ -2,17 +2,20 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { ChevronDown, ChevronRight, Plus } from "./icons";
 import type { DropdownOption } from "../lib/app-models";
+import { useRunEvidenceTooltip } from "./training/useRunEvidenceTooltip";
 
 export function DropdownSelect({
   value,
   options,
   disabled,
   compact,
+  compactText = false,
   className,
   icon,
   triggerContent,
   placement = "bottom",
   label,
+  description,
   tooltip,
   searchable = false,
   searchPlaceholder,
@@ -29,11 +32,13 @@ export function DropdownSelect({
   options: DropdownOption[];
   disabled?: boolean;
   compact?: boolean;
+  compactText?: boolean;
   className?: string;
   icon?: ReactNode;
   triggerContent?: ReactNode;
   placement?: "bottom" | "top" | "right";
   label: string;
+  description?: string;
   tooltip?: string;
   searchable?: boolean;
   searchPlaceholder?: string;
@@ -48,6 +53,7 @@ export function DropdownSelect({
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const triggerTooltip = useRunEvidenceTooltip(tooltip);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const hoverPreview = useRef(false);
@@ -165,7 +171,6 @@ export function DropdownSelect({
           items[next]?.focus();
         }
       }}
-      data-tooltip={tooltip}
       ref={menuRef}
       onPointerEnter={openOnHover ? (event) => {
         if (disabled || event.pointerType === "touch") return;
@@ -190,9 +195,12 @@ export function DropdownSelect({
         disabled={disabled}
         data-autofocus={dialogAutoFocus || undefined}
         aria-label={label}
+        aria-description={description}
         aria-haspopup="menu"
         aria-expanded={open}
+        {...(!open && tooltip ? triggerTooltip.triggerProps : {})}
         onClick={() => {
+          triggerTooltip.hideTooltip();
           cancelHoverClose();
           if (hoverPreview.current) {
             hoverPreview.current = false;
@@ -203,12 +211,14 @@ export function DropdownSelect({
       >
         {triggerContent ?? <>
           {icon}
-          <span title={selected?.label}>{selected?.shortLabel ?? selected?.label ?? value}</span>
+          <span className={compactText ? "catalog-text catalog-text-compact" : undefined}
+            title={compactText || tooltip ? undefined : selected?.label}>{selected?.shortLabel ?? selected?.label ?? value}</span>
           {placement === "right" ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
         </>}
       </button>
+      {tooltip && !open ? triggerTooltip.tooltip : null}
       {open && (
-        <div className="dropdown-menu" role="menu" popover={topLayer ? "auto" : undefined}
+        <div className="dropdown-menu" data-compact-text={compactText || undefined} role="menu" popover={topLayer ? "auto" : undefined}
           onToggle={topLayer ? event => { if (event.newState === "closed") closeMenu(); } : undefined} style={floating || placement === "right" ? menuStyle : undefined}>
           {searchable ? (
             <label className="dropdown-search" onClick={(event) => event.stopPropagation()}>
@@ -221,39 +231,46 @@ export function DropdownSelect({
               />
             </label>
           ) : null}
-          {visibleOptions.map((option) => (
-            <button
-              key={option.value}
-              type="button"
-              role={option.action ? "menuitem" : "menuitemradio"}
-              aria-checked={option.action ? undefined : option.value === value}
-              title={option.label}
-              disabled={option.disabled}
-              className={[
-                option.value === value ? "selected" : "",
-                option.separatorBefore ? "separator-before" : "",
-                option.icon || option.leadingIcon ? "with-icon" : "",
-              ].filter(Boolean).join(" ")}
-              onClick={() => {
+          {visibleOptions.map((option) => <DropdownItem key={option.value} option={option} selected={option.value === value}
+              compactText={compactText} topLayer={topLayer} onSelect={() => {
                 if (option.disabled) return;
                 onChange(option.value);
                 setQuery("");
                 closeMenu();
                 triggerRef.current?.focus();
-              }}
-            >
-              <span>
-                {option.icon === "plus" ? <Plus size={13} /> : null}
-                {option.leadingIcon ? <span className="dropdown-option-icon">{option.leadingIcon}</span> : null}
-                <span className="dropdown-option-label">{option.label}</span>
-                {option.trailingIcon ? <span className="dropdown-option-end">{option.trailingIcon}</span> : null}
-              </span>
-              {option.description && <small>{option.description}</small>}
-            </button>
-          ))}
+              }} />)}
           {!visibleOptions.length ? <div className="dropdown-empty">No matches</div> : null}
         </div>
       )}
     </div>
   );
+}
+
+function DropdownItem({ option, selected, compactText, topLayer, onSelect }: {
+  option: DropdownOption; selected: boolean; compactText: boolean; topLayer: boolean; onSelect(): void;
+}) {
+  const tooltip = useRunEvidenceTooltip(<>{option.label}{option.description &&
+    <small className="compact-tooltip-detail">{option.description}</small>}</>, topLayer);
+  const paths = option.description?.split("\n") ?? [];
+  return <>
+    <button type="button" role={option.action ? "menuitem" : "menuitemradio"}
+      aria-checked={option.action ? undefined : selected} aria-label={compactText ? option.label : undefined}
+      aria-description={compactText ? option.description : undefined}
+      title={compactText ? undefined : option.label} disabled={option.disabled}
+      className={[selected ? "selected" : "", option.separatorBefore ? "separator-before" : "",
+        option.icon || option.leadingIcon ? "with-icon" : ""].filter(Boolean).join(" ")}
+      onClick={onSelect} {...(compactText ? tooltip.triggerProps : {})}>
+      <span>
+        {option.icon === "plus" ? <Plus size={13} /> : null}
+        {option.leadingIcon ? <span className="dropdown-option-icon">{option.leadingIcon}</span> : null}
+        <span className={compactText ? "dropdown-option-label catalog-text catalog-text-compact" : "dropdown-option-label"}>{option.label}</span>
+        {option.trailingIcon || compactText ? <span className="dropdown-option-end">{option.trailingIcon}</span> : null}
+      </span>
+      {option.description && (compactText ? <small className="dropdown-compact-detail">
+        <span className="catalog-text">{paths[0]}</span>
+        {paths.length > 1 && <span>+{paths.length - 1}</span>}
+      </small> : <small>{option.description}</small>)}
+    </button>
+    {compactText ? tooltip.tooltip : null}
+  </>;
 }

@@ -1,4 +1,3 @@
-import { ConversationServingOwner } from "./ConversationServingOwner";
 import { executeHostedLearningCommand } from "../../../api/hosted-learning-command";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import type { ModelProject } from "@openpond/contracts";
@@ -146,7 +145,6 @@ export function HostedModelLearning({
     );
   return (
     <section className="training-detail-section" aria-label="Hosted continual learning">
-      <ConversationServingOwner connection={connection} model={model} readOnly={readOnly} />
       <h2 className="labs-run-title-row">
         {policy ? <RefreshCw size={18} aria-label={policy.enabled ? "Continual learning on" : "Continual learning paused"} /> : null}
         Continual learning

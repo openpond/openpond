@@ -134,7 +134,7 @@ export function ScheduledWorkPage({
   const localSchedules = useLocalAgentSchedules(connection, active && (!projectKey || projectKey.startsWith("local:")), scopeKey);
   const profile = useQuery({
     queryKey: ["automation-profile-workflows", connectionQueryScope(connection), scopeKey, selectedProfileKey],
-    queryFn: connection && selectedProfileKey ? () => api.availableProfileWorkflows(connection) : skipToken,
+    queryFn: connection && selectedProfileKey ? ({ signal }) => api.availableProfileWorkflows(connection, signal) : skipToken,
     enabled: active && !projectKey,
     retry: false,
   });
@@ -260,7 +260,7 @@ export function ScheduledWorkPage({
         savedWork.refresh(),
         !projectKey || projectKey.startsWith("local:") ? localSchedules.refresh() : Promise.resolve(),
         chatWorkflows.refresh(),
-        connection && selectedProfileKey && !projectKey ? profile.refetch() : Promise.resolve(),
+        connection && selectedProfileKey && !projectKey ? profile.refetch({ cancelRefetch: false }) : Promise.resolve(),
       ]);
     } finally {
       setManualRefreshing(false);
@@ -284,7 +284,7 @@ export function ScheduledWorkPage({
               options={[{ value: "all", label: "All states" }, { value: "active", label: "Active" }, { value: "paused", label: "Paused" }]}
               onChange={value => setFilter(value as ScheduleFilter)} />
             <WorkspaceActionButton label="Refresh schedules"
-              disabled={!connection || savedWork.loading || localSchedules.loading || chatWorkflows.loading || profileLoading}
+              disabled={manualRefreshing || !connection || savedWork.loading || localSchedules.loading || chatWorkflows.loading || profileLoading}
               icon={<RefreshCw className={manualRefreshing ? "scheduled-spin" : undefined} />}
               action={() => void refreshSchedules()} />
           </header>

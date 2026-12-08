@@ -1,7 +1,7 @@
 import { DropdownSelect } from "../DropdownSelect";
 import { modelDisplayLabel } from "../../lib/model-display";
 import { CHART_COLORS } from "../../theme/chart-colors";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { connectionQueryScope } from "../../lib/query-scope";
 import { openPondAccountScopeKey } from "../../lib/account-scope";
@@ -77,6 +77,8 @@ type UsageSettingsContentProps = {
   account?: AccountState | null;
   summary: UsageSummaryResponse | null;
   recordsResponse: UsageRecordsResponse | null;
+  recordsLoading: boolean;
+  requestsPanel?: RefObject<HTMLDivElement | null>;
   loading: boolean;
   error: string | null;
   range: UsageRangeFilter;
@@ -156,6 +158,8 @@ export function UsageSettingsSection({
   const [status, setStatus] = useState<UsageStatusFilter>("all");
   const [provider, setProvider] = useState<UsageProvider | "all">("all");
   const [model, setModel] = useState("all");
+  const [recordsRequested, setRecordsRequested] = useState(false);
+  const requestsPanel = useRef<HTMLDivElement>(null);
   const scope = [connectionQueryScope(connection), openPondAccountScopeKey(account)];
   const filters = {
     range, visibility, status,
@@ -170,22 +174,32 @@ export function UsageSettingsSection({
   const recordsQuery = useQuery({
     queryKey: ["desktop-usage-records", ...scope, filters],
     queryFn: connection ? ({ signal }) => api.usageRecords(connection, { ...filters, limit: 100 }, signal) : skipToken,
-    enabled, staleTime: usageStaleTime, retry: false,
+    enabled: enabled && recordsRequested, staleTime: usageStaleTime, retry: false,
   });
+  const optionFilters = { range, visibility: "all" as const, status: "all" as const, provider: null, model: null };
   const optionsQuery = useQuery({
-    queryKey: ["desktop-usage", ...scope, { range }],
-    queryFn: connection ? ({ signal }) => api.usage(connection, { range }, signal) : skipToken,
+    queryKey: ["desktop-usage", ...scope, optionFilters],
+    queryFn: connection ? ({ signal }) => api.usage(connection, optionFilters, signal) : skipToken,
     enabled: enabled && modelFocused, staleTime: usageStaleTime, retry: false,
   });
   const summary = isApiAccessDenied(summaryQuery.error) ? null : summaryQuery.data ?? null;
   const recordsResponse = isApiAccessDenied(recordsQuery.error) ? null : recordsQuery.data ?? null;
   const filterSummary = isApiAccessDenied(optionsQuery.error) ? null : optionsQuery.data ?? null;
-  const loading = summaryQuery.isLoading || recordsQuery.isLoading || optionsQuery.isLoading;
+  const loading = summaryQuery.isLoading;
   const error = (summaryQuery.error ?? recordsQuery.error ?? optionsQuery.error)?.message ??
     (connection ? null : "Usage data is unavailable");
   useEffect(() => {
     if (enabled && !loading) onError(error);
   }, [enabled, error, loading, onError]);
+  useEffect(() => {
+    const panel = requestsPanel.current;
+    if (!enabled || !connection || summaryQuery.isPending || recordsRequested || !panel) return;
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) setRecordsRequested(true);
+    }, { rootMargin: "0px 0px 240px 0px" });
+    observer.observe(panel);
+    return () => observer.disconnect();
+  }, [enabled, connection, recordsRequested, summaryQuery.isPending]);
 
   const providerOptions = useMemo(
     () =>
@@ -211,6 +225,8 @@ export function UsageSettingsSection({
       account={account}
       summary={summary}
       recordsResponse={recordsResponse}
+      recordsLoading={Boolean(connection && (!recordsRequested || recordsQuery.isLoading))}
+      requestsPanel={requestsPanel}
       loading={loading}
       error={error}
       range={range}
@@ -243,6 +259,8 @@ export function UsageSettingsContent({
   embedded = false,
   summary,
   recordsResponse,
+  recordsLoading,
+  requestsPanel,
   loading,
   error,
   range,
@@ -453,14 +471,16 @@ export function UsageSettingsContent({
         </>
       ) : null}
 
-      <UsageDataTable
-        title="Requests"
-        rows={records}
-        rowKey={(row) => row.id}
-        emptyLabel="No requests"
-        columns={requestTableColumns}
-        footer={recordsResponse?.hasMore ? `Showing ${records.length} recent requests` : null}
-      />
+      <div ref={requestsPanel} aria-busy={recordsLoading}>
+        <UsageDataTable
+          title="Requests"
+          rows={records}
+          rowKey={(row) => row.id}
+          emptyLabel={recordsLoading ? "Loading recent requests…" : "No requests"}
+          columns={requestTableColumns}
+          footer={recordsResponse?.hasMore ? `Showing ${records.length} recent requests` : null}
+        />
+      </div>
     </section>
   );
 }

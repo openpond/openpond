@@ -198,6 +198,21 @@
   font-size: var(--ui-caption);
 }
 
+.dropdown-menu[data-compact-text] { overflow-x: hidden; scrollbar-gutter: stable; }
+.dropdown-menu[data-compact-text] button > span { display: flex; }
+.dropdown-menu[data-compact-text] .dropdown-option-end {
+  inline-size: 34px;
+  justify-content: flex-end;
+}
+.dropdown-menu[data-compact-text] .dropdown-compact-detail {
+  display: flex;
+  min-width: 0;
+  gap: 4px;
+  white-space: nowrap;
+}
+.dropdown-compact-detail > .catalog-text { flex: 0 1 auto; }
+.dropdown-compact-detail > span:not(.catalog-text) { flex: none; }
+
 .dropdown-search {
   display: block;
   padding: 6px;

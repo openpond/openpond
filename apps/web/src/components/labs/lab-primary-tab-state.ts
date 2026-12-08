@@ -9,13 +9,13 @@ export type DesktopRoute =
   | { kind: "models_unavailable"; pathname: string; search: string }
   | { kind: "settings"; section: SettingsSection; returnTo?: string }
   | { kind: "chat"; sessionId: string | null }
-  | { kind: "view"; view: "apps" | "outputs" | "projects" | "scheduled" | "get-started" | "team" | "community" };
+  | { kind: "view"; view: "apps" | "outputs" | "projects" | "scheduled" | "team" | "community" };
 type NavigationMode = "push" | "replace";
 type NavigationGuard = (destination: string, changingProject?: boolean) => boolean | Promise<boolean>;
 const guards = new Set<NavigationGuard>();
 const listeners = new Set<() => void>();
 const settingsSections = new Set<SettingsSection>(["appearance", "account", "notifications", "harness", "harness-refiner", "harness-continuous-review", "harness-contents", "harness-releases", "profile", "skills", "configuration", "context", "training", "subagents", "editor", "providers", "conversation-imports", "dataset-storage", "remote", "usage", "personalization", "diagnostics"]);
-const viewPaths = { apps: "/apps", outputs: "/outputs", projects: "/projects", scheduled: "/workflows", "get-started": "/get-started", team: "/team", community: "/community" } as const;
+const viewPaths = { apps: "/apps", outputs: "/outputs", projects: "/projects", scheduled: "/workflows", team: "/team", community: "/community" } as const;
 let listening = false;
 let cacheKey = "";
 let cachedDesktop: DesktopRoute | null = null;
@@ -28,8 +28,9 @@ let allowedPopIndex: number | null = null;
 let deciding = false;
 
 export function desktopRouteFromLocation(input: { pathname: string; search?: string }): DesktopRoute | null {
+  if (input.pathname === "/get-started" || input.pathname === "/get-started/") return { kind: "chat", sessionId: null };
   const route = modelsRouteFromLocation(input);
-  if (route) return { kind: "models", route };
+  if (route) return { kind: "models", route: route.page === "home" ? { ...route, page: "models" } : route };
   const parts = input.pathname.split("/").filter(Boolean);
   if (parts[0] === "models" || parts[0] === "console") return { kind: "models_unavailable", pathname: input.pathname, search: input.search ?? "" };
   if (parts[0] === "settings" && parts.length === 2 && settingsSections.has(parts[1] as SettingsSection)) {
@@ -155,8 +156,8 @@ export function registerDesktopNavigationGuard(guard: NavigationGuard): () => vo
   return () => { guards.delete(guard); };
 }
 /** Local detail panes must honor the same draft guards as URL navigation. */
-export async function requestDesktopViewChange(action: () => void): Promise<void> {
-  if (!popDecisionPending && await permit(locationPath())) action();
+export async function requestDesktopViewChange(action: () => void, changingProject = false): Promise<void> {
+  if (!popDecisionPending && await permit(locationPath(), changingProject)) action();
 }
 export function useModelsRoute(): ModelsRoute | null {
   return useSyncExternalStore(subscribe, () => { readLocation(); return cachedModels; }, () => null);

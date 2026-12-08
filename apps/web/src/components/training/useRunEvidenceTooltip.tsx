@@ -1,9 +1,10 @@
-import { useEffect, useId, useState, type ReactNode, type SyntheticEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type SyntheticEvent } from "react";
 import { createPortal } from "react-dom";
 
 /** Matches the shell's floating evidence popovers, for both SVG and HTML controls. */
-export function useRunEvidenceTooltip(content: ReactNode) {
+export function useRunEvidenceTooltip(content: ReactNode, topLayer = false) {
   const id = useId();
+  const tip = useRef<HTMLElement>(null);
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null);
   const show = (event: SyntheticEvent<Element>) => {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -12,6 +13,9 @@ export function useRunEvidenceTooltip(content: ReactNode) {
       top: Math.max(12, Math.min(rect.bottom + 8, window.innerHeight - 168)),
     });
   };
+  useLayoutEffect(() => {
+    if (position && topLayer) tip.current?.showPopover();
+  }, [position, topLayer]);
   useEffect(() => {
     if (!position) return;
     const close = () => setPosition(null);
@@ -38,7 +42,7 @@ export function useRunEvidenceTooltip(content: ReactNode) {
     },
     tooltip: position
       ? createPortal(
-          <aside role="tooltip" id={id} className="run-evidence-tooltip" style={position}>
+          <aside role="tooltip" ref={tip} popover={topLayer ? "manual" : undefined} id={id} className="run-evidence-tooltip" style={position}>
             {content}
           </aside>,
           document.body,

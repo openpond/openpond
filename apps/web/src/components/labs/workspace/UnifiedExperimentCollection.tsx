@@ -15,11 +15,13 @@ import { useEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { hostedExperimentCatalogQuery, localExperimentCatalogQuery } from "./experiment-catalog-queries";
-import { workspaceApiForLocation, type WorkspaceApi } from "./workspace-api";
+import { createWorkspaceApi, workspaceApiForLocation, type WorkspaceApi } from "./workspace-api";
 import { experimentDraftApi } from "./experiment-draft-api";
 import { modificationRecordingApi } from "./modification-recording-api";
 import { useManagedModificationClient } from "./managed-modification-api";
 import { ExperimentCollectionTable } from "./ExperimentCollectionTable";
+import { ResultsHistory } from "./ResultsHistory";
+import type { ResultsRunSnapshot } from "./results-history-memory";
 import { CollectionNextPage } from "../../workspace/ui/CollectionNextPage";
 import { CatalogRefreshButton } from "./CatalogRefreshButton";
 import { catalogAccessDenied, catalogStatus } from "./workspace-transport";
@@ -35,6 +37,7 @@ import {
 } from "./experiment-collection-record";
 import type { ModelsRoute } from "../models-route";
 import { useProjectLearningScope } from "../../../hooks/useProjectLearningScope";
+import { useProjectMemberships } from "../../../hooks/useProjectMemberships";
 import { isProjectExecution, isProjectExperiment } from "./project-experiment-scope";
 
 export function UnifiedExperimentCollection({
@@ -59,48 +62,27 @@ export function UnifiedExperimentCollection({
   const results = route.page === "experiments" && route.collection === "results";
   const queries = useQueryClient();
   const scope = useProjectLearningScope();
+  const { refresh: refreshProject } = useProjectMemberships();
   const active = useCatalogVisible();
   const benchmarksOnly = route.page === "experiments" && !results;
   const showManagedTraining = isProjectExecution(scope, api.projectId) && !benchmarksOnly && !datasetHash && !datasetId;
-  const readManagedTraining = active && showManagedTraining;
+  const readManagedTraining = active && showManagedTraining && (!results || !scope.loading);
   const localApi = useMemo(() => workspaceApiForLocation(api, "local"), [api]);
   const hostedApi = useMemo(() => workspaceApiForLocation(api, "hosted"), [api]);
   const showObservations = !scope.projectKey && showManagedTraining && Boolean(localApi.actorId);
   const catalogRead = { search: route.query, datasetHash, enabled: active };
   const local = useInfiniteQuery(localExperimentCatalogQuery(localApi, catalogRead));
   const hosted = useInfiniteQuery(hostedExperimentCatalogQuery(hostedApi, catalogRead));
-  const training = useInfiniteQuery({
-    queryKey: ["unified-experiments", hostedApi.key, "training", datasetHash, route.query],
-    enabled: active && !benchmarksOnly,
-    structuralSharing: false,
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (page: TrainingExecutionPage) => page.nextCursor ?? undefined,
-    refetchInterval: (query) =>
-      query.state.data?.pages.some((page) =>
-        page.items.some(
-          (item) =>
-            !["succeeded", "failed", "cancelled", "budget_exhausted"].includes(item.job.state),
-        ),
-      )
-        ? 2000
-        : false,
-    queryFn: async ({ signal, pageParam }) => {
-      const page = await hostedApi.readCatalog(
-          "trainingExecutions",
-          {
-            limit: 30,
-            ...(datasetHash ? { datasetHash } : {}),
-            ...(route.query ? { search: route.query } : {}),
-            ...(pageParam ? { cursor: pageParam } : {}),
-          },
-          signal,
-          TrainingExecutionPageSchema.parse,
-      );
-      if (page.teamId !== hostedApi.teamId || page.projectId !== hostedApi.projectId) {
-        throw new Error("Training history returned another scope.");
-      }
-      return page;
-    },
+  const showTraining = !benchmarksOnly && isProjectExecution(scope, hostedApi.projectId);
+  const training = useTrainingHistory(hostedApi, { active: active && showTraining, datasetHash, search: route.query,
+    limit: results ? 15 : 30 });
+  const deviceProjectId = scope.deviceTraining?.projectId;
+  const deviceApi = useMemo(() => deviceProjectId ? createWorkspaceApi(hostedApi.connection, {
+    teamId: hostedApi.teamId, actorId: hostedApi.actorId, accountKey: hostedApi.accountKey, projectId: deviceProjectId,
+  }) : hostedApi, [deviceProjectId, hostedApi]);
+  const showDeviceTraining = results && Boolean(deviceProjectId && deviceProjectId !== hostedApi.projectId && scope.deviceTraining?.jobs.length);
+  const deviceTraining = useTrainingHistory(deviceApi, {
+    active: active && showDeviceTraining, datasetHash, search: route.query, limit: 15,
   });
   const drafts = useInfiniteQuery({
     queryKey: ["unified-experiments", hostedApi.key, "drafts", route.query],
@@ -300,6 +282,34 @@ export function UnifiedExperimentCollection({
           ? 3000
           : false,
   });
+  const localEvaluationDenied = catalogAccessDenied(local.error ?? local.failureReason);
+  const hostedEvaluationDenied = catalogAccessDenied(hosted.error ?? hosted.failureReason);
+  const trainingDenied = showTraining && catalogAccessDenied(training.error ?? training.failureReason);
+  const deviceTrainingDenied = showDeviceTraining && catalogAccessDenied(deviceTraining.error ?? deviceTraining.failureReason);
+  const observationsDenied = showObservations && catalogAccessDenied(observations.error ?? observations.failureReason);
+  const isDenied = useMemo(() => {
+    const managedErrors = {
+      alphaedit: alphaEdits.error, selective_neuron_training: neuronTrainings.error,
+      weight_space_programming: weightSpaces.error, decision_model: decisions.error,
+      engram_adapter: engrams.error,
+    };
+    return (row: ResultsRunSnapshot) => {
+      switch (row.kind) {
+        case "evaluation": return row.location === "local" ? localEvaluationDenied : hostedEvaluationDenied;
+        case "training": return showDeviceTraining && row.executionProjectId === deviceProjectId
+          ? deviceTrainingDenied : trainingDenied;
+        case "modification": return observationsDenied;
+        case "managed-modification": {
+          const method = row.execution.method;
+          const error = method in managedErrors ? managedErrors[method as keyof typeof managedErrors] : modifications.error;
+          return showManagedTraining && catalogAccessDenied(modificationClient.error ?? error);
+        }
+        default: return false;
+      }
+    };
+  }, [localEvaluationDenied, hostedEvaluationDenied, showDeviceTraining, deviceProjectId, deviceTrainingDenied, trainingDenied,
+    observationsDenied, showManagedTraining, modificationClient.error, modifications.error, alphaEdits.error, neuronTrainings.error,
+    weightSpaces.error, decisions.error, engrams.error]);
   const rows = [
     ...new Map(
       [
@@ -379,15 +389,18 @@ export function UnifiedExperimentCollection({
         ...(local.data?.pages.flatMap((page) => page.items) ?? []).map((item) =>
           localExperimentRecord(localApi, item),
         ),
-        ...(catalogAccessDenied(hosted.error) ? [] : hosted.data?.pages.flatMap((page) => page.items) ?? []).map((item) =>
+        ...(!hostedEvaluationDenied ? hosted.data?.pages.flatMap((page) => page.items) ?? [] : []).map((item) =>
           hostedExperimentCatalogRecord(hostedApi, item),
         ),
-        ...(catalogAccessDenied(training.error) ? [] : training.data?.pages.flatMap((page) =>
-          page.items.map(item => trainingExperimentRecord(hostedApi, item, page.projectId))) ?? []),
+        ...(showTraining && !trainingDenied ? training.data?.pages.flatMap(page =>
+          page.items.map(item => trainingExperimentRecord(hostedApi, item, page.projectId))) ?? [] : []),
+        ...(showDeviceTraining && !deviceTrainingDenied ? deviceTraining.data?.pages.flatMap(page =>
+          page.items.filter(item => scope.deviceTrainingRunProject(item.job.id, item.job.modelProjectId) === deviceProjectId)
+            .map(item => trainingExperimentRecord(deviceApi, item, page.projectId))) ?? [] : []),
       ].map((row) => [row.key, row]),
     ).values(),
   ].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.key.localeCompare(b.key));
-  const scopedRows = rows.filter(row => isProjectExperiment(scope, row));
+  const scopedRows = rows.filter(row => !isDenied(row) && isProjectExperiment(scope, row));
   const collection = benchmarksOnly
     ? scopedRows.filter(row => row.kind === "evaluation" ||
         (row.kind === "draft" && row.record.draft.operationType === "evaluate"))
@@ -445,7 +458,8 @@ export function UnifiedExperimentCollection({
   }
   const sources = [
     local, hosted,
-    ...(!benchmarksOnly ? [training] : []),
+    ...(showTraining ? [training] : []),
+    ...(showDeviceTraining ? [deviceTraining] : []),
     ...(!results ? [drafts] : []),
     ...(showObservations ? [observations] : []),
     ...(showManagedTraining ? [modifications, alphaEdits, neuronTrainings, weightSpaces, engrams, decisions] : []),
@@ -467,6 +481,13 @@ export function UnifiedExperimentCollection({
   ] : [];
   const failedHistory = optionalHistory.filter(query => query.error && !query.isFetchNextPageError);
   const identityError = showManagedTraining ? modificationClient.error : null;
+  const loading = scope.loading || local.isLoading || hosted.isLoading || (showTraining && training.isLoading) ||
+    (showDeviceTraining && deviceTraining.isLoading) || (!results && drafts.isLoading) ||
+    (showManagedTraining && (modificationClient.isLoading || optionalHistory.some(query => query.isLoading))) ||
+    Boolean((datasetId || datasetHash) && [drafts, local, hosted, ...(showTraining ? [training] : [])]
+      .some(source => source.hasNextPage && !source.isFetchNextPageError));
+  const pagination = nextPage.hasNextPage ? <CollectionNextPage query={nextPage} manual={results}
+    label={results ? "runs" : benchmarksOnly ? "benchmarks" : "experiments"} /> : undefined;
   async function retryHistory() {
     if (identityError && (await modificationClient.refetch()).error) return;
     await Promise.all(failedHistory.map(query => query.refetch()));
@@ -474,14 +495,18 @@ export function UnifiedExperimentCollection({
   return (
     <>
       {refreshTarget ? createPortal(<CatalogRefreshButton label={benchmarksOnly ? "benchmarks" : "results"}
-        snapshots={[catalogStatus(hosted.data?.pages[0]), ...(!benchmarksOnly ? [catalogStatus(training.data?.pages[0])] : [])]}
-        fetching={local.isFetching || hosted.isFetching || (!benchmarksOnly && training.isFetching)}
-        error={Boolean(local.error || hosted.error || (!benchmarksOnly && training.error))}
+        snapshots={[catalogStatus(hosted.data?.pages[0]),
+          ...(showTraining ? [catalogStatus(training.data?.pages[0])] : []),
+          ...(showDeviceTraining ? [catalogStatus(deviceTraining.data?.pages[0])] : [])]}
+        fetching={local.isFetching || hosted.isFetching || (showTraining && training.isFetching) || (showDeviceTraining && deviceTraining.isFetching)}
+        error={Boolean(local.error || hosted.error || (showTraining && training.error) || (showDeviceTraining && deviceTraining.error))}
         onRefresh={() => {
+          if (results && scope.projectKey) refreshProject();
           hostedApi.refreshCatalog("experiments");
-          if (!benchmarksOnly) hostedApi.refreshCatalog("trainingExecutions");
+          if (showTraining) hostedApi.refreshCatalog("trainingExecutions");
+          if (showDeviceTraining) deviceApi.refreshCatalog("trainingExecutions");
           void queries.invalidateQueries({ queryKey: ["unified-experiments"],
-            predicate: ({ queryKey }) => queryKey[1] === localApi.key || queryKey[1] === hostedApi.key });
+            predicate: ({ queryKey }) => queryKey[1] === localApi.key || queryKey[1] === hostedApi.key || queryKey[1] === deviceApi.key });
           if (identityError) void retryHistory();
         }} />, refreshTarget) : null}
       {local.error ? (
@@ -498,11 +523,16 @@ export function UnifiedExperimentCollection({
           </button>
         </ErrorToast>
       ) : null}
-      {!benchmarksOnly && training.error ? (
+      {showTraining && training.error ? (
         <ErrorToast error={training.error} prefix="Training experiments">
           <button className="training-text-button" onClick={() => void training.refetch()}>
             Retry training history
           </button>
+        </ErrorToast>
+      ) : null}
+      {showDeviceTraining && deviceTraining.error ? (
+        <ErrorToast error={deviceTraining.error} prefix="Linked training history">
+          <button type="button" className="training-text-button" onClick={() => void deviceTraining.refetch()}>Retry linked training history</button>
         </ErrorToast>
       ) : null}
       {drafts.error ? (
@@ -517,40 +547,58 @@ export function UnifiedExperimentCollection({
           Retry missing history
         </button>
       </ErrorToast>
-      <ExperimentCollectionTable
-        rows={visible}
-        showRunEvidence={showRunEvidence}
-        historySources={results ? {
+      {results ? <ResultsHistory rows={visible} route={route} navigate={navigate} loading={loading} pagination={pagination}
+        sources={{
           local: localApi,
           hosted: hostedApi,
-          deniedLocal: [local, observations].some(query => catalogAccessDenied(query.error ?? query.failureReason)),
-          deniedHosted: [hosted, training, modifications, alphaEdits, neuronTrainings, weightSpaces, engrams, decisions]
-            .some(query => catalogAccessDenied(query.error ?? query.failureReason)),
-        } : undefined}
-        pagination={<CollectionNextPage query={nextPage} label={results ? "runs" : benchmarksOnly ? "benchmarks" : "experiments"} />}
-        loading={
-          !visible.length &&
-          (scope.loading || local.isPending ||
-            hosted.isPending ||
-            (!benchmarksOnly && training.isPending) ||
-            (!results && drafts.isPending) ||
-            (showObservations && observations.isLoading) ||
-            modifications.isLoading ||
-            alphaEdits.isLoading ||
-            neuronTrainings.isLoading || weightSpaces.isLoading ||
-            engrams.isLoading ||
-            decisions.isLoading ||
-            Boolean(
-              (datasetId || datasetHash) &&
-              ((drafts.hasNextPage && !drafts.isFetchNextPageError) ||
-                (local.hasNextPage && !local.isFetchNextPageError) ||
-                (hosted.hasNextPage && !hosted.isFetchNextPageError) ||
-                (training.hasNextPage && !training.isFetchNextPageError)),
-            ))
-        }
-        route={route}
-        navigate={navigate}
-      />
+          isDenied,
+        }} />
+        : <ExperimentCollectionTable rows={visible} showRunEvidence={showRunEvidence} pagination={pagination}
+          loading={!visible.length && loading} route={route} navigate={navigate} />}
     </>
   );
+}
+
+
+function useTrainingHistory(api: WorkspaceApi, { active, datasetHash, search, limit }: {
+  active: boolean;
+  datasetHash?: string;
+  search: string;
+  limit: number;
+}) {
+  return useInfiniteQuery({
+    queryKey: ["unified-experiments", api.key, "training", datasetHash, search, limit],
+    enabled: active,
+    staleTime: 5_000,
+    retry: (attempt, error) => attempt < 2 && !catalogAccessDenied(error),
+    structuralSharing: false,
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (page: TrainingExecutionPage) => page.nextCursor ?? undefined,
+    refetchInterval: (query) =>
+      active && !query.state.error && query.state.data?.pages.some((page) =>
+        page.items.some(
+          (item) =>
+            !["succeeded", "failed", "cancelled", "budget_exhausted"].includes(item.job.state),
+        ),
+      )
+        ? 5_000
+        : false,
+    queryFn: async ({ signal, pageParam }) => {
+      const page = await api.readCatalog(
+          "trainingExecutions",
+          {
+            limit,
+            ...(datasetHash ? { datasetHash } : {}),
+            ...(search ? { search: search } : {}),
+            ...(pageParam ? { cursor: pageParam } : {}),
+          },
+          signal,
+          TrainingExecutionPageSchema.parse,
+      );
+      if (page.teamId !== api.teamId || page.projectId !== api.projectId) {
+        throw new Error("Training history returned another scope.");
+      }
+      return page;
+    },
+  });
 }

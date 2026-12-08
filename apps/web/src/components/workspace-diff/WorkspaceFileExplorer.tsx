@@ -2,6 +2,7 @@ import { ChevronsUp, RefreshCw, Search, Settings2 } from "lucide-react";
 import { useId, useMemo, useRef, useState, type ComponentProps } from "react";
 import { DropdownSelect } from "../DropdownSelect";
 import { WorkspaceActionButton } from "../workspace/ui/WorkspaceFrame";
+import { CatalogText } from "../labs/CatalogIndicators";
 import { WorkspaceDiffFiles } from "./WorkspaceDiffFiles";
 import type { WorkspaceFileSourceSwitcher } from "./workspace-diff-panel-model";
 import "../../styles/workspace-diff/workspace-editor.css";
@@ -39,6 +40,7 @@ export function WorkspaceFileExplorer({
   const [filterOpen, setFilterOpen] = useState(false);
   const [filter, setFilter] = useState("");
   const search = filter.trim().toLowerCase();
+  const currentSource = sourceSwitcher?.options.find(source => source.value === sourceSwitcher.value);
   const filteredPaths = useMemo(() => search ? paths.filter(path => path.toLowerCase().includes(search)) : paths, [paths, search]);
   const visibleFolders = useMemo(() => {
     if (!search) return expandedFolders;
@@ -55,13 +57,14 @@ export function WorkspaceFileExplorer({
 
   return <section className="workspace-file-explorer" aria-label="Workspace file explorer">
     <div className="workspace-file-explorer-toolbar">
-      {sourceSwitcher ? <DropdownSelect compact floating topLayer floatingMenuWidth={280} label="File source"
+      {sourceSwitcher ? <DropdownSelect compact compactText floating topLayer floatingMenuWidth={280} label="File source"
+        tooltip={currentSource && [currentSource.label, currentSource.description].filter(Boolean).join("\n")}
         value={sourceSwitcher.value} options={sourceSwitcher.options}
         onChange={value => {
           const option = sourceSwitcher.options.find(item => item.value === value);
           if (option) sourceSwitcher.onChange(option.value);
         }} />
-        : <strong title={workspaceName ?? undefined}>{workspaceName}</strong>}
+        : workspaceName && <strong><CatalogText label={workspaceName} /></strong>}
       {status ? <span className={`workspace-diff-source-status ${status.tone}`} title={status.label}>{status.label}</span> : null}
       <button type="button" className="workspace-action-button" ref={filterButton}
         aria-label="Filter workspace files" title="Filter workspace files" aria-expanded={filterOpen} aria-controls={filterId}

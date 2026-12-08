@@ -18,6 +18,10 @@ import { ChartNoAxesColumn } from "lucide-react";
 import { CatalogRefreshButton } from "./CatalogRefreshButton";
 import { useCatalogVisible } from "./catalog-visibility";
 import { WorkspaceDockHeaderContext } from "../../workspace/dock/workspace-dock-context";
+import { WorkspaceTabs } from "../../workspace/ui/WorkspaceTabs";
+import { useProjectMemberships } from "../../../hooks/useProjectMemberships";
+import { RetainedBenchmarkCatalog } from "./RetainedBenchmarkCatalog";
+import { ResearchResultsFocus } from "./research-results-focus";
 import type { ModelsRoute } from "../models-route";
 
 export function UnifiedExperimentsPage({
@@ -31,12 +35,17 @@ export function UnifiedExperimentsPage({
 }) {
   const [showRunEvidence, setShowRunEvidence] = useState(false);
   const [refreshAnchor, setRefreshAnchor] = useState<HTMLSpanElement | null>(null);
+  const [benchmarkView, setBenchmarkView] = useState("catalog");
+  const focus = useContext(ResearchResultsFocus);
+  const { retainedEvaluations, refresh } = useProjectMemberships();
   useWorkspaceResourceName(null);
   const results = route.collection === "results";
   const search = results ? "Search runs" : "Search benchmarks";
   const header = useContext(WorkspaceDockHeaderContext);
   const evidenceLabel = showRunEvidence ? "Hide scores and cost" : "Show scores and cost";
   const refreshTarget = results && header ? header : refreshAnchor;
+  const extraBenchmarkView = !results && Boolean(retainedEvaluations?.length) && Boolean(focus);
+  const showingRetained = extraBenchmarkView && benchmarkView === "retained";
   return (
     <>
       {!(route.benchmarkId && header) && <header className={`evaluation-workspace-header ${results ? "experiment-catalog-actions" : "workspace-collection-toolbar"}`}>
@@ -47,10 +56,15 @@ export function UnifiedExperimentsPage({
           onChange={query => navigate({ ...route, query, after: null })}
         />}
         {results && header ? null : <span ref={setRefreshAnchor} />}
-        {!results ? <WorkspaceActionButton label={evidenceLabel} icon={<ChartNoAxesColumn />} active={showRunEvidence}
+        {!results && !showingRetained ? <WorkspaceActionButton label={evidenceLabel} icon={<ChartNoAxesColumn />} active={showRunEvidence}
           action={() => setShowRunEvidence(value => !value)} /> : null}
       </header>}
-      {route.benchmarkId && route.executionLocation ? (
+      {extraBenchmarkView && <WorkspaceTabs className="research-detail-tabs" label="Benchmark sources" value={benchmarkView}
+        tabs={[{ value: "catalog", label: "Definitions and runs" }, { value: "retained", label: "Local history" }]}
+        onSelect={value => { setBenchmarkView(value); if (value === "catalog") focus?.selectRetainedBenchmark(null); }} />}
+      {showingRetained && refreshTarget ? createPortal(<CatalogRefreshButton label="local evaluation history" snapshots={[]}
+        fetching={false} error={false} onRefresh={refresh} />, refreshTarget) : null}
+      {showingRetained ? <RetainedBenchmarkCatalog search={route.query} /> : route.benchmarkId && route.executionLocation ? (
         <BenchmarkResults
           key={JSON.stringify([route.executionLocation, route.benchmarkId])}
           api={workspaceApiForLocation(api, route.executionLocation)}

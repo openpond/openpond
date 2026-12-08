@@ -8,7 +8,7 @@ import {
 import { ApiRequestError, apiFetch, type ClientConnection } from "../api/api-client";
 import { ConnectionRequestError } from "../api/connection-status";
 import { connectionQueryScope } from "../lib/query-scope";
-import { projectMembershipQueryKey } from "./useProjectMemberships";
+import { projectMembershipQueryKey, projectReadRetry } from "./useProjectMemberships";
 
 type FolderCommand = Pick<DesktopTrainingProjectFolder, "projectKey" | "localProjectKey"> & {
   action: "associate_training_folder" | "detach_training_folder";
@@ -31,7 +31,7 @@ export function useDesktopTrainingProjects(connection: ClientConnection | null, 
   const queryKey = [...prefix, JSON.stringify(scope)] as const;
   const available = Boolean(connection && scope?.actorId && scope.teamId);
   const query = useQuery({
-    queryKey, enabled: available, staleTime: 15_000, gcTime: 60_000, retry: false,
+    queryKey, enabled: available, staleTime: 15_000, gcTime: 60_000, ...projectReadRetry,
     refetchOnWindowFocus: true,
     queryFn: async ({ signal }) => DesktopTrainingProjectCatalogSchema.parse(await apiFetch(connection!, "/v1/project-memberships", {
       method: "POST", body: JSON.stringify({ action: "training_catalog", scope }), signal,

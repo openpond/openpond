@@ -1,4 +1,5 @@
 import { TechnicalTableHead } from "../common/TechnicalTableHead";
+import { CatalogText } from "./CatalogIndicators";
 import { ErrorToast } from "../common/ErrorToast";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import type { ChangeEvent } from "react";
@@ -386,17 +387,11 @@ export function LabDatasetsPage({
                 return (
                   <tr key={`draft:${draft.id}`}>
                     <td>
-                      <button
-                        className="labs-workproduct-link"
-                        type="button"
-                        onClick={() => onOpenDraft(draft.id)}
-                      >
-                        <strong>
-                          {draft.name || "Untitled Taskset"}
-                          <span className="labs-taskset-draft-badge">Draft</span>
-                        </strong>
-                        <span>{draft.objective || "Empty draft"}</span>
-                      </button>
+                      <div className="catalog-named-cell">
+                        <CatalogText compact label={draft.name || "Untitled Taskset"} onClick={() => onOpenDraft(draft.id)} />
+                        <span className="labs-taskset-draft-badge">Draft</span>
+                      </div>
+                      {draft.objective && <small className="training-muted">{draft.objective}</small>}
                     </td>
                     <td>{draftSplitCount(draft, "train")}</td>
                     <td>{draftSplitCount(draft, "validation")}</td>
@@ -419,14 +414,8 @@ export function LabDatasetsPage({
               return (
                 <tr key={taskset.id}>
                   <td>
-                    <button
-                      className="labs-workproduct-link"
-                      type="button"
-                      onClick={() => onSelectedIdChange(taskset.id)}
-                    >
-                      <strong>{taskset.name}</strong>
-                      <span>{taskset.objective}</span>
-                    </button>
+                    <CatalogText compact label={taskset.name} onClick={() => onSelectedIdChange(taskset.id)} />
+                    {taskset.objective && <small className="training-muted">{taskset.objective}</small>}
                   </td>
                   <td>{splitCount(taskset, state, "train")}</td>
                   <td>{splitCount(taskset, state, "validation")}</td>

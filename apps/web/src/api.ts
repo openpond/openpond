@@ -811,8 +811,8 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify({ datasetStorePath }),
     }),
-  hostedSavedWork: (connection: ClientConnection) =>
-    apiFetch<unknown>(connection, "/v1/saved-work").then(DesktopHostedSavedWorkResponseSchema.parse),
+  hostedSavedWork: (connection: ClientConnection, signal?: AbortSignal) =>
+    apiFetch<unknown>(connection, "/v1/saved-work", { signal }).then(DesktopHostedSavedWorkResponseSchema.parse),
   automationDrafts: (connection: ClientConnection) =>
     apiFetch<{ drafts: AutomationDraft[] }>(connection, "/v1/saved-work/drafts"),
   automationDraft: (connection: ClientConnection, taskId: string) =>
@@ -882,6 +882,7 @@ export const api = {
   chatWorkflows: (
     connection: ClientConnection,
     sessionId?: string | null,
+    signal?: AbortSignal,
   ) => {
     const query = sessionId
       ? `?sessionId=${encodeURIComponent(sessionId)}`
@@ -889,6 +890,7 @@ export const api = {
     return apiFetch<ChatWorkflowsResponse>(
       connection,
       `/v1/chat-workflows${query}`,
+      { signal },
     );
   },
   createChatWorkflow: (
@@ -934,7 +936,8 @@ export const api = {
     ),
   localAgentSchedules: (
     connection: ClientConnection,
-    input: { localProjectId?: string | null } = {}
+    input: { localProjectId?: string | null } = {},
+    signal?: AbortSignal,
   ) => {
     const params = new URLSearchParams();
     if (input.localProjectId)
@@ -942,7 +945,8 @@ export const api = {
     const query = params.size ? `?${params.toString()}` : "";
     return apiFetch<LocalAgentSchedulesResponse>(
       connection,
-      `/v1/local-agent-schedules${query}`
+      `/v1/local-agent-schedules${query}`,
+      { signal },
     );
   },
   syncLocalAgentSchedules: (connection: ClientConnection) =>
@@ -1183,8 +1187,8 @@ export const api = {
     apiFetch<BootstrapPayload["profile"]>(connection, "/v1/profile"),
   profileCatalog: (connection: ClientConnection) =>
     apiFetch<OpenPondProfileLibrary>(connection, "/v1/profile/catalog"),
-  availableProfileWorkflows: (connection: ClientConnection) =>
-    apiFetch<ProfileWorkflowDiscovery | null>(connection, "/v1/profile/workflows?optional=true"),
+  availableProfileWorkflows: (connection: ClientConnection, signal?: AbortSignal) =>
+    apiFetch<ProfileWorkflowDiscovery | null>(connection, "/v1/profile/workflows?optional=true", { signal }),
   profileWorkflows: (connection: ClientConnection) =>
     apiFetch<ProfileWorkflowDiscovery>(connection, "/v1/profile/workflows"),
   profileEvaluations: (connection: ClientConnection) =>

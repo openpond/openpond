@@ -6,6 +6,7 @@ import {
   DesktopProjectFocusSchema,
   type ProjectCheckoutAssociation,
   type ProjectMembershipList,
+  type LocalProject,
   type ProjectMembershipOrigin,
   type ProjectMembershipResource,
   type Session,
@@ -13,6 +14,7 @@ import {
 import { readSessionProjectOrigin, SessionResourceDraftSchema } from "@openpond/contracts/requests";
 import { getLocalRecord, putLocalRecord } from "@openpond/persistence";
 import type { SandboxProject } from "@openpond/cloud/sandbox/types";
+import type { TrainingProject } from "openpond-sdk/training-projects";
 import {
   createProjectMembershipAuthority,
   membershipAuthorityChanged,
@@ -26,6 +28,8 @@ import {
 } from "./hosted-training-projects.js";
 import { createProjectMembershipStore, projectId, ProjectMembershipError } from "./project-membership-store.js";
 import { unavailableProjectFolders } from "./project-folder-health.js";
+import { readRetainedEvaluationArchive, readRetainedEvaluationPage, retainedEvaluationArchiveKey } from "./retained-project-evaluations.js";
+import { readDeviceResearchLinks } from "./device-research-links.js";
 
 export { ProjectMembershipError } from "./project-membership-store.js";
 
@@ -37,6 +41,12 @@ function isCurrentCloudProject(project: SandboxProject | undefined, teamId: stri
 
 function publicCheckout({ cloudProjectKey, localProjectKey }: ProjectCheckoutAssociation): ProjectCheckoutAssociation {
   return { cloudProjectKey, localProjectKey };
+}
+
+function linkedDeployments(project: TrainingProject) {
+  return project.content.resources.filter(link => link.kind === "deployment").map(link => ({
+    id: link.resourceId, role: link.role, release: link.release,
+  }));
 }
 
 export function createProjectMemberships({
@@ -103,29 +113,47 @@ export function createProjectMemberships({
     const needsCloudProjects = projectKey === undefined || projectKey?.startsWith("cloud:") ||
       savedCheckouts.length > 0 || (projectKey && locals.get(projectKey)?.linkedSandboxProject?.lastUploadTransport);
     let cloudError: string | null = null;
-    const projects = needsCloudProjects ? await cloudProjects(access).catch(error => {
+    const projectsRead = needsCloudProjects ? cloudProjects(access).catch(error => {
       if (!(error instanceof ProjectMembershipError) || error.status !== 503) throw error;
       cloudError = error.message;
       return new Map<string, SandboxProject>();
     }) : new Map<string, SandboxProject>();
     const trainingKey = projectKey?.startsWith("training:") ? projectKey : null;
-    const training = trainingKey ? await readTrainingProject(access, trainingKey) : null;
-    const [trainingMemberships, { folders: trainingFolders }] = training && trainingKey ? await Promise.all([
-      readTrainingMemberships(access, training),
-      attachedFolders(access, home, store, locals, new Map([[trainingKey, training]])),
-    ]) : [[], { folders: [] }];
+    const trainingRead = trainingKey ? readTrainingProject(access, trainingKey) : Promise.resolve(null);
+    const membershipsRead = trainingRead.then(project => project ? readTrainingMemberships(access, project) : []);
+    const researchRead = trainingRead.then(async project => {
+      if (!project || !trainingKey) return { attachedLocals: new Map<string, LocalProject>(), deviceResearch: null };
+      const { folders } = await attachedFolders(access, home, store, locals, new Map([[trainingKey, project]]));
+      const attachedLocals = new Map(folders.flatMap(({ localProjectKey }) => {
+        const local = locals.get(localProjectKey);
+        return local ? [[localProjectKey, local] as const] : [];
+      }));
+      const deviceResearch = await readDeviceResearchLinks({ home, access, project, attachedLocals });
+      return { attachedLocals, deviceResearch };
+    });
+    const [projects, training, trainingMemberships, { attachedLocals, deviceResearch }] = await Promise.all([
+      projectsRead, trainingRead, membershipsRead, researchRead,
+    ]);
     await access.assertCurrent();
-
     const checkouts = savedCheckouts.filter(checkout =>
       locals.get(checkout.localProjectKey)?.createdAt === checkout.localProjectCreatedAt &&
       projects.get(checkout.cloudProjectKey)?.createdAt === checkout.cloudProjectCreatedAt).map(publicCheckout);
     const checkout = projectKey ? checkouts.find(item =>
       item.localProjectKey === projectKey || item.cloudProjectKey === projectKey) : undefined;
-    const trainingLocalKeys = new Set(trainingFolders.map(folder => folder.localProjectKey));
+    const retainedArchive = training && trainingKey
+      ? readRetainedEvaluationArchive(home, retainedEvaluationArchiveKey(access.ownerKey, trainingKey), training.createdAt, attachedLocals) : null;
+    const destinationModels = new Set(trainingMemberships.filter(link => link.resource.kind === "model").map(link => link.resource.id));
+    const modelLinks = [...trainingMemberships, ...(deviceResearch?.memberships ?? [])
+      .filter(link => !destinationModels.has(link.resource.id))];
+    const linkedModels = new Set(modelLinks.filter(link => link.resource.kind === "model").map(link => link.resource.id));
+    const retainedEvaluations = retainedArchive?.runs.map(({ model, ...run }) => {
+      const exact = model && linkedModels.has(model.projectId) ? model : deviceResearch?.retainedModel(run);
+      return exact ? { ...run, model: exact } : run;
+    });
     const memberships = store.listPrivate(access.ownerKey).filter(link =>
       (projectKey === undefined || link.projectKey === projectKey ||
         link.projectKey === checkout?.localProjectKey || link.projectKey === checkout?.cloudProjectKey ||
-        trainingLocalKeys.has(link.projectKey)) &&
+        attachedLocals.has(link.projectKey)) &&
       (locals.has(link.projectKey) || projects.has(link.projectKey) || link.projectKey === trainingKey)
     );
     const connectedLocals = new Set(checkouts.map(checkout => checkout.localProjectKey));
@@ -138,13 +166,13 @@ export function createProjectMemberships({
         !connectedLocals.has(localProjectKey) && !connectedClouds.has(cloudProjectKey)
         ? [{ cloudProjectKey, localProjectKey }] : [];
     });
-    return { memberships: [...memberships, ...trainingMemberships], checkouts, uploadedCheckouts, cloudError,
+    return { memberships: [...memberships, ...modelLinks], checkouts, uploadedCheckouts, cloudError,
+      ...(retainedEvaluations ? { retainedEvaluations } : {}),
       ...(training && trainingKey ? { hostedActivity: {
         projectKey: trainingKey,
         trainingRunIds: training.content.resources.filter(link => link.kind === "training_run").map(link => link.resourceId),
-        deployments: training.content.resources.filter(link => link.kind === "deployment").map(link => ({
-          id: link.resourceId, role: link.role, release: link.release,
-        })),
+        ...(deviceResearch ? { deviceTraining: deviceResearch.activity } : {}),
+        deployments: linkedDeployments(training),
       } } : {}),
     };
   }
@@ -291,6 +319,27 @@ export function createProjectMemberships({
       }
       const access = await authority.authorize(command.scope);
       if (command.action === "list") return list(access, command.projectKey);
+      if (command.action === "training_deployments") {
+        const project = await readTrainingProject(access, command.projectKey);
+        if (project.archived) throw new ProjectMembershipError(404, "The hosted project is unavailable.");
+        return { projectKey: command.projectKey, deployments: linkedDeployments(project) };
+      }
+      if (command.action === "retained_evaluation_page") {
+        const { projectKey, runId, pageHash } = command;
+        const archiveKey = retainedEvaluationArchiveKey(access.ownerKey, projectKey);
+        const project = await readTrainingProject(access, projectKey);
+        const locals = store.localProjects();
+        const { folders } = await attachedFolders(access, home, store, locals, new Map([[projectKey, project]]));
+        const attachedKeys = new Set(folders.map(folder => folder.localProjectKey));
+        const archive = readRetainedEvaluationArchive(home, archiveKey, project.createdAt,
+          new Map([...locals].filter(([key]) => attachedKeys.has(key))));
+        const run = archive?.runs.find(item => item.id === runId);
+        const page = run?.pages.find(item => item.hash === pageHash);
+        if (!archive || !run || !page) throw new ProjectMembershipError(404, "The retained evaluation is unavailable in this project.");
+        const evidence = await readRetainedEvaluationPage(archive, run, page);
+        await access.assertCurrent();
+        return evidence;
+      }
       if (command.action === "training_catalog") return readTrainingProjectCatalog(access, home, store);
       if (command.action === "training_backfill") return mutate(access, () => assignDefaultTrainingResources(access, home));
       if (command.action === "available_training_resources") {

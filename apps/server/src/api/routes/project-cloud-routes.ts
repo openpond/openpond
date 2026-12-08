@@ -24,6 +24,7 @@ export async function handleProjectCloudRoutes({ deps, request, requestUrl, resp
     return true;
   }
   if (request.method === "POST" && requestUrl.pathname === "/v1/project-memberships" && deps.projectMemberships) {
+    response.setHeader("Cache-Control", "no-store");
     try {
       sendJson(response, 200, await deps.projectMemberships.request(await readJson(request)));
     } catch (error) {

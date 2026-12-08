@@ -19,7 +19,7 @@ export const ProjectMembershipResourceSchema = z.object({
 export const ProjectMembershipSchema = z.object({
   projectKey: ProjectMembershipProjectKeySchema,
   resource: ProjectMembershipResourceSchema,
-  source: z.literal("hosted").optional(),
+  source: z.enum(["hosted", "device"]).optional(),
   canUnlink: z.boolean().optional(),
 }).strict();
 
@@ -28,15 +28,51 @@ export const ProjectCheckoutAssociationSchema = z.object({
   localProjectKey: LocalProjectKeySchema,
 }).strict();
 
+const evidenceHash = z.string().regex(/^[a-f0-9]{64}$/);
+
+export const RetainedProjectEvaluationSchema = z.object({
+  id: evidenceHash,
+  name: id,
+  jobId: id,
+  origin: id,
+  evaluationId: id,
+  evaluationHash: evidenceHash,
+  kind: z.enum(["baseline", "candidate"]),
+  policyVersion: z.number().int().nonnegative(),
+  tasksetId: id,
+  tasksetRevision: z.number().int().positive(),
+  tasksetHash: evidenceHash,
+  panelHash: evidenceHash,
+  comparisonPanel: evidenceHash.optional(),
+  scoreCohort: z.object({ id: evidenceHash, direction: z.enum(["higher", "lower"]) }).strict().optional(),
+  retainedAt: z.string().datetime(),
+  model: z.object({ projectId: id, name: id, versionHash: evidenceHash.optional() }).strict().optional(),
+  scored: z.number().int().positive(),
+  total: z.number().int().positive(),
+  meanScore: z.number().min(0).max(1),
+  pages: z.array(z.object({ offset: z.number().int().nonnegative(), hash: evidenceHash }).strict()).min(1),
+}).strict();
+
+export type RetainedProjectEvaluation = z.infer<typeof RetainedProjectEvaluationSchema>;
+
+const LinkedDeploymentSchema = z.object({ id, role: id, release: ImmutableReleaseRefSchema.nullable() }).strict();
+
+export const DesktopProjectDeploymentsSchema = z.object({
+  projectKey: TrainingProjectKeySchema,
+  deployments: z.array(LinkedDeploymentSchema),
+}).strict();
+
 export const ProjectMembershipListSchema = z.object({
   memberships: z.array(ProjectMembershipSchema),
   checkouts: z.array(ProjectCheckoutAssociationSchema),
   uploadedCheckouts: z.array(ProjectCheckoutAssociationSchema),
   cloudError: z.string().nullable(),
+  retainedEvaluations: z.array(RetainedProjectEvaluationSchema).optional(),
   hostedActivity: z.object({
     projectKey: TrainingProjectKeySchema,
     trainingRunIds: z.array(id),
-    deployments: z.array(z.object({ id, role: id, release: ImmutableReleaseRefSchema.nullable() }).strict()),
+    deviceTraining: z.object({ projectId: id, jobs: z.array(z.object({ id, modelProjectId: id }).strict()) }).strict().optional(),
+    deployments: z.array(LinkedDeploymentSchema),
   }).strict().optional(),
 }).strict();
 
@@ -116,6 +152,10 @@ export const ProjectMembershipCommandSchema = z.discriminatedUnion("action", [
     scope: ProjectMembershipScopeSchema,
   }),
   z.object({ action: z.literal("training_catalog"), scope: ProjectMembershipScopeSchema }).strict(),
+  z.object({ action: z.literal("training_deployments"), scope: ProjectMembershipScopeSchema,
+    projectKey: TrainingProjectKeySchema }).strict(),
+  z.object({ action: z.literal("retained_evaluation_page"), scope: ProjectMembershipScopeSchema,
+    projectKey: TrainingProjectKeySchema, runId: evidenceHash, pageHash: evidenceHash }).strict(),
   z.object({ action: z.literal("local_folder_health") }).strict(),
   z.object({ action: z.literal("read_project_focus") }).strict(),
   z.object({ action: z.literal("save_project_focus"), scope: ProjectMembershipScopeSchema, focus: DesktopProjectFocusSchema }).strict(),

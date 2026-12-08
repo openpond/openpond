@@ -59,8 +59,10 @@
 }
 
 .workspace-file-explorer .workspace-diff-files-view {
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
   scrollbar-width: thin;
+  scrollbar-gutter: stable;
   grid-row: 3;
 }
 
@@ -121,10 +123,16 @@
 }
 
 .workspace-file-explorer .workspace-file-tree-row-main {
-  grid-template-columns: 15px minmax(0, 1fr) auto;
+  grid-template-columns: 15px minmax(0, 1fr) minmax(0, 44px);
   gap: 5px;
   min-height: 23px;
   padding-left: 15px;
+}
+
+.workspace-file-explorer .workspace-file-tree-row.file:has(.workspace-file-tree-preview) { padding-inline-end: 28px; }
+.workspace-file-explorer .workspace-file-tree-row.file:has(.workspace-file-tree-bookmark-actions:not(.workspace-file-tree-preview)) { padding-inline-end: 50px; }
+.workspace-file-explorer .workspace-file-tree-row.file:has(.workspace-file-tree-preview):has(.workspace-file-tree-bookmark-actions:not(.workspace-file-tree-preview)) {
+  padding-inline-end: 76px;
 }
 
 .workspace-file-explorer .workspace-file-tree-row-main:focus-visible,

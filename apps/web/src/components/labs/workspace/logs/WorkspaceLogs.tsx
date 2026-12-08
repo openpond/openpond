@@ -56,6 +56,8 @@ export function LogSources({ children, diagnostics, scope, active, session, exac
   function canRead(source: LogSource) {
     if (!scope || source.api.teamId !== scope.teamId || source.api.actorId !== scope.actorId ||
       connectionQueryScope(source.api.connection) !== connectionQueryScope(scope.connection)) return false;
+    if (source.kind === "training" && source.executionProjectId &&
+      project.deviceTrainingRunProject(source.id, source.modelProjectId) === source.executionProjectId) return true;
     if (scope.projectId && source.executionProjectId !== scope.projectId) return false;
     return source.kind === "training" ? isProjectExecution(project, source.executionProjectId)
       : isProjectEvaluation(project, source.api.location, source);
@@ -147,10 +149,9 @@ export function LogSources({ children, diagnostics, scope, active, session, exac
 
 type ExactProps = { visible: boolean; name: string; memory: LogPreferencesStore };
 function ExactTrainingLogs({ source, visible, name, memory }: ExactProps & { source: TrainingLogSource }) {
-  const [openedAt] = useState(Date.now);
   const [refreshing, setRefreshing] = useState(memory.get(name)?.refreshing ?? false);
   const query = useTrainingLogSnapshot(source, visible, refreshing);
-  const entries = query.error || query.dataUpdatedAt < openedAt ? [] : (query.data ?? []).map(entry => trainingEntry(source, entry));
+  const entries = query.error ? [] : (query.data ?? []).map(entry => trainingEntry(source, entry));
   return <WorkspaceLogEntries name={name} memory={memory} visible={visible} entries={entries}
     error={query.error} loading={query.isFetching} refresh={() => void query.refetch()}
     note="Hosted training snapshot. Shows up to 200 recent entries."
@@ -158,10 +159,9 @@ function ExactTrainingLogs({ source, visible, name, memory }: ExactProps & { sou
 }
 
 function ExactEvaluationLogs({ source, visible, name, memory, open }: ExactProps & { source: EvaluationLogSource; open: (source: EvaluationLogSource) => void }) {
-  const [openedAt] = useState(Date.now);
   const [refreshing, setRefreshing] = useState(memory.get(name)?.refreshing ?? false);
   const query = useEvaluationDiagnosticPages(source, visible, refreshing);
-  const pages = query.error || query.dataUpdatedAt < openedAt ? [] : query.data?.pages ?? [];
+  const pages = query.error ? [] : query.data?.pages ?? [];
   const events = pages.flatMap(page => page.events);
   const taskEvents = events.filter(event => (!source.taskId || event.taskId === source.taskId) &&
     (source.attempt === undefined || event.attempt === source.attempt));

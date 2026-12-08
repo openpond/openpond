@@ -28,8 +28,7 @@ export function LocalSavedDatasetPage({ api, route, navigate }: { api: Workspace
   const tab = route.detailTab ?? "tasks";
   const graders = localMetadataGraders(record);
   return <>
-    <header className="evaluation-workspace-header"><h1>{draft.name}</h1></header>
-    <p className="evaluation-meta-line">{profileDisplayName(dataset?.profileTarget?.profileId)}, {dataset?.profileTarget?.workflowId ?? "No workflow binding"}, Revision {draft.revision}, Desktop</p>
+    <h2 className="research-resource-title">{draft.name}</h2>
     <nav className="evaluation-workspace-tabs" aria-label="Dataset sections">{["tasks", "graders", "experiments", "versions"].map(value =>
       <button key={value} aria-selected={tab === value} onClick={() => { setTaskId(null); navigate({ ...route, detailTab: value }); }}>{value[0]!.toUpperCase() + value.slice(1)}</button>)}</nav>
     {tab === "tasks" ? <div className="evaluation-table-scroll evaluation-table-frame"><table className="training-data-table evaluation-workspace-table"><TechnicalTableHead><tr><th>Task</th><th>Input</th><th>Split</th></tr></TechnicalTableHead><tbody>
@@ -44,7 +43,10 @@ export function LocalSavedDatasetPage({ api, route, navigate }: { api: Workspace
       : tab === "experiments" ? <UnifiedExperimentCollection api={api} route={route} navigate={navigate} datasetId={draft.id} />
       : <><DropdownSelect label="Dataset revision" value={String(draft.revision)} searchable={(dataset?.summary.revision ?? draft.revision) > 8}
         options={Array.from({length:dataset?.summary.revision ?? draft.revision},(_,index)=>({value:String(index+1),label:`Revision ${index+1}`})).reverse()}
-        onChange={value=>navigate({...route,revision:Number(value),contentHash:undefined})} /><EvaluationCard title="Saved Dataset"><dl className="evaluation-workspace-meta"><dt>Revision</dt><dd>{draft.revision}</dd><dt>Workspace hash</dt><dd>{record.workspace.contentHash}</dd>
+        onChange={value=>navigate({...route,revision:Number(value),contentHash:undefined})} /><EvaluationCard title="Saved Dataset"><dl className="evaluation-workspace-meta"><dt>Location</dt><dd>Desktop</dd>
+        {dataset?.profileTarget && <><dt>Profile</dt><dd>{profileDisplayName(dataset.profileTarget.profileId)}</dd></>}
+        {dataset?.profileTarget?.workflowId && <><dt>Workflow</dt><dd>{dataset.profileTarget.workflowId}</dd></>}
+        <dt>Revision</dt><dd>{draft.revision}</dd><dt>Workspace hash</dt><dd>{record.workspace.contentHash}</dd>
         <dt>Tasks</dt><dd>{query.data!.summary.taskCount}</dd><dt>Environment</dt><dd>{draft.environment.kind}</dd><dt>Objective</dt><dd>{draft.objective}</dd>
         <dt>Checks</dt><dd>{query.data!.summary.checkState}</dd></dl></EvaluationCard></>}
     {task ? <WorkspacePanel action="task" label="Task inspector" onRequestClose={() => setTaskId(null)}><header><h2>{task.id}</h2></header>

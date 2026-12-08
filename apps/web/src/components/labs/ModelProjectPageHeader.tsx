@@ -41,7 +41,7 @@ export function ModelProjectPageHeader({
       <div className="model-project-page-heading">
         <div>
           <div className="model-project-page-title-row">
-            <h1>{title}</h1>
+            <h1><span className="catalog-text catalog-text-compact">{title}</span></h1>
             {titleAside}
             {status}
           </div>

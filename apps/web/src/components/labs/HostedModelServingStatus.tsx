@@ -25,15 +25,15 @@ export function HostedModelServingStatusProvider({ connection, scope, actorId, a
   return <HostedModelServingStatusContext.Provider value={value}>{children}</HostedModelServingStatusContext.Provider>;
 }
 
-export function useHostedModelManaging(api: WorkspaceApi | null, modelId: string) {
+export function useHostedModelServingStatus(api: WorkspaceApi | null, enabled: boolean) {
   const authority = useContext(HostedModelServingStatusContext);
   const visible = useCatalogVisible();
   const scope = api && authority?.connection === api.connection && authority.teamId === api.teamId && authority.actorId === api.actorId
     ? authority : null;
   const { connection, apiOrigin, teamId, actorId, accountHandle } = scope ?? {};
-  const status = useQuery({
+  return useQuery({
     queryKey: ["saved-model-serving", "status", connectionQueryScope(connection ?? null), apiOrigin, teamId, actorId, accountHandle],
-    enabled: visible && Boolean(scope && modelId),
+    enabled: visible && enabled && Boolean(scope),
     queryFn: async ({ signal }) => {
       const query = new URLSearchParams({ teamId: teamId!, actorId: actorId!, apiOrigin: apiOrigin! });
       const value = HostedModelServingStatusSchema.parse(await apiFetch(connection!, `/v1/training/model-serving-status?${query}`, { signal }));
@@ -41,8 +41,12 @@ export function useHostedModelManaging(api: WorkspaceApi | null, modelId: string
       return new Set(value.managingModelProjectIds);
     },
     staleTime: 30_000,
-    refetchInterval: 30_000,
+    refetchInterval: visible && enabled && scope ? 30_000 : false,
     retry: false,
   });
-  return Boolean(scope && !status.error && status.data?.has(modelId));
+}
+
+export function useHostedModelManaging(api: WorkspaceApi | null, modelId: string) {
+  const status = useHostedModelServingStatus(api, Boolean(modelId));
+  return Boolean(!status.error && status.data?.has(modelId));
 }

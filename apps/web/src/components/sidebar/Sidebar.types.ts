@@ -23,6 +23,7 @@ import type { OpenPondOrganization } from "../../lib/organization-types";
 import type { ClientConnection } from "../../api";
 
 export type SidebarProps = {
+  openChats?: readonly { id: string; title: string; active: boolean; select(): void }[];
   onOpenPonder?: () => void;
   onOpenBenchmarkSetup: (sessionId: string) => void;
   allSessions?: Session[];

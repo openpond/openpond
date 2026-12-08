@@ -7,7 +7,7 @@ import { TrainingExecutionPageSchema, type TrainingExecutionPage } from "openpon
 import { createWorkspaceApi } from "../workspace-api";
 import type { ClientConnection } from "../../../../api/api-client";
 import { evaluationEntry, trainingEntry, WorkspaceLogEntries, type LogPreferencesStore } from "./WorkspaceLogEntries";
-import { logSourceKey, readEvaluationDiagnostics, readTrainingLogs, workspaceLogQueryKey, type EvaluationLogSource, type LogSource } from "./workspace-log-sources";
+import { logSourceKey, readEvaluationDiagnostics, readTrainingLogs, workspaceLogQueryKey, workspaceLogReadPolicy, type EvaluationLogSource, type LogSource } from "./workspace-log-sources";
 import { isProjectEvaluation, isProjectExecution } from "../project-experiment-scope";
 import type { HostedExperimentCatalogRow } from "../experiment-collection-record";
 import { readLogPreview } from "../result-reads";
@@ -36,7 +36,6 @@ export function WorkspaceLogCatalog({ scope, tab, memory, name, open }: {
   open: (source: LogSource) => void;
 }) {
   const project = useProjectLearningScope();
-  const [openedAt] = useState(Date.now);
   const [refreshing, setRefreshing] = useState(memory.get(name)?.refreshing ?? false);
   const [selectedPreviews, setSelectedPreviews] = useState<ReadonlySet<string>>(() => new Set());
   const { connection, accountKey, actorId, teamId, projectId, modelIds, benchmark } = scope;
@@ -44,7 +43,6 @@ export function WorkspaceLogCatalog({ scope, tab, memory, name, open }: {
   const localApi = useMemo(() => createWorkspaceApi(connection, { accountKey, actorId, teamId, projectId, executionLocation: "local" }), [connection, accountKey, actorId, teamId, projectId]);
   const queryKey = [...workspaceLogQueryKey(connection), "catalog", hostedApi.key, project.projectKey,
     modelIds?.local ?? null, modelIds?.hosted ?? null, benchmark?.id ?? null, benchmark?.location ?? null];
-  const freshRead = { retry: false, staleTime: 0, refetchOnMount: "always" as const, refetchOnWindowFocus: false };
   const refetchInterval = refreshing ? 15_000 : false;
   const evaluations = tab !== "training";
   const training = tab !== "evaluation" && !benchmark && (!modelIds || !!modelIds.hosted);
@@ -53,7 +51,7 @@ export function WorkspaceLogCatalog({ scope, tab, memory, name, open }: {
   const local = useInfiniteQuery({
     queryKey: [...queryKey, "local"],
     enabled: includeLocal,
-    ...freshRead,
+    ...workspaceLogReadPolicy,
     refetchInterval,
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page: CatalogPage, _pages, _cursor, seen) => page.nextCursor && !seen.includes(page.nextCursor) ? page.nextCursor : undefined,
@@ -73,7 +71,7 @@ export function WorkspaceLogCatalog({ scope, tab, memory, name, open }: {
   const hosted = useInfiniteQuery({
     queryKey: [...queryKey, "evaluation"],
     enabled: includeHosted,
-    ...freshRead,
+    ...workspaceLogReadPolicy,
     refetchInterval,
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page: CatalogPage, _pages, _cursor, seen) => page.nextCursor && !seen.includes(page.nextCursor) ? page.nextCursor : undefined,
@@ -93,7 +91,7 @@ export function WorkspaceLogCatalog({ scope, tab, memory, name, open }: {
   const trained = useInfiniteQuery({
     queryKey: [...queryKey, "training"],
     enabled: training,
-    ...freshRead,
+    ...workspaceLogReadPolicy,
     refetchInterval,
     structuralSharing: false,
     initialPageParam: undefined as string | undefined,
@@ -109,10 +107,10 @@ export function WorkspaceLogCatalog({ scope, tab, memory, name, open }: {
   const catalogs = [...(includeLocal ? [local] : []), ...(includeHosted ? [hosted] : []), ...(training ? [trained] : [])];
   const evaluationSources = [{ catalog: local, api: localApi, include: includeLocal },
     { catalog: hosted, api: hostedApi, include: includeHosted }].map(({ catalog, api, include }) =>
-    include && catalog.dataUpdatedAt >= openedAt && !catalog.error ? catalog.data?.pages.flatMap(page => page.items
+    include && !catalog.error ? catalog.data?.pages.flatMap(page => page.items
       .filter(item => isProjectEvaluation(project, api.location, item))
       .map(item => ({ ...item, api }))) ?? [] : []);
-  const trainingSources: LogSource[] = training && trained.dataUpdatedAt >= openedAt && !trained.error ? (trained.data?.pages.flatMap(page => page.items) ?? [])
+  const trainingSources: LogSource[] = training && !trained.error ? (trained.data?.pages.flatMap(page => page.items) ?? [])
     .filter(run => run.job.teamId === teamId &&
       isProjectExecution(project, projectId) &&
       (!modelIds || run.job.modelProjectId === modelIds.hosted))
@@ -129,7 +127,7 @@ export function WorkspaceLogCatalog({ scope, tab, memory, name, open }: {
   });
   const snapshots = useQueries({ queries: previews.map(source => ({
     queryKey: [...workspaceLogQueryKey(connection), "preview", logSourceKey(source)],
-    ...freshRead,
+    ...workspaceLogReadPolicy,
     refetchInterval: refreshing && initialKeys.has(logSourceKey(source)) ? 15_000 : false as const,
     queryFn: ({ signal }: { signal: AbortSignal }) => readLogPreview(async () => source.kind === "training"
       ? { kind: "training" as const, entries: await readTrainingLogs(source, signal) }
@@ -137,14 +135,14 @@ export function WorkspaceLogCatalog({ scope, tab, memory, name, open }: {
   })) });
   const entries = snapshots.flatMap((snapshot, index) => {
     const source = previews[index];
-    if (snapshot.dataUpdatedAt < openedAt || snapshot.error || !snapshot.data || !source) return [];
+    if (snapshot.error || !snapshot.data || !source) return [];
     const { kind, entries } = snapshot.data;
     return kind === "training" ? entries.map(entry => trainingEntry(source, entry))
       : entries.map(event => evaluationEntry(source, event));
   });
   const status = [...catalogs, ...snapshots];
   const failed = status.find(query => query.error)?.error;
-  const loadedPreviews = snapshots.filter(query => query.dataUpdatedAt >= openedAt && query.isSuccess).length;
+  const loadedPreviews = snapshots.filter(query => query.isSuccess).length;
   const note = `Search and filters cover previews loaded from ${loadedPreviews} of ${sources.length} runs. Open a run for its available history.`;
   const more = catalogs.filter(query => query.hasNextPage);
   return <>

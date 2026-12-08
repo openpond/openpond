@@ -6,13 +6,12 @@ import { useAgentInventory } from "../apps/useAgentInventory";
 import { AGENT_SOURCES, collectionState } from "../apps/agent-connections";
 import { ConversationImportSchedule } from "./ConversationImportSchedule";
 import { NativeSetupTerminal } from "../terminal/NativeSetupTerminal";
-import { navigateDesktopRoute } from "../labs/lab-primary-tab-state";
 import "../../styles/settings/conversation-imports.css";
 
 type ImportConnection = CollectorStatus["connections"][number];
 const dateTime = (value: string | null, timeZone: string) => value ? new Date(value).toLocaleString(undefined, { timeZone }) : "Not yet";
 
-export function ConversationImportsSettings({ connection }: { connection: ClientConnection | null }) {
+export function ConversationImportsSettings({ connection, onOpenApps }: { connection: ClientConnection | null; onOpenApps?(): void }) {
   const { inventory, loading, error, refresh } = useAgentInventory(connection);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -49,9 +48,9 @@ export function ConversationImportsSettings({ connection }: { connection: Client
       </div>
       {!inventory.collector.connections.length ? <div className="conversation-imports-empty">
         <p>No conversation sources connected. Choose a source in Connections and import its recent history.</p>
-        <button className="settings-secondary" type="button" onClick={() => navigateDesktopRoute({ kind: "view", view: "apps" })}>Open Connections</button>
+        <button className="settings-secondary" type="button" disabled={!onOpenApps} onClick={onOpenApps}>Open Connections</button>
       </div> : inventory.collector.connections.map(item => <ImportCard key={item.id} item={item} status={inventory.collector}
-        disabled={busy || command !== null} onAction={perform}
+        disabled={busy || command !== null} onAction={perform} onOpenApps={onOpenApps}
         onSchedule={schedule => action("schedule", item.id, schedule)} />)}
       <details><summary>CLI and local state</summary><p>{inventory.directory}</p><code>{inventory.statusCommand}</code></details>
     </> : null}
@@ -60,9 +59,10 @@ export function ConversationImportsSettings({ connection }: { connection: Client
   </section>;
 }
 
-function ImportCard({ item, status, disabled, onAction, onSchedule }: {
+function ImportCard({ item, status, disabled, onAction, onSchedule, onOpenApps }: {
   item: ImportConnection; status: CollectorStatus; disabled: boolean;
   onAction(command: string, id?: string): void; onSchedule(schedule: CollectorSchedule | null): Promise<void>;
+  onOpenApps?(): void;
 }) {
   const source = AGENT_SOURCES.find(source => source.id === item.source);
   const run = item.run;
@@ -88,7 +88,7 @@ function ImportCard({ item, status, disabled, onAction, onSchedule }: {
       disconnected={item.state === "disconnected" || item.selectedConversations === 0} onSave={onSchedule} />
     <div className="settings-button-row">
       <button className="settings-secondary" type="button" disabled={disabled || status.running || item.state !== "active" || item.selectedConversations === 0} onClick={() => onAction("sync", item.id)}>Sync now</button>
-      <button className="settings-secondary" type="button" onClick={() => navigateDesktopRoute({ kind: "view", view: "apps" })}>Choose conversations in Connections</button>
+      <button className="settings-secondary" type="button" disabled={!onOpenApps} onClick={onOpenApps}>Choose conversations in Connections</button>
       {item.state === "disconnected" ? <button className="settings-secondary" type="button" disabled={disabled} onClick={() => onAction("reconnect", item.id)}>Reconnect</button> : <>
         <button className="settings-secondary" type="button" disabled={disabled} onClick={() => onAction(item.state === "paused" ? "resume" : "pause", item.id)}>{item.state === "paused" ? "Resume source" : "Pause source"}</button>
         <button className="settings-secondary" type="button" disabled={disabled} onClick={() => onAction("disconnect", item.id)}>Disconnect</button>

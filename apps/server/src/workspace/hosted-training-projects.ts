@@ -145,8 +145,6 @@ export async function attachedFolders(access: ProjectMembershipAccess, home: str
   };
 }
 
-const resourceKinds = ["model", "benchmark", "dataset", "grader"] as const;
-
 export async function readAvailableTrainingResources(access: ProjectMembershipAccess, projectKey: string,
   query: { kind: ProjectMembershipResource["kind"]; cursor?: string; search?: string },
 ) {
@@ -179,24 +177,26 @@ export async function assignDefaultTrainingResources(access: ProjectMembershipAc
     throw error;
   }
 }
-export async function readTrainingMemberships(access: ProjectMembershipAccess, project: TrainingProject) {
+export function readTrainingMemberships(access: ProjectMembershipAccess, project: TrainingProject,
+  kind?: ProjectMembershipResource["kind"],
+) {
   const projectKey = `training:${project.id}`;
-  return (await Promise.all(resourceKinds.map(kind => authorized(access, async client => {
+  return authorized(access, async client => {
     const memberships = [];
     let cursor: string | undefined;
     const seen = new Set<string>();
     do {
       const page = await client.resources(project.id, { kind, cursor, limit: 100, signal: access.signal });
       memberships.push(...page.items.map(item => ({ projectKey, resource: {
-        kind, location: "hosted" as const, id: item.resourceId, label: item.name,
+        kind: item.kind, location: "hosted" as const, id: item.resourceId, label: item.name,
       }, source: "hosted" as const,
-        canUnlink: kind !== "benchmark" || project.ownerScope === "personal" || item.ownerScope !== "personal" })));
+        canUnlink: item.kind !== "benchmark" || project.ownerScope === "personal" || item.ownerScope !== "personal" })));
       cursor = page.nextCursor ?? undefined;
       if (cursor && seen.has(cursor)) throw new Error("Project resources repeated a cursor.");
       if (cursor) seen.add(cursor);
     } while (cursor);
     return memberships;
-  })))).flat();
+  });
 }
 
 export async function writeTrainingMembership(access: ProjectMembershipAccess, projectKey: string,

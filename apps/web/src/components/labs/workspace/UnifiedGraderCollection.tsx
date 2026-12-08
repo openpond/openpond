@@ -10,6 +10,7 @@ import { EvaluationTableState } from "./EvaluationTableState";
 import { useCollectionWindow } from "../../workspace/ui/CollectionNextPage";
 import type { Inventory, WorkspaceApi } from "./workspace-api";
 import type { ModelsRoute } from "../models-route";
+import { CatalogSourceIcon, CatalogText } from "../CatalogIndicators";
 
 type GraderPage = z.infer<typeof GraderCatalogPageSchema>;
 type GraderRow = GraderPage["items"][number];
@@ -44,6 +45,8 @@ export function UnifiedGraderCollection({ nextPage, api, inventory, route, navig
       projects: dataset.projectId ? 1 : null, datasets: 1, runs: null, revision: dataset.summary.revision, hash: grader.configurationHash })),
   ].sort((a, b) => (["projects", "datasets", "runs"].includes(sort) ? (b[sort as "projects" | "datasets" | "runs"] ?? -1) - (a[sort as "projects" | "datasets" | "runs"] ?? -1) : sort === "type" ? a.kind.localeCompare(b.kind) : sort === "version" ? Number(b.version) - Number(a.version) : a.name.localeCompare(b.name)) || a.key.localeCompare(b.key));
   const { visible, nextPage: moreLoadedRows } = useCollectionWindow(rows);
+  const profiles = rows.some(row => row.profile !== "—");
+  const workflows = rows.some(row => row.workflow !== "—");
   const open = (row: typeof rows[number]) => {
     onSelectHosted(row.location === "hosted" ? items.find(({ reward }) => reward.id === row.id)?.reward : undefined);
     navigate({ ...route, resourceId: row.id, executionLocation: row.location,
@@ -56,30 +59,29 @@ export function UnifiedGraderCollection({ nextPage, api, inventory, route, navig
     <div className="evaluation-table-scroll evaluation-table-frame dock-collection-frame"><table className="training-data-table evaluation-workspace-table evaluation-resource-table dock-collection-table grader-collection-table" role="table">
       <TechnicalTableHead><tr>
         <th data-row-column="name">Grader</th>
-        <th data-row-priority="detail">Profile</th>
-        <th data-row-priority="detail">Workflow</th>
+        {profiles && <th data-row-priority="detail">Profile</th>}
+        {workflows && <th data-row-priority="detail">Workflow</th>}
         <th data-row-column="type">Type</th>
         <th data-row-column="version" data-row-priority="medium" className="evaluation-numeric">Version</th>
         <th data-row-priority="detail">Dataset</th>
         <th data-row-column="checks" data-row-priority="wide" className="evaluation-numeric">Checks</th>
-        <th data-row-priority="detail">Location</th>
         <CollectionDetailsHeading />
       </tr></TechnicalTableHead>
       <tbody>{visible.map(row => {
         const expanded = detailsKey === row.key;
         return <tr key={row.key} data-collection-expanded={expanded || undefined} tabIndex={0} onClick={() => open(row)}
           onKeyDown={event => { if (event.key === "Enter" && event.currentTarget === event.target) open(row); }}>
-          <td data-row-column="name"><span className="evaluation-cell-text" title={row.name}>{row.name}</span></td>
+          <td data-row-column="name"><div className="catalog-named-cell"><CatalogSourceIcon location={row.location} />
+            <CatalogText compact label={row.name} /></div></td>
           <CollectionDetailsToggle expanded={expanded} name={row.name || row.id} onToggle={() => setDetailsKey(expanded ? null : row.key)} />
-          <CollectionDetailCell label="Profile">{row.profile}</CollectionDetailCell>
-          <CollectionDetailCell label="Workflow">{row.workflow}</CollectionDetailCell>
+          {profiles && <CollectionDetailCell label="Profile">{row.profile}</CollectionDetailCell>}
+          {workflows && <CollectionDetailCell label="Workflow">{row.workflow}</CollectionDetailCell>}
           <td data-row-column="type">{row.kind.replaceAll("_", " ")}</td>
           <CollectionDetailCell label="Version" column="version" priority="medium" className="evaluation-numeric">{row.version}</CollectionDetailCell>
           <CollectionDetailCell label="Dataset"><span className="evaluation-cell-text" title={row.dataset}>{row.dataset}</span></CollectionDetailCell>
           <CollectionDetailCell label="Checks" column="checks" priority="wide" className="evaluation-numeric">{row.checks}</CollectionDetailCell>
-          <CollectionDetailCell label="Location">{row.location === "local" ? "Desktop" : "Hosted"}</CollectionDetailCell>
         </tr>;
-      })}<EvaluationTableState columns={8} loading={!rows.length && (scope.loading || scope.evidencePending || loading || local.isPending || Boolean(api.projectId && associations.isPending))} empty={!rows.length}>{scope.projectKey ? "No graders linked to this project match this view." : "No graders associated with this selection."}</EvaluationTableState></tbody>
+      })}<EvaluationTableState columns={6 + Number(profiles) + Number(workflows)} loading={!rows.length && (scope.loading || scope.evidencePending || loading || local.isPending || Boolean(api.projectId && associations.isPending))} empty={!rows.length}>{scope.projectKey ? "No graders linked to this project match this view." : "No graders associated with this selection."}</EvaluationTableState></tbody>
     </table>{moreLoadedRows ?? nextPage}</div>
   </>;
 }
