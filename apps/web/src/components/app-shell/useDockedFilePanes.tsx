@@ -179,22 +179,28 @@ export function useDockedFilePanes({
     clearRequest: () => setOpenDiffFileRequest(null),
     selectChatSource: setRightSidebarSourceOverride,
   });
-  const openFolder = projectFolders.find(option => option.value === openDiffFileRequest?.projectFolderWorkspaceId);
+  const { projectKey: fileScopeProject, unavailableFolders } = useProjectMemberships();
+  const editorRoots = activeProjectFolder && !unavailableFolders.has(activeProjectFolder.folder)
+    ? projectFolders.filter(source => (fileScopeProject || source.projectKey === activeProjectFolder.projectKey) && !unavailableFolders.has(source.folder))
+    : undefined;
+  const remainsInProjectEditor = (source: string) => editorRoots?.some(root => root.value === source);
+  const openFolder = projectFolders.find(option => option.value === openDiffFileRequest?.projectFolderWorkspaceId && !unavailableFolders.has(option.folder));
   const openOwner = openDiffFileRequest?.workingSource;
   const openTarget = openFolder?.value ?? (openOwner && openOwner.workspaceId === (openOwner.kind === "sandbox" ? rightSidebarSandboxId : activeWorkspaceAppId) ? openOwner.kind : null);
+  const canRetainOpenTarget = Boolean(openTarget && remainsInProjectEditor(openTarget));
   useEffect(() => {
     if (!openDiffFileRequest || !requestNeedsOwner) {
       allowRequest(null);
       return;
     }
     if (!openTarget || allowedRequest === openDiffFileRequest || refusedRequest.current === openDiffFileRequest.id) return;
-    if (openTarget !== fileSource && fileSourceChangeGuard.current?.() === false) {
+    if (openTarget !== fileSource && !canRetainOpenTarget && fileSourceChangeGuard.current?.() === false) {
       refusedRequest.current = openDiffFileRequest.id;
       return;
     }
     if (openTarget !== fileSource) setFileSourceOverride({ owner: fileProjectOwner, value: openTarget });
     allowRequest(openDiffFileRequest);
-  }, [allowedRequest, fileProjectOwner, fileSource, openDiffFileRequest, openTarget, requestNeedsOwner]);
+  }, [allowedRequest, canRetainOpenTarget, fileProjectOwner, fileSource, openDiffFileRequest, openTarget, requestNeedsOwner]);
   const openedTrace = useRef<typeof traceFrame>(undefined);
   useEffect(() => {
     if (!traceFrame || !localPythonFiles || openedTrace.current === traceFrame) return;
@@ -230,16 +236,20 @@ export function useDockedFilePanes({
     const projectFolder =
       id === "files" ? activeProjectFolder : id === "changes" ? reviewProjectFolder : undefined;
     const projectDiff = id === "changes" ? reviewFolderDiff : folderDiff;
+    const folderOwner = id === "files" && editorRoots ? editorRoots.map(root => {
+      const registration = projects.find(item => item.id === root.projectKey);
+      return JSON.stringify([root.value, registration?.kind === "local" ? registration.project.createdAt : null]);
+    }).sort() : projectFolder?.value;
     const recoveryKey =
       projectFolder &&
       localFileProject &&
-      JSON.stringify([localFileProject.project.createdAt, projectFolder.value]);
+      (editorRoots && id === "files" ? JSON.stringify([fileProjectOwner, folderOwner]) : JSON.stringify([localFileProject.project.createdAt, folderOwner]));
     const usesSandbox = projectFolder
       ? false
       : id === "files" && !showLabCandidateDiffPanel
         ? !projectFolder && fileSource === "sandbox"
         : rightSidebarUsesSandbox;
-    const toolOwner = projectFolder ? JSON.stringify([fileProjectOwner, projectFolder.value])
+    const toolOwner = projectFolder ? JSON.stringify([fileProjectOwner, folderOwner])
       : id === "files" && !showLabCandidateDiffPanel ? JSON.stringify([fileProjectOwner, fileSource,
         usesSandbox ? rightSidebarSandboxId : activeWorkspaceAppId]) : fileOwner;
     return (
@@ -258,6 +268,7 @@ export function useDockedFilePanes({
                 editor: editorTarget,
                 editorVisible: editorActive && editorSection === "files",
                 owner: toolOwner,
+                projectRoots: editorRoots,
                 returnToOrigin: (origin) => {
                   if (origin.kind === "changes") {
                     if (origin.owner === changesOwner) dock.setResume("editor", { section: "changes" });
@@ -480,13 +491,12 @@ export function useDockedFilePanes({
       />
     );
   };
-  const { projectKey: fileScopeProject, unavailableFolders } = useProjectMemberships();
   const browseProjectFolder = (project: MainPaneProps["projects"][number], folder: string) => {
     if (project.kind !== "local" || unavailableFolders.has(folder)) return "unavailable";
     const value = projectFolderWorkspaceId(project.project.id, folder);
     if (!projectFolders.some(source => source.value === value)) return checkoutLoading ? "loading" : "unavailable";
     if (value !== fileSource) {
-      if (fileSourceChangeGuard.current?.() === false) return "blocked";
+      if (!remainsInProjectEditor(value) && fileSourceChangeGuard.current?.() === false) return "blocked";
       setOpenDiffFileRequest(null);
       setFileSourceOverride({ owner: fileProjectOwner, value });
     }
