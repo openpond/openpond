@@ -181,7 +181,7 @@ export function modelsRouteFromLocation(input: { pathname: string; search?: stri
   if (page === "experiments" && (caseKey || passId) && resourceId && resourceId.length <= 200 && !isNativeTrainingResource(resourceId) &&
       !resourceId.startsWith("modification-recording:") && hasBenchmarkTasksRoute(route)) {
     const location = route.executionLocation ?? (resourceId.startsWith("local-") ? "local" : "hosted");
-    if (location === "hosted" || route.projectId) return benchmarkResultsLocation(route, resourceId, location);
+    if (location === "hosted" || (caseKey && route.projectId)) return benchmarkResultsLocation(route, resourceId, location);
   }
   return route;
 }
