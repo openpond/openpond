@@ -70,11 +70,9 @@ export type McpProbeHttpResult = {
 };
 
 export const DEFAULT_MCP_AUTHORIZE_SCOPES = [
-  "estimate.read",
-  "estimate.write",
-  "estimate.execute",
-  "artifacts.read",
-  "artifacts.write",
+  "models:read",
+  "models:invoke",
+  "trace:read",
 ] as const;
 
 export type McpOAuthTokenResponse = {
@@ -834,7 +832,6 @@ export async function runOrganizationsCommand(
     const mcpServer = await client.getOrganizationMcpServer(slug);
     const resourceUrl = resolveMcpProbeResourceUrl(mcpServer, options);
     const origin = resolveMcpProbeOrigin(resourceUrl, options);
-    const clientId = resolveMcpOAuthClientId(options);
     const scopes = parseMcpOAuthScopes(options);
     const state = randomOauthToken(18);
     const codeVerifier = randomOauthToken(48);
@@ -844,6 +841,31 @@ export async function runOrganizationsCommand(
       port: resolveMcpOAuthCallbackPort(options),
       timeoutMs: resolveMcpOAuthTimeoutMs(options),
     });
+    let clientId: string;
+    try {
+      if (typeof options.clientId === "string" && options.clientId.trim()) {
+        clientId = resolveMcpOAuthClientId(options);
+      } else {
+        const metadataResponse = await fetch(`${origin}/.well-known/oauth-authorization-server`, { redirect: "error", signal: AbortSignal.timeout(15_000) });
+        if (!metadataResponse.ok) throw new Error("MCP OAuth discovery failed.");
+        const metadata = await metadataResponse.json() as { registration_endpoint?: unknown };
+        if (typeof metadata.registration_endpoint !== "string") throw new Error("This MCP issuer does not advertise dynamic client registration.");
+        const registrationUrl = new URL(metadata.registration_endpoint);
+        if (registrationUrl.protocol !== "https:" || registrationUrl.username || registrationUrl.password || registrationUrl.hash)
+          throw new Error("MCP registration requires a clean HTTPS endpoint.");
+        const registration = await fetch(registrationUrl, { method: "POST", redirect: "error", signal: AbortSignal.timeout(15_000),
+          headers: { "content-type": "application/json" }, body: JSON.stringify({ client_name: "OpenPond CLI", redirect_uris: [callback.redirectUri],
+            token_endpoint_auth_method: "none", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], scope: scopes.join(" ") }),
+        });
+        if (!registration.ok) throw new Error(`MCP client registration failed (${registration.status}).`);
+        const registered = await registration.json() as { client_id?: unknown };
+        if (typeof registered.client_id !== "string" || !registered.client_id) throw new Error("MCP registration returned no client ID.");
+        clientId = registered.client_id;
+      }
+    } catch (error) {
+      await callback.close();
+      throw error;
+    }
     const authorizationUrl = buildMcpOAuthAuthorizeUrl({
       authorizationEndpoint: `${origin}/oauth/authorize`,
       clientId,

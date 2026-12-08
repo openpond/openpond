@@ -61,6 +61,10 @@ export async function buildProjectActions(input: {
     bundle: true,
     platform: "node",
     format: "esm",
+    // Server actions may include CommonJS packages (including dependencies of
+    // the canonical SDK). esbuild preserves their Node built-in require calls;
+    // provide a real ESM-scoped require instead of its throwing browser shim.
+    banner: { js: 'import { createRequire as openpondCreateRequire } from "node:module"; const require = openpondCreateRequire(import.meta.url);' },
     target: "node22.14",
     sourcemap: false,
     legalComments: "none",

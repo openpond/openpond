@@ -270,7 +270,8 @@ export type RemoteDispatchCommand = RemoteCommandInput & {
   grantRevision: number;
   fence: number;
   deadline: string;
-  actor: "remote-human" | "ponder";
+  actor: "remote-human" | "ponder" | "automation";
+  automationRunId?: string;
   localSessionId?: string;
   localStarterId?: string;
   permit: { keyId: string; signature: string; expiresAt: string };

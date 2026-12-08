@@ -2,13 +2,12 @@ import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import { contentHash, sha256 } from "@openpond/harness";
 import type { LocalAdapterPublicationRequest, LocalAdapterPublicationState } from "@openpond/contracts/resource-setup";
-import { createModelProjectsClient, OpenPondModelProjectApiError, type RegisteredAdapterAttach } from "openpond-sdk/model-projects";
+import { createModelProjectsClient, OpenPondModelProjectApiError, uploadLocalAdapterToRegistry, type RegisteredAdapterAttach } from "openpond-sdk/model-projects";
 import { canonicalJson, canonicalSha256 } from "openpond-sdk/training";
 import { z } from "zod";
 import { hostedApiAuthHeaders } from "../openpond/hosted-api-access.js";
 import type { SqliteStore } from "../store/store.js";
 import { createLocalSftVersionReader } from "./local-sft-model-version.js";
-import { uploadLocalAdapterToRegistry } from "./local-adapter-registry-upload.js";
 
 const maxBytes = 256 * 1024 * 1024;
 const initialBaseProfile = "qwen3-0-6b-c1899de2";

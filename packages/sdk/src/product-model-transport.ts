@@ -84,6 +84,7 @@ export class ProductModelTransport {
   }
   async request(body: string, options: {
     stream: boolean; signal?: AbortSignal | null; clientRequestId?: string; headers?: HeadersInit;
+    waitForCompletion?: boolean;
   }): Promise<Response> {
     if (new TextEncoder().encode(body).length > 1024 * 1024)
       throw new ProductModelError("payload_too_large", 0, false);
@@ -99,6 +100,7 @@ export class ProductModelTransport {
     const budget = this.budget(this.connection.timeoutMs ?? 630_000, options.signal);
     const response = await this.fetchResponse(this.endpoint, { method: "POST", headers, body }, budget, identity);
     if (response.status !== 202) return response;
+    if (options.waitForCompletion === false) return response;
     const completion = await this.observePending(response, identity, budget);
     let terminal: Response;
     try { terminal = terminalResponse(completion, options.stream); }
@@ -106,6 +108,10 @@ export class ProductModelTransport {
     const bounded = boundProductModelResponse(terminal, { signal: budget.signal, ...identity });
     this.identities.set(bounded, { ...identity });
     return bounded;
+  }
+  /** Parse admission without polling, preserving the original POST identity. */
+  async submittedStatus(response: Response) {
+    return this.parseStatus(response, this.identity(response));
   }
   private async parseStatus(response: Response, expected: ProductModelRequestIdentity, deadlineAt?: string) {
     let status: ProductModelWireStatus;

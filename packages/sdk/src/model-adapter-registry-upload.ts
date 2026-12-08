@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { RegisteredAdapterAttach } from "openpond-sdk/model-projects";
+import type { RegisteredAdapterAttach } from "./model-registered-adapters.js";
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const fileDescriptor = z.object({ path: z.string(), mediaType: z.string(), sha256: hash, sizeBytes: z.number().int().positive() });
@@ -16,6 +16,9 @@ export async function uploadLocalAdapterToRegistry(input: {
   files: UploadFile[]; hostedFetch: typeof fetch; fetch: typeof fetch; verifyScope(): Promise<unknown>; signal: AbortSignal;
 }): Promise<RegisteredAdapterAttach["artifact"]> {
   const descriptors = input.files.map(({ bytes, ...file }) => ({ ...file, sizeBytes: bytes.byteLength }));
+  z.array(fileDescriptor).length(2).parse(descriptors);
+  if (!descriptors.some(file => file.path === "adapter_config.json") || !descriptors.some(file => file.path === "adapter_model.safetensors"))
+    throw new Error("A registered LoRA adapter requires its configuration and one safetensors file.");
   function matches(files: (typeof descriptors)) {
     return files.length === descriptors.length && descriptors.every(expected => files.some(file =>
       file.path === expected.path && file.sha256 === expected.sha256 && file.sizeBytes === expected.sizeBytes && file.mediaType === expected.mediaType));
@@ -39,9 +42,10 @@ export async function uploadLocalAdapterToRegistry(input: {
       const capability = matching[0]!;
       const url = new URL(capability.url);
       const headers = new Headers(capability.headers);
+      const checksumBytes = Array.from(file.sha256.match(/.{2}/g)!, byte => parseInt(byte, 16));
       const expected = {
         "content-type": file.mediaType,
-        "x-amz-checksum-sha256": Buffer.from(file.sha256, "hex").toString("base64"),
+        "x-amz-checksum-sha256": btoa(String.fromCharCode(...checksumBytes)),
         "x-amz-meta-openpond-sha256": file.sha256,
         "x-amz-meta-openpond-upload-id": upload.id,
         "x-amz-meta-openpond-team-id": input.teamId,

@@ -219,3 +219,41 @@ Defaults are streaming enabled and tools disabled. Structured-output and multimo
 inputs are rejected. Failed provider calls are surfaced as non-retryable SDK
 errors to prevent implicit replay of billed requests. Explicit `maxRetries: 0`
 also makes that intent visible in application code.
+
+## Return durable admission to a chat client
+
+`model.generate()` waits for completion. A short-lived HTTP/MCP handler can instead
+`await model.submit({ messages, clientRequestId })`. A completed response has
+`kind: "completed"` and `result`; native HTTP202 has `kind: "pending"` and
+`request`. Return the retained request ID to the client and later call
+`model.inspectRequest(requestId)` or `model.recover(clientRequestId)`. Never issue
+a replacement POST to recover a lost reply. Returning admission does not schedule
+a later assistant message: the host must request status again.
+
+An optional `expectedArtifact: { id, contentHash }` fences an operator-reviewed
+deployed artifact. It is not permission to activate serving or use an artifact
+outside the caller's workspace/ACL. The public text serving contract currently
+permits at most 4096 output tokens; a training evaluation's larger allowance is a
+separate condition.
+
+## Publish model input guidance
+
+For a model whose input needs extraction or a particular JSON envelope, publish
+`trainingSetup.inferenceGuidance` through the normal revision-checked Model
+configuration API. It is optional inference configuration, not an additional
+training example, Dataset, optimizer recipe or automatic training request.
+
+The `openpond.modelInferenceGuidance.v1` document contains the exact immutable
+`versionHash`, `callableModelId`, extraction `instructions`, `inputSchema`, optional
+`outputSchema`, `systemPrompt`, `framing`, static `policyVisibleContext`,
+`temperature` and `maxTokens`. Only publish instructions safe for authorized
+customers to see; do not copy private training rows, paid targets, secrets or
+post-event facts into it. `text_taskset_v1` frames the user message as
+`{ input, policyVisibleContext }`; `direct_prompt_v1` accepts a string input.
+
+Organization MCP discovery returns guidance only for the matching saved version,
+with its `inputGuidanceHash`. The generic configured-input tool accepts the
+extracted `input` and those exact references, validates the schema and current
+binding, and constructs the approved messages on the server. A stale guidance
+hash or rotated deployed artifact is rejected. Configuration objectives and
+current system prompts alone are not proof of a saved checkpoint's input contract.
