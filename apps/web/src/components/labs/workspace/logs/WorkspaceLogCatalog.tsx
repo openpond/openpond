@@ -3,13 +3,15 @@ import { useMemo, useState } from "react";
 import { useInfiniteQuery, useQueries, useQuery } from "@tanstack/react-query";
 import { verifyExperimentRunDetails } from "openpond-sdk/experiments";
 import { LocalExperimentRecordPageSchema, LocalExperimentRecordSchema } from "@openpond/contracts";
-import { TrainingExecutionPageSchema, type TrainingExecutionPage } from "openpond-sdk/training";
+import type { TrainingExecutionPage } from "openpond-sdk/training";
 import { createWorkspaceApi, type WorkspaceApi } from "../workspace-api";
 import type { ClientConnection } from "../../../../api/api-client";
 import { evaluationEntry, trainingEntry, WorkspaceLogEntries, type LogEntry, type LogPreferencesStore } from "./WorkspaceLogEntries";
 import { logSourceKey, logSourceLabel, readEvaluationDiagnostics, readTrainingLogs, workspaceLogPollInterval, workspaceLogQueryKey, workspaceLogReadPolicy, type AgentLogSource, type EvaluationLogSource, type LogSource } from "./workspace-log-sources";
 import { isProjectEvaluation, isProjectExecution } from "../project-experiment-scope";
 import type { HostedExperimentCatalogRow } from "../experiment-collection-record";
+import { hostedEvaluationFirstPageSize, readHostedEvaluationPage } from "../experiment-catalog-queries";
+import { hostedTrainingFirstPageSize, readHostedTrainingPage } from "../training-history-catalog";
 import { readLogPreview } from "../result-reads";
 import { catalogStatus } from "../workspace-transport";
 import { readAgentLogPage } from "./agent-log-sources";
@@ -99,8 +101,9 @@ export function WorkspaceLogCatalog({ scope, tab, memory, name, open, agentSourc
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page: CatalogPage, _pages, _cursor, seen) => page.nextCursor && !seen.includes(page.nextCursor) ? page.nextCursor : undefined,
     queryFn: async ({ signal, pageParam }): Promise<CatalogPage> => {
-      const page = await hostedApi.readCatalog<{ items: HostedExperimentCatalogRow[]; nextCursor: string | null }>("experiments", {
-        limit: batchSize, ...(pageParam ? { afterId: pageParam } : {}),
+      // Share the authorized first-page snapshot with Results. Logs owns its older cursors.
+      const page = await readHostedEvaluationPage(hostedApi, {
+        limit: pageParam ? batchSize : hostedEvaluationFirstPageSize, ...(pageParam ? { afterId: pageParam } : {}),
       }, signal);
       return { nextCursor: page.nextCursor, snapshotId: catalogStatus(page)?.snapshotId, items: page.items.filter(run => run.summary.teamId === teamId &&
         (!projectId || run.request.project?.id === projectId) &&
@@ -202,13 +205,9 @@ function useLogTrainingCatalog(api: WorkspaceApi, key: readonly unknown[], enabl
     structuralSharing: false,
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page: TrainingExecutionPage, _pages, _cursor, seen) => page.nextCursor && !seen.includes(page.nextCursor) ? page.nextCursor : undefined,
-    queryFn: async ({ signal, pageParam }) => {
-      const page = await api.readCatalog("trainingExecutions", {
-        limit: batchSize, ...(pageParam ? { cursor: pageParam } : {}),
-      }, signal, TrainingExecutionPageSchema.parse);
-      if (page.teamId !== api.teamId || page.projectId !== api.projectId) throw new Error("Training history returned another scope.");
-      return page;
-    },
+    queryFn: ({ signal, pageParam }) => readHostedTrainingPage(api, {
+      limit: pageParam ? batchSize : hostedTrainingFirstPageSize, ...(pageParam ? { cursor: pageParam } : {}),
+    }, signal),
   });
 }
 

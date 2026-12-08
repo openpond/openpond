@@ -7,6 +7,17 @@ import { createWorkspaceTransport, type WorkspaceTransport } from "./workspace-t
 type HostedPage = { items: HostedExperimentCatalogRow[]; nextCursor: string | null };
 type LocalPage = ReturnType<typeof LocalExperimentRecordPageSchema.parse>;
 
+export const hostedEvaluationFirstPageSize = 30;
+
+export function readHostedEvaluationPage(api: WorkspaceTransport, value: {
+  limit: number;
+  datasetHash?: string;
+  search?: string;
+  afterId?: string;
+}, signal?: AbortSignal) {
+  return api.readCatalog<HostedPage>("experiments", value, signal);
+}
+
 type CatalogRead = {
   search: string;
   datasetHash?: string;
@@ -51,8 +62,8 @@ export function hostedExperimentCatalogQuery(api: WorkspaceTransport, { search, 
     refetchInterval: query => query.state.data?.pages.some(page =>
       page.items.some(item => ["queued", "running", "cancelling"].includes(item.summary.status)),
     ) ? 2000 : false,
-    queryFn: (context) => api.readCatalog<HostedPage>("experiments", {
-      limit: 30,
+    queryFn: (context) => readHostedEvaluationPage(api, {
+      limit: hostedEvaluationFirstPageSize,
       ...(datasetHash ? { datasetHash } : {}),
       ...(search ? { search } : {}),
       ...(context.pageParam ? { afterId: context.pageParam } : {}),

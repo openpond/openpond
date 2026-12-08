@@ -105,9 +105,13 @@ Routine pull requests and releases no longer run the dev renderer proof or keybo
 
 On the existing signed-in dev profile, opened Connections from the rail with the keyboard. The dialog centered over the existing dock. Arrow keys switched tabs and Apps requests began when Apps opened. Escape dismissed nested dialogs first, then Connections, with focus returned to the launcher. Backdrop dismissal preserved the workspace. Reload and named arrangement tests removed legacy Connections cards and kept the last tab choice. Plan usage opened Providers. Settings → Providers and Apps & learning preserved the Settings surface. Direct `/apps` and a 750 × 620 viewport passed. A signed-out bootstrap fixture kept local Provider controls and showed the sign-in requirement for hosted operations.
 
+### Shared Results and Logs catalog pages
+
+Results and Logs use the same first-page inputs for hosted training and evaluations under the exact same account, Project and filters. Matching training reads in the existing RFQ profile returned the same authorized snapshot with 15 rows in 181 and 183 ms. A warm Logs reopen showed the 15 sources in 458 ms. Loading older runs sent its own opaque cursor and limit of four, returned four additional sources in 4.82 s and increased the list to 19. Explicit Refresh requested a fresh page. No active jobs or hosted writes were involved. Independent older pages remain separate, and active training can reorder its cursor, so polling still refreshes the loaded sequence.
+
 ### Settings loading and paging
 
-In the existing development profile, Dataset Storage showed two roots and one registered Dataset. Conversation Imports showed seven connectors. Warm reopens made zero Storage or Imports requests. Their explicit refresh actions issued both Storage reads and one Imports inventory read. Account Remote Access displayed the active account and default workspace. Direct Tailscale made zero status requests while collapsed and one when expanded.
+In the existing development profile, Dataset Storage showed two roots and one registered Dataset. Conversation Imports showed seven connectors. Warm reopens made zero Storage or Imports requests. Their explicit refresh actions issued both Storage reads and one Imports inventory read. Account Remote Access displayed the active account and default workspace. Direct Tailscale made zero status requests while collapsed and one when expanded. A native Electron pass opened all three Settings sections and returned to the same RFQ Research layout with the selected model and Results tab in place.
 
 One live profile refresh sample used two scoped endpoints in parallel. The longer request took 145 ms, and both transferred 5.7 KB. The full bootstrap sampled in the same profile took 760 ms and transferred 405 KB. These were individual requests from the development server.
 

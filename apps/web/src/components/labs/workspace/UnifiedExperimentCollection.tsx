@@ -5,7 +5,6 @@ import { useManagedNeuronTrainingClient } from "./managed-neuron-training-api";
 import { useManagedDecisionClient } from "./managed-decision-api";
 import { useManagedEngramClient } from "./managed-engram-api";
 import {
-  TrainingExecutionPageSchema,
   type TrainingExecutionPage,
   type ExperimentDraftPage,
   type ManagedModificationExecutionPage,
@@ -15,6 +14,7 @@ import { useEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { hostedExperimentCatalogQuery, localExperimentCatalogQuery } from "./experiment-catalog-queries";
+import { hostedTrainingFirstPageSize, readHostedTrainingPage } from "./training-history-catalog";
 import { createWorkspaceApi, workspaceApiForLocation, type WorkspaceApi } from "./workspace-api";
 import { experimentDraftApi } from "./experiment-draft-api";
 import { modificationRecordingApi } from "./modification-recording-api";
@@ -75,14 +75,14 @@ export function UnifiedExperimentCollection({
   const hosted = useInfiniteQuery(hostedExperimentCatalogQuery(hostedApi, catalogRead));
   const showTraining = !benchmarksOnly && isProjectExecution(scope, hostedApi.projectId);
   const training = useTrainingHistory(hostedApi, { active: active && showTraining, datasetHash, search: route.query,
-    limit: results ? 15 : 30 });
+    limit: results ? hostedTrainingFirstPageSize : 30 });
   const deviceProjectId = scope.deviceTraining?.projectId;
   const deviceApi = useMemo(() => deviceProjectId ? createWorkspaceApi(hostedApi.connection, {
     teamId: hostedApi.teamId, actorId: hostedApi.actorId, accountKey: hostedApi.accountKey, projectId: deviceProjectId,
   }) : hostedApi, [deviceProjectId, hostedApi]);
   const showDeviceTraining = results && Boolean(deviceProjectId && deviceProjectId !== hostedApi.projectId && scope.deviceTraining?.jobs.length);
   const deviceTraining = useTrainingHistory(deviceApi, {
-    active: active && showDeviceTraining, datasetHash, search: route.query, limit: 15,
+    active: active && showDeviceTraining, datasetHash, search: route.query, limit: hostedTrainingFirstPageSize,
   });
   const drafts = useInfiniteQuery({
     queryKey: ["unified-experiments", hostedApi.key, "drafts", route.query],
@@ -583,22 +583,11 @@ function useTrainingHistory(api: WorkspaceApi, { active, datasetHash, search, li
       )
         ? 5_000
         : false,
-    queryFn: async ({ signal, pageParam }) => {
-      const page = await api.readCatalog(
-          "trainingExecutions",
-          {
-            limit,
-            ...(datasetHash ? { datasetHash } : {}),
-            ...(search ? { search: search } : {}),
-            ...(pageParam ? { cursor: pageParam } : {}),
-          },
-          signal,
-          TrainingExecutionPageSchema.parse,
-      );
-      if (page.teamId !== api.teamId || page.projectId !== api.projectId) {
-        throw new Error("Training history returned another scope.");
-      }
-      return page;
-    },
+    queryFn: ({ signal, pageParam }) => readHostedTrainingPage(api, {
+      limit,
+      ...(datasetHash ? { datasetHash } : {}),
+      ...(search ? { search } : {}),
+      ...(pageParam ? { cursor: pageParam } : {}),
+    }, signal),
   });
 }

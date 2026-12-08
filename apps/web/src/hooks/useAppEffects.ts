@@ -151,7 +151,7 @@ export function useRuntimeEvents({
           if (queryKey[0] === "workspace-log" && queryKey[1] === connectionScope) {
             if (authorityChanged) return true;
             return queryKey[2] === "catalog" &&
-              (queryKey.at(-1) === "training" && matches("trainingExecutions", id) ||
+              (queryKey.at(-2) === "training" && matches("trainingExecutions", id) ||
                 queryKey.at(-1) === "evaluation" && matches("experiments", id));
           }
           if (queryKey[0] === "project-resource-catalog" && queryKey[1] === connectionScope) {
