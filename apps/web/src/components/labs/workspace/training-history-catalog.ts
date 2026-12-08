@@ -38,5 +38,8 @@ export function useTrainingHistory(api: WorkspaceTransport | null, { active, dat
         ? 5_000
         : false,
     queryFn: ({ signal, pageParam }) => readPage(pageParam, signal),
-  }, { readPage, rowId: row => row.job.id, rowIsActive }, { bounded: results, active: active && Boolean(api), interval: 5_000 });
+  }, { readPage, rowId: row => row.job.id, rowIsActive }, {
+    bounded: results, active: active && Boolean(api), interval: 5_000,
+    intervalWhenIdle: api?.projectId ? 15_000 : false,
+  });
 }
