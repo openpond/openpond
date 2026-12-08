@@ -84,6 +84,7 @@ export function useResultsHistoryQuery<Page extends CursorPage, Key extends Quer
   };
   const liveKey = bounded ? [resultsLiveHistoryFamily, ...options.queryKey.slice(1)] : [resultsLiveHistoryFamily];
   const liveQueryHash = hashKey(liveKey);
+  const historyQueryHash = hashKey(options.queryKey);
   const live = useQuery<RefreshFailure | null>({
     queryKey: liveKey,
     enabled: query => Boolean(bounded && active && history.data && !history.error &&
@@ -98,9 +99,15 @@ export function useResultsHistoryQuery<Page extends CursorPage, Key extends Quer
   });
   useEffect(() => {
     if (!bounded || active) return;
-    // Retain a parked source's last denial and cancel work with no visible observer.
-    void queries.cancelQueries({ predicate: query => query.queryHash === liveQueryHash && !query.isActive() });
-  }, [active, bounded, liveQueryHash, queries]);
+    let obsolete = false;
+    // Let all observers in this render register their visibility before cancelling shared work.
+    queueMicrotask(() => {
+      if (obsolete) return;
+      void queries.cancelQueries({ predicate: query =>
+        (query.queryHash === historyQueryHash || query.queryHash === liveQueryHash) && !query.isActive() });
+    });
+    return () => { obsolete = true; };
+  }, [active, bounded, historyQueryHash, liveQueryHash, queries]);
   const liveError = currentFailure(live.data);
   const error = catalogAccessDenied(liveError) ? liveError : history.error ?? liveError;
   const failureReason = history.failureReason ?? liveError;
