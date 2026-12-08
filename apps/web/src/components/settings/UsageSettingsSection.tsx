@@ -78,8 +78,10 @@ type UsageSettingsContentProps = {
   summary: UsageSummaryResponse | null;
   recordsResponse: UsageRecordsResponse | null;
   recordsLoading: boolean;
+  onRetryRecords?: () => void;
   requestsPanel?: RefObject<HTMLDivElement | null>;
   loading: boolean;
+  onRetrySummary?: () => void;
   error: string | null;
   range: UsageRangeFilter;
   visibility: UsageVisibilityFilter;
@@ -185,7 +187,7 @@ export function UsageSettingsSection({
   const summary = isApiAccessDenied(summaryQuery.error) ? null : summaryQuery.data ?? null;
   const recordsResponse = isApiAccessDenied(recordsQuery.error) ? null : recordsQuery.data ?? null;
   const filterSummary = isApiAccessDenied(optionsQuery.error) ? null : optionsQuery.data ?? null;
-  const loading = summaryQuery.isLoading;
+  const loading = summaryQuery.isFetching && !summary;
   const error = (summaryQuery.error ?? recordsQuery.error ?? optionsQuery.error)?.message ??
     (connection ? null : "Usage data is unavailable");
   useEffect(() => {
@@ -193,13 +195,13 @@ export function UsageSettingsSection({
   }, [enabled, error, loading, onError]);
   useEffect(() => {
     const panel = requestsPanel.current;
-    if (!enabled || !connection || summaryQuery.isPending || recordsRequested || !panel) return;
+    if (!enabled || !connection || recordsRequested || !panel) return;
     const observer = new IntersectionObserver(entries => {
       if (entries.some(entry => entry.isIntersecting)) setRecordsRequested(true);
     }, { rootMargin: "0px 0px 240px 0px" });
     observer.observe(panel);
     return () => observer.disconnect();
-  }, [enabled, connection, recordsRequested, summaryQuery.isPending]);
+  }, [enabled, connection, recordsRequested]);
 
   const providerOptions = useMemo(
     () =>
@@ -225,9 +227,12 @@ export function UsageSettingsSection({
       account={account}
       summary={summary}
       recordsResponse={recordsResponse}
-      recordsLoading={Boolean(connection && (!recordsRequested || recordsQuery.isLoading))}
+      recordsLoading={Boolean(connection && (!recordsRequested || recordsQuery.isPending ||
+        (recordsQuery.isFetching && !recordsResponse)))}
+      onRetryRecords={recordsQuery.isError && !recordsResponse ? () => void recordsQuery.refetch() : undefined}
       requestsPanel={requestsPanel}
       loading={loading}
+      onRetrySummary={summaryQuery.isError && !summary ? () => void summaryQuery.refetch() : undefined}
       error={error}
       range={range}
       visibility={visibility}
@@ -260,8 +265,10 @@ export function UsageSettingsContent({
   summary,
   recordsResponse,
   recordsLoading,
+  onRetryRecords,
   requestsPanel,
   loading,
+  onRetrySummary,
   error,
   range,
   visibility,
@@ -306,6 +313,7 @@ export function UsageSettingsContent({
         account={account}
         summary={summary}
         loading={loading}
+        onRetry={onRetrySummary}
         range={range}
       />
 
@@ -394,7 +402,7 @@ export function UsageSettingsContent({
         ) : null}
       </div></> : null}
 
-      {!embedded ? <UsagePanel title="Daily tokens">
+      {!embedded && (summary || loading) ? <UsagePanel title="Daily tokens">
         <UsageTokenChart chart={chart} loading={loading && !summary} />
       </UsagePanel> : null}
 
@@ -405,21 +413,21 @@ export function UsageSettingsContent({
         </div>
       ) : null}
 
-      <UsageDataTable
+      {summary || loading ? <UsageDataTable
         title="Models"
         rows={summary?.models ?? []}
         rowKey={(row) => `${row.provider}:${row.model}:${row.route}`}
-        emptyLabel="No model usage"
+        emptyLabel={summary ? "No model usage" : null}
         columns={modelColumns}
-      />
+      /> : null}
 
-      {!modelFocused ? (
+      {!modelFocused && (summary || loading) ? (
         <>
           <UsageDataTable
             title="Threads"
             rows={summary?.threads ?? []}
             rowKey={(row) => row.sessionId}
-            emptyLabel="No thread usage"
+            emptyLabel={summary ? "No thread usage" : null}
             columns={threadTableColumns}
             pageSize={10}
           />
@@ -430,7 +438,7 @@ export function UsageSettingsContent({
             rowKey={(row) =>
               `${row.commandName}:${row.commandSource ?? "unknown"}`
             }
-            emptyLabel="No command usage"
+            emptyLabel={summary ? "No command usage" : null}
             columns={commandColumns}
           />
 
@@ -439,7 +447,7 @@ export function UsageSettingsContent({
               title="Cache cohorts"
               rows={summary?.cohorts ?? []}
               rowKey={(row) => row.cohort}
-              emptyLabel="No cache cohorts"
+              emptyLabel={summary ? "No cache cohorts" : null}
               columns={cacheCohortColumns}
               compact
             />
@@ -447,7 +455,7 @@ export function UsageSettingsContent({
               title="Routes"
               rows={summary?.routes ?? []}
               rowKey={(row) => row.route}
-              emptyLabel="No route usage"
+              emptyLabel={summary ? "No route usage" : null}
               columns={routeColumns}
               compact
             />
@@ -455,7 +463,7 @@ export function UsageSettingsContent({
               title="Statuses"
               rows={summary?.statuses ?? []}
               rowKey={(row) => row.status}
-              emptyLabel="No status usage"
+              emptyLabel={summary ? "No status usage" : null}
               columns={statusColumns}
               compact
             />
@@ -463,7 +471,7 @@ export function UsageSettingsContent({
               title="Sources"
               rows={summary?.sources ?? []}
               rowKey={(row) => row.source}
-              emptyLabel="No source usage"
+              emptyLabel={summary ? "No source usage" : null}
               columns={sourceColumns}
               compact
             />
@@ -476,7 +484,9 @@ export function UsageSettingsContent({
           title="Requests"
           rows={records}
           rowKey={(row) => row.id}
-          emptyLabel={recordsLoading ? "Loading recent requests…" : "No requests"}
+          emptyLabel={recordsLoading ? "Loading recent requests…" : onRetryRecords
+            ? <button type="button" className="settings-secondary" onClick={onRetryRecords}>Retry requests</button>
+            : recordsResponse ? "No requests" : null}
           columns={requestTableColumns}
           footer={recordsResponse?.hasMore ? `Showing ${records.length} recent requests` : null}
         />
@@ -615,7 +625,7 @@ function UsageDataTable<T>({
   rows: T[];
   rowKey: (row: T, index: number) => string;
   columns: Array<UsageTableColumn<T>>;
-  emptyLabel: string;
+  emptyLabel: ReactNode;
   footer?: string | null;
   compact?: boolean;
   pageSize?: number;

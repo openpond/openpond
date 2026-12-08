@@ -1,5 +1,5 @@
-import { ApiRequestError } from "../../api/api-client";
 import { History } from "lucide-react";
+import { ApiRequestError } from "../../api/api-client";
 import { WorkspaceActionButton } from "../workspace/ui/WorkspaceFrame";
 import { DropdownSelect } from "../DropdownSelect";
 import { TechnicalTableHead } from "../common/TechnicalTableHead";
@@ -9,13 +9,14 @@ import { skipToken, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack
 import { useCatalogVisible } from "../labs/workspace/catalog-visibility";
 import type { HumanReviewView } from "@openpond/evals/human-review";
 import { WorkspacePanel, useWorkspaceActions, useWorkspaceResourceName } from "../labs/workspace/WorkspacePanel";
-import { humanApi, inboxQueryScope, type HumanInboxContext } from "./api";
+import { humanApi, inboxAccessDenied, inboxQueryScope, type HumanInboxContext } from "./api";
+import { inboxRefreshInterval } from "./InboxControl";
 import "./human-inbox.css";
 import { HumanReviewInspector } from "./HumanReviewInspector";
 
 export function InboxWorkspace({
   context, projects = [], selectedId, onSelection, projectId: controlledProject,
-  onProjectChange, onProjectFilterOpenChange, projectFilterLoading, onConfigureExecution, onOpenExecution,
+  onProjectChange, onProjectFilterOpenChange, projectFilterLoading, onConfigureExecution, onOpenExecution, onAccessDenied,
 }: {
   context: HumanInboxContext;
   projects?: { id: string; name: string }[];
@@ -27,6 +28,7 @@ export function InboxWorkspace({
   projectFilterLoading?: boolean;
   onConfigureExecution?: (record: HumanReviewView) => void;
   onOpenExecution?: (id: string) => void;
+  onAccessDenied?: () => void;
 }) {
   const [view, setView] = useState<"mine" | "team" | "approval">("mine");
   const [history, setHistory] = useState(false);
@@ -50,7 +52,7 @@ export function InboxWorkspace({
   const pageQuery = useInfiniteQuery({
     queryKey: [...scope, "list", view, history, projectId],
     enabled: active,
-    staleTime: 15_000,
+    staleTime: inboxRefreshInterval,
     retry: false,
     refetchInterval: active ? refreshInterval : false,
     initialPageParam: undefined as string | undefined,
@@ -60,13 +62,13 @@ export function InboxWorkspace({
         if (!projectId && !pageParam) queryClient.setQueryData([...scope, "count"], page.actionCount);
         return page;
       } catch (error) {
-        if (!projectId && permissionDenied(error)) queryClient.setQueryData([...scope, "count"], null);
+        if (!projectId && inboxAccessDenied(error)) queryClient.setQueryData([...scope, "count"], null);
         throw error;
       }
     },
     getNextPageParam: page => page.nextCursor ?? undefined,
   });
-  const denied = permissionDenied(pageQuery.error);
+  const denied = inboxAccessDenied(pageQuery.error);
   const first = denied ? undefined : pageQuery.data?.pages[0];
   const items = denied ? [] : pageQuery.data?.pages.flatMap(page => page.items) ?? [];
   const localId = selection?.key === key ? selection.id : null;
@@ -76,11 +78,13 @@ export function InboxWorkspace({
     queryKey: detailKey,
     queryFn: reviewId && !denied ? ({ signal }) => humanApi.get(context, reviewId, signal) : skipToken,
     enabled: active,
-    staleTime: 15_000,
+    staleTime: inboxRefreshInterval,
     retry: false,
-    refetchInterval: active && reviewId && !denied ? refreshInterval : false,
+    refetchInterval: active && reviewId && !denied ? ({ state }) =>
+      assignmentUnavailable(state.error) ? false : inboxRefreshInterval : false,
   });
-  const selected = denied || detail.isError ? null : detail.data ?? items.find(record => record.id === reviewId) ?? null;
+  const detailDenied = assignmentUnavailable(detail.error);
+  const selected = denied || detailDenied ? null : detail.data ?? items.find(record => record.id === reviewId) ?? null;
   useWorkspaceResourceName("Inbox");
   useWorkspaceActions(selected ? [{ id: "human-review", label: "Assignment", onSelect: () => {} }] : []);
 
@@ -95,6 +99,9 @@ export function InboxWorkspace({
     window.addEventListener("human-review-changed", changed);
     return () => window.removeEventListener("human-review-changed", changed);
   }, [scope, queryClient]);
+  useEffect(() => {
+    if (denied || detailDenied) onAccessDenied?.();
+  }, [denied, detailDenied, onAccessDenied]);
 
   function select(id: string | null) {
     setSelection(id ? { key, id } : null);
@@ -119,6 +126,9 @@ export function InboxWorkspace({
       <WorkspaceActionButton label="Completion history" icon={<History size={15} />} active={history} action={() => setHistory(value => !value)} />
       {context.location === "local" ? <span className="human-inbox-scope">On this device</span> : null}
     </div>
+    {!denied && reviewId && detail.isError && !selected ? <button type="button"
+      className="training-button secondary human-inbox-more" disabled={detail.isFetching}
+      onClick={() => void detail.refetch()}>Retry assignment details</button> : null}
     <ErrorToast error={active ? denied
       ? "This connection does not have permission to read assignments in this workspace."
       : (pageQuery.error ?? detail.error)?.message : null} />
@@ -150,11 +160,10 @@ export function InboxWorkspace({
   </section>;
 }
 
-function permissionDenied(error: unknown) {
-  return error instanceof ApiRequestError && (error.status === 401 || error.status === 403 ||
-    error.code === "api_key_scope_denied" || error.message === "api_key_scope_denied");
+function refreshInterval({ state }: { state: { error: Error | null } }): number | false {
+  return inboxAccessDenied(state.error) ? false : inboxRefreshInterval;
 }
 
-function refreshInterval({ state }: { state: { error: Error | null } }): number | false {
-  return permissionDenied(state.error) ? false : 15_000;
+function assignmentUnavailable(error: unknown) {
+  return inboxAccessDenied(error) || error instanceof ApiRequestError && error.status === 404;
 }

@@ -109,6 +109,12 @@ On the existing signed-in dev profile, opened Connections from the rail with the
 
 Results and Logs use the same first-page inputs for hosted training and evaluations under the exact same account, Project and filters. Matching training reads in the existing RFQ profile returned the same authorized snapshot with 15 rows in 181 and 183 ms. A warm Logs reopen showed the 15 sources in 458 ms. Loading older runs sent its own opaque cursor and limit of four, returned four additional sources in 4.82 s and increased the list to 19. Explicit Refresh requested a fresh page. No active jobs or hosted writes were involved. Independent older pages remain separate, and active training can reorder its cursor, so polling still refreshes the loaded sequence.
 
+### Exact hosted Logs and background tool reads
+
+On the existing RFQ profile after restarting the development server, Open logs displayed 11 retained entries in 5.14 s. The single exact authorized response took 4.69 s and carried Project and manifest pins. This sample used the source-built renderer.
+
+The live RFQ Inbox returned an authorized empty list with 757 ms server TTFB. A renderer fixture checked populated, denied and confirmed-empty Inbox states. Activity returned 10 all-time records in the existing profile. The summary and recent request responses took 10 ms and 3 ms server TTFB, respectively. The recent request read waited for the viewport. With a slow summary held by the browser fixture, requests settled independently. Changing the selected range canceled the old read. Retrying a requests-only denial kept the summary available. No hosted state changed.
+
 ### Serving and catalog scope
 
 On the existing RFQ development profile, This project fetched deployment links independently. All deployments showed 24 visible model rows, and model catalog and serving status completed separately. One trace took 361 ms for the Project’s links, 135 ms for the final workspace model response, and 3.77 s for a serving-status response. Other initial requests were canceled during view establishment. Switching back to This project and reopening All deployments issued no further catalog or status requests during the 1.5-second observation. These are renderer samples. Eight existing server tests passed for the bounded persisted catalog and model-hosting paths.
