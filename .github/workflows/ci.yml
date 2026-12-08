@@ -93,6 +93,8 @@ jobs:
       - name: Typecheck affected workspace
         if: needs.scope.outputs.typecheck == 'true'
         run: pnpm run typecheck
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
 
       - name: Typecheck CLI
         if: needs.scope.outputs.install == 'true' && needs.scope.outputs.cli == 'true'
@@ -220,6 +222,8 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
       - run: pnpm run typecheck
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
       - run: pnpm run cli:typecheck
       - run: pnpm run agent-sdk:typecheck
       - run: pnpm run sdk:typecheck
