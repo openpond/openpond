@@ -64,8 +64,8 @@ export async function handleTrainingRoutes({
   if (await handleSteeringPublicationRoutes({ deps, request, requestUrl, response })) return true;
   if (await handleHostedEngramRoutes({ deps, request, requestUrl, response })) return true;
   if (await handleHostedModificationRoutes({ deps, request, requestUrl, response })) return true;
-  if (
   if (await handleHostedTrainingJobStopRoute({ deps, request, requestUrl, response })) return true;
+  if (
     request.method === "POST" &&
     [
       "/v1/training/model-project-preparations/prepare",
