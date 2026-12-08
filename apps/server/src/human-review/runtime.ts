@@ -63,10 +63,40 @@ export function createLocalHumanReviewRuntime(deps: { store:SqliteStore;storeDir
     });
   },async request(raw:unknown){
     assertBoundedTaskJson(raw,1_048_576);const scope=z.object({scope:z.string().min(1)}).parse(raw).scope,context={scope,actorId:await deps.actorId()};await member(context);
+    const envelope = z.object({
+      endpoint: z.string(), id: z.string().optional(),
+      command: z.object({ id: z.string().optional(), action: z.string(), projectId: z.string().optional(), evidence: HumanEvidenceSchema.optional() }).passthrough().optional(),
+    }).passthrough().parse(raw);
+    const inbox = envelope.endpoint === "inbox" ? HumanReviewRequestSchema.parse(raw) : null;
     // Resolve current source ACL outside the SQLite write queue; immutable bytes
     // can then be checked inside its atomic review transaction without deadlock.
-    const taskRecords=await repository.transaction(scope,async tx=>{const envelope=z.object({id:z.string().optional(),command:z.object({id:z.string().optional(),action:z.string(),projectId:z.string().optional(),evidence:HumanEvidenceSchema.optional()}).passthrough().optional(),endpoint:z.string()}).passthrough().parse(raw);if(envelope.command?.action==="create")return envelope.command.evidence?[{projectId:envelope.command.projectId!,evidence:envelope.command.evidence}]:[];if(envelope.id||envelope.command?.id){const row=await tx.get(envelope.id??envelope.command!.id!);return row?[row]:[];}if(envelope.endpoint!=="inbox")return[];const rows:HumanReview[]=[];let cursor:string|undefined;do{const page=await tx.list({afterId:cursor,limit:100});rows.push(...page.items);cursor=page.nextCursor??undefined;}while(cursor);return rows;});
-    for(const record of taskRecords)if(!record.evidence.attempts.length){const value=await deps.localExperiments.readHumanTaskPackage(scope,record.projectId,record.evidence.dataset);taskPackages.set(key(scope,context.actorId,record.projectId,record.evidence.dataset),value);}
+    const taskRecords = await repository.transaction(scope, async tx => {
+      if (envelope.command?.action === "create") return envelope.command.evidence
+        ? [{ projectId: envelope.command.projectId!, evidence: envelope.command.evidence }] : [];
+      const reviewId = envelope.id ?? envelope.command?.id;
+      if (reviewId) {
+        const record = await tx.get(reviewId);
+        return record ? [record] : [];
+      }
+      if (inbox?.endpoint !== "inbox") return [];
+      const rows: HumanReview[] = [];
+      let cursor: string | undefined;
+      do {
+        const page = await tx.list({ projectId: inbox.projectId, afterId: cursor, limit: 100 });
+        rows.push(...page.items);
+        cursor = page.nextCursor ?? undefined;
+      } while (cursor);
+      return rows;
+    });
+    const loadedPackages = new Set<string>();
+    for (const record of taskRecords) {
+      if (record.evidence.attempts.length) continue;
+      const packageKey = key(scope, context.actorId, record.projectId, record.evidence.dataset);
+      if (loadedPackages.has(packageKey)) continue;
+      const value = await deps.localExperiments.readHumanTaskPackage(scope, record.projectId, record.evidence.dataset);
+      taskPackages.set(packageKey, value);
+      loadedPackages.add(packageKey);
+    }
     if(HumanGraderChoicesRequestSchema.safeParse(raw).success){const input=HumanGraderChoicesRequestSchema.parse(raw),value=await deps.localExperiments.readHumanTaskPackage(scope,input.projectId,input.dataset);return value.taskset.graders.flatMap(g=>g.kind==="human"&&g.form?[{id:g.id,name:g.rubricRef.id,version:g.version,contentHash:contentHash(g),mode:g.form.mode}]:[]);}
     if(HumanTasksSnapshotRequestSchema.safeParse(raw).success){const input=HumanTasksSnapshotRequestSchema.parse(raw),value=await deps.localExperiments.readHumanTaskPackage(scope,input.projectId,input.dataset);const taskIds=input.all?value.taskset.tasks.map(task=>task.id):input.taskIds!;if(taskIds.length>1000)fail("human_assignment_batch_limit_1000",422);return localHumanTasks(value,input.graderId,input.dataset,taskIds);}
     if(HumanPublishAuthorRequestSchema.safeParse(raw).success){const request=HumanPublishAuthorRequestSchema.parse(raw),review=await service.get(context,request.id),view=await service.view(context,review);if(!view.permissions.owner)fail("human_task_publication_owner_required",403);if(review.authorPublication){if(review.authorPublication.proposalHash!==request.proposalHash)fail("human_task_publication_stale");return view;}if(review.revision!==request.expectedRevision)fail("human_review_revision_stale");const baseline=taskPackages.get(key(scope,context.actorId,review.projectId,review.evidence.dataset))??fail("human_task_source_unavailable");const value=await publishLocalHumanTaskProposal({store:deps.store,storeDir:deps.storeDir,actorId:context.actorId,review,proposalHash:request.proposalHash,baseline});publications.set(`${review.id}:${request.proposalHash}`,value);return service.view(context,await service.command(context,{action:"bind_author_publication",id:review.id,operationId:request.operationId,expectedRevision:request.expectedRevision,proposalHash:request.proposalHash,dataset:{id:value.taskset.id,revision:value.taskset.revision,contentHash:value.taskset.contentHash}}));}
@@ -76,7 +106,7 @@ export function createLocalHumanReviewRuntime(deps: { store:SqliteStore;storeDir
     if(HumanResultsReadRequestSchema.safeParse(raw).success){const request=HumanResultsReadRequestSchema.parse(raw),execution=await deps.localExperiments.read({teamId:scope,id:request.executionId});const records=await repository.transaction(scope,async tx=>{const rows:HumanReview[]=[];let cursor:string|undefined;do{const page=await tx.list({afterId:cursor,limit:100});rows.push(...page.items.filter(r=>r.evidence.attempts.some(a=>a.experimentId===request.executionId)));cursor=page.nextCursor??undefined;}while(cursor);return rows;});const reviews=request.selection?await Promise.all(request.selection.map(async ref=>{const r=await service.get(context,ref.id,ref.revision);if(r.contentHash!==ref.contentHash)fail("human_result_selection_mismatch");return r;})):await Promise.all(records.map(r=>service.get(context,r.id)));return createHumanResultView({executionId:request.executionId,executionHash:execution.executionHash,reviews});}
     if(Snapshot.safeParse(raw).success){const input=Snapshot.parse(raw);return repository.transaction(scope,async()=>snapshot(scope,context.actorId,input.projectId,input.graderId,input.selections));}
     if(HumanInspectRequestSchema.safeParse(raw).success){const input=HumanInspectRequestSchema.parse(raw),review=await service.get(context,input.id);if(!review.evidence.attempts.length){const value=taskPackages.get(key(scope,context.actorId,review.projectId,review.evidence.dataset))??fail("human_task_source_unavailable");return (review.evidence.taskIds??[]).map((id,slotIndex)=>{const task=value.taskset.tasks.find(t=>t.id===id)??fail("human_task_unavailable");return{reviewId:review.id,reviewRevision:review.revision,evidenceHash:contentHash(review.evidence),slot:task.id,slotIndex,input:task.input,output:null,error:null,events:[],eventCount:0,evidenceLimited:false,nextEventCursor:null};});}if(input.slot!==undefined&&!review.evidence.attempts[input.slot])fail("human_inspection_slot_invalid");const projections=await Promise.all(review.evidence.attempts.map((_,slotIndex)=>slotIndex).filter(slotIndex=>input.slot===undefined||slotIndex===input.slot).map(slotIndex=>inspectLocalHumanAttempt({store:deps.store,experiments:deps.localExperiments,scope,review,slotIndex,...(input.afterId===undefined?{}:{afterId:input.afterId})})));const latest=await service.get(context,review.id);if(latest.revision!==review.revision)fail("human_inspection_revision_changed");return projections;}
-    const input=HumanReviewRequestSchema.parse(raw);
+    const input=inbox??HumanReviewRequestSchema.parse(raw);
     if(input.endpoint==="command") {
       const review=await service.command(context,input.command);
       // The sealed command is the durable cancellation intent. Replaying its
