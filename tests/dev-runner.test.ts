@@ -151,7 +151,7 @@ describe("dev runner", () => {
     expect(
       plan.processes.find((processPlan) => processPlan.id === "server")?.args,
     ).toEqual([
-      path.join(root, "apps", "server", "dist", "index.js"),
+      path.join(root, "apps", "server", "dist", "stable.js"),
       "web",
       "--hostname",
       "127.0.0.1",
