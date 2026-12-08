@@ -109,6 +109,10 @@ On the existing signed-in dev profile, opened Connections from the rail with the
 
 Results and Logs use the same first-page inputs for hosted training and evaluations under the exact same account, Project and filters. Matching training reads in the existing RFQ profile returned the same authorized snapshot with 15 rows in 181 and 183 ms. A warm Logs reopen showed the 15 sources in 458 ms. Loading older runs sent its own opaque cursor and limit of four, returned four additional sources in 4.82 s and increased the list to 19. Explicit Refresh requested a fresh page. No active jobs or hosted writes were involved. Independent older pages remain separate, and active training can reorder its cursor, so polling still refreshes the loaded sequence.
 
+### Serving and catalog scope
+
+On the existing RFQ development profile, This project fetched deployment links independently. All deployments showed 24 visible model rows, and model catalog and serving status completed separately. One trace took 361 ms for the Project’s links, 135 ms for the final workspace model response, and 3.77 s for a serving-status response. Other initial requests were canceled during view establishment. Switching back to This project and reopening All deployments issued no further catalog or status requests during the 1.5-second observation. These are renderer samples. Eight existing server tests passed for the bounded persisted catalog and model-hosting paths.
+
 ### Settings loading and paging
 
 In the existing development profile, Dataset Storage showed two roots and one registered Dataset. Conversation Imports showed seven connectors. Warm reopens made zero Storage or Imports requests. Their explicit refresh actions issued both Storage reads and one Imports inventory read. Account Remote Access displayed the active account and default workspace. Direct Tailscale made zero status requests while collapsed and one when expanded. A native Electron pass opened all three Settings sections and returned to the same RFQ Research layout with the selected model and Results tab in place.
@@ -133,7 +137,11 @@ The live RFQ backend returned 190 entries and the four-task page that previously
 
 The hosted evaluation Play review displayed the exact run, dataset hash and budget. A selected-task Rerun displayed the admitted receipt, task and seed. Escape restored focus and retained the selected run. With active state simulated for that verified run, Stop reviewed the exact target. Dismissing each review produced zero mutation requests.
 
-Hosted training Stop verified the real reviewed job, Model Project and submission fingerprint. A simulated newer job version disabled Confirm. An isolated HTTP proof rejected a mismatched actor, submission and version without sending a mutation. Main hosted training Play and Rerun still need a complete owner recipe. Candidate re-admission and full-population native harness single-case reruns remain unavailable.
+Hosted training Stop verified the real reviewed job, Model Project and submission fingerprint. A simulated newer job version disabled Confirm. An isolated HTTP proof rejected a mismatched actor, submission and version without sending a mutation. After restarting the existing-profile Desktop dev launcher, the actual local route returned 405 for GET and 403 for a fabricated actor before any hosted control request. Main hosted training Play and Rerun still need a complete owner recipe. Candidate re-admission and full-population native harness single-case reruns remain unavailable.
+
+### Training and Benchmark comparisons
+
+The existing RFQ development profile opened training-to-training and training-to-Benchmark comparisons on real records. Missing post-training evidence produced an explanation and no score deltas. An isolated source fixture accepted the verified native job, registry candidate and linked Benchmark dispatch. It checked Home through the exact Project-scoped submission and rejected substituted artifacts, unrelated executions, stale submissions, Project mismatches and denied membership. Existing evaluation comparison suites passed nine tests, including a verified numeric delta and rejection for changed scoring or Dataset identity. A positive training comparison remains unverified in the installed renderer.
 
 ### Results handoff to Chat and Logs
 

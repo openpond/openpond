@@ -22,7 +22,7 @@ import { createWorkspaceApi, type WorkspaceApi } from "./workspace-api";
 import { useCatalogVisible } from "./catalog-visibility";
 import { useProjectMemberships } from "../../../hooks/useProjectMemberships";
 import { ResearchResultsFocus } from "./research-results-focus";
-import { VerifiedResultsComparison } from "./VerifiedResultsComparison";
+import { VerifiedResultsComparison, type ComparableResultsSnapshot } from "./VerifiedResultsComparison";
 import { ResultsTrainingInspection } from "./ResultsTrainingInspection";
 import { ResultsEvaluationInspection } from "./ResultsEvaluationInspection";
 import { RetainedEvaluationInspection } from "./RetainedEvaluationInspection";
@@ -125,8 +125,8 @@ export function ResultsHistory({
   }))];
   const pickedKeys = new Set(selectedEntries.map(row => row.key));
   const paired = pickedKeys.size === 2 ? Array.from(pickedNative.values()) : [];
-  const pairedBaseline = paired[0]?.kind === "evaluation" ? paired[0] : null;
-  const candidateSnapshot = paired[1]?.kind === "evaluation" ? paired[1] : null;
+  const pairedBaseline = comparableRun(paired[0]) ? paired[0] : null;
+  const candidateSnapshot = comparableRun(paired[1]) ? paired[1] : null;
   const candidateApi = candidateSnapshot && sources?.[candidateSnapshot.location];
   const pairedCandidate = candidateSnapshot && candidateApi
     ? { ...candidateSnapshot, api: candidateApi } : undefined;
@@ -334,7 +334,7 @@ export function ResultsHistory({
           onRemove={unpick} onAdd={() => returnToHistory()}
           onDiscover={() => setComparison(previous => ({ ...previous, mode: "discover" }))}
           onOpenSaved={() => navigate(modelsLocation("evaluations", null, { area: route.area, projectId: route.projectId, collection: "comparisons", query: route.query }))} />
-        {comparison.mode === "selected" && pairedBaseline && pairedCandidate?.kind === "evaluation" &&
+        {comparison.mode === "selected" && pairedBaseline && pairedCandidate &&
           sources?.[pairedBaseline.location] && <div className="results-history-scroll verified-results-comparison">
             <VerifiedResultsComparison key={JSON.stringify([pairedBaseline.key, pairedCandidate.key])}
               baseline={pairedBaseline} baselineApi={sources[pairedBaseline.location]!} candidate={pairedCandidate} />
@@ -485,7 +485,7 @@ export function ResultsHistory({
             {selected.kind === "evaluation" && <ExperimentGraderResults run={selected} />}
             {baseline && baseline.key !== selected.key ? (
               <>
-                {baseline.kind === "evaluation" && selected.kind === "evaluation" && sources?.[baseline.location] &&
+                {comparableRun(baseline) && comparableRun(selected) && sources?.[baseline.location] &&
                   <VerifiedResultsComparison key={JSON.stringify([baseline.key, selected.key])} baseline={baseline}
                     baselineApi={sources[baseline.location]!} candidate={selected} />}
                 <RunComparison baseline={baseline} candidate={selected} />
@@ -580,6 +580,10 @@ export function ResultsHistory({
 function rememberRun(tabs: ResultsRunSnapshot[], row: ExperimentCollectionRecord) {
   const snapshot = snapshotResultRun(row);
   return tabs.some(tab => tab.key === row.key) ? tabs.map(tab => tab.key === row.key ? snapshot : tab) : [...tabs, snapshot];
+}
+
+function comparableRun<T extends ResultsRunSnapshot>(row: T | undefined): row is Extract<T, ComparableResultsSnapshot> {
+  return row?.kind === "evaluation" || row?.kind === "training";
 }
 
 function runMethod(row: ResultsRunSnapshot) {
