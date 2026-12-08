@@ -274,6 +274,18 @@ function DesktopShell({
     lastTerminalIntent.current = mainPane.terminalOpen;
     if (dock.ready && mainPane.terminalOpen) dock.reveal("terminal");
   }, [mainPane.terminalOpen, dock.ready]);
+  useEffect(() => {
+    function toggleTerminal(event: KeyboardEvent) {
+      if (!dock.ready || event.defaultPrevented || !(event.ctrlKey || event.metaKey) ||
+        event.altKey || event.shiftKey || event.key !== "`") return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) dock.toggle("terminal");
+    }
+    // Capture before the focused terminal can handle the key as input.
+    window.addEventListener("keydown", toggleTerminal, true);
+    return () => window.removeEventListener("keydown", toggleTerminal, true);
+  }, [dock.ready, dock.toggle]);
   function openResearch(tool: "models" | "benchmarks", newDraft = false) {
     const catalogs = [tool, tool === "models" ? "benchmarks" : "models", "datasets", "graders"] as const;
     // A new draft has no verified inputs yet. Offer both catalogs without

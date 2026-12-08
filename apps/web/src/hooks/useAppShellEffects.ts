@@ -40,7 +40,6 @@ export function useAppShellEffects({
   setSelectedAppId,
   setSelectedProjectId,
   setSessions,
-  setTerminalOpen,
 }: {
   activeWorkspaceId: string | null;
   activeWorkspaceKind: WorkspaceKind | null;
@@ -59,7 +58,6 @@ export function useAppShellEffects({
   setSelectedAppId: Dispatch<SetStateAction<string | null>>;
   setSelectedProjectId: Dispatch<SetStateAction<string | null>>;
   setSessions: Dispatch<SetStateAction<Session[]>>;
-  setTerminalOpen: Dispatch<SetStateAction<boolean>>;
 }) {
   const lastSyncedModelSelectionRef = useRef<string | null>(null);
 
@@ -82,17 +80,6 @@ export function useAppShellEffects({
     setSelectedAppId,
     setSelectedProjectId,
   ]);
-
-  useEffect(() => {
-    function handleKeyDown(event: KeyboardEvent) {
-      if ((event.metaKey || event.ctrlKey) && event.key === "`") {
-        event.preventDefault();
-        setTerminalOpen((open) => !open);
-      }
-    }
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [setTerminalOpen]);
 
   useEffect(() => {
     setDiffPanelExpanded(false);

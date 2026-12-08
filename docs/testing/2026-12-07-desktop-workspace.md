@@ -252,6 +252,8 @@ At 760 × 620 the installed `cd20302c4` Editor was selected but a legacy respons
 
 Logs → App exported a diagnostics bundle through the `d1ffd7dbb` package's native bridge. The disposable installation wrote its JSON summary, diagnostic text and two logs. Its health, bootstrap and provider checks returned HTTP 200. A stub received the exact folder path in place of the desktop file manager.
 
+On installed Linux `d1ffd7dbb`, parking and reopening Terminal from the rail kept the same Project shell and output. Ctrl+Backtick reached the renderer but left the card visible. A disposable native session running the patched renderer verified layout reload, focus in the terminal, no key-repeat toggle or PTY input, and a matching shell ID, process ID and working directory after parking and reopening. Output produced while parked appeared on return. Explicitly closing the session ended the shell.
+
 ### Source checks and limits
 
 The six existing suites covering sidebar tasks, workspace diff and commands, terminal scope, layout preference writes and refresh coordination passed 46 tests. Removed the obsolete test for grouping workflows that the sidebar no longer renders. Repository structure, reachability, theme, dependencies, changed-file lint and whitespace checks passed. Repository-wide lint still reported 209 findings across 122 unchanged files.

@@ -541,7 +541,6 @@ export function useAppPrimaryRuntime() {
     setSelectedAppId,
     setSelectedProjectId,
     setSessions,
-    setTerminalOpen,
   });
 
   const { changeCodexPermissionMode, changeCodexReasoningEffort } =
