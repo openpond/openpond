@@ -35,7 +35,7 @@ export function workspaceCommands({
     sidebar.setSectionMenuOpen(null);
     if (route.kind === "models") {
       sidebar.setView("labs");
-    } else if (route.kind === "view") {
+    } else if (route.kind === "view" && route.view !== "projects") {
       sidebar.setView(route.view);
     } else if (route.kind === "chat") {
       sidebar.setView("chat");
