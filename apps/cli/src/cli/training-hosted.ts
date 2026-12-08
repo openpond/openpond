@@ -165,8 +165,7 @@ export async function runHostedTrainingCommand(options: Options, rest: string[])
   }
   if (action === "hosted-model") {
     if (!target) throw new Error("hosted-model requires a Model Project ID.");
-    const result = await createModelProjectsClient({ baseUrl, headers, fetch: request }).get(target);
-    print(result); await attachModel(result.project.id); return;
+    print(await createModelProjectsClient({ baseUrl, headers, fetch: request }).get(target)); return;
   }
   if (action === "hosted-bind-model-run") {
     const { ModelRunBindingRequestSchema } = await import("openpond-sdk/model-projects");
@@ -523,7 +522,7 @@ export async function runHostedTrainingCommand(options: Options, rest: string[])
     await printAttached(job,job.id); return;
   }
   if (!target) throw new Error(`${action} requires a hosted job ID.`);
-  if (action === "hosted-status") { await printAttached(await client.getJob(target),target); return; }
+  if (action === "hosted-status") { print(await client.getJob(target)); return; }
   if (action === "hosted-save-model") {
     const { TrainingResultSaveCommandSchema } = await import("openpond-sdk/training");
     const command = TrainingResultSaveCommandSchema.parse(await readInput());
@@ -542,10 +541,7 @@ export async function runHostedTrainingCommand(options: Options, rest: string[])
     if (command.request.action === "activate" && !parseBooleanOption(options.yes)) throw new Error("Activating billed serving capacity requires --yes.");
     print(await client.controlModelServing(command.modelProjectId, command.request)); return;
   }
-  if (action === "hosted-result") {
-    const result = await client.result(target, { teamId });
-    await printAttached(result, target); return;
-  }
+  if (action === "hosted-result") { print(await client.result(target, { teamId })); return; }
   if (action === "hosted-report") {
     const before = await client.getJob(target);
     const [events, outputs] = await Promise.all([client.events(target), client.outputs(target)]);
@@ -558,9 +554,9 @@ export async function runHostedTrainingCommand(options: Options, rest: string[])
       ? (await import("./training-hosted-serving-report")).parseHostedServingReportEvidence(await readNativeInspection(target), job)
       : undefined;
     const { buildHostedTrainingReport } = await import("./training-hosted-report");
-    await printAttached(buildHostedTrainingReport({
+    print(buildHostedTrainingReport({
       job, events, outputs, recoverySourceJob, servingEvidence, versionBeforeRead: before.version, generatedAt: new Date().toISOString(),
-    }), target);
+    }));
     return;
   }
   if (action === "hosted-evaluation-tasks") {
@@ -609,11 +605,10 @@ export async function runHostedTrainingCommand(options: Options, rest: string[])
     if (!parseBooleanOption(options.yes)) throw new Error("hosted-stop-after-group requires --yes to shorten the admitted training schedule.");
     await printAttached(await stopHostedTrainingJobAfterGroup(client, target, teamId),target); return;
   }
-  if (action === "hosted-artifacts") { await printAttached(await client.outputs(target),target); return; }
-  if (action === "hosted-logs") { await printAttached(await client.logs(target),target); return; }
-  if (action === "hosted-events") { await printAttached(await client.events(target),target); return; }
+  if (action === "hosted-artifacts") { print(await client.outputs(target)); return; }
+  if (action === "hosted-logs") { print(await client.logs(target)); return; }
+  if (action === "hosted-events") { print(await client.events(target)); return; }
   if (action === "hosted-watch" && watchOptions) {
-    await attach(target);
     await watchHostedTrainingJob({ client, jobId: target, teamId, options: watchOptions, print, requestBound, readNativeInspection });
     return;
   }

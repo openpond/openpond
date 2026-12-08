@@ -20,10 +20,10 @@ export function useOpenProjectWorkspaceReference(pane: MainPaneProps, sessionId:
   const scopeKey = JSON.stringify([memberships.owner, project.projectKey]);
   const active = useRef(scopeKey);
   active.current = scopeKey;
-  const open = useRef<(value: unknown, fromTool?: boolean) => void>(() => {});
-  open.current = (value, fromTool) => { void openReference(value, fromTool).catch(error => pane.showToast(error instanceof Error ? error.message : "Could not open the resource.", "error")); };
+  const open = useRef<(value: unknown) => void>(() => {});
+  open.current = value => { void openReference(value).catch(error => pane.showToast(error instanceof Error ? error.message : "Could not open the resource.", "error")); };
 
-  async function openReference(value: unknown, fromTool = false) {
+  async function openReference(value: unknown) {
     const parsed = ProjectWorkspaceReferenceSchema.safeParse(value);
     if (!parsed.success) return;
     const reference = parsed.data;
@@ -61,14 +61,10 @@ export function useOpenProjectWorkspaceReference(pane: MainPaneProps, sessionId:
         modelId = opened?.project.id;
       }
       if (!modelId) { pane.showToast("This model could not be opened in the active Project.", "info"); return; }
-      if (fromTool) {
-        if (!await navigateModelsRoute(modelsLocation("models", null, { projectId })) || active.current !== scopeKey) return;
-        select(null);
-        setModelScope({ owner: memberships.owner, reference, modelId, request: ++modelRequest.current });
-        dock.revealTogether(["models", "datasets", "graders", "results"]);
-      } else if (await selectRoute(modelsLocation("models", modelId, { projectId }))) {
-        dock.revealTogether(["models", "datasets", "graders", "results"]);
-      }
+      if (!await navigateModelsRoute(modelsLocation("models", null, { projectId })) || active.current !== scopeKey) return;
+      select(null);
+      setModelScope({ owner: memberships.owner, reference, modelId, request: ++modelRequest.current });
+      dock.revealTogether(["models", "datasets", "graders", "results"]);
     } else if (kind === "dataset") {
       await selectRoute(modelsLocation("datasets", null, { ...route, resourceId: id, detailTab: "tasks",
         ...(contentHash && revision ? { revision, contentHash, ...(location === "hosted" ? { datasetKind: "release" as const } : {}) } : {}) }));
@@ -95,7 +91,7 @@ export function useOpenProjectWorkspaceReference(pane: MainPaneProps, sessionId:
     if (!sessionId) return;
     return pane.runtimeEventStore.subscribeLive(events => {
       for (const event of events) if (event.sessionId === sessionId && event.source === "server" &&
-        event.name === "workspace_action_result" && event.action === "open_project_resource") open.current(event.data, true);
+        event.name === "workspace_action_result" && event.action === "open_project_resource") open.current(event.data);
     });
   }, [pane.runtimeEventStore, sessionId]);
 

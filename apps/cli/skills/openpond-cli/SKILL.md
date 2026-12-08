@@ -39,6 +39,12 @@ workspace badge in the user's message is an exact reference. Treat it as the
 target for inspection or discussion, and obtain the required authorization
 before changing, publishing, or deleting that resource.
 
+For a status review, start with the Project inventory and check exact revisions
+and run receipts in parallel when possible. Reuse those results across the
+user's questions. Expand to logs, raw files, or broader folder searches only
+when an unanswered question needs that evidence. Include resource badges for
+reference and open a card when the user asks to see it there.
+
 ## Standalone setup
 
 For a terminal outside the app, first check whether the running desktop already
