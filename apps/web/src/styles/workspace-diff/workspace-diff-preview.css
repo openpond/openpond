@@ -532,6 +532,21 @@
   user-select: none;
 }
 
+.workspace-diff-line-number > button {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+
+.workspace-diff-line-number > button:is(:hover, :focus-visible) {
+  text-decoration: underline;
+}
+
 .workspace-diff-code-row.addition {
   border-left-color: var(--status-success);
   background: color-mix(in srgb, var(--status-success) 15%, transparent);

@@ -44,6 +44,8 @@ export type WorkspaceDiffOpenFileRequest = {
 export type WorkspaceDocumentOrigin = DesktopRoute | { kind: "changes"; owner: string } |
   { kind: "skill"; source: "native-skill" | "skill-package"; owner: string };
 
+export type WorkspaceDiffSourceLine = { file: WorkspaceDiffFile; line: number; revision?: string };
+
 export type WorkspaceDiffSideChatTab = {
   id: string;
   title: string;

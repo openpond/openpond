@@ -436,19 +436,26 @@ export function useDockedFilePanes({
         onOpenBrowser={onShowBrowserPanel}
         onOpenSource={
           id === "changes"
-            ? (path) => {
+            ? (path, line) => {
                 const origin = { kind: "changes", owner: changesOwner } as const;
-                if (showLabCandidateDiffPanel) {
-                  const review = labCandidateReview.selection;
-                  const retained = labCandidateReview.diff?.files.find(file => file.path === path);
-                  if (!review || retained?.content == null || retained.content.endsWith(FILE_TRUNCATED_MARKER)) {
-                    pane.showToast("Complete source is unavailable for this file in the selected candidate.", "error");
+                if (line || showLabCandidateDiffPanel) {
+                  const review = showLabCandidateDiffPanel ? labCandidateReview.selection : null;
+                  const retained = line?.file ?? labCandidateReview.diff?.files.find(file => file.path === path);
+                  if ((showLabCandidateDiffPanel && !review) || retained?.content == null || retained.content.endsWith(FILE_TRUNCATED_MARKER)) {
+                    pane.showToast("Complete source is unavailable for this change.", "error");
                     return;
                   }
-                  const revision = review.revision ?? sha256(retained.content);
-                  const documentPath = workspaceSnapshotPath([accountTeamScopeKey, "candidate-review", review.runId, review.candidateId, revision], path);
-                  setOpenDiffFileRequest({ id: Date.now(), path: documentPath, file: { ...retained, path: documentPath }, source: true,
-                    origin, documentLabel: path, documentRevision: revision });
+                  const contentRevision = sha256(retained.content);
+                  const revision = review?.revision ?? line?.revision ?? contentRevision;
+                  const identity = review
+                    ? [accountTeamScopeKey, "candidate-review", review.runId, review.candidateId]
+                    : [accountTeamScopeKey, "changes", changesOwner];
+                  const documentPath = workspaceSnapshotPath([...identity, revision, contentRevision], path);
+                  setOpenDiffFileRequest({
+                    id: Date.now(), path: documentPath,
+                    file: { ...retained, path: documentPath, patch: line ? "" : retained.patch }, source: true,
+                    origin, documentLabel: path, documentRevision: revision, range: line ? { line: line.line } : undefined,
+                  });
                 }
                 else {
                   setOpenDiffFileRequest({

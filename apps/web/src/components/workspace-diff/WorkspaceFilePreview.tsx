@@ -4,6 +4,7 @@ import { ChevronUp } from "../icons";
 import type { WorkspaceDiffFile, WorkspaceLspActionResponse, WorkspaceLspDiagnostic } from "@openpond/contracts";
 import { SyntaxLine, languageForPath } from "../chat/workspaceSyntax";
 import { MarkdownText } from "../chat/MarkdownText";
+import { isWorkspaceImagePath } from "../../lib/workspace-images";
 import {
   isDocumentPath,
   isPresentationFile,
@@ -45,6 +46,7 @@ export function FilePreview({
   navigation,
   monacoReadOnly = false,
   onOpenImage,
+  onOpenLine,
   onSelectBreadcrumbPath,
   onDraftContentChange,
   onLspAction,
@@ -77,6 +79,7 @@ export function FilePreview({
   navigation?: { id: number; range: FileLocationRange };
   monacoReadOnly?: boolean;
   onOpenImage?: () => void;
+  onOpenLine?: (line: number) => void;
   onSelectBreadcrumbPath?: (path: string | null) => void;
   onDraftContentChange?: (content: string) => void;
   onLspAction?: (input: WorkspaceMonacoLspActionInput) => Promise<WorkspaceLspActionResponse>;
@@ -102,6 +105,13 @@ export function FilePreview({
   const shouldRenderMarkdown = renderMarkdown && hasContent && isMarkdownPath(file.path);
   const presentation = isPresentationFile(file);
   const shouldRenderDocument = hasContent && (file.contentEncoding === "base64" || isDocumentPath(file.path)) && isLikelyBase64Document(displayContent);
+  const hasSourceLinks = Boolean(onOpenLine && file.patch);
+  const sourceLines = useMemo(() => {
+    if (!hasSourceLinks || file.content == null || file.content.endsWith(FILE_TRUNCATED_MARKER) ||
+      file.contentEncoding === "base64" || isDocumentPath(file.path) || isWorkspaceImagePath(file.path) || presentation) return undefined;
+    return file.content.split(/\r?\n/);
+  }, [hasSourceLinks, file.content, file.contentEncoding, file.path, presentation]);
+  const lineSource = sourceLines && onOpenLine ? { lines: sourceLines, open: onOpenLine } : undefined;
 
   if (imageSrc) {
     return (
@@ -138,6 +148,7 @@ export function FilePreview({
         collapsed={collapsed}
         file={file}
         hideWhiteSpace={hideWhiteSpace}
+        lineSource={lineSource}
         onSelectBreadcrumbPath={onSelectBreadcrumbPath}
         wordDiffs={wordDiffs}
         wordWrap={wordWrap}
@@ -150,6 +161,7 @@ export function FilePreview({
         collapsed={collapsed}
         file={file}
         hideWhiteSpace={hideWhiteSpace}
+        lineSource={lineSource}
         wordWrap={wordWrap}
         workspaceName={workspaceName}
         workspaceRootPath={workspaceRootPath}
@@ -228,6 +240,7 @@ export function UnifiedDiffPreview({
   collapsed = false,
   file,
   hideWhiteSpace = false,
+  lineSource,
   wordWrap,
   workspaceName,
   workspaceRootPath,
@@ -237,6 +250,7 @@ export function UnifiedDiffPreview({
   collapsed?: boolean;
   file: WorkspaceDiffFile;
   hideWhiteSpace?: boolean;
+  lineSource?: DiffLineSource;
   wordWrap: boolean;
   workspaceName?: string | null;
   workspaceRootPath?: string | null;
@@ -275,9 +289,7 @@ export function UnifiedDiffPreview({
               </div>
             ) : (
               <div className={`workspace-diff-code-row ${row.kind}`} key={`${row.oldLine}-${row.newLine}-${index}`} role="row">
-                <span className="workspace-diff-line-number" role="cell">
-                  {row.newLine || row.oldLine}
-                </span>
+                <DiffLineNumber row={row} source={lineSource} />
                 <code role="cell">
                   <SyntaxLine language={language} text={row.newContent || row.oldContent || " "} />
                 </code>
@@ -295,6 +307,7 @@ export function SplitDiffPreview({
   collapsed,
   file,
   hideWhiteSpace,
+  lineSource,
   wordDiffs,
   wordWrap,
   workspaceName,
@@ -305,6 +318,7 @@ export function SplitDiffPreview({
   collapsed: boolean;
   file: WorkspaceDiffFile;
   hideWhiteSpace: boolean;
+  lineSource?: DiffLineSource;
   wordDiffs: boolean;
   wordWrap: boolean;
   workspaceName: string | null;
@@ -353,9 +367,7 @@ export function SplitDiffPreview({
                 <code className="old" role="cell">
                   <SyntaxLine language={language} text={row.oldContent || " "} />
                 </code>
-                <span className="workspace-diff-line-number new" role="cell">
-                  {row.newLine}
-                </span>
+                <DiffLineNumber row={row} source={lineSource} split />
                 <code className="new" role="cell">
                   <SyntaxLine language={language} text={row.newContent || " "} />
                 </code>
@@ -366,6 +378,19 @@ export function SplitDiffPreview({
         />
       )}
     </div>
+  );
+}
+
+type DiffLineSource = { lines: string[]; open: (line: number) => void };
+
+function DiffLineNumber({ row, source, split }: { row: PatchCodeRow; source?: DiffLineSource; split?: boolean }) {
+  const line = Number(row.newLine);
+  const open = source && line > 0 && source.lines[line - 1] === row.newContent ? source.open : undefined;
+  return (
+    <span className={`workspace-diff-line-number${split ? " new" : ""}`} role="cell">
+      {open ? <button type="button" aria-label={`Open line ${line} in Editor`} onClick={() => open(line)}>{line}</button>
+        : row.newLine || (!split ? row.oldLine : null)}
+    </span>
   );
 }
 
@@ -512,6 +537,8 @@ function parsePatchRows(patch: string, hideWhiteSpace: boolean): PatchRow[] {
   const rows: PatchRow[] = [];
   let oldLine = 0;
   let newLine = 0;
+  let oldEnd = 0;
+  let newEnd = 0;
   let previousHunkOldEnd: number | null = null;
   let previousHunkNewEnd: number | null = null;
   let inHunk = false;
@@ -530,50 +557,41 @@ function parsePatchRows(patch: string, hideWhiteSpace: boolean): PatchRow[] {
     inHunk = false;
   }
 
-  for (const line of patch.split("\n")) {
-    const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
+  for (const line of patch.split(/\r?\n/)) {
+    const hunk = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
     if (hunk) {
       finishHunk();
       const hunkOldStart = Number(hunk[1]);
-      const hunkNewStart = Number(hunk[2]);
+      const hunkNewStart = Number(hunk[3]);
       if (previousHunkOldEnd !== null && previousHunkNewEnd !== null) {
         const hiddenLines = Math.max(hunkOldStart - previousHunkOldEnd, hunkNewStart - previousHunkNewEnd, 0);
         if (hiddenLines > 0) rows.push({ kind: "spacer", label: formatUnmodifiedLineCount(hiddenLines) });
       }
       oldLine = hunkOldStart;
       newLine = hunkNewStart;
+      oldEnd = oldLine + Number(hunk[2] ?? 1);
+      newEnd = newLine + Number(hunk[4] ?? 1);
       inHunk = true;
       continue;
     }
-    if (line.startsWith("diff --git") || line.startsWith("index ") || line.startsWith("--- ") || line.startsWith("+++ ")) {
-      continue;
-    }
-    if (!inHunk || line.startsWith("\\ No newline")) continue;
-    const content = line.slice(1) || " ";
+    if (!inHunk) continue;
+    const marker = line[0] ?? " ";
+    if (marker !== "+" && marker !== "-" && marker !== " ") continue;
+    if ((marker !== "+" && oldLine >= oldEnd) || (marker !== "-" && newLine >= newEnd)) continue;
+    const content = line.slice(1);
+    const oldNumber = marker !== "+" ? String(oldLine++ || "") : "";
+    const newNumber = marker !== "-" ? String(newLine++ || "") : "";
+    if (marker !== " ") flushContextRows();
     if (hideWhiteSpace && !content.trim()) continue;
-    if (line.startsWith("+")) {
-      flushContextRows();
-      rows.push({ kind: "addition", oldLine: "", newLine: String(newLine || ""), oldContent: "", newContent: content });
-      newLine += 1;
-      continue;
-    }
-    if (line.startsWith("-")) {
-      flushContextRows();
-      rows.push({ kind: "deletion", oldLine: String(oldLine || ""), newLine: "", oldContent: content, newContent: "" });
-      oldLine += 1;
-      continue;
-    }
-    const context = line.startsWith(" ") ? line.slice(1) || " " : line || " ";
-    if (hideWhiteSpace && !context.trim()) continue;
-    pendingContextRows.push({
-      kind: "context",
-      oldLine: String(oldLine || ""),
-      newLine: String(newLine || ""),
-      oldContent: context,
-      newContent: context,
-    });
-    oldLine += 1;
-    newLine += 1;
+    const row: PatchCodeRow = {
+      kind: marker === "+" ? "addition" : marker === "-" ? "deletion" : "context",
+      oldLine: oldNumber,
+      newLine: newNumber,
+      oldContent: oldNumber ? content : "",
+      newContent: newNumber ? content : "",
+    };
+    if (row.kind === "context") pendingContextRows.push(row);
+    else rows.push(row);
   }
   finishHunk();
   return rows;

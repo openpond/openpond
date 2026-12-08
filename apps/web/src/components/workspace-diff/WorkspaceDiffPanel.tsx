@@ -51,6 +51,7 @@ import {
   type WorkspaceDiffOpenFileRequest,
   type WorkspaceDocumentOrigin,
   type WorkspaceDiffRefreshOptions,
+  type WorkspaceDiffSourceLine,
   type WorkspaceDiffSideChatTab,
   type WorkspaceDiffTabRequest,
   type WorkspaceFileSourceSwitcher,
@@ -155,7 +156,7 @@ export function WorkspaceDiffPanel({
   onResizeStart: (event: ReactPointerEvent<HTMLDivElement>) => void;
   onToggleExpanded: () => void;
   onOpenBrowser?: () => void;
-  onOpenSource?: (path: string) => void;
+  onOpenSource?: (path: string, target?: WorkspaceDiffSourceLine) => void;
   onOpenBrowserUrl: (href: string, options?: { newTab?: boolean }) => void;
   onViewStateChange?: (state: WorkspaceDiffPanelViewState) => void;
   onCloseSideChat?: (panelId: string) => void;
@@ -373,7 +374,7 @@ function WorkspaceDiffPanelInner({
   onResizeStart: (event: ReactPointerEvent<HTMLDivElement>) => void;
   onToggleExpanded: () => void;
   onOpenBrowser?: () => void;
-  onOpenSource?: (path: string) => void;
+  onOpenSource?: (path: string, target?: WorkspaceDiffSourceLine) => void;
   onOpenBrowserUrl: (href: string, options?: { newTab?: boolean }) => void;
   onViewStateChange?: (state: WorkspaceDiffPanelViewState) => void;
   onCloseSideChat?: (panelId: string) => void;
@@ -782,7 +783,7 @@ function WorkspaceDiffPanelInner({
       return;
     }
     const path = editorPath(openFileRequest.path, openFileRequest.exactPath);
-    if (openFileRequest.range) setNavigation({ id: openFileRequest.id, range: openFileRequest.range, path });
+    revealFileRange(openFileRequest, path);
     rememberDocumentOrigin(openFileRequest, path);
     openFile(openFileRequest.path, { source: openFileRequest.source || Boolean(openFileRequest.range), exact: openFileRequest.exactPath });
   }, [canOpenRequestedFile, openFileRequest, visible]);
@@ -1085,7 +1086,7 @@ function WorkspaceDiffPanelInner({
     if (completing && !filesWithPreview && !openFilePaths.includes(normalizedPath)) return;
     if (request) {
       rememberDocumentOrigin(request, normalizedPath);
-      if (request.range) setNavigation({ id: request.id, range: request.range, path: normalizedPath });
+      revealFileRange(request, normalizedPath);
     }
     if (!completing) {
       dockSurfaces?.revealEditor();
@@ -1135,6 +1136,15 @@ function WorkspaceDiffPanelInner({
   function rememberDocumentOrigin({ origin, documentLabel, documentRevision }: WorkspaceDiffOpenFileRequest, path: string) {
     if (!origin && !documentLabel) return;
     setDocumentDetails(current => ({ ...current, [path]: { origin, documentLabel, documentRevision } }));
+  }
+
+  function revealFileRange({ id, range }: WorkspaceDiffOpenFileRequest, path: string) {
+    if (!range) return;
+    setNavigation({ id, range, path });
+    if (dockSurfaces && !isDocumentPath(path) && !isWorkspaceImagePath(path)) {
+      setLoadFullFiles(true);
+      if (isMarkdownPath(path)) setRenderMarkdown(false);
+    }
   }
 
   const toggleEditorControlsVisible = useCallback(() => {
@@ -1678,6 +1688,7 @@ function WorkspaceDiffPanelInner({
       onOpenImage={() => {
         if (image) setPreviewImagePath(selectedPath);
       }}
+      onOpenLine={onOpenSource ? line => onOpenSource(selectedPath, { file, line, revision: file.snapshotRevision }) : undefined}
       onDraftContentChange={(content) => updateFileDraft(selectedPath, content)}
       onLspAction={!beside && editorLspEnabled ? runLspAction : undefined}
       onSave={() => void saveFile(selectedPath)}
