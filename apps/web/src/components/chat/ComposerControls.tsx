@@ -528,8 +528,9 @@ export function ComposerModelMenu({
   const selectedReasoning =
     reasoningOptions.find((option) => option.value === effectiveReasoningEffort) ??
     reasoningOptions[0]!;
-  const modelLabel =
-    compactModelLabel(selectedModel?.label ?? model) || selectedGroup?.label || provider;
+  const providerLabel = selectedGroup?.label ?? provider;
+  const selectedModelLabel = compactModelLabel(selectedModel?.label ?? model);
+  const modelLabel = selectedModelLabel ? `${providerLabel} / ${selectedModelLabel}` : providerLabel;
   const triggerLabel = showReasoning
     ? `${modelLabel} ${selectedReasoning.shortLabel ?? selectedReasoning.label}`
     : modelLabel;
@@ -561,14 +562,13 @@ export function ComposerModelMenu({
   return (
     <div
       className={`codex-model-reasoning ${placement === "top" ? "open-up" : ""}`}
-      data-tooltip={controlLabel}
       ref={menuRef}
     >
       <button
         type="button"
         className={`codex-model-trigger ${open ? "active" : ""}`}
         disabled={disabled}
-        aria-label={controlLabel}
+        aria-label={`${controlLabel}: ${triggerLabel}`}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => {

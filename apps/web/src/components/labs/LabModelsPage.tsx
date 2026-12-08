@@ -266,7 +266,8 @@ export function LabModelsPage({
         {profileIds.length || profileId !== "all" ? (
           <DropdownSelect compact floating topLayer floatingMenuWidth={210}
             label="Filter Models by Profile"
-            icon={<ListFilter size={14} aria-hidden />}
+            triggerContent={<ListFilter size={14} aria-hidden />}
+            tooltip={profileId === "all" ? "All profiles" : profileId}
             value={profileId}
             options={[
               { value: "all", label: "All profiles" },

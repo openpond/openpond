@@ -122,6 +122,8 @@
 .composer-primary-controls :is(.composer-project-trigger, .composer-profile-trigger, .codex-model-trigger) {
   width: 100%;
 }
+.composer-primary-controls .codex-model-reasoning { flex: 1 1 auto; }
+.composer .composer-primary-controls .codex-model-trigger { max-width: none; }
 
 @container (max-width: 460px) {
   .composer-primary-controls .resource-setup-configure {

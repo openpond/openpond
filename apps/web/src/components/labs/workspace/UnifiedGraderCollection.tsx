@@ -22,6 +22,7 @@ import type { AuthoredDatasetSourcesSchema, AuthoredDatasetSourceRef } from "@op
 import { DismissProjectWorkspaceSelection, ProjectChatAttachmentCell, ProjectChatAttachmentHeading, ProjectWorkspaceSelection, useProjectChatAttachment } from "../ProjectWorkspaceReference";
 import { matchesResearchRevision, ResearchResultsFocus } from "./research-results-focus";
 import { useCatalogVisible } from "./catalog-visibility";
+import { GraderTypeIcon } from "./grader-presentation";
 
 type GraderPage = z.infer<typeof GraderCatalogPageSchema>;
 type AuthoredGrader = NonNullable<z.infer<typeof AuthoredDatasetSourcesSchema>["entries"][number]["graders"]>[number];
@@ -162,7 +163,7 @@ export function UnifiedGraderCollection({ nextPage, api, inventory, route, navig
   if (filterGraders && datasetGrader && datasetGrader.projectKey === scope.projectKey && datasetGraders.some(pin =>
     (pin.release?.contentHash ?? pin.contentHash) === (datasetGrader.pin.release?.contentHash ?? datasetGrader.pin.contentHash))) return <>
     <ResearchCardBackButton label="Back to graders" onBack={() => setDatasetGrader(null)} />
-    <WorkspaceCodeViewer title={datasetGrader.pin.name || datasetGrader.pin.id} source={JSON.stringify(datasetGrader.pin, null, 2)} />
+    <WorkspaceCodeViewer fillCard title={datasetGrader.pin.name || datasetGrader.pin.id} source={JSON.stringify(datasetGrader.pin, null, 2)} />
   </>;
   if (selectedGrader && folderCatalog.allowed) return <>
     <ResearchCardBackButton label="Back to graders" onBack={() => {
@@ -173,7 +174,7 @@ export function UnifiedGraderCollection({ nextPage, api, inventory, route, navig
       <button type="button" className="training-text-button" onClick={() => void authoredDetail.refetch()}>Retry</button>
     </ErrorToast> : authoredDetail.isPending ?
       <p role="status">Loading grader…</p> : authoredDefinition ?
-        <WorkspaceCodeViewer title={selectedGrader.name} source={JSON.stringify(authoredDefinition, null, 2)} /> :
+        <WorkspaceCodeViewer fillCard title={selectedGrader.name} source={JSON.stringify(authoredDefinition, null, 2)} /> :
         <p>The grader definition changed on disk. Refresh Graders to view it.</p>}
   </>;
   return <>
@@ -208,7 +209,7 @@ export function UnifiedGraderCollection({ nextPage, api, inventory, route, navig
           <CollectionDetailsToggle expanded={expanded} name={row.name || row.id} onToggle={() => setDetailsKey(expanded ? null : row.key)} />
           {profiles && <CollectionDetailCell label="Profile">{row.profile}</CollectionDetailCell>}
           {workflows && <CollectionDetailCell label="Workflow">{row.workflow}</CollectionDetailCell>}
-          <td data-row-column="type">{row.kind.replaceAll("_", " ")}</td>
+          <td data-row-column="type"><GraderTypeIcon kind={row.kind} /></td>
           <CollectionDetailCell label="Version" column="version" priority="medium" className="evaluation-numeric">{row.version}</CollectionDetailCell>
           <CollectionDetailCell label="Dataset"><span className="evaluation-cell-text" title={row.dataset}>{row.dataset}</span></CollectionDetailCell>
           <CollectionDetailCell label="Checks" column="checks" priority="wide" className="evaluation-numeric">{row.checks}</CollectionDetailCell>

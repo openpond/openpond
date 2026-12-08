@@ -1,15 +1,15 @@
 import { removeFromGeometry } from "./dock-geometry-migration";
 import {
-  createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode,
+  useEffect, useLayoutEffect, useRef, useState, type ReactNode,
   type MouseEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent,
 } from "react";
 import { createPortal } from "react-dom";
-import { DockviewReact, Orientation, type DockviewApi, type IDockviewHeaderActionsProps, type IDockviewPanelProps, type IDockviewPanelHeaderProps, type SerializedDockview } from "dockview-react";
+import { DockviewReact, Orientation, type DockviewApi, type IDockviewPanelProps, type SerializedDockview } from "dockview-react";
 import { arrangeAroundChat } from "./chat-columns";
 import { researchInputs, researchLayout, researchSize } from "./research-layout";
 import { DockContextMenu, RailInsertion } from "./DockContextMenu";
 import { DockKeyboardDividers } from "./DockKeyboardDividers";
-import { Maximize2, Minimize2, MoreHorizontal, X } from "lucide-react";
+import { ToolAddTab, ToolHeaderActions, ToolScopeLabels, ToolTab } from "./WorkspaceDockTabs";
 import { WorkspaceDockHeaderContext, useWorkspaceDock } from "./workspace-dock-context";
 import { WorkspaceCommandMenu } from "../ui/WorkspaceFrame";
 import { useAppToast } from "../../../app/AppToastContext";
@@ -889,57 +889,6 @@ function ToolBody({ api }: IDockviewPanelProps) {
   return <div ref={slot} className="workspace-dock-slot" />;
 }
 
-function ToolTab({ api }: IDockviewPanelHeaderProps) {
-  const dock = useWorkspaceDock();
-  const id = api.id;
-  const tool = isWorkspaceTool(id) ? workspaceTool(id) : undefined;
-  if (!tool || !isWorkspaceTool(id)) return null;
-  return <div className="workspace-dock-tab" data-dock-tab={id} tabIndex={0}
-    onPointerDown={event => { if (!(event.target as HTMLElement).closest("button")) dock.startDrag(event, id, "tab"); }}
-    onContextMenu={event => dock.openToolMenu(event, id, api.group.id)}
-    onKeyDown={event => {
-      dock.openToolMenu(event, id, api.group.id);
-      if (event.target !== event.currentTarget || ![" ", "Enter"].includes(event.key)) return;
-      event.preventDefault();
-      api.setActive();
-    }}>
-    <tool.Icon size={14} aria-hidden />
-    <span className="catalog-text catalog-text-compact">{tool.label}</span>
-  </div>;
-}
-
-const ToolScopeLabels = createContext<Partial<Record<WorkspaceToolId, string>>>({});
-
-function ToolHeaderActions({ activePanel, group }: IDockviewHeaderActionsProps) {
-  const dock = useWorkspaceDock();
-  const scopeLabels = useContext(ToolScopeLabels);
-  const id = activePanel?.id;
-  const slot = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const target = slot.current;
-    if (!target || !id || !isWorkspaceTool(id)) return;
-    const actions = dock.headerHost(id);
-    target.append(actions);
-    return () => { if (actions.parentElement === target) actions.remove(); };
-  }, [id]);
-  if (!id || !isWorkspaceTool(id)) return null;
-  const name = workspaceTool(id).label;
-  const scopeLabel = scopeLabels[id];
-  const maximized = activePanel.api.isMaximized();
-  return <div className="workspace-dock-header-actions">
-    {scopeLabel && <span className="workspace-dock-scope catalog-text catalog-text-compact" aria-label={scopeLabel}>{scopeLabel}</span>}
-    <div ref={slot} className="workspace-dock-header-slot" />
-    <button type="button" aria-label={`${name} placement`} title={scopeLabel ? `${name} placement · ${scopeLabel}` : `${name} placement`}
-      onClick={event => dock.openToolMenu(event, id, group.id)}><MoreHorizontal size={16} /></button>
-    <button type="button" aria-label={maximized ? `Restore ${name} layout` : `Maximize ${name}`}
-      title={maximized ? `Restore ${name} layout` : `Maximize ${name}`} onClick={() => dock.toggleFocus(id)}>
-      {maximized ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
-    </button>
-    <button type="button" aria-label={`Close ${name} panel`} title={`Close ${name}`}
-      onClick={() => dock.close(id)}><X size={16} aria-hidden /></button>
-  </div>;
-}
-
 function EmptyDock() {
   const dock = useWorkspaceDock();
   return <div className="workspace-dock-empty">
@@ -970,7 +919,7 @@ export function WorkspaceDockGrid({ scopeLabels }: { scopeLabels: Partial<Record
       window.addEventListener("pointercancel", end, { once: true });
     }}>
     <DockviewReact {...dockOptions} components={components} tabComponents={tabComponents}
-      watermarkComponent={EmptyDock} rightHeaderActionsComponent={ToolHeaderActions}
+      watermarkComponent={EmptyDock} leftHeaderActionsComponent={ToolAddTab} rightHeaderActionsComponent={ToolHeaderActions}
       onReady={event => dock.connect(event.api)} />
     <div hidden ref={dock.parking} />
     {dock.drag && !dock.drag.insert ? <div className="workspace-drop-guides" aria-hidden="true">
