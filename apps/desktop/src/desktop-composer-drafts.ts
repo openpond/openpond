@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { getLocalRecord, PersistenceError, putLocalRecord } from "@openpond/persistence";
+import type { IpcMain } from "electron";
 import { z } from "zod";
+import { assertTrustedDesktopIpcEvent } from "./desktop-ipc-trust.js";
 
 const scope = z.string().min(1).max(8192);
 const request = z.discriminatedUnion("action", [
@@ -23,4 +25,18 @@ export function accessComposerDrafts(home: string, input: unknown) {
     if (error instanceof PersistenceError && error.issue.code === "STATE_CONFLICT") return null;
     throw error;
   }
+}
+
+type ComposerDraftTrust = Omit<Parameters<typeof assertTrustedDesktopIpcEvent>[1], "channel">;
+
+export function registerComposerDraftIpc(ipc: IpcMain, home: () => string, trust: () => ComposerDraftTrust): void {
+  const channel = "openpond:composer-drafts";
+  ipc.on(channel, (event, request: unknown) => {
+    try {
+      assertTrustedDesktopIpcEvent(event, { ...trust(), channel });
+      event.returnValue = { ok: true, value: accessComposerDrafts(home(), request) };
+    } catch {
+      event.returnValue = { ok: false };
+    }
+  });
 }

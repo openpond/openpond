@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { readWorkspaceLayout, saveWorkspaceLayout } from "./desktop-workspace-layout.js";
-import { accessComposerDrafts } from "./desktop-composer-drafts.js";
+import { registerComposerDraftIpc } from "./desktop-composer-drafts.js";
 import { DesktopAnalytics } from "./desktop-analytics.js";
 import { desktopAnalyticsConfig } from "./desktop-analytics-config.js";
 import { codexThreadUrl } from "./desktop-codex-thread.js";
@@ -502,16 +502,7 @@ function registerIpcHandlers(): void {
   });
   handleTrackedIpc("openpond:layout:read", (_event, scope: unknown) => readWorkspaceLayout(appHomePath(), scope));
   handleTrackedIpc("openpond:layout:save", (_event, request: unknown) => saveWorkspaceLayout(appHomePath(), request));
-  const draftsChannel = "openpond:composer-drafts";
-  ipcMain.on(draftsChannel, (event, request: unknown) => {
-    try {
-      assertTrustedDesktopIpcEvent(event, { window: mainWindow, packaged: app.isPackaged, trustedRendererUrl,
-        startupPageUrl, channel: draftsChannel });
-      event.returnValue = { ok: true, value: accessComposerDrafts(appHomePath(), request) };
-    } catch {
-      event.returnValue = { ok: false };
-    }
-  });
+  registerComposerDraftIpc(ipcMain, appHomePath, () => ({ window: mainWindow, packaged: app.isPackaged, trustedRendererUrl, startupPageUrl }));
   handleTrackedIpc("openpond:connection", async () => {
     const server=await ensureServer();
     // Server recovery can stop the worker without reloading the window.
