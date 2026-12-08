@@ -55,6 +55,7 @@ export type LocalProjectCloudSourcePreviewResponse = {
     rootPath: string;
     branch: string;
     headCommit: string | null;
+    reviewHash: string;
     targetProjectId: string | null;
     targetProjectName: string;
     fileCount: number;

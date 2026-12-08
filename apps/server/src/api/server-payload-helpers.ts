@@ -11,6 +11,7 @@ import { sandboxRequestPayload } from "../openpond/sandboxes.js";
 import {
   collectLocalProjectSourceUploadBundle,
   pushLocalProjectSourceToGit,
+  type ReviewedLocalProjectSource,
 } from "../workspace/local-project-source-upload.js";
 
 type OpenPondOrganizationSummary = {
@@ -267,6 +268,7 @@ export async function uploadLocalProjectCloudSource(input: {
   branch: string;
   commitMessage: string;
   fallbackReadme: string;
+  reviewed?: ReviewedLocalProjectSource;
 }): Promise<LocalProjectCloudSourceUploadResult> {
   try {
     const gitPush = await pushLocalProjectSourceToGit(input.localProject, {
@@ -275,7 +277,7 @@ export async function uploadLocalProjectCloudSource(input: {
       branch: input.branch,
       commitMessage: input.commitMessage,
       fallbackReadme: input.fallbackReadme,
-    });
+    }, input.reviewed);
     const syncPayload = asRecord(
       await sandboxRequestPayload({
         type: "project_sync",
@@ -295,7 +297,7 @@ export async function uploadLocalProjectCloudSource(input: {
       syncPayload,
     };
   } catch {
-    const bundle = await collectLocalProjectSourceUploadBundle(input.localProject);
+    const bundle = await collectLocalProjectSourceUploadBundle(input.localProject, input.reviewed);
     const initializedEmptyProject = bundle.entries.length === 0;
     const entries = initializedEmptyProject
       ? [

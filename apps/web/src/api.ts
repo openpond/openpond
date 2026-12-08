@@ -1749,7 +1749,7 @@ export const api = {
         body: JSON.stringify(input),
       }
     ),
-  previewLocalProjectCloudSource: (
+  previewLocalProjectCloudSource: async (
     connection: ClientConnection,
     projectId: string,
     input: { branch?: string | null; teamId?: string } = {}
@@ -1758,12 +1758,15 @@ export const api = {
     if (input.branch?.trim()) query.set("branch", input.branch.trim());
     if (input.teamId) query.set("teamId", input.teamId);
     const suffix = query.toString() ? `?${query.toString()}` : "";
-    return apiFetch<LocalProjectCloudSourcePreviewResponse>(
+    const response = await apiFetch<LocalProjectCloudSourcePreviewResponse>(
       connection,
       `/v1/projects/${encodeURIComponent(
         projectId
       )}/cloud-source/preview${suffix}`
     );
+    if (!/^[a-f0-9]{64}$/.test(response.preview?.reviewHash ?? ""))
+      throw new Error("This server did not return a current upload review.");
+    return response;
   },
   deleteLocalProject: (connection: ClientConnection, projectId: string) =>
     apiFetch<BootstrapPayload>(

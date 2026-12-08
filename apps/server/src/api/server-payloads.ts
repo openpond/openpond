@@ -147,7 +147,13 @@ import {
   listLocalProjects,
   updateLocalProjectAgentSetup,
 } from "../workspace/local-projects.js";
-import { previewLocalProjectSourceUpload } from "../workspace/local-project-source-upload.js";
+import {
+  captureReviewedLocalProjectSource,
+  LocalProjectSourceReviewError,
+  localProjectSourceReviewHash,
+  previewLocalProjectSourceUpload,
+  type ReviewedLocalProjectSource,
+} from "../workspace/local-project-source-upload.js";
 import { createServerWorkspacePayloads } from "../workspace/server-workspace-payloads.js";
 import {
   fetchCloudProjects,
@@ -1177,6 +1183,7 @@ export function createServerPayloads(deps: ServerPayloadDependencies) {
       rootPath: string;
       headCommit: string | null;
       branch: string;
+      reviewHash: string;
       targetProjectId: string | null;
       targetProjectName: string;
       fileCount: number;
@@ -1205,6 +1212,8 @@ export function createServerPayloads(deps: ServerPayloadDependencies) {
         rootPath: preview.rootPath,
         headCommit: preview.headCommit,
         branch,
+        reviewHash: localProjectSourceReviewHash(localProject.id, input.teamId ?? null,
+          linkedProject?.projectId ?? null, targetProjectName, branch, preview.sourceHash),
         targetProjectId: linkedProject?.projectId ?? null,
         targetProjectName,
         fileCount: preview.initializedEmptyProject ? 1 : preview.fileCount,
@@ -1254,7 +1263,7 @@ export function createServerPayloads(deps: ServerPayloadDependencies) {
         : null;
     if (input.expectedTargetProjectId !== undefined &&
       input.expectedTargetProjectId !== (linkedProject?.projectId ?? null)) {
-      throw new Error("The cloud project link changed. Review the current destination before uploading.");
+      throw new LocalProjectSourceReviewError("The cloud project link changed. Review the current destination before uploading.");
     }
     const branch =
       input.branch?.trim() || linkedProject?.defaultBranch?.trim() || "main";
@@ -1280,7 +1289,20 @@ export function createServerPayloads(deps: ServerPayloadDependencies) {
       });
     }
 
+    let reviewed: ReviewedLocalProjectSource | undefined;
     try {
+      if (input.expectedReviewHash) {
+        reviewed = await captureReviewedLocalProjectSource(localProject);
+        const reviewHash = localProjectSourceReviewHash(localProject.id, input.teamId, linkedProject?.projectId ?? null,
+          projectName, branch, reviewed.sourceHash);
+        if (reviewHash !== input.expectedReviewHash)
+          throw new LocalProjectSourceReviewError("The source or destination changed. Refresh the upload review.");
+        const currentProject = await findLocalProject(store, projectId);
+        const currentLink = currentProject?.linkedSandboxProject?.teamId === input.teamId ? currentProject.linkedSandboxProject : null;
+        if (!currentProject || (currentProject.repoPath ?? currentProject.workspacePath) !== reviewed.selection.rootPath ||
+            currentLink?.projectId !== linkedProject?.projectId || currentLink?.sourceRepoUrl !== linkedProject?.sourceRepoUrl)
+          throw new LocalProjectSourceReviewError("The source or destination changed. Refresh the upload review.");
+      }
       const internalRepoPath =
         linkedProject?.sourceRepoUrl?.trim() ||
         internalRepoPathForLocalProject(localProject);
@@ -1338,6 +1360,7 @@ export function createServerPayloads(deps: ServerPayloadDependencies) {
         branch,
         commitMessage,
         fallbackReadme,
+        reviewed,
       });
       const syncPayload = uploadResult.syncPayload;
       const uploadedProjectRecord = asRecord(syncPayload.project);
@@ -1409,6 +1432,8 @@ export function createServerPayloads(deps: ServerPayloadDependencies) {
         });
       }
       throw error;
+    } finally {
+      await reviewed?.dispose();
     }
   }
 

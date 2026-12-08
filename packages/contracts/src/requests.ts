@@ -218,6 +218,7 @@ export const UploadLocalProjectCloudSourceRequestSchema = z.object({
   chatSessionId: z.string().trim().min(1).max(200).optional(),
   displayPrompt: z.string().trim().min(1).max(2_000).optional(),
   expectedTargetProjectId: z.string().trim().min(1).nullable().optional(),
+  expectedReviewHash: z.string().regex(/^[a-f0-9]{64}$/).optional(),
 });
 
 export type UploadLocalProjectCloudSourceRequest = z.infer<

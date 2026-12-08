@@ -1,6 +1,7 @@
 import { CheckCircle2, Cloud, ExternalLink, Loader2, X } from "../icons";
 import type { MouseEvent } from "react";
 import { useErrorToast } from "../../app/AppToastContext";
+import type { LocalProjectCloudSourcePreviewResponse } from "../../api";
 
 export type CloudSetupDialogState = {
   status: "confirm" | "uploading" | "ready" | "error";
@@ -14,17 +15,7 @@ export type CloudSetupDialogState = {
   projectUrl: string | null;
   setupUrl: string | null;
   branch: string | null;
-  preview?: {
-    rootPath: string;
-    branch: string;
-    headCommit: string | null;
-    targetProjectId: string | null;
-    targetProjectName: string;
-    fileCount: number;
-    byteCount: number;
-    skippedCount: number;
-    initializedEmptyProject: boolean;
-  } | null;
+  preview?: LocalProjectCloudSourcePreviewResponse["preview"] | null;
   previewLoading?: boolean;
   previewError?: string | null;
   upload?: {
