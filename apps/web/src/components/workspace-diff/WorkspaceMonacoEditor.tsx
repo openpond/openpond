@@ -208,7 +208,10 @@ function WorkspaceMonacoEditor({
         if (documents && !documents.takesChange(modelKey, event.versionId)) return;
         onChangeRef.current(model.getValue());
       });
-      editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
+      editor.onKeyDown(event => {
+        if (!event.equals(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS)) return;
+        event.preventDefault();
+        event.stopPropagation();
         onSaveRef.current();
       });
 
