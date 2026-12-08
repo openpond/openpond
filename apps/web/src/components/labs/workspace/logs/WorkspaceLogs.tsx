@@ -201,7 +201,7 @@ export function LogSources({ children, diagnostics, scope, deviceConnection, act
           </> : source ? source.kind === "agent"
             ? <WorkspaceAgentLogs key={currentName} source={source} name={currentName} memory={session.preferences} tails={session.agentTails} />
             : source.kind === "training"
-            ? <ExactTrainingLogs key={currentName} source={source} visible={visible} name={currentName} memory={session.preferences} revalidate={tab === "pinned" && pinnedElsewhere} />
+            ? <ExactTrainingLogs key={JSON.stringify([currentName, tab === "all"])} source={source} visible={visible} name={currentName} memory={session.preferences} revalidate={tab === "pinned" && pinnedElsewhere} />
             : <ExactEvaluationLogs key={currentName} source={source} visible={visible} name={currentName} memory={session.preferences} open={open} revalidate={tab === "pinned" && pinnedElsewhere} />
           : authorityLost ? <button type="button" onClick={refresh}>Retry project access</button>
           : scope?.modelIds && !scope.modelIds.local && !scope.modelIds.hosted ? (
