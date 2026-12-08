@@ -12,8 +12,7 @@ function HostedProjectIcon({ local }: { local: boolean }) {
 }
 
 function SharedProjectIcon() {
-  return <span className="app-tooltip project-shared-icon" role="img" aria-label="Shared with workspace"
-    data-tooltip="Shared with workspace" data-tooltip-placement="bottom"><Users size={13} aria-hidden /></span>;
+  return <span className="project-shared-icon" role="img" aria-label="Shared with workspace"><Users size={13} aria-hidden /></span>;
 }
 
 export function DesktopWorkspaceScope({ activeProject, activeHostedProject, pendingProject, restoring, projects, hostedProjects, hostedFolders, accountBaseUrl, onOpen, onHome, onProject, onManage, onProjectDetails, onCreate }: {
@@ -92,15 +91,15 @@ export function DesktopWorkspaceScope({ activeProject, activeHostedProject, pend
   const selectedDescription = [selectedName, activeHostedProject?.ownerScope === "workspace" ? "Shared with workspace" : null,
     selectedLocation].filter(Boolean).join("\n");
   return <div className="desktop-workspace-scope">
-    <DropdownSelect label="Projects" description={selectedDescription || undefined} tooltip={selectedDescription || undefined}
+    <DropdownSelect label="Projects" description={selectedDescription || undefined} optionTooltips={false}
       className="workspace-project-picker" compact compactText floating topLayer
       floatingMenuWidth={360} floatingMenuMaxHeight={500} value={value} options={options}
       triggerContent={<>{!hostedDetailId && <TriggerIcon size={15} aria-hidden />}
-        <span className="catalog-text catalog-text-compact">{selectedName ?? (restoring ? "Project scope pending" : "Home")}</span>
+        <span className="catalog-text">{selectedName ?? (restoring ? "Project scope pending" : "Home")}</span>
         {activeHostedProject?.ownerScope === "workspace" && <SharedProjectIcon />}<ChevronDown size={14} aria-hidden /></>}
       onChange={choose} />
     {hostedDetailId && <button type="button" className="desktop-rail-button workspace-hosted-project-details"
-      aria-haspopup="dialog" aria-label={`Manage ${hostedDetailName}`} title={`Open hosted project ${hostedDetailName}`}
+      aria-haspopup="dialog" aria-label={`Manage ${hostedDetailName}`}
       onClick={() => onProjectDetails(hostedDetailId)}>
       <HostedProjectIcon local={Boolean(hostedDetail && attached.get(hostedDetailId)?.size)} />
     </button>}

@@ -17,6 +17,7 @@ export function DropdownSelect({
   label,
   description,
   tooltip,
+  optionTooltips = true,
   searchable = false,
   searchPlaceholder,
   floating = false,
@@ -40,6 +41,7 @@ export function DropdownSelect({
   label: string;
   description?: string;
   tooltip?: string;
+  optionTooltips?: boolean;
   searchable?: boolean;
   searchPlaceholder?: string;
   floating?: boolean;
@@ -232,7 +234,7 @@ export function DropdownSelect({
             </label>
           ) : null}
           {visibleOptions.map((option) => <DropdownItem key={option.value} option={option} selected={option.value === value}
-              compactText={compactText} topLayer={topLayer} onSelect={() => {
+              compactText={compactText} optionTooltips={optionTooltips} topLayer={topLayer} onSelect={() => {
                 if (option.disabled) return;
                 onChange(option.value);
                 setQuery("");
@@ -246,20 +248,21 @@ export function DropdownSelect({
   );
 }
 
-function DropdownItem({ option, selected, compactText, topLayer, onSelect }: {
-  option: DropdownOption; selected: boolean; compactText: boolean; topLayer: boolean; onSelect(): void;
+function DropdownItem({ option, selected, compactText, optionTooltips, topLayer, onSelect }: {
+  option: DropdownOption; selected: boolean; compactText: boolean; optionTooltips: boolean; topLayer: boolean; onSelect(): void;
 }) {
-  const tooltip = useRunEvidenceTooltip(<>{option.label}{option.description &&
-    <small className="compact-tooltip-detail">{option.description}</small>}</>, topLayer);
+  const showRichTooltip = compactText && optionTooltips;
+  const tooltip = useRunEvidenceTooltip(showRichTooltip ? <>{option.label}{option.description &&
+    <small className="compact-tooltip-detail">{option.description}</small>}</> : undefined, topLayer);
   const paths = option.description?.split("\n") ?? [];
   return <>
     <button type="button" role={option.action ? "menuitem" : "menuitemradio"}
       aria-checked={option.action ? undefined : selected} aria-label={compactText ? option.label : undefined}
       aria-description={compactText ? option.description : undefined}
-      title={compactText ? undefined : option.label} disabled={option.disabled}
+      title={!compactText && optionTooltips ? option.label : undefined} disabled={option.disabled}
       className={[selected ? "selected" : "", option.separatorBefore ? "separator-before" : "",
         option.icon || option.leadingIcon ? "with-icon" : ""].filter(Boolean).join(" ")}
-      onClick={onSelect} {...(compactText ? tooltip.triggerProps : {})}>
+      onClick={onSelect} {...(showRichTooltip ? tooltip.triggerProps : {})}>
       <span>
         {option.icon === "plus" ? <Plus size={13} /> : null}
         {option.leadingIcon ? <span className="dropdown-option-icon">{option.leadingIcon}</span> : null}
@@ -271,6 +274,6 @@ function DropdownItem({ option, selected, compactText, topLayer, onSelect }: {
         {paths.length > 1 && <span>+{paths.length - 1}</span>}
       </small> : <small>{option.description}</small>)}
     </button>
-    {compactText ? tooltip.tooltip : null}
+    {showRichTooltip ? tooltip.tooltip : null}
   </>;
 }

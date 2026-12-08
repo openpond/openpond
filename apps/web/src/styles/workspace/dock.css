@@ -319,7 +319,6 @@
   -webkit-app-region: no-drag;
   app-region: no-drag;
 }
-.docked-workspace-shell .desktop-workspace-scope .dropdown-select { width: auto; max-width: min(22vw, 270px); }
 .docked-workspace-shell .desktop-workspace-scope .dropdown-trigger {
   display: flex;
   align-items: center;

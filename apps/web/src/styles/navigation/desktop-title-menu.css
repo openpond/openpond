@@ -15,10 +15,10 @@
 
 .desktop-workspace-scope .workspace-project-picker .dropdown-trigger {
   min-height: 28px;
-  max-width: min(30vw, 300px);
+  max-width: 100%;
 }
 
-.desktop-workspace-scope .workspace-project-picker .dropdown-trigger > span { flex: 0 1 auto; }
+.desktop-workspace-scope .workspace-project-picker .dropdown-trigger > .catalog-text { flex: 0 1 auto; }
 
 .desktop-workspace-scope .workspace-hosted-project-details {
   flex: 0 0 auto;
@@ -27,7 +27,8 @@
 }
 
 .workspace-project-picker .dropdown-menu button > span > .dropdown-option-label {
-  white-space: nowrap;
+  flex: 1 1 auto;
+  max-inline-size: none;
 }
 
 .workspace-project-picker .dropdown-menu .dropdown-compact-detail {
@@ -56,4 +57,5 @@
   flex: none;
   color: var(--text-muted);
 }
-.workspace-project-picker .dropdown-option-end { display: inline-flex; gap: 6px; }
+.workspace-project-picker .dropdown-menu[data-compact-text] .dropdown-option-end { inline-size: auto; gap: 6px; }
+.workspace-project-picker .dropdown-menu[data-compact-text] .dropdown-option-end:empty { display: none; }
