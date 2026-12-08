@@ -52,6 +52,7 @@ export type AppShellControllerProps = {
   resetHome?: () => void;
   trail: WorkspaceTrail;
   workspaceHidden?: boolean;
+  deviceLogConnection: MainPaneProps["connection"];
   logScope: WorkspaceLogScope | null;
   settings: ComponentProps<typeof AppSettingsRoute>;
   researchRequest: { id: number; tool: "models" | "benchmarks"; newDraft: boolean } | null;
@@ -71,6 +72,7 @@ export function AppShellController({
   resetHome,
   trail,
   workspaceHidden,
+  deviceLogConnection,
   logScope,
   settings,
   researchRequest,
@@ -82,12 +84,12 @@ export function AppShellController({
   const logSession = useMemo<LogWorkspaceSession>(() => ({ pin: null, link: null, preferences: new Map(), agentTails: new Map() }), [topBar.accountScope]);
   return <DesktopShell
       resetHome={resetHome} key={layoutScope || "loading"} className={className} style={style} sidebar={sidebar} topBar={topBar}
-      mainPane={mainPane} trail={trail} layoutScope={layoutScope} workspaceHidden={workspaceHidden} logScope={logScope} logSession={logSession} settings={settings} researchRequest={researchRequest} cloudSetup={cloudSetup}
+      mainPane={mainPane} trail={trail} layoutScope={layoutScope} workspaceHidden={workspaceHidden} deviceLogConnection={deviceLogConnection} logScope={logScope} logSession={logSession} settings={settings} researchRequest={researchRequest} cloudSetup={cloudSetup}
       projectConfirm={projectConfirm} lazyPanels={lazyPanels} toast={toast} />;
 }
 
 function DesktopShell({
-  className, style, sidebar, topBar, mainPane, layoutScope, resetHome, trail, workspaceHidden, logScope, logSession, settings, researchRequest, cloudSetup, projectConfirm, lazyPanels, toast,
+  className, style, sidebar, topBar, mainPane, layoutScope, resetHome, trail, workspaceHidden, deviceLogConnection, logScope, logSession, settings, researchRequest, cloudSetup, projectConfirm, lazyPanels, toast,
 }: AppShellControllerProps & { logSession: LogWorkspaceSession }) {
   const route = useDesktopRoute();
   const destination = toolForRoute(route);
@@ -382,7 +384,7 @@ function DesktopShell({
         <PythonWorkspace owner={JSON.stringify([topBar.accountScope,mainPane.terminalScope,mainPane.activeWorkspaceAppId,mainPane.terminalCwd])}
           root={mainPane.terminalCwd} appId={mainPane.activeWorkspaceAppId}>
         <LogSources key={topBar.accountScope} scope={logScope && { ...logScope, agentSessions: mainPane.bootstrap?.sessions }} session={logSession}
-          active={!workspaceHidden} exactRoute={exactLogRoute} resultsActive={selected === "results"}
+          deviceConnection={deviceLogConnection} active={!workspaceHidden} exactRoute={exactLogRoute} resultsActive={selected === "results"}
           diagnostics={<AppSettingsRoute {...settings} embedded initialSection="diagnostics" onBack={() => dock.close("logs")} />}>
         <div className={`${className} desktop-panel-shell docked-workspace-shell`} style={style} hidden={workspaceHidden} inert={workspaceHidden}>
           <AppTopBar {...topBar}

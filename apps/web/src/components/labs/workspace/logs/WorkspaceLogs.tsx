@@ -2,6 +2,7 @@ import "../../../../styles/labs/logs/logs.css";
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { useWorkspaceDock } from "../../../workspace/dock/workspace-dock-context";
 import { ErrorToast } from "../../../common/ErrorToast";
+import type { ClientConnection } from "../../../../api/api-client";
 import { connectionQueryScope } from "../../../../lib/query-scope";
 import { useProjectLearningScope } from "../../../../hooks/useProjectLearningScope";
 import { useProjectMemberships } from "../../../../hooks/useProjectMemberships";
@@ -11,7 +12,7 @@ import { scopedAgentLogIdentities } from "./agent-log-sources";
 import { WorkspaceAgentLogs, type AgentLogTailStore } from "./WorkspaceAgentLogs";
 import { WorkspaceLogCatalog, type WorkspaceLogScope } from "./WorkspaceLogCatalog";
 import { evaluationEntry, trainingEntry, WorkspaceLogEntries, type LogPreferencesStore } from "./WorkspaceLogEntries";
-import { logViewKey, useEvaluationDiagnosticPages, useTrainingLogSnapshot, type AgentLogSource, type EvaluationLogSource, type LogSource, type RunLogSource, type TrainingLogSource } from "./workspace-log-sources";
+import { isDeviceLocalEvaluation, logViewKey, useEvaluationDiagnosticPages, useTrainingLogSnapshot, type AgentLogSource, type EvaluationLogSource, type LogSource, type RunLogSource, type TrainingLogSource } from "./workspace-log-sources";
 
 export type { LogSource } from "./workspace-log-sources";
 type SourcePin = { source: LogSource; projectKey: string | null; projectLabel: string };
@@ -51,10 +52,11 @@ const catalogTabs = [["all", "All"], ["evaluation", "Evaluations"], ["training",
 type CatalogTab = typeof catalogTabs[number][0];
 type LogTab = CatalogTab | "app" | "run" | "pinned";
 
-export function LogSources({ children, diagnostics, scope, active, session, exactRoute, resultsActive }: {
+export function LogSources({ children, diagnostics, scope, deviceConnection, active, session, exactRoute, resultsActive }: {
   children: ReactNode;
   diagnostics: ReactNode;
   scope: WorkspaceLogScope | null;
+  deviceConnection: ClientConnection | null;
   session: LogWorkspaceSession;
   active: boolean;
   exactRoute: { id: string; location?: "local" | "hosted"; passId?: string } | null;
@@ -89,7 +91,13 @@ export function LogSources({ children, diagnostics, scope, active, session, exac
       source.api.actorId === scope.actorId && connectionQueryScope(source.api.connection) === connectionQueryScope(scope.connection));
   }
   function canRead(source: LogSource) {
-    if (!scope || authorityLost || !sameOwner(source)) return false;
+    if (authorityLost) return false;
+    // Device ownership is resolved by the exact Results read. Its connection is
+    // valid only on Home and never admits a hosted catalog or Project source.
+    if (isDeviceLocalEvaluation(source)) return Boolean(deviceConnection && !project.projectKey &&
+      source.api.location === "local" && !source.api.projectId &&
+      connectionQueryScope(source.api.connection) === connectionQueryScope(deviceConnection));
+    if (!scope || !sameOwner(source)) return false;
     if (source.kind === "agent") return agentSources.some(candidate => candidate.id === source.id && candidate.projectKey === source.projectKey);
     if (source.kind === "training" && source.executionProjectId &&
       project.deviceTrainingRunProject(source.id, source.modelProjectId) === source.executionProjectId) return true;
@@ -107,7 +115,7 @@ export function LogSources({ children, diagnostics, scope, active, session, exac
     (linked.source.id !== exactRoute.id || exactRoute.location && linked.source.api.location !== exactRoute.location ||
       linked.source.kind !== "training" && linked.source.kind !== "agent" && linked.source.passId !== exactRoute.passId);
   const expiredLink = Boolean(linked && (switchedRun ||
-    scope && linked.projectKey !== project.projectKey && !canRead(linked.source)));
+    (isDeviceLocalEvaluation(linked.source) || scope && linked.projectKey !== project.projectKey) && !canRead(linked.source)));
   const explicit = linked && !expiredLink && canRead(linked.source) ? linked.source : null;
   const trainingAvailable = !scope?.benchmark && (!scope?.modelIds || Boolean(scope.modelIds.hosted));
   const tab = selectedTab === "run" && expiredLink ? pin ? "pinned" : "all"
@@ -137,11 +145,11 @@ export function LogSources({ children, diagnostics, scope, active, session, exac
   }, [exactKey, project.projectKey, reveal, updateLink]);
   const controls = useMemo(() => ({ open, follow, clear, agent: (id: string) => agentSources.find(source => source.id === id) }),
     [open, follow, clear, agentSources]);
-  const scopedCurrent = scope ? Object.values(following).reverse().find(({ origin, source }) => {
+  const scopedCurrent = scope || deviceConnection ? Object.values(following).reverse().find(({ origin, source }) => {
     if (!canRead(source)) return false;
-    const modelId = scope.modelIds?.[source.api.location];
-    if (scope.modelIds && (!modelId || source.modelProjectId !== modelId)) return false;
-    if (scope.benchmark && (source.kind === "training" || source.api.location !== scope.benchmark.location ||
+    const modelId = scope?.modelIds?.[source.api.location];
+    if (scope?.modelIds && (!modelId || source.modelProjectId !== modelId)) return false;
+    if (scope?.benchmark && (source.kind === "training" || source.api.location !== scope.benchmark.location ||
         (source.id !== scope.benchmark.id && source.sourceBenchmarkId !== scope.benchmark.id))) return false;
     if (!exactRoute) return resultsVisible && origin === "results";
     const passId = source.kind === "training" ? undefined : source.passId;

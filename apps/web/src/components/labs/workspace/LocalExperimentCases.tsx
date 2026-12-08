@@ -39,6 +39,7 @@ export function LocalExperimentCases({
   api,
   result,
   model,
+  installationRead = false,
   selectedCaseKey,
   onSelectCase,
   graders = [],
@@ -46,6 +47,7 @@ export function LocalExperimentCases({
 }: {
   humanContext?:HumanInboxContext; projectId?:string; humanGraders?:{id:string;name:string}[]; humanDataset?:{id:string;revision:number;contentHash:string};
   api: WorkspaceApi;
+  installationRead?: boolean;
   previewOnly?: boolean;
   followedModel?: ModelsRoute;
   result: LocalExperimentResult;
@@ -132,6 +134,11 @@ export function LocalExperimentCases({
     if (id !== selectedCaseKey) onSelectCase(id);
     else if (!previewOnly) controls?.select({ id: "case", label: "Case", onSelect: () => {} });
   }
+  const openTaskLogs = logs && member && <button type="button" onClick={() => logs.open({
+    api, id: logOrigin.id, manifestHash: logOrigin.executionHash, taskId: member.taskId, receiptId: member.receiptId,
+    passId: result.execution.kind === "scoring" ? result.execution.id : undefined,
+    executionProjectId: projectInput, deviceLocal: installationRead,
+  })}>Open task logs</button>;
   return (
     <>
       <p>{result.cases.length} retained local cases</p>
@@ -217,11 +224,7 @@ export function LocalExperimentCases({
           failure={member.error} error={inspection.error}
           actions={<>
             {onReviewRerun && <button type="button" onClick={() => onReviewRerun(member.receiptId)}>Rerun selected</button>}
-            {logs && <button type="button" onClick={() => logs.open({
-              api, id: logOrigin.id, manifestHash: logOrigin.executionHash, taskId: member.taskId,
-              receiptId: member.receiptId,
-              passId: result.execution.kind === "scoring" ? result.execution.id : undefined, executionProjectId: projectInput,
-            })}>Open task logs</button>}
+            {openTaskLogs}
             <ResultTaskHandoff teamId={api.teamId} projectId={projectInput ?? null}
               evidence={{
                 input: { input: member.input, context: member.policyVisibleContext }, output: member.output,
@@ -249,7 +252,8 @@ export function LocalExperimentCases({
               source={member.profileNative?.source ?? member.native?.source}
               policy={"configuration" in result.execution ? result.execution.configuration.request.policy : undefined}
             /></small>
-          {humanContext && projectId?<HumanReviewLaunch context={humanContext} projectId={projectId} selections={[{executionId:result.execution.id,receiptId:member.receiptId}]} graders={humanGraders} onOpenReview={setHumanReview}/>:null}
+            {openTaskLogs}
+            {humanContext && projectId?<HumanReviewLaunch context={humanContext} projectId={projectId} selections={[{executionId:result.execution.id,receiptId:member.receiptId}]} graders={humanGraders} onOpenReview={setHumanReview}/>:null}
           </header>
           <BenchmarkCaseConversation messages={member.messages} />
           {processSession?<ClaudeProcessControls key={`${api.key}:${result.execution.id}:${member.receiptId}:${processSession}`} api={api} executionId={result.execution.id} receiptId={member.receiptId} sessionId={processSession} active={member.status==="running"&&Boolean(session?.success&&session.data.holdOpen)} onChanged={()=>{void inspection.refetch();void initialTrace.refetch();}}/>:null}

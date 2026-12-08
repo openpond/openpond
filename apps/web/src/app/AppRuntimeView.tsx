@@ -849,6 +849,9 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
   const logModelId = workspaceSelection.focus?.kind === "model" ? workspaceSelection.focus.route.modelId : null;
   const logModel = scopedModelProjects.find(item => item.id === logModelId);
   const logBenchmark = workspaceSelection.focus?.kind === "benchmark" ? workspaceSelection.focus.route : null;
+  const logFocus = workspaceSelection.focus;
+  const deviceLogConnection = !projectSelectionBlock && !workspaceSelection.projectKey &&
+    (!logFocus || (logFocus.kind === "project" && logFocus.key === null)) ? connection : null;
   const navigateWorkspaceTool = async (route: ReturnType<typeof modelsLocation>) => {
     const owner = workspaceOwner;
     if (!await navigateDesktopRoute({ kind: "models", route }, "push", () => workspaceOwnerRef.current === owner)) return false;
@@ -1415,6 +1418,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
           focus: workspaceSelection.focusLabel,
         }}
         workspaceHidden={view === "settings"}
+        deviceLogConnection={deviceLogConnection}
         logScope={connection && hostedModels?.actorId && !projectSelectionBlock ? {
           connection, teamId: hostedModels.teamId, actorId: hostedModels.actorId,
           accountKey: workspaceOwner, projectId: workspaceSelection.hostedProject?.id ?? null,

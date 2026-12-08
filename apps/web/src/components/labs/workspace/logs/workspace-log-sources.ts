@@ -20,6 +20,7 @@ export type EvaluationLogSource = {
   taskIdIsUnique?: boolean;
   attempt?: number;
   passId?: string;
+  deviceLocal?: boolean;
 };
 export type TrainingLogSource = {
   kind: "training";
@@ -39,6 +40,10 @@ export type AgentLogSource = {
 };
 export type LogSource = EvaluationLogSource | TrainingLogSource | AgentLogSource;
 export type RunLogSource = EvaluationLogSource | TrainingLogSource;
+
+export function isDeviceLocalEvaluation(source: LogSource): source is EvaluationLogSource & { deviceLocal: true } {
+  return source.kind !== "training" && source.kind !== "agent" && source.deviceLocal === true;
+}
 
 export function localEvaluationLogModel(run: LocalExperimentRecord | undefined) {
   const request = run?.configuration.request;
@@ -71,7 +76,7 @@ export function logSourceKey(source: LogSource) {
   if (source.kind === "agent") return JSON.stringify([source.kind, source.api.key, source.id]);
   return JSON.stringify([source.kind ?? "evaluation", source.api.key,
     connectionQueryScope(source.api.connection), source.id, source.manifestHash, source.executionProjectId,
-    source.kind === "training" ? source.modelProjectId : null]);
+    source.kind === "training" ? source.modelProjectId : source.deviceLocal ? "device-local" : null]);
 }
 
 export function logViewKey(source: LogSource) {
