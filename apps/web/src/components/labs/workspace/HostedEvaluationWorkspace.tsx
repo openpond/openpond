@@ -21,6 +21,7 @@ import { apiFetch, type ClientConnection } from "../../../api/api-client";
 import { connectionQueryScope } from "../../../lib/query-scope";
 import { modelsLocation, type ModelsRoute } from "../models-route";
 import { createWorkspaceApi, workspaceApiForLocation, type Inventory } from "./workspace-api";
+import { createLocalLearningApi } from "./local-learning-catalog";
 import { ExperimentWorkspaceFrame } from "./ExperimentWorkspaceFrame";
 import { EvaluationSetupProvider, useEvaluationSetup } from "./EvaluationSetupState";
 import "../../../styles/labs/evaluation-workspace.css";
@@ -161,6 +162,8 @@ function HostedEvaluationWorkspaceContent({
       modelProjectId,
     ],
   );
+  const deviceLearningApi = useMemo(() => connection && !api ? createLocalLearningApi(connection, accountKey, actorId ?? null) : null,
+    [connection, api, accountKey, actorId]);
   const hostedApi = useMemo(() => (api ? workspaceApiForLocation(api, "hosted") : null), [api]);
   const admission = useProjectInventoryAdmission(api, route);
   const setupApi = useMemo(
@@ -265,6 +268,19 @@ function HostedEvaluationWorkspaceContent({
       </WorkspaceResourceName.Provider>
     );
   }
+  if (deviceLearningApi && !projectKey && !memberships.inventoryBlock && !route.projectId && !modelProjectId &&
+    route.collection === "default" && route.executionLocation === "local" && route.resourceId && route.revision && route.contentHash &&
+    (route.page === "datasets" && !route.datasetKind && !route.resourceId.startsWith("local-profile-") || route.page === "graders" && route.sourceId)) {
+    return (
+      <WorkspaceResourceName.Provider value={onResourceName}>
+        <ExperimentWorkspaceFrame>
+          {route.page === "graders"
+            ? <LocalGraderPage api={deviceLearningApi} route={route} navigate={onNavigate} />
+            : <LocalSavedDatasetPage api={deviceLearningApi} route={route} navigate={onNavigate} />}
+        </ExperimentWorkspaceFrame>
+      </WorkspaceResourceName.Provider>
+    );
+  }
   if (!api)
     return (
       <div className="labs-table-empty" role="status">
@@ -299,7 +315,7 @@ function HostedEvaluationWorkspaceContent({
             route.resourceId.startsWith("local-profile-") ? (
               <LocalProfileDatasetPage api={api} route={route} navigate={onNavigate} />
             ) : (
-              <LocalSavedDatasetPage api={api} route={route} navigate={onNavigate} />
+              <LocalSavedDatasetPage api={api} experimentsApi={api} route={route} navigate={onNavigate} />
             )
           ) : (
             <HostedDatasetsPage

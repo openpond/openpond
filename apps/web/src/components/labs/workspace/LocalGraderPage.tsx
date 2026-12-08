@@ -6,11 +6,10 @@ import { useOpenWorkspaceSource } from "../../workspace-diff/workspace-source-co
 import { useQuery } from "@tanstack/react-query";
 import { useWorkspaceResourceName } from "./WorkspacePanel";
 import { EvaluationCard } from "./EvaluationPresentation";
-import { useLocalLearningCatalog, profileDisplayName, localDatasetMetadataQuery, localMetadataGraders } from "./local-learning-catalog";
-import type { WorkspaceApi } from "./workspace-api";
+import { useLocalLearningCatalog, profileDisplayName, localDatasetMetadataQuery, localMetadataGraders, type LocalLearningApi } from "./local-learning-catalog";
 import type { ModelsRoute } from "../models-route";
 import { localGraderInspectionQuery } from "./local-grader-source";
-export function LocalGraderPage({ api, route, navigate }: { api: WorkspaceApi; route: ModelsRoute; navigate: (value: ModelsRoute) => void }) {
+export function LocalGraderPage({ api, route, navigate }: { api: LocalLearningApi; route: ModelsRoute; navigate: (value: ModelsRoute) => void }) {
   const openSource = useOpenWorkspaceSource();
   const query = useLocalLearningCatalog(api, !route.sourceId);
   const found = query.data?.flatMap(dataset => dataset.graders.map(grader => ({ dataset, grader }))).find(row => row.grader.id === route.resourceId);

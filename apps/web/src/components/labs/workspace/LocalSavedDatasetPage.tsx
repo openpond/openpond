@@ -7,13 +7,19 @@ import { useAppToast } from "../../../app/AppToastContext";
 import { EvaluationCard } from "./EvaluationPresentation";
 import { EvaluationTableState } from "./EvaluationTableState";
 import { useWorkspaceResourceName, useWorkspaceActions, useWorkspacePanelControls, WorkspacePanel } from "./WorkspacePanel";
-import { useLocalLearningCatalog, profileDisplayName, localDatasetMetadataQuery, localMetadataGraders } from "./local-learning-catalog";
+import { useLocalLearningCatalog, profileDisplayName, localDatasetMetadataQuery, localMetadataGraders, type LocalLearningApi } from "./local-learning-catalog";
 import { useSelectLocalGrader } from "./local-grader-source";
 import { UnifiedExperimentCollection } from "./UnifiedExperimentCollection";
 import type { WorkspaceApi } from "./workspace-api";
 import type { ModelsRoute } from "../models-route";
-export function LocalSavedDatasetPage({ api, route, navigate }: { api: WorkspaceApi; route: ModelsRoute; navigate: (value: ModelsRoute) => void }) {
-  const catalog = useLocalLearningCatalog(api);
+export function LocalSavedDatasetPage({ api, experimentsApi, route, navigate }: {
+  api: LocalLearningApi;
+  experimentsApi?: WorkspaceApi;
+  route: ModelsRoute;
+  navigate: (value: ModelsRoute) => void;
+}) {
+  const tab = route.detailTab ?? "tasks";
+  const catalog = useLocalLearningCatalog(api, Boolean(experimentsApi) || tab === "versions");
   const query = useQuery(localDatasetMetadataQuery(api, route.resourceId, route.revision));
   const queries = useQueryClient();
   const toast = useAppToast();
@@ -44,11 +50,11 @@ export function LocalSavedDatasetPage({ api, route, navigate }: { api: Workspace
   if (query.error) return <ErrorToast error={query.error.message}><button className="training-text-button" onClick={() => void query.refetch()}>Retry</button></ErrorToast>;
   if (!record || !draft) return <ErrorToast error={"This saved Dataset is unavailable."} />;
   if (route.contentHash && route.contentHash !== record.workspace.contentHash) return <ErrorToast error={"The saved Dataset differs from the selected revision."} />;
-  const tab = route.detailTab ?? "tasks";
   const graders = localMetadataGraders(record);
+  const sections = experimentsApi ? ["tasks", "graders", "experiments", "versions"] : ["tasks", "graders", "versions"];
   return <>
     <h2 className="research-resource-title">{draft.name}</h2>
-    <nav className="evaluation-workspace-tabs" aria-label="Dataset sections">{["tasks", "graders", "experiments", "versions"].map(value =>
+    <nav className="evaluation-workspace-tabs" aria-label="Dataset sections">{sections.map(value =>
       <button key={value} aria-selected={tab === value} onClick={() => { setTaskId(null); navigate({ ...route, detailTab: value }); }}>{value[0]!.toUpperCase() + value.slice(1)}</button>)}</nav>
     {tab === "tasks" ? <div className="evaluation-table-scroll evaluation-table-frame"><table className="training-data-table evaluation-workspace-table"><TechnicalTableHead><tr><th>Task</th><th>Input</th><th>Split</th></tr></TechnicalTableHead><tbody>
       {draft.tasks.map(task => <tr key={task.id}><td><button className="training-text-button" onClick={() => { setTaskId(task.id); controls?.select({ id: "task", label: "Task", onSelect: () => {} }); }}>{task.id}</button></td>
@@ -59,7 +65,9 @@ export function LocalSavedDatasetPage({ api, route, navigate }: { api: Workspace
           { ...route, detailTab: "graders", revision: draft.revision, contentHash: record.workspace.contentHash })}>{grader.name}</button></td>
           <td>{grader.kind.replaceAll("_", " ")}</td><td>{grader.version}</td><td>{grader.checkState}</td></tr>)}
         <EvaluationTableState columns={4} empty={!graders.length}>This Dataset has no saved graders.</EvaluationTableState></tbody></table></div>
-      : tab === "experiments" ? <UnifiedExperimentCollection api={api} route={route} navigate={navigate} datasetId={draft.id} />
+      : tab === "experiments" ? experimentsApi
+        ? <UnifiedExperimentCollection api={experimentsApi} route={route} navigate={navigate} datasetId={draft.id} />
+        : <p>Choose an OpenPond workspace to view experiments for this Dataset.</p>
       : <><DropdownSelect label="Dataset revision" value={String(draft.revision)} searchable={(dataset?.summary.revision ?? draft.revision) > 8}
         options={Array.from({length:dataset?.summary.revision ?? draft.revision},(_,index)=>({value:String(index+1),label:`Revision ${index+1}`})).reverse()}
         onChange={value => void selectRevision(Number(value))} /><EvaluationCard title="Saved Dataset"><dl className="evaluation-workspace-meta"><dt>Location</dt><dd>Desktop</dd>

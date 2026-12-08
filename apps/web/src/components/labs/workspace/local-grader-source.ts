@@ -6,8 +6,7 @@ import type { ClientConnection } from "../../../api";
 import { WorkspaceSourceContext, type WorkspaceReadOnlySource } from "../../workspace-diff/workspace-source-context";
 import { connectionQueryScope } from "../../../lib/query-scope";
 import { modelsLocation, modelsPath, modelsRouteFromLocation, type ModelsRoute } from "../models-route";
-import type { LocalLearningDataset } from "./local-learning-catalog";
-import type { WorkspaceApi } from "./workspace-api";
+import type { LocalLearningApi, LocalLearningDataset } from "./local-learning-catalog";
 
 export type LocalGraderSourceReference = {
   datasetId: string;
@@ -44,7 +43,7 @@ export async function readLocalGraderInspection(connection: ClientConnection, re
   return { ...result, entryPoint, file, source };
 }
 
-export function localGraderInspectionQuery(api: WorkspaceApi, reference: LocalGraderSourceReference | null) {
+export function localGraderInspectionQuery(api: LocalLearningApi, reference: LocalGraderSourceReference | null) {
   return {
     queryKey: ["local-grader-inspection", connectionQueryScope(api.connection), api.accountKey, api.actorId, reference],
     queryFn: ({ signal }: { signal: AbortSignal }) => readLocalGraderInspection(api.connection, reference!, signal),
@@ -52,7 +51,7 @@ export function localGraderInspectionQuery(api: WorkspaceApi, reference: LocalGr
   };
 }
 
-export function useSelectLocalGrader(api: WorkspaceApi, route: ModelsRoute, navigate: (route: ModelsRoute) => void) {
+export function useSelectLocalGrader(api: LocalLearningApi, route: ModelsRoute, navigate: (route: ModelsRoute) => void) {
   const sources = useContext(WorkspaceSourceContext);
   const queries = useQueryClient();
 
