@@ -620,6 +620,7 @@ export function useDockedFilePanes({
                     scope={accountTeamScopeKey}
                     onViewChat={onOpenSession}
                     project={fileProject && { id: fileProject.id, name: fileProject.project.name }}
+                    sessions={pane.trainingSessions}
                     sessionProjectIds={sessionProjectIds}
                   />
                 </Suspense>
