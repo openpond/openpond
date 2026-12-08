@@ -84,7 +84,8 @@ function hasBenchmarkTasksRoute(route: Pick<ModelsRoute, "page" | "collection" |
 }
 
 export function benchmarkResultsLocation(route: ModelsRoute, benchmarkId: string, executionLocation: "local" | "hosted"): ModelsRoute {
-  const sameExecution = route.page === "experiments" && (route.resourceId === benchmarkId || route.benchmarkId === benchmarkId);
+  const sameExecution = route.page === "experiments" && (route.resourceId === benchmarkId || route.benchmarkId === benchmarkId)
+    && (!route.executionLocation || route.executionLocation === executionLocation);
   return modelsLocation("experiments", null, { area: route.area, projectId: route.projectId, query: route.query, after: route.after,
     collection: "results", benchmarkId, executionLocation,
     ...(sameExecution ? { passId: route.passId, caseKey: route.caseKey } : {}),
@@ -177,7 +178,7 @@ export function modelsRouteFromLocation(input: { pathname: string; search?: stri
   if ((modelId !== null && (!modelId.trim() || modelId.length > 500)) || search.length > 1_000 || (after !== null && (!after.trim() || after.length > 2_000))) return null;
   const route = modelsLocation(page, modelId, { ...(reviewSource ? { reviewSource } : {}), collection, resourceId, detailTab: setup ?? detailTab, query: search, after, ...(executionKind?{executionKind:"recorded_evidence" as const}:{}), ...(executionLocation?{executionLocation:executionLocation as "local"|"hosted"}:{}), ...(benchmarkId ? { benchmarkId } : {}), ...(sort ? { sort: sort as "id" | "name" | "updated" } : {}), ...(revision !== undefined ? { revision, contentHash } : {}), ...(query.get("dataset") === "release" ? { datasetKind: "release" } : {}), ...(encoded[0] === "console" ? { area: "console" } : {}), ...(projectSelection && query.has("project") ? { projectId } : {}), ...((hosted || hostedTraining) && query.has("pass") ? { passId } : {}), ...(sourceId !== null ? { sourceId } : {}), ...(caseKey !== null ? { caseKey } : {}) });
   // Unscoped device links still use the installation-owned reader, which can resolve their original workspace.
-  if (page === "experiments" && caseKey && resourceId && resourceId.length <= 200 && !isNativeTrainingResource(resourceId) &&
+  if (page === "experiments" && (caseKey || passId) && resourceId && resourceId.length <= 200 && !isNativeTrainingResource(resourceId) &&
       !resourceId.startsWith("modification-recording:") && hasBenchmarkTasksRoute(route)) {
     const location = route.executionLocation ?? (resourceId.startsWith("local-") ? "local" : "hosted");
     if (location === "hosted" || route.projectId) return benchmarkResultsLocation(route, resourceId, location);
