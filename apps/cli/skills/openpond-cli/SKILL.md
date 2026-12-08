@@ -23,8 +23,9 @@ authentication and resource association. Do not install another CLI, ask for a
 login, or use the provider shell before trying this path. The answering assistant,
 the evaluated model and the training base/checkpoint are separate selections.
 
-Read the current selection once with `datasets context --local --focus-only --json`.
-For hosted work, use `account context --json` through that same executor to resolve
+Outside a verified Project chat, read the current selection once with
+`datasets context --local --focus-only --json`. Before a hosted CLI command, use
+`account context --json` through that same executor to resolve
 the selected account, API origin and team. A separately connected MCP server can
 belong to another account; its `connection_context` is not the Desktop CLI's
 identity. Never copy its team into a Desktop command. Discover other resources
@@ -39,11 +40,14 @@ workspace badge in the user's message is an exact reference. Treat it as the
 target for inspection or discussion, and obtain the required authorization
 before changing, publishing, or deleting that resource.
 
-For a status review, start with the Project inventory and check exact revisions
-and run receipts in parallel when possible. Reuse those results across the
-user's questions. Expand to logs, raw files, or broader folder searches only
-when an unanswered question needs that evidence. Include resource badges for
-reference and open a card when the user asks to see it there.
+For a status review, call `openpond_workspace_resources` with `kind: "overview"`
+first. It reads the Project's recent runs, local datasets, hosted drafts and
+releases, and model configurations together. Supply `datasetTaskCount` when the
+user gives the dataset size and `includeTrainingSupport` when they ask what
+training is supported. A matching name alone never proves a draft was published.
+Expand to logs, raw files, or broader folder searches only when an unanswered
+question needs that evidence. Include resource badges for reference and open a
+card when the user asks to see it there.
 
 ## Standalone setup
 
