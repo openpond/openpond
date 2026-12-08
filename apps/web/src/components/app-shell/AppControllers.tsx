@@ -11,7 +11,7 @@ import { DesktopWorkspaceMenus, DesktopWorkspacePeople } from "../navigation/Des
 import { WorkspaceCommandsContext, workspaceCommands, type LiveTool } from "../workspace/ui/workspace-commands";
 import { WorkspaceDockBody, WorkspaceDockGrid, useWorkspaceDockController } from "../workspace/dock/WorkspaceDock";
 import { WorkspaceDockProvider } from "../workspace/dock/workspace-dock-context";
-import { toolForModelRoute, toolForRoute, workspaceTool, workspaceToolIds, type WorkspaceToolId } from "../workspace/dock/workspace-tools";
+import { toolForModelRoute, toolForRoute, workspaceTool, workspaceToolIds, workspaceTools, type WorkspaceToolId } from "../workspace/dock/workspace-tools";
 import { clearDesktopRouteForLayout, navigateDesktopRoute, useDesktopRoute, type DesktopRoute, type ModelsRoute } from "../labs/lab-primary-tab-state";
 import { isNativeTrainingResource } from "../labs/models-route";
 import {
@@ -154,6 +154,13 @@ function DesktopShell({
       }
     },
   });
+
+  const resultsOpen = dock.isOpen("results");
+  useLayoutEffect(() => {
+    if (!dock.ready || !resultsOpen) return;
+    // A saved layout can open Results directly. Keep its route for the next rail activation.
+    rememberRoutes(current => current.results ? current : { ...current, results: workspaceTools.results.route.route });
+  }, [dock.ready, resultsOpen]);
 
   const [followedRoutes, setFollowedRoutes] = useState<Partial<Record<WorkspaceToolId, ModelsRoute>>>({});
   const evidenceOwner = useRef({ dock, workspaceHidden, isFixed: sidebar.isWorkspaceToolFixed, selected });

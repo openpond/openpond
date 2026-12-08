@@ -76,6 +76,8 @@ The existing RFQ dev profile had no direct native run rows and 37 verified linke
 
 On the same profile, closing Results cleared its address and Logs returned to the Project catalog. Reopening Results and Logs from separate rail buttons restored the selected training job without a run URL. All followed the same exact job and loaded its 11 retained entries. This passed from both Results History and the legacy full-detail Training route. Pinning kept the job through hiding Results, and Resume following returned to the catalog. The pass used read-only browser requests.
 
+A later installed pass at `2a3ee88d7` started with Results already open in the saved Research layout and no Results address. Rail reopening switched to a collection address and lost the inspection. The updated shell remembers the route of a Results card opened by a layout. With the existing RFQ profile on `pnpm dev`, reopening through the actual rail kept the address at `/`, restored the same training inspection and let separately open Logs All follow the exact job again. All 11 retained entries loaded. Both Results History and the explicit Full detail route survived reopening. A first rail open with no prior Results card still opened the collection address.
+
 ### Terminal and Python
 
 The existing dev profile opened an explicit Python interpreter, reviewed a multiline selection and used the independent Variables tool. A dock move and a nine-second hide kept the same PID and globals while the selection completed. After a forced websocket reconnect, the same session returned with a stale variable snapshot that refreshed on demand. Ctrl+C restored the ready prompt. Confirmed Restart created a new PID and cleared globals. Explicit Close ended the session.
