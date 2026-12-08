@@ -859,11 +859,11 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
     const existingTurn =
       (await activeInProgressTurn(sessionId)) ??
       (await findInProgressTurn(sessionId));
-    if (existingTurn) {
-      throw new Error("A turn is already running for this chat.");
-    }
+    if (existingTurn) throw new Error("A turn is already running for this chat.");
     let session = await getSession(sessionId);
-    if (session.metadata?.projectAgentOrigin) await requireProjectAgentTurn(session, turnId, input, deps.requireProjectAgentTurn);
+    // Keep the queued request intact for the second owner check after configuration resolution.
+    const projectAgentRequest = session.metadata?.projectAgentOrigin ? structuredClone(input) : null;
+    if (projectAgentRequest) await requireProjectAgentTurn(session, turnId, projectAgentRequest, deps.requireProjectAgentTurn);
     const remoteEnclave = await deps.isRemoteAgentModel?.(
       input.modelRef?.providerId ?? session.modelRef?.providerId ?? session.provider,
       input.modelRef?.modelId ?? input.model ?? session.modelRef?.modelId ?? "",
@@ -1130,7 +1130,7 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
       } };
     }
     await insertStoredTurn(turn);
-    await admitStoredTurn({session,turn,admission: session.metadata?.projectAgentOrigin ? {beforeExecute: current => requireProjectAgentTurn(current, turnId, input, deps.requireProjectAgentTurn)} : admission,failTurn});
+    await admitStoredTurn({session,turn,admission: projectAgentRequest ? {beforeExecute: current => requireProjectAgentTurn(current, turnId, projectAgentRequest, deps.requireProjectAgentTurn)} : admission,failTurn});
     const isolatedProfileEvaluation=await deps.isolatedProfileEvaluationForTurn?.(session,turn)??false;
     const candidateAuthoring=await deps.candidateAuthoringForTurn?.(session.id,turn.id)??false;
     if(candidateSession&&!candidateAuthoring){await failTurn(session,turn.id,"The candidate Work owner did not admit this stored turn.");throw new Error("Candidate Work has no trusted authoring authority.");}
