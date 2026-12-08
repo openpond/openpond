@@ -142,6 +142,7 @@ export const TRAINING_COMMAND_DEFINITION: CliCommandDefinition = {
     "openpond training hosted-saved-model <model-project-id> --team-id <id> [--api-base-url <url>] [--json]",
     "openpond training hosted-model-serving <input.json> --team-id <id> [--api-base-url <url>] [--json]",
     "openpond training hosted-control-model-serving <input.json> --team-id <id> [--yes] [--api-base-url <url>] [--json]",
+    "openpond training hosted-serve-workspace <activation.json> --team-id <id> --yes [--api-base-url <url>] [--json]",
     "openpond training hosted-status|hosted-result|hosted-inspect|hosted-report|hosted-watch|hosted-cancel|hosted-artifacts|hosted-logs|hosted-events <job-id> --team-id <id> [--api-base-url <url>] [--interval-ms <ms>] [--json]",
     "openpond training hosted-recover <input.json> --team-id <id> --yes [--api-base-url <url>] [--json]",
     "openpond training hosted-stop-after-group <job-id> --team-id <id> [--api-base-url <url>] --yes [--json]",

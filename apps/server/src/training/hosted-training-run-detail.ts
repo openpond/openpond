@@ -153,14 +153,14 @@ export function createHostedTrainingRunDetail(input: {
       return status;
     },
     readFlow,
-    async controlModelServing(modelProjectId: string, raw: unknown) {
+    async controlModelServing(modelProjectId: string, raw: unknown, audience?: "workspace") {
       const id = Id.parse(modelProjectId),
         body = TrainingModelServingControlRequestSchema.parse(raw);
       if (body.teamId !== input.teamId)
         throw new Error("Control serving in this Model's original workspace.");
       return parseAndVerifyTrainingModelServingControl(
         await request(
-          `/v1/training/models/${encodeURIComponent(id)}/serving`,
+          `/v1/training/models/${encodeURIComponent(id)}/serving${audience === "workspace" ? "?audience=workspace" : ""}`,
           {
             method: "POST",
             body: JSON.stringify(body),

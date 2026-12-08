@@ -1,11 +1,17 @@
 import { useQuery } from "@tanstack/react-query";
-import { parseAndVerifyTrainingResult, type TrainingResult } from "openpond-sdk/training";
+import {
+  parseAndVerifyTrainingResult,
+  parseAndVerifyTrainingResultSave,
+  TrainingResultSaveIntentSchema,
+  type TrainingResult,
+} from "openpond-sdk/training";
 import { apiFetch, type ClientConnection } from "../../api/api-client";
 import { connectionQueryScope } from "../../lib/query-scope";
 import { ErrorToast } from "../common/ErrorToast";
 import { useState } from "react";
 import type { WorkspaceApi } from "./workspace/workspace-api";
 import { BenchmarkSavedVersionButton } from "./BenchmarkSavedVersionButton";
+import { HostedModelServingSetup } from "./HostedModelServingSetup";
 
 const candidateLabels: Record<TrainingResult["candidateState"], string> = {
   not_finished: "Training has not produced a completed result yet.",
@@ -27,6 +33,8 @@ export function TrainingResultDetails({ connection, teamId, actorId, jobId, vers
 }) {
   const [opening, setOpening] = useState(false);
   const [actionError, setActionError] = useState<unknown>(null);
+  const [preparingServing, setPreparingServing] = useState(false);
+  const [servingVersion, setServingVersion] = useState<{ modelId: string; versionHash: string; name: string } | null>(null);
   const query = useQuery({
     queryKey: ["hosted-training-result", api.key, connectionQueryScope(connection), teamId, actorId, jobId, version],
     queryFn: async ({ signal }) => parseAndVerifyTrainingResult(await apiFetch(connection,
@@ -38,6 +46,40 @@ export function TrainingResultDetails({ connection, teamId, actorId, jobId, vers
   const source = result?.request;
   const candidate = result?.candidate;
   const receipt = result?.outputs.receipt;
+  const canServe = Boolean(result?.model && (result.savedVersion ||
+    result.candidateState === "retained" && source && candidate?.registryArtifactId));
+  async function prepareServing() {
+    if (!result?.model || preparingServing) return;
+    setPreparingServing(true);
+    setActionError(null);
+    try {
+      let selected = result.savedVersion;
+      if (!selected && source && candidate?.registryArtifactId) {
+        const intent = TrainingResultSaveIntentSchema.parse({
+          schemaVersion: "openpond.trainingResultSave.v1", jobId, teamId,
+          name: result.model.name, expectedModelRevision: result.model.revision,
+          submissionHash: source.submissionHash, checkpointId: candidate.checkpointId, artifact: candidate.artifact,
+        });
+        const operation = await api.operation("training-result-save", intent);
+        const { jobId: selectedJob, ...body } = intent;
+        const request = { ...body, operationId: operation.id };
+        await operation.retainCommand({ jobId: selectedJob, request }, "dispatching");
+        const saved = await parseAndVerifyTrainingResultSave(await apiFetch(connection,
+          `/v1/training/hosted-jobs/${encodeURIComponent(selectedJob)}/model?${new URLSearchParams({ teamId })}`,
+          { method: "POST", body: JSON.stringify(request) }), { jobId: selectedJob, request, actorId });
+        await operation.acknowledge();
+        selected = saved.version;
+        void query.refetch();
+      }
+      if (selected) setServingVersion({
+        modelId: selected.modelProjectId, versionHash: selected.contentHash, name: result.model.name,
+      });
+    } catch (error) {
+      setActionError(error);
+    } finally {
+      setPreparingServing(false);
+    }
+  }
   return <section className="training-result-details" aria-label="Model result">
     <div className="training-result-heading"><h3>Model result</h3>
       <button type="button" className="training-button secondary" disabled={query.isFetching} onClick={() => void query.refetch()}>Refresh result</button>
@@ -46,9 +88,11 @@ export function TrainingResultDetails({ connection, teamId, actorId, jobId, vers
     {query.isPending ? <p role="status">Loading model result…</p> : null}
     {result ? <>
       <p>{candidateLabels[result.candidateState]}</p>
-      {result.savedVersion ? <div className="model-build-actions">
-        <BenchmarkSavedVersionButton version={result.savedVersion} name={result.model?.name ?? result.name} />
-        {onOpenModel ? <button type="button" className="training-button secondary" disabled={opening} onClick={() => {
+      {canServe || result.savedVersion ? <div className="model-build-actions">
+        {canServe ? <button type="button" className="training-button" disabled={preparingServing}
+          onClick={() => void prepareServing()}>{preparingServing ? "Preparing…" : "Serve"}</button> : null}
+        {result.savedVersion ? <BenchmarkSavedVersionButton version={result.savedVersion} name={result.model?.name ?? result.name} /> : null}
+        {result.savedVersion && onOpenModel ? <button type="button" className="training-button secondary" disabled={opening} onClick={() => {
           const id = result.model?.id;
           if (!id || !onOpenModel) return;
           setOpening(true); setActionError(null);
@@ -71,6 +115,7 @@ export function TrainingResultDetails({ connection, teamId, actorId, jobId, vers
           ? { id: receipt.id, runtimeRelease: receipt.runtimeRelease, spendUsd: receipt.spendUsd, durationSeconds: receipt.durationSeconds } : null }, null, 2)}</pre>
       </details>
     </> : null}
+    {servingVersion ? <HostedModelServingSetup api={api} {...servingVersion} onClose={() => setServingVersion(null)} /> : null}
 
   </section>;
 }

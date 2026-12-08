@@ -541,12 +541,14 @@ export async function runHostedTrainingCommand(options: Options, rest: string[])
     const input = await readInput();
     print(await client.modelServing(input.modelProjectId, { teamId, versionHash: input.versionHash })); return;
   }
-  if (action === "hosted-control-model-serving") {
+  if (action === "hosted-control-model-serving" || action === "hosted-serve-workspace") {
     const { TrainingModelServingControlCommandSchema } = await import("openpond-sdk/training");
     const command = TrainingModelServingControlCommandSchema.parse(await readInput());
     if (command.request.teamId !== teamId) throw new Error("Control serving in its original workspace.");
+    if (action === "hosted-serve-workspace" && command.request.action !== "activate") throw new Error("Workspace serving requires a reviewed activation.");
     if (command.request.action === "activate" && !parseBooleanOption(options.yes)) throw new Error("Activating billed serving capacity requires --yes.");
-    print(await client.controlModelServing(command.modelProjectId, command.request)); return;
+    print(await client.controlModelServing(command.modelProjectId, command.request,
+      action === "hosted-serve-workspace" ? { audience: "workspace" } : undefined)); return;
   }
   if (action === "hosted-result") { print(await client.result(target, { teamId })); return; }
   if (action === "hosted-report") {

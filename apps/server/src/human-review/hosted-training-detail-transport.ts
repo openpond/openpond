@@ -92,6 +92,7 @@ export function createHostedTrainingDetailTransport(deps: {
           teamId: z.string().min(1),
           modelProjectId: z.string().min(1).max(240),
           command: z.unknown(),
+          audience: z.literal("workspace").optional(),
           review: z
             .object({
               intentHash: z.string().regex(/^[a-f0-9]{64}$/),
@@ -172,7 +173,7 @@ export function createHostedTrainingDetailTransport(deps: {
               ? detail.controlEngramModelServing(body.modelProjectId, body.command)
               : SteeringModelServingControlRequestSchema.safeParse(body.command).success
                 ? detail.controlSteeringModelServing(body.modelProjectId, body.command)
-                : detail.controlModelServing(body.modelProjectId, body.command);
+                : detail.controlModelServing(body.modelProjectId, body.command, body.audience);
     }
     if (action === "hosted_training_model_serving") {
       const body = z

@@ -78,8 +78,8 @@ import {
   SteeringModelServingControlCommandSchema,
   TrainingResultSaveIntentSchema,
   TrainingResultSaveCommandSchema,
-  TrainingModelServingControlIntentSchema,
-  TrainingModelServingControlCommandSchema,
+  WorkspaceModelServingControlIntentSchema,
+  WorkspaceModelServingControlCommandSchema,
   TrainingExperimentSetupRequestSchema,
 } from "openpond-sdk/training";
 import {
@@ -104,7 +104,7 @@ const ServingIntent = z.union([
   WeightSpaceModelServingControlIntentSchema,
   DecisionModelServingControlIntentSchema,
   EngramModelServingControlIntentSchema,
-  TrainingModelServingControlIntentSchema,
+  WorkspaceModelServingControlIntentSchema,
   SteeringModelServingControlIntentSchema,
 ]);
 const ServingCommand = z.union([
@@ -113,7 +113,7 @@ const ServingCommand = z.union([
   WeightSpaceModelServingControlCommandSchema,
   DecisionModelServingControlCommandSchema,
   EngramModelServingControlCommandSchema,
-  TrainingModelServingControlCommandSchema,
+  WorkspaceModelServingControlCommandSchema,
   SteeringModelServingControlCommandSchema,
 ]);
 const AdvancedIntent = AdvancedRefinerEvaluationPrepareSchema.omit({
@@ -678,10 +678,11 @@ export function validateReviewedEvaluationCommand(input: {
     const intent = ServingIntent.parse(input.intent),
       command = ServingCommand.parse(input.command);
     const { operationId, ...body } = command.request;
+    const audience = "audience" in command ? command.audience : undefined;
     if (
       operationId !== input.id ||
       body.teamId !== input.teamId ||
-      contentHash({ ...body, modelProjectId: command.modelProjectId }) !== contentHash(intent)
+      contentHash({ ...body, modelProjectId: command.modelProjectId, ...(audience ? { audience } : {}) }) !== contentHash(intent)
     )
       throw new Error(
         "The retained serving command differs from its reviewed Model, checkpoint or action.",

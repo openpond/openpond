@@ -317,6 +317,7 @@ export async function handleTrainingRoutes({
             teamId: requestUrl.searchParams.get("teamId"),
             modelProjectId: decodeURIComponent(modelServing[1]!),
             command: await readJson(request, { maxBytes: 32_768 }),
+            ...(requestUrl.searchParams.has("audience") ? { audience: requestUrl.searchParams.get("audience") } : {}),
             ...(requestUrl.searchParams.has("intentHash")
               ? {
                   review: {

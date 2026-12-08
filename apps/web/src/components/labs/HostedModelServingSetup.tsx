@@ -11,6 +11,7 @@ import { ErrorToast } from "../common/ErrorToast";
 import { ModelServingControlDialog } from "./ModelServingControlDialog";
 import { ModelServingDialog } from "./ModelServingDialog";
 import { useHostedModelManaging } from "./HostedModelServingStatus";
+import { hasActiveServingControl } from "./useModelServingControl";
 import type { WorkspaceApi } from "./workspace/workspace-api";
 
 type Props = { api: WorkspaceApi; modelId: string; name: string; versionHash?: string; onClose(): void };
@@ -76,7 +77,7 @@ function PreparedServing(props: Props & { version: SavedModelVersion }) {
     gcTime: 0,
   });
   if (query.data) return <ModelServingControlDialog api={api} value={query.data} version={version}
-    action={query.data.control?.desiredState === "active" ? "stop" : "activate"} onClose={props.onClose} />;
+    action={hasActiveServingControl(query.data) ? "stop" : "activate"} onClose={props.onClose} />;
   return <PreparationDialog {...props}>
     <ErrorToast error={query.error} />
     {query.isPending ? <p role="status">Loading serving price…</p> : <button type="button" className="training-button secondary" onClick={() => void query.refetch()}>Retry serving review</button>}
