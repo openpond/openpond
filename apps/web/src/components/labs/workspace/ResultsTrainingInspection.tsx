@@ -8,6 +8,7 @@ import { useProjectMemberships } from "../../../hooks/useProjectMemberships";
 import { useProjectLearningScope } from "../../../hooks/useProjectLearningScope";
 import { DropdownSelect } from "../../DropdownSelect";
 import { ErrorToast } from "../../common/ErrorToast";
+import { HostedTrainingStop } from "../HostedTrainingStop";
 import { useHostedTrainingRun } from "../use-hosted-training-run";
 import { modelsLocation, type ModelsRoute } from "../models-route";
 import { useCatalogVisible } from "./catalog-visibility";
@@ -15,6 +16,7 @@ import { hostedExperimentRecord, type TrainingExperimentCollectionRecord } from 
 import { ResultTaskHandoff } from "./ResultTaskHandoff";
 import { useResultsEvidenceFollow } from "./results-evidence-follow";
 import { ResultsEvaluationInspection } from "./ResultsEvaluationInspection";
+import { isProjectExecution } from "./project-experiment-scope";
 
 export function ResultsTrainingInspection({ run, route, navigate }: {
   run: TrainingExperimentCollectionRecord;
@@ -97,6 +99,10 @@ export function ResultsTrainingInspection({ run, route, navigate }: {
       <dt>Optimizer updates</dt><dd>{status.rolloutProgress.optimizerUpdatesApplied} applied, {status.rolloutProgress.optimizerUpdatesSkipped} skipped</dd>
       {verified && details.detail?.outputs.receipt && <><dt>Recorded duration</dt><dd>{details.detail.outputs.receipt.durationSeconds.toLocaleString()} seconds</dd></>}
     </dl>
+    {(isProjectExecution(project, run.executionProjectId) || Boolean(run.executionProjectId &&
+      project.deviceTrainingRunProject(id, job.modelProjectId) === run.executionProjectId)) &&
+      <HostedTrainingStop key={`${api.key}:${id}`} api={api} onUpdate={details.setSummary} refresh={details.refresh}
+        job={!details.error && details.summary?.submissionHash === job.submissionHash ? details.summary : null} />}
     {details.loading ? <p role="status">Loading training evidence…</p> : null}
     {!details.loading && !details.error && !evals && <p>No post-training task results retained.</p>}
     {evals && <p>Evaluation {evals.state.replaceAll("_", " ")}. {evals.completed} of {evals.total} complete.</p>}

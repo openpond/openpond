@@ -14,6 +14,7 @@ import { handleHostedEngramRoutes } from "./hosted-engram-routes.js";
 import { handleSteeringPublicationRoutes } from "./steering-publication-routes.js";
 import { handleHostedModificationRoutes } from "./hosted-modification-routes.js";
 import { handleLocalTrainingModelRoutes } from "./local-training-model-routes.js";
+import { handleHostedTrainingJobStopRoute } from "./hosted-training-job-stop-route.js";
 import { handleLocalSftReviewRoutes } from "./local-sft-review-routes.js";
 import { handleLocalAdapterPublicationRoutes } from "./local-adapter-publication-routes.js";
 import { OpenPondExperimentError } from "openpond-sdk/experiments";
@@ -64,6 +65,7 @@ export async function handleTrainingRoutes({
   if (await handleHostedEngramRoutes({ deps, request, requestUrl, response })) return true;
   if (await handleHostedModificationRoutes({ deps, request, requestUrl, response })) return true;
   if (
+  if (await handleHostedTrainingJobStopRoute({ deps, request, requestUrl, response })) return true;
     request.method === "POST" &&
     [
       "/v1/training/model-project-preparations/prepare",

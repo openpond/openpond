@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { RunStageEvidenceSchema } from "@openpond/contracts";
-import { TrainingJobSchema, TrainingJobEventSchema, TrainingJobOutputsSchema } from "openpond-sdk/training";
+import { TrainingJobSchema, TrainingJobEventSchema, TrainingJobOutputsSchema, type TrainingJob } from "openpond-sdk/training";
 import { PostTrainingSummarySchema, postTrainingActive } from "openpond-sdk/post-training";
 import { apiFetch, type ClientConnection } from "../../api/api-client";
 import { connectionQueryScope } from "../../lib/query-scope";
@@ -100,6 +100,7 @@ export function useHostedTrainingRun(connection: ClientConnection, teamId: strin
     error: !detailAllowed ? summary.error?.message ?? null
       : (!baseDetail && !summary.data ? summary.error?.message : null) ?? core.error?.message ?? graph.error?.message ?? null,
     refresh: () => Promise.all([summary.refetch(), ...(detailAllowed ? [core.refetch(), ...(includeGraph ? [graph.refetch()] : []), ...(includeLogs ? [logs.refetch()] : [])] : [])]),
+    setSummary: (job: TrainingJob) => queries.setQueryData([...key, "summary"], job),
     setDetail: (detail: HostedTrainingRunDetail) => queries.setQueryData([...key, "core"], detail),
   };
 }

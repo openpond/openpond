@@ -96,6 +96,7 @@ import { createExecutionActivityService } from "../training/execution-activity.j
 import { readHostedExecutionActivity } from "../training/hosted-execution-activity.js";
 import { createHostedHumanReviewBridge } from "./hosted-bridge.js";
 import { createHostedTrainingDetailTransport } from "./hosted-training-detail-transport.js";
+import { stopHostedTrainingJob } from "../training/hosted-training-job-stop.js";
 import { createLocalHumanReviewRuntime } from "./runtime.js";
 import type { createLocalExperimentService } from "../evaluations/local-experiment-service.js";
 import type { createTrainingApi } from "../training/training-api.js";
@@ -132,6 +133,7 @@ export function createReviewAndActivityTransport(deps: {
       readHostedExecutionActivity(await deps.resolveAccess(), teamId, projectId),
   });
   return async (action, payload, requestUrl, signal) => {
+    if (action === "hosted_training_job_stop") return stopHostedTrainingJob(payload, deps.catalogAccess, signal);
     if (action === "hosted_alphaedit_publication") {
       const body = HostedAlphaEditPublicationEnvelopeSchema.parse(payload);
       const [teamId, actorId, access] = await Promise.all([
