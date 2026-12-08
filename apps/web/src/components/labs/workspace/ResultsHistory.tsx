@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { MoreHorizontal } from "../../icons";
 import { TechnicalTableHead } from "../../common/TechnicalTableHead";
 import { WorkspaceCommandMenu } from "../../workspace/ui/WorkspaceFrame";
@@ -30,6 +30,7 @@ import { RetainedEvaluationManager } from "./RetainedEvaluationManager";
 import { CatalogSourceIcon, CatalogStatusDot, CatalogText } from "../CatalogIndicators";
 import { comparisonPanelId, retainedComparisonEntry, retainedTestSet, RetainedRunComparison, type ComparisonEntry } from "./RetainedRunComparison";
 
+const ResultsModificationInspection = lazy(() => import("./ResultsModificationInspection"));
 const ignoreSubscription = () => () => {};
 const getEmptySelection = () => emptyResultsHistorySelection;
 const getEmptyComparison = () => emptyResultsComparison;
@@ -559,6 +560,11 @@ export function ResultsHistory({
                 <ExperimentCost costUsd={selected.execution.job.accruedSpendUsd} />
                 <ResultsTrainingInspection key={selected.key} run={selected} route={route} navigate={navigate} />
               </>
+            )}
+            {(selected.kind === "managed-modification" || selected.kind === "modification") && (
+              <Suspense fallback={<p role="status">Loading modification evidence…</p>}>
+                <ResultsModificationInspection key={selected.key} run={selected} />
+              </Suspense>
             )}
           </>
         )}

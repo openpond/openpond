@@ -135,6 +135,10 @@ The hosted evaluation Play review displayed the exact run, dataset hash and budg
 
 Hosted training Stop verified the real reviewed job, Model Project and submission fingerprint. A simulated newer job version disabled Confirm. An isolated HTTP proof rejected a mismatched actor, submission and version without sending a mutation. Main hosted training Play and Rerun still need a complete owner recipe. Candidate re-admission and full-population native harness single-case reruns remain unavailable.
 
+### Modification evidence in Results
+
+The existing signed-in Desktop profile opened Results at Home. An isolated browser response used the existing verified activation fixture to supply one local observation from a temporary service store. Its catalog row made zero detail requests until selected. Results then displayed the retained capture and its ungraded provenance without execution controls. Changing one captured value in the served response caused verification to reject it, kept the capture hidden and left Retry available. The temporary store was removed. The six actual hosted modification collections returned HTTP 200 with zero rows here, so installed checks still need a populated hosted execution.
+
 ### Legacy Results navigation
 
 In the existing RFQ profile, an old Console case link opened the exact hosted Benchmark execution and selected case in Results. The card’s Back action kept the Project and current search in History. Browser Back restored the same case. Read-only route and saved-layout checks covered Console evaluation and comparison links, model-scoped series and entries, and saved scoring pass and case identities. Live scoring-pass and recorded-evidence destinations still need a suitable retained fixture. No hosted record changed.
