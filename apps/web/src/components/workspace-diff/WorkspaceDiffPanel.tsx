@@ -777,16 +777,13 @@ function WorkspaceDiffPanelInner({
     if (!visible || !openFileRequest || lastOpenFileRequestIdRef.current === openFileRequest.id) return;
     if (!openFileRequest.file && !canOpenRequestedFile) return;
     lastOpenFileRequestIdRef.current = openFileRequest.id;
-    if (openFileRequest.range) {
-      const path = openFileRequest.file && localFileWorkspaceId(openFileRequest.path) ? openFileRequest.path :
-        editorPath(openFileRequest.path, openFileRequest.exactPath);
-      setNavigation({ id: openFileRequest.id, range: openFileRequest.range, path });
-    }
     if (openFileRequest.file) {
       openProvidedFile(openFileRequest.file, openFileRequest.imageUrl, openFileRequest.source, openFileRequest);
       return;
     }
-    rememberDocumentOrigin(openFileRequest, editorPath(openFileRequest.path, openFileRequest.exactPath));
+    const path = editorPath(openFileRequest.path, openFileRequest.exactPath);
+    if (openFileRequest.range) setNavigation({ id: openFileRequest.id, range: openFileRequest.range, path });
+    rememberDocumentOrigin(openFileRequest, path);
     openFile(openFileRequest.path, { source: openFileRequest.source || Boolean(openFileRequest.range), exact: openFileRequest.exactPath });
   }, [canOpenRequestedFile, openFileRequest, visible]);
 
@@ -1086,7 +1083,10 @@ function WorkspaceDiffPanelInner({
     if (loadAction === "ignore") return;
     const completing = loadAction === "complete";
     if (completing && !filesWithPreview && !openFilePaths.includes(normalizedPath)) return;
-    if (request) rememberDocumentOrigin(request, normalizedPath);
+    if (request) {
+      rememberDocumentOrigin(request, normalizedPath);
+      if (request.range) setNavigation({ id: request.id, range: request.range, path: normalizedPath });
+    }
     if (!completing) {
       dockSurfaces?.revealEditor();
       replaceNewTab(filesWithPreview ? "files" : normalizedPath);
