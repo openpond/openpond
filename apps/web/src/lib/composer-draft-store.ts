@@ -17,12 +17,14 @@ type PromptSelection = Pick<AppState, "selectedAppId" | "selectedProjectId" | "s
 };
 
 export type ComposerDraftStore = {
+  readonly instanceId: number;
   applyAppAction: (action: AppAction) => void;
   getScopeKey: () => string;
   setSetupPreview: (key: string | null) => void;
   setHostedProjectDraft: (key: string | null) => void;
   getSnapshot: () => string;
   getDrafts: () => Record<string, StoredComposerDraft>;
+  restoreDrafts: (drafts: Record<string, StoredComposerDraft>) => void;
   resourceContexts: Map<string, TaskResourceContext[]>;
   set: (value: SetStateAction<string>) => void;
   setForScope: (scopeKey: string, value: SetStateAction<string>) => void;
@@ -32,6 +34,8 @@ export type ComposerDraftStore = {
   setResourceSetup(scopeKey: string, update: (current: ResourceSetupDraft | null) => ResourceSetupDraft | null, consumePrompt?: string): void;
   subscribe: (listener: () => void) => () => void;
 };
+
+let nextComposerDraftStoreId = 0;
 
 // Session creation can switch the active draft before the send is accepted.
 // Consume only the originating draft, and leave edits made during the request.
@@ -68,16 +72,24 @@ export function createComposerDraftStore(
   const resourceContexts = new Map<string, TaskResourceContext[]>();
   const decisionInputs = new Map<string, Record<string, DecisionChatDraft>>();
   const resourceSetups = new Map<string, ResourceSetupDraft>();
-  const drafts = new Map(Object.entries(initialDrafts).map(([key, entry]) => {
-    if (typeof entry === "string") return [key, entry] as const;
-    const parsed = TaskResourceContextsSchema.safeParse(entry.resourceContexts);
-    if (parsed.success) resourceContexts.set(key, parsed.data);
-    const decisions = DecisionChatDraftsSchema.safeParse(entry.decisionInputs);
-    if (decisions.success && Object.keys(decisions.data).length) decisionInputs.set(key, decisions.data);
-    const setup = ResourceSetupDraftSchema.safeParse(entry.resourceSetup);
-    if (setup.success) resourceSetups.set(key, setup.data);
-    return [key, entry.prompt] as const;
-  }));
+  const drafts = new Map<string, string>();
+  function loadDrafts(entries: Record<string, StoredComposerDraft>) {
+    drafts.clear();
+    resourceContexts.clear();
+    decisionInputs.clear();
+    resourceSetups.clear();
+    for (const [key, entry] of Object.entries(entries)) {
+      drafts.set(key, typeof entry === "string" ? entry : entry.prompt);
+      if (typeof entry === "string") continue;
+      const parsed = TaskResourceContextsSchema.safeParse(entry.resourceContexts);
+      if (parsed.success) resourceContexts.set(key, parsed.data);
+      const decisions = DecisionChatDraftsSchema.safeParse(entry.decisionInputs);
+      if (decisions.success && Object.keys(decisions.data).length) decisionInputs.set(key, decisions.data);
+      const setup = ResourceSetupDraftSchema.safeParse(entry.resourceSetup);
+      if (setup.success) resourceSetups.set(key, setup.data);
+    }
+  }
+  loadDrafts(initialDrafts);
   let value = drafts.get(draftKey(selection)) ?? "";
   const listeners = new Set<() => void>();
 
@@ -111,12 +123,17 @@ export function createComposerDraftStore(
   };
 
   const store: ComposerDraftStore = {
+    instanceId: ++nextComposerDraftStoreId,
     getScopeKey: () => draftKey(selection),
     setSetupPreview: previewKey => { if (selection.previewKey !== previewKey) select({ previewKey }); },
     setHostedProjectDraft: hostedProjectDraftKey => {
       if (selection.hostedProjectDraftKey !== hostedProjectDraftKey) select({ hostedProjectDraftKey });
     },
     getSnapshot: () => value,
+    restoreDrafts: entries => {
+      loadDrafts(entries);
+      publish(drafts.get(draftKey(selection)) ?? "", true);
+    },
     resourceContexts,
     getDrafts: () => {
       saveCurrent();

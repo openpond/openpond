@@ -253,6 +253,10 @@ type BrowserDiagnostics = {
 
 interface Window {
   openpond?: {
+    composerDrafts?: {
+      read(scope: string): { value: string; revision: number } | null;
+      save(scope: string, expected: number | null, value: string): number | null;
+    };
     workspaceLayouts?: {
       read(scope: string): Promise<{ value: string; revision: number } | null>;
       save(request: { scope: string; expected: number | null; value: string; preserve: boolean }): Promise<number | null>;
