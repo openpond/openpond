@@ -1,4 +1,5 @@
 import { useContext, type ReactNode } from "react";
+import { ResultsLogOwner } from "../labs/workspace/logs/WorkspaceLogs";
 import { ReportWorkspaceInspection } from "../labs/workspace/workspace-relations";
 import { WorkspaceDockBody } from "../workspace/dock/WorkspaceDock";
 import type { WorkspaceToolId } from "../workspace/dock/workspace-tools";
@@ -23,7 +24,7 @@ export function DockedMainBody({
           tabIndex={-1}
           className="main-pane workspace-main-pane page-active"
         >
-          {children}
+          <ResultsLogOwner.Provider value={tool === "results"}>{children}</ResultsLogOwner.Provider>
         </WorkspaceFrame>
       </ReportWorkspaceInspection.Provider>
     </WorkspaceDockBody>

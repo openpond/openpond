@@ -26,22 +26,25 @@ type Controls = {
 };
 const ControlsContext = createContext<Controls | null>(null);
 export const useRunLogs = () => useContext(ControlsContext);
+export const ResultsLogOwner = createContext(false);
 const View = createContext<ReactNode>(null);
 export function WorkspaceLogs() {
   return <>{useContext(View)}</>;
 }
 
 /** Connect verified detail routes without widening the selected run on unmount. */
-export function useFollowRunLogs(source: RunLogSource | null, origin: Registration["origin"] = "route") {
+export function useFollowRunLogs(source: RunLogSource | null, origin?: Registration["origin"]) {
   const controls = useRunLogs();
+  const inResultsPane = useContext(ResultsLogOwner);
+  const registrationOrigin = origin ?? (inResultsPane ? "results" : "route");
   const owner = useId();
   const key = source && logViewKey(source);
   const follow = controls?.follow;
   const clear = controls?.clear;
   useEffect(() => {
-    if (source) follow?.({ source, origin }, owner);
+    if (source) follow?.({ source, origin: registrationOrigin }, owner);
     return () => clear?.(owner);
-  }, [key, follow, clear, owner, origin]);
+  }, [key, follow, clear, owner, registrationOrigin]);
 }
 
 const catalogTabs = [["all", "All"], ["evaluation", "Evaluations"], ["training", "Training"], ["agent", "Agents"]] as const;
@@ -61,6 +64,7 @@ export function LogSources({ children, diagnostics, scope, active, session, exac
   const project = useProjectLearningScope();
   const { scope: membership, authorityLost, error: membershipError, refresh } = useProjectMemberships();
   const visible = active && dock.isVisible("logs");
+  const resultsVisible = active && dock.isVisible("results");
   const [following, setFollowing] = useState<Record<string, Registration>>({});
   const [linked, setLinked] = useState(session.link);
   const [savedPin, setPin] = useState(session.pin);
@@ -139,7 +143,7 @@ export function LogSources({ children, diagnostics, scope, active, session, exac
     if (scope.modelIds && (!modelId || source.modelProjectId !== modelId)) return false;
     if (scope.benchmark && (source.kind === "training" || source.api.location !== scope.benchmark.location ||
         (source.id !== scope.benchmark.id && source.sourceBenchmarkId !== scope.benchmark.id))) return false;
-    if (!exactRoute) return resultsActive && origin === "results";
+    if (!exactRoute) return resultsVisible && origin === "results";
     const passId = source.kind === "training" ? undefined : source.passId;
     return (origin === "route" || resultsActive) && source.id === exactRoute.id && passId === exactRoute.passId &&
       (!exactRoute.location || source.api.location === exactRoute.location);

@@ -72,6 +72,8 @@ After restarting without probes, checked all six cards in a signed-in renderer. 
 
 The existing RFQ dev profile had no direct native run rows and 37 verified linked training jobs. Logs All rendered four scoped sources from the authorized linked page. Opening an exact Training source showed all 11 retained entries. App opened as an installation-only view, then Pinned restored search in 54 ms with no new requests. A second exact source preserved the pin and Resume following restored scoped All. The existing local runtime event and cursor stream checks passed. RFQ had no project-attributed live Agent children, and Serving provided status snapshots only.
 
+On the same profile, closing Results cleared its address and Logs returned to the Project catalog. Reopening Results and Logs from separate rail buttons restored the selected training job without a run URL. All followed the same exact job and loaded its 11 retained entries. This passed from both Results History and the legacy full-detail Training route. Pinning kept the job through hiding Results, and Resume following returned to the catalog. The pass used read-only browser requests.
+
 ### Terminal and Python
 
 The existing dev profile opened an explicit Python interpreter, reviewed a multiline selection and used the independent Variables tool. A dock move and a nine-second hide kept the same PID and globals while the selection completed. After a forced websocket reconnect, the same session returned with a stale variable snapshot that refreshed on demand. Ctrl+C restored the ready prompt. Confirmed Restart created a new PID and cleared globals. Explicit Close ended the session.
