@@ -30,8 +30,7 @@ export async function readDesktopEvaluationCatalog(input: CatalogInput) {
   // Cursor pages and collection variants with a different project bypass persistence.
   if (!cache || !access.actorId || query.after || query.afterId || query.cursor || query.allProjects ||
       (query.projectId && query.projectId !== request.projectId)) {
-    const value = await load();
-    await cache?.assertAccess(access);
+    const value = await (cache ? cache.readUncached(access, load) : load());
     return { value, updatedAt: new Date().toISOString(), refreshing: false, cached: false };
   }
   const projectId = request.projectId;

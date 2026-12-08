@@ -86,6 +86,7 @@ export function createDesktopCatalogCache(input: {
   let writes = Promise.resolve();
   let authorityChanging = false;
   let authorityGeneration = 0;
+  let revocationEpoch = 0;
   let lastIdentity: string | undefined;
   let accessRead: Promise<Access> | undefined;
 
@@ -131,6 +132,7 @@ export function createDesktopCatalogCache(input: {
     if (!currentAuthority(generation) || denied.has(identity)) return;
     if (denied.size >= 256) denied.delete(denied.keys().next().value!);
     denied.add(identity);
+    revocationEpoch++;
     await invalidate(desktopCatalogKinds, false);
     if (currentAuthority(generation)) input.notify?.({ kind: "authority" });
   }
@@ -210,6 +212,23 @@ export function createDesktopCatalogCache(input: {
     return request;
   }
 
+  async function readUncached<T>(access: Access, load: () => Promise<T>): Promise<T> {
+    const generation = resolvedGenerations.get(access) ?? authorityGeneration;
+    const revocation = revocationEpoch;
+    assertAuthority(generation);
+    let value: T;
+    try {
+      value = await load();
+    } catch (error) {
+      assertAuthority(generation);
+      if (revocationEpoch === revocation && isAccessDenial(error)) await revoke(accessKey(access), generation);
+      throw error;
+    }
+    await assertAccess(access);
+    if (revocationEpoch !== revocation) throw new DesktopCatalogAccessError();
+    return value;
+  }
+
   async function read<T>(opts: ReadOptions<T>): Promise<Snapshot<T>> {
     const generation = resolvedGenerations.get(opts.access) ?? authorityGeneration;
     // A catalog mutation can supersede a read while its account still has access.
@@ -232,6 +251,7 @@ export function createDesktopCatalogCache(input: {
     const { kind, access } = opts;
     if (!access.actorId) throw new DesktopCatalogAccessError();
     const identity = accessKey(access);
+    const revocation = revocationEpoch;
     lastIdentity = identity;
     const current = () => currentAuthority(generation) && (epochs.get(kind) ?? 0) === epoch;
     const assertCurrent = () => {
@@ -245,7 +265,7 @@ export function createDesktopCatalogCache(input: {
     };
     const key = contentHash([identity, opts.projectId ?? null, opts.query]);
     const workKey = `${kind}:${epoch}:${key}`;
-    const membershipCheck = membership(access, `${generation}:${identity}`);
+    const membershipCheck = membership(access, `${generation}:${revocation}:${identity}`);
     const authorityCheck = Promise.all([membershipCheck, opts.projectRevision?.()]);
     void authorityCheck.catch(() => undefined);
     let stored: Awaited<ReturnType<typeof readCache<CachedValue<T>>>> = null;
@@ -284,7 +304,8 @@ export function createDesktopCatalogCache(input: {
       role = currentRole;
       authority = contentHash([role, projectRevision ?? null]);
     } catch (error) {
-      if (error instanceof DesktopCatalogAccessError || error instanceof DesktopCatalogReadError && isAccessDenial(error))
+      if (revocationEpoch === revocation &&
+          (error instanceof DesktopCatalogAccessError || error instanceof DesktopCatalogReadError && isAccessDenial(error)))
         await revoke(identity, generation);
       throw error;
     }
@@ -333,8 +354,9 @@ export function createDesktopCatalogCache(input: {
           if (entry && (changed || opts.mode === "snapshot")) input.notify?.({ kind, snapshotId });
           return { value, updatedAt, refreshing: false, cached: false, snapshotId };
         } catch (error) {
-          if (current() && isAccessDenial(error)) {
-            await revoke(identity, generation);
+          if (isAccessDenial(error)) {
+            // A write can replace this snapshot while the same owner loses access.
+            if (revocationEpoch === revocation) await revoke(identity, generation);
           } else if (current() && entry && opts.mode === "snapshot") {
             if (refreshFailures.size >= maxEntries * desktopCatalogKinds.length) {
               const oldest = refreshFailures.keys().next().value;
@@ -367,7 +389,7 @@ export function createDesktopCatalogCache(input: {
   const legacyCleanup = serialize(() => clearCacheNamespaces(input.home, [
     legacyModels, ...desktopCatalogKinds.map(kind => `desktop.catalog.v1.${kind}`),
   ])).catch(() => undefined);
-  return { read, readProject, resolveAccess, assertAccess, invalidate, captureInvalidation, revoke, async beforeAuthorityChange() {
+  return { read, readProject, readUncached, resolveAccess, assertAccess, invalidate, captureInvalidation, revoke, async beforeAuthorityChange() {
     authorityChanging = true;
     authorityGeneration++;
     accessRead = undefined;
