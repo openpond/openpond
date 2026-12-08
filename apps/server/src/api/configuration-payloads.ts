@@ -20,13 +20,17 @@ const requestSchema = z.discriminatedUnion("action", [
 ]);
 export function createConfigurationPayloads(home: string, changeAuthority?: import("../runtime/account-authority-change.js").AccountAuthorityChange) {
   let lastValid: Awaited<ReturnType<typeof resolveEffectiveConfig>> | null = null;
+  async function readEffective(projectRoot?: string, accountId?: string) {
+    const effective = await resolveEffectiveConfig(home, { projectRoot, accountId });
+    if (!projectRoot) lastValid = effective;
+    return effective;
+  }
   async function status(projectRoot?: string, accountId?: string) {
     const file = storagePaths(home).config;
     let text: string | null = null, issue = null, effective = null;
     try {
       text = await readOptionalFile(file);
-      effective = await resolveEffectiveConfig(home, { projectRoot, accountId });
-      if (!projectRoot) lastValid = effective;
+      effective = await readEffective(projectRoot, accountId);
     } catch (error) { issue = persistenceIssue(error, file); }
     const retained = effective ?? (projectRoot ? null : lastValid);
     return {
@@ -35,6 +39,11 @@ export function createConfigurationPayloads(home: string, changeAuthority?: impo
       recoverableRevisions: await configRecoveryRevisions(home),
       clientState: issue ? null : await readClientChoices(home),
     };
+  }
+  async function clientState() {
+    try { await readEffective(); }
+    catch { return { clientState: null }; }
+    return { clientState: await readClientChoices(home) };
   }
   async function mutate(payload: unknown) {
     const input = requestSchema.parse(payload);
@@ -50,5 +59,5 @@ export function createConfigurationPayloads(home: string, changeAuthority?: impo
     else await mutation();
     return status();
   }
-  return { status, mutate, schema: configEditorSchema };
+  return { status, clientState, mutate, schema: configEditorSchema };
 }
