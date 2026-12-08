@@ -18,7 +18,7 @@ describe("OpenPondProjectActionsClient", () => {
       fs.writeFile(runnerPath, "process.exit(0);"),
     ]);
     const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({
-      release: { id: "release_1", sourceCommitSha: "abc1234" },
+      release: { id: "release_1", projectId: "project_1", sourceCommitSha: "abc1234", bundleHash: "bundle_hash", registryHash: "registry_hash" },
     }, { status: 201 }));
     const client = new OpenPondProjectActionsClient({
       apiKey: "opk_test",
@@ -62,7 +62,7 @@ describe("OpenPondProjectActionsClient", () => {
 
   test("pins a requested release when invoking an action", async () => {
     const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({
-      invocation: { id: "invocation_1", releaseId: "release_1", status: "succeeded" },
+      invocation: { id: "invocation_1", releaseId: "release_1", projectId: "project_1", actionId: "analytics.get_summary", status: "succeeded" },
     }));
     const client = new OpenPondProjectActionsClient({
       apiKey: "opk_test",

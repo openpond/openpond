@@ -10,9 +10,9 @@ import { createChatTeamExperiments } from "../evaluations/chat-team-experiments.
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { contentHash } from "@openpond/harness";
-import { ActivationExperimentAccountSchema, chatResourceWorkspaces, chatTrainingAttachmentKey, ChatContextTargetSchema, ChatResourceSummarySchema, type RuntimeEvent, type ChatResourceSummary, type ProjectMembershipResource, type Session } from "@openpond/contracts";
+import { ActivationExperimentAccountSchema, chatResourceWorkspaces, chatTrainingAttachmentKey, ChatContextTargetSchema, ChatResourceSummarySchema, type RuntimeEvent, type ChatResourceSummary, type ProjectMembershipOrigin, type ProjectMembershipResource, type Session } from "@openpond/contracts";
 import { ManagedBenchmarkReviewSchema, ManagedBenchmarkVersionsSchema, ResourceSetupDraftSchema, type BenchmarkRunPin } from "@openpond/contracts/resource-setup";
-import { SessionResourceDraftSchema } from "@openpond/contracts/requests";
+import { readSessionProjectOrigin, SessionResourceDraftSchema } from "@openpond/contracts/requests";
 import type { SqliteStore } from "../store/store.js";
 import type { LocalInferenceState } from "../evaluations/local-experiment-local-inference.js";
 import type { ChatResourceAction } from "../openpond/chat-resource-action.js";
@@ -29,6 +29,7 @@ import { chatExperimentContext, createChatExperimentScopes } from "./chat-experi
 import { localGraderSummaries } from "./local-grader-resources.js";
 import { event } from "../utils.js";
 import { listManagedSavedModelVersions } from "./managed-saved-model-discovery.js";
+import type { TrainingProject } from "openpond-sdk/training-projects";
 
 export async function createChatResourceRuntime(deps:{store:SqliteStore;home:string;ownerId:string;state:LocalInferenceState;
   codexStatus?:()=>Promise<import("@openpond/contracts").CodexStatus>;
@@ -39,19 +40,22 @@ export async function createChatResourceRuntime(deps:{store:SqliteStore;home:str
   teamExperiments:Parameters<typeof createChatTeamExperiments>[0]["service"];
   prepareProjectDraftLink?: (session: Session | null, kind: ProjectMembershipResource["kind"]) =>
     Promise<((resource: ProjectMembershipResource) => Promise<void>) | null>;
+  hostedProjectDestination?: (session: Session | null) => Promise<TrainingProject | null>;
+  resolveHostedOrigin?: (origin: ProjectMembershipOrigin) => Promise<TrainingProject | null>;
   resolveInvocation:(token:string)=>Promise<{sessionId:string;turnId:string}>;
 }) {
   let profile:ReturnType<typeof createChatProfileExperiments>|null=null;
   const scopes = createChatExperimentScopes(deps.store);
-  const sync = createLocalDatasetSync({store:deps.store,access:deps.access});
+  const sync = createLocalDatasetSync({store:deps.store,access:deps.access,resolveHostedOrigin:deps.resolveHostedOrigin});
   const datasets = createLocalDatasetService({store:deps.store,home:deps.home,syncAction:sync.action,onSaved:sync.onSaved,
-    sourceAction:createChatDatasetSourceAction({store:deps.store,imports:deps.imports,create:input=>datasets.request(input)})});
+    sourceAction:createChatDatasetSourceAction({store:deps.store,imports:deps.imports,create:(input, origin)=>datasets.request(input, undefined, origin)})});
   let experiments:Awaited<ReturnType<typeof createChatExperiments>>;
   try { experiments = await createChatExperiments({store:deps.store,home:deps.home,ownerId:deps.ownerId,state:deps.state,datasets,codexStatus:deps.codexStatus,hosted:{access:deps.access}}); } catch(error) {await sync.close();throw error;}
   const team = createChatTeamExperiments({service:deps.teamExperiments,
     resolveInvocation:deps.resolveInvocation,attach:async(context,resources)=>{for(const summary of resources)await emit(context.sessionId,context.turnId,summary);}});
   const cloud=createChatCloudExperiments({store:deps.store,datasets,access:deps.access});
   const browser = createChatContextBrowser({ store: deps.store, access: deps.access,
+    hostedProjectDestination: deps.hostedProjectDestination,
     resources: async () => {
       const [page, listings] = await Promise.all([
         experiments.service.list({ teamId: experiments.scope }),
@@ -95,11 +99,14 @@ export async function createChatResourceRuntime(deps:{store:SqliteStore;home:str
     },
   });
   const nextSteps = createChatNextStepService({ store: deps.store, current: browser.current });
-  async function dispatch(kind:"dataset"|"experiment",input:unknown,signal?:AbortSignal,originTurnId?:string):Promise<unknown> {
-    if(kind==="dataset")return datasets.request(input,signal);
+  async function dispatch(kind:"dataset"|"experiment",input:unknown,signal?:AbortSignal,originTurnId?:string,origin?:ProjectMembershipOrigin):Promise<unknown> {
+    if(kind==="dataset")return datasets.request(input,signal,origin);
     const envelope=z.object({action:z.string(),payload:z.record(z.string(),z.unknown()).default({})}).strict().parse(input);
     if(envelope.action==="benchmark_pin")return cloud.benchmarkPin(z.string().min(1).parse(envelope.payload.id));
-    if(envelope.action==="benchmark_peers")return { peers:await cloud.benchmarkPeers(z.string().min(1).parse(envelope.payload.id)) };
+    if(envelope.action==="benchmark_peers"){
+      const {id,projectId}=z.object({id:z.string().min(1),projectId:z.string().trim().min(1).max(200).nullish()}).parse(envelope.payload);
+      return {peers:await cloud.benchmarkPeers(id,projectId)};
+    }
     if(envelope.action==="benchmark_compare")return cloud.compare(envelope.payload,true);
     let benchmark: BenchmarkRunPin | undefined;
     if (originTurnId && (envelope.action === "run" || envelope.action === "run_cloud")) {
@@ -150,7 +157,11 @@ export async function createChatResourceRuntime(deps:{store:SqliteStore;home:str
         return team.inspect(linked.owner,linked.id);
       }
     }
-    if(envelope.action==="run_cloud")return cloud.run(envelope.payload);
+    if(envelope.action==="run_cloud") {
+      const project = origin ? await deps.resolveHostedOrigin?.(origin) : null;
+      if (origin && !project) throw new Error("Reopen the original project before starting this Experiment.");
+      return cloud.run(envelope.payload, project);
+    }
     if(envelope.action==="list") {const local=await experiments.request(envelope) as {items:unknown[];summaries:ChatResourceSummary[]};return {...local,summaries:[...local.summaries,...await cloud.list()]};}
     if(envelope.action==="compare") {
       const a=typeof envelope.payload.baselineId==="string" && await deps.store.readChatHostedExperiment(envelope.payload.baselineId),b=typeof envelope.payload.candidateId==="string" && await deps.store.readChatHostedExperiment(envelope.payload.candidateId);
@@ -200,6 +211,8 @@ export async function createChatResourceRuntime(deps:{store:SqliteStore;home:str
       : kind === "dataset" && ["create", "import", "import_source"].includes(String(action)) ? "dataset"
         : kind === "dataset" && action === "save_grader" ? "grader" : null;
     if (!resourceKind) return null;
+    const trainingProject = capturedProjectOrigin(session);
+    if (trainingProject && resourceKind === "benchmark" && ["run_cloud", "context_bind_benchmark"].includes(String(action))) return null;
     const link = await deps.prepareProjectDraftLink(session, resourceKind);
     if (!link) return null;
     const graderId = resourceKind === "grader" ? z.object({ grader: z.object({ id: z.string() }) }).parse(payload).grader.id : null;
@@ -211,6 +224,10 @@ export async function createChatResourceRuntime(deps:{store:SqliteStore;home:str
         await link({ kind: resourceKind, location: summary.location === "cloud" ? "hosted" : "local", id: summary.id, label: summary.name.trim().slice(0, 500) || undefined });
       }
     };
+  }
+  function capturedProjectOrigin(session: Session | null) {
+    const origin = readSessionProjectOrigin(session);
+    return origin?.projectKey.startsWith("training:") ? origin : undefined;
   }
   async function charts(context:{sessionId:string;turnId:string},raw:unknown) {
     const input=z.object({ids:z.array(z.string().min(1)).min(1).max(8),operationId:z.string().min(1).max(200)}).strict().parse(raw);
@@ -277,9 +294,11 @@ export async function createChatResourceRuntime(deps:{store:SqliteStore;home:str
         revision: z.number().int().positive(), versionHash:z.string().regex(/^[a-f0-9]{64}$/).optional() }).strict().parse(input.payload);
       const { scope, owner } = await benchmarkOrigin(query.sessionId);
       const exactRevision = scope.draftRevision === query.revision;
-      const link = await prepareCreatedResourceLink("experiment", input.action, input.payload, await deps.store.getSession(query.sessionId));
+      const session = await deps.store.getSession(query.sessionId);
+      const link = await prepareCreatedResourceLink("experiment", input.action, input.payload, session);
+      const project = await deps.hostedProjectDestination?.(session);
       const result = await cloud.bindBenchmark({ ...query, owner, draft: exactRevision ? scope.draft : undefined,
-        versions: exactRevision ? scope.managedBenchmarkVersions : undefined });
+        versions: exactRevision ? scope.managedBenchmarkVersions : undefined, projectId: project?.id });
       await link?.(result);
       return result;
     }
@@ -585,10 +604,9 @@ export async function createChatResourceRuntime(deps:{store:SqliteStore;home:str
       return charts(context,input.payload);
     }
     const sourceSessionId = context?.sessionId ?? projectDraftSessionId;
-    const link = sourceSessionId
-      ? await prepareCreatedResourceLink(kind, input.action, input.payload, await deps.store.getSession(sourceSessionId))
-      : null;
-    const result = await dispatch(kind,input,undefined,context?.turnId);
+    const sourceSession = sourceSessionId ? await deps.store.getSession(sourceSessionId) : null;
+    const link = await prepareCreatedResourceLink(kind, input.action, input.payload, sourceSession);
+    const result = await dispatch(kind,input,undefined,context?.turnId,capturedProjectOrigin(sourceSession));
     await link?.(result);
     // Discovery opens dataset browsing without allocating an experiment or selecting a record.
     if (context && input.action === "list") {
@@ -634,7 +652,7 @@ export async function createChatResourceRuntime(deps:{store:SqliteStore;home:str
     }
     const link = await prepareCreatedResourceLink(kind, action, payload.payload, context.session);
     let result:unknown;
-    try { result = await dispatch(kind,payload,context.signal,context.turnId); }
+    try { result = await dispatch(kind,payload,context.signal,context.turnId,capturedProjectOrigin(context.session)); }
     catch (error) {
       if (kind === "dataset" && authorOperationId) {
         const ownerId = await deps.store.localResourceOwnerId();

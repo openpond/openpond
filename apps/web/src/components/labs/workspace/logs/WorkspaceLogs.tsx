@@ -3,7 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useId, useMemo, useS
 import { useWorkspaceDock } from "../../../workspace/dock/workspace-dock-context";
 import { connectionQueryScope } from "../../../../lib/query-scope";
 import { useProjectLearningScope } from "../../../../hooks/useProjectLearningScope";
-import { isProjectEvaluation } from "../project-experiment-scope";
+import { isProjectEvaluation, isProjectExecution } from "../project-experiment-scope";
 import { WorkspaceLogCatalog, type WorkspaceLogScope } from "./WorkspaceLogCatalog";
 import { evaluationEntry, trainingEntry, WorkspaceLogEntries, type LogPreferencesStore } from "./WorkspaceLogEntries";
 import { logViewKey, useEvaluationDiagnosticPages, useTrainingLogSnapshot, type EvaluationLogSource, type LogSource, type TrainingLogSource } from "./workspace-log-sources";
@@ -55,9 +55,9 @@ export function LogSources({ children, diagnostics, scope, active, session, exac
   const [selectedTab, setTab] = useState<LogTab>(session.pin ? "pinned" : "all");
   function canRead(source: LogSource) {
     if (!scope || source.api.teamId !== scope.teamId || source.api.actorId !== scope.actorId ||
-      connectionQueryScope(source.api.connection) !== connectionQueryScope(scope.connection) ||
-      (scope.projectId && source.api.projectId !== scope.projectId)) return false;
-    return source.kind === "training" ? project.allows("model", "hosted", source.modelProjectId)
+      connectionQueryScope(source.api.connection) !== connectionQueryScope(scope.connection)) return false;
+    if (scope.projectId && source.executionProjectId !== scope.projectId) return false;
+    return source.kind === "training" ? isProjectExecution(project, source.executionProjectId)
       : isProjectEvaluation(project, source.api.location, source);
   }
   const pin = savedPin && canRead(savedPin) ? savedPin : null;

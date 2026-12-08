@@ -3,7 +3,6 @@ import type { ProjectMembership, ProjectMembershipResource, Session } from "@ope
 import type { ClientConnection } from "../../api";
 import { useErrorToast } from "../../app/AppToastContext";
 import { useProjectMemberships } from "../../hooks/useProjectMemberships";
-import type { SidebarProjectItem } from "../../lib/app-models";
 import type { hostedModelScope } from "../../lib/hosted-model-scope";
 import { DropdownSelect } from "../DropdownSelect";
 import { CreationDialog } from "../dialogs/CreationDialog";
@@ -18,8 +17,8 @@ import {
   type ProjectResourceKind,
 } from "./project-resource-catalog";
 
-type ProjectResourcesProps = {
-  project: SidebarProjectItem;
+export type ProjectResourcesProps = {
+  project: { id: string; name: string; archived?: boolean };
   connection: ClientConnection | null;
   scope: ProjectResourceCatalogScope;
   sessions: readonly Session[];
@@ -70,6 +69,7 @@ export function ProjectResources({ project, connection, scope, sessions, workspa
   const modelNames = useMemo(() => new Map(scope.models.map(model => [model.id, model.name])), [scope.models]);
   const benchmarkNames = useMemo(() => new Map(localProjectBenchmarkResources(sessions, workspace)
     .map(benchmark => [benchmark.id, benchmark.label])), [sessions, workspace]);
+  const trainingProject = project.id.startsWith("training:");
   const linked = memberships.membershipsFor(project.id).map(membership => {
     const { resource } = membership;
     const name = resource.location !== "local" ? undefined : resource.kind === "model" ? modelNames.get(resource.id)
@@ -94,11 +94,13 @@ export function ProjectResources({ project, connection, scope, sessions, workspa
             onClick={memberships.refresh} aria-label="Refresh linked resources" title="Refresh linked resources">
             <RefreshCw size={14} aria-hidden /> {memberships.error ? "Retry" : "Refresh"}
           </button>
-          <button className="projects-cloud-button" type="button" disabled={!memberships.available || busy}
+          <button className="projects-cloud-button" type="button" disabled={!memberships.available || busy || project.archived}
             onClick={() => setPickerOpen(true)}><Plus size={15} aria-hidden /> Link resources</button>
         </div>
       </header>
-      <p className="project-scope-description">Resource links are stored on this device.</p>
+      <p className="project-scope-description">{trainingProject
+        ? "Hosted resources follow this project. Local resources stay on this device."
+        : "Resource links are stored on this device."}</p>
       {linked.length ? <div className="project-detail-table-frame">
         <table className="project-detail-table project-resource-table">
           <thead><tr><th scope="col">Resource</th><th scope="col">Type</th><th scope="col">Location</th>
@@ -111,10 +113,10 @@ export function ProjectResources({ project, connection, scope, sessions, workspa
             return <tr key={JSON.stringify([projectKey, projectResourceKey(resource)])}>
               <td><ResourceName resource={resource} disambiguate={disambiguate} /></td>
               <td>{kindLabels[resource.kind]}</td>
-              <td>{displayLocation(resource)}</td>
-              <td><button type="button" className="projects-cloud-button" disabled={busy || !memberships.available}
+              <td>{membership.source === "hosted" ? "Hosted project" : trainingProject ? "Private link" : displayLocation(resource)}</td>
+              <td>{membership.canUnlink === false ? "Private draft" : <button type="button" className="projects-cloud-button" disabled={busy || !memberships.available || project.archived}
                 aria-label={`Unlink ${rowLabel}`} title="Remove the link from this project"
-                onClick={() => void unlink(membership)}>Unlink</button></td>
+                onClick={() => void unlink(membership)}>Unlink</button>}</td>
             </tr>;
           })}</tbody>
         </table>
@@ -123,7 +125,7 @@ export function ProjectResources({ project, connection, scope, sessions, workspa
 
       {pickerOpen && connection ? <ProjectResourcePicker project={project} connection={connection} scope={scope}
         sessions={sessions} workspace={workspace} linked={linked.map(item => item.resource)}
-        available={memberships.available} onLink={resource => memberships.link(project.id, resource)}
+        available={memberships.available && !project.archived} onLink={resource => memberships.link(project.id, resource)}
         onClose={() => setPickerOpen(false)} /> : null}
   </section>;
 }
@@ -141,7 +143,9 @@ function ProjectResourcePicker({
   const [search, setSearch] = useState("");
   const [linking, setLinking] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const catalog = useProjectResourceCatalog({ connection, scope, kind, search: useDeferredValue(search.trim()), sessions, workspace });
+  const trainingProject = project.id.startsWith("training:");
+  const catalog = useProjectResourceCatalog({ connection, scope, kind, search: useDeferredValue(search.trim()), sessions, workspace,
+    trainingProjectKey: trainingProject ? project.id : undefined });
   useErrorToast(catalog.error, { prefix: "Resource catalog" });
   useErrorToast(error, { fallback: "The resource could not be linked." });
   const linkedKeys = new Set(linked.map(projectResourceKey));
@@ -157,7 +161,7 @@ function ProjectResourcePicker({
 
   return <CreationDialog ariaLabel="Link project resources" className="training-dialog project-resource-dialog"
     dismissDisabled={linking !== null} onClose={onClose}>
-    <h2>Link resources to {project.project.name}</h2>
+    <h2>Link resources to {project.name}</h2>
     <div className="project-resource-picker-controls">
       <DropdownSelect compact floating topLayer label="Resource type" value={kind} options={[...projectResourceKinds]}
         onChange={value => {
@@ -177,13 +181,14 @@ function ProjectResourcePicker({
           const key = projectResourceKey(resource);
           const added = linkedKeys.has(key);
           const duplicate = (nameCounts.get(resourceName(resource)) ?? 0) > 1;
+          const linkLabel = trainingProject && resource.location === "hosted" ? "Link to project" : "Link on this device";
           return <tr key={key}>
             <td><ResourceName resource={resource} disambiguate={duplicate} /></td>
             <td>{displayLocation(resource)}</td>
             <td>{added ? "Linked" : <button className="projects-cloud-button" type="button"
               disabled={linking !== null || !available}
-              aria-label={`Link ${resourceName(resource)}${duplicate ? ` (${resource.id})` : ""} on this device`}
-              onClick={() => void linkResource(resource, key)}>{linking === key ? "Linking…" : "Link on this device"}</button>}</td>
+              aria-label={`Link ${resourceName(resource)}${duplicate ? ` (${resource.id})` : ""}`}
+              onClick={() => void linkResource(resource, key)}>{linking === key ? "Linking…" : linkLabel}</button>}</td>
           </tr>;
         })}{catalog.resources.length === 0 ? <tr><td colSpan={3} role="status">
           {catalog.loading ? "Loading resources…" : "No matching resources."}

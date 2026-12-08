@@ -11,7 +11,3 @@ export function currentOpenPondProjectLink(
   const link = project?.linkedOpenPondApp ?? null;
   return link?.appId && appIds.has(link.appId) ? link : null;
 }
-
-export function isLinkedToCurrentOpenPondApp(project: LocalProject, appIds: ReadonlySet<string>): boolean {
-  return Boolean(currentOpenPondProjectLink(project, appIds));
-}

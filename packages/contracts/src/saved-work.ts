@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { OpenPondProfileRefSchema } from "./profile-ref.js";
+import { ProjectMembershipOriginSchema } from "./project-memberships.js";
 
 export const SavedWorkWeekdaySchema = z.enum([
   "sunday",
@@ -98,6 +99,13 @@ export const HostedSavedWorkResponseSchema = z.object({
   asOf: z.string(),
   webBaseUrl: z.string().url().optional(),
 });
+
+export const DesktopHostedSavedWorkResponseSchema = HostedSavedWorkResponseSchema.extend({
+  definitions: z.array(HostedSavedWorkDefinitionSchema.extend({ teamId: z.string().min(1), workspaceName: z.string().min(1) })),
+  runs: z.array(HostedSavedWorkRunSchema.extend({ teamId: z.string().min(1) })),
+});
+
+export type DesktopHostedSavedWorkResponse = z.infer<typeof DesktopHostedSavedWorkResponseSchema>;
 
 export const CreateHostedSavedWorkRequestSchema = z.object({
   clientRequestId: z.string().trim().min(1).max(191),
@@ -293,6 +301,8 @@ export const ChatWorkflowSchema = z.object({
   id: z.string(),
   sessionId: z.string(),
   sessionTitle: z.string(),
+  localProjectId: z.string().nullable().optional(),
+  projectOrigin: ProjectMembershipOriginSchema.optional(),
   sourceTurnId: z.string().nullable(),
   name: z.string(),
   prompt: z.string(),

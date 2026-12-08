@@ -52,7 +52,7 @@ export function useProjectTargetActions({
   cloudProjectById: Map<string, CloudProject>;
   createCloudProjectFromScratch: (name: string) => Promise<unknown>;
   createProjectFromScratch: (name: string) => Promise<unknown>;
-  createProjectCollection: (input: { name: string; sourceFolders: string[]; primaryFolder: string }) => Promise<boolean>;
+  createProjectCollection: (input: { name: string; sourceFolders: string[]; primaryFolder: string }, open?: boolean) => Promise<boolean>;
   expandProject: (projectId: string) => void;
   localProjectById: Map<string, LocalProject>;
   onCreateCloudEnvironment: () => void;
@@ -202,7 +202,7 @@ export function useProjectTargetActions({
     ],
   );
 
-  const submitNewProjectDialog = useCallback(async (collection?: { name: string; sourceFolders: string[]; primaryFolder: string }) => {
+  const submitNewProjectDialog = useCallback(async (collection?: { name: string; sourceFolders: string[]; primaryFolder: string }, openFolder = true) => {
     const projectName = newProjectName.trim();
     if (newProjectBusy) return;
     if (newProjectMode === "existing-local" ? !collection?.name.trim() || !collection.sourceFolders.length : !projectName) return false;
@@ -212,7 +212,7 @@ export function useProjectTargetActions({
         newProjectMode === "cloud"
           ? await createCloudProjectFromScratch(projectName)
           : newProjectMode === "existing-local"
-            ? await createProjectCollection(collection!)
+            ? await createProjectCollection(collection!, openFolder)
           : await createProjectFromScratch(projectName);
       if (created) {
         setNewProjectDialogOpen(false);

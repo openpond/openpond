@@ -19,6 +19,7 @@ import {
   readWorkspaceFile,
   truncatePatch,
   uniqueSortedPaths,
+  WorkspaceAccessError,
   type GitStatusEntry,
   type WorkspaceImageFile,
 } from "./workspace-common.js";
@@ -488,10 +489,10 @@ export async function loadWorkspaceImageFile(storeDir: string, app: OpenPondApp,
 export async function loadWorkspaceImageFileAtPath(repoPath: string, filePath: string): Promise<WorkspaceImageFile> {
   const initialized = await isGitRepo(repoPath);
   const normalizedPath = normalizeWorkspaceFileRequestPath(repoPath, filePath);
-  if (!normalizedPath) throw new Error("Image not found");
-  if (initialized && !(await isVisibleGitWorkspaceFile(repoPath, normalizedPath))) throw new Error("Image not found");
+  if (!normalizedPath) throw new WorkspaceAccessError(404, "Image not found");
+  if (initialized && !(await isVisibleGitWorkspaceFile(repoPath, normalizedPath))) throw new WorkspaceAccessError(404, "Image not found");
   const image = await readWorkspaceImageFile(repoPath, normalizedPath);
-  if (!image) throw new Error("Image not found");
+  if (!image) throw new WorkspaceAccessError(404, "Image not found");
   return image;
 }
 
@@ -525,8 +526,7 @@ function cleanWorkspaceFileRequestPath(value: string): string | null {
 export async function loadWorkspaceFileAtPath(repoPath: string, filePath: string): Promise<WorkspaceDiffFile> {
   const initialized = await isGitRepo(repoPath);
   const normalizedPath = normalizeWorkspaceFileRequestPath(repoPath, filePath);
-  if (!normalizedPath) throw new Error("File not found");
-  if (isGeneratedWorkspacePath(normalizedPath)) throw new Error("File not found");
+  if (!normalizedPath || isGeneratedWorkspacePath(normalizedPath)) throw new WorkspaceAccessError(404, "File not found");
   if (initialized) {
     const detail = await loadGitWorkspaceFileAtPath(repoPath, normalizedPath);
     if (detail) {
@@ -551,7 +551,7 @@ export async function loadWorkspaceFileAtPath(repoPath: string, filePath: string
       content = await readWorkspaceFile(repoPath, resolvedPath);
     }
   }
-  if (content === null) throw new Error("File not found");
+  if (content === null) throw new WorkspaceAccessError(404, "File not found");
   return {
     path: resolvedPath,
     status: "unchanged",

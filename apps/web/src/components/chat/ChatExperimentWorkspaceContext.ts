@@ -7,4 +7,6 @@ export const ChatExperimentWorkspaceContext = createContext<{
   actorId: string | null;
   apiOrigin?: string | null;
   webBaseUrl?: string | null;
+  trainingProjectId?: string | null;
+  projectUnavailable?: boolean;
 } | null>(null);

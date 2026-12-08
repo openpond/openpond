@@ -358,7 +358,11 @@ function EditorPosition({ editor, readOnly }: { editor: monaco.editor.IStandalon
 function applyEditorTheme() {
   const theme = getResolvedTheme();
   const styles = getComputedStyle(document.documentElement);
-  const token = (name: string) => styles.getPropertyValue(name).trim();
+  const token = (name: string) => {
+    const color = styles.getPropertyValue(name).trim();
+    // CSS minification can shorten hex colors. Monaco's token theme needs full hex channels.
+    return /^#[\da-f]{3,4}$/i.test(color) ? color.replace(/[\da-f]/gi, channel => channel.repeat(2)) : color;
+  };
   const name = "openpond-" + theme;
   monaco.editor.defineTheme(name, {
     base: theme === "dark" ? "vs-dark" : "vs",

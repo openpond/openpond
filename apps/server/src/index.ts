@@ -29,7 +29,7 @@ import { createChatProfileExperiments } from "./evaluations/chat-profile-experim
 import { createProfileEvaluationRuntime } from "./harness/profile-evaluation-runtime.js";
 import { createConfigurationPayloads } from "./api/configuration-payloads.js";
 import { reconcileInterruptedScheduledWork } from "./runtime/scheduled-work-recovery.js";
-import { initializeRefinerProfile } from "./refiner/refiner-profile-service.js";
+import { createRefinerProfileRoutePayloads, initializeRefinerProfile } from "./refiner/refiner-profile-service.js";
 import { initializeHome, resolveEffectiveConfig, captureConfigRun, assertConfigRunCurrent } from "@openpond/persistence";
 import { onStartupFailure, ownHomeRuntime, publishRuntimeEndpoint } from "./runtime/home-runtime-owner.js";
 import path from "node:path"; import { randomUUID } from "node:crypto";
@@ -90,7 +90,6 @@ import {
 import { createLocalHarnessImprovementRuntime } from "./harness/local-harness-improvement-runtime.js";
 import { createLocalHarnessModelToolDefinitions } from "./harness/local-harness-model-tools.js";
 import { createLocalHarnessSettingsRoutePayloads } from "./harness/local-harness-history.js";
-import { createRefinerProfileRoutePayloads } from "./refiner/refiner-profile-service.js";
 import type {
   OpenPondServerInstance,
   OpenPondServerOptions,
@@ -165,7 +164,7 @@ import {
   sandboxRequestPayload,
 } from "./openpond/sandboxes.js";
 import { createHostedSavedWork } from "./openpond/saved-work.js";
-import { hostedSavedWorkRoutePayloads } from "./openpond/saved-work-route-payloads.js";
+import { createHostedSavedWorkRoutePayloads } from "./openpond/saved-work-route-payloads.js";
 import { createDesktopManagedAgentRoutes } from "./runtime/task-inbox/desktop-agent-services.js";
 import { loadPonderInstallation } from "./openpond/ponder-installation.js";
 import { createPonderDesktopManager } from "./openpond/ponder-desktop-manager.js";
@@ -217,12 +216,11 @@ import { createPreferenceComparisonService } from "./training/preference-compari
 import { createPreferenceComparisonModelJudge } from "./training/preference-comparison-model-judge.js";
 import { createPreferenceComparisonVisualLoader } from "./training/preference-comparison-visuals.js";
 import { createHarnessRefinerBenchmarkModelStream } from "./training/harness-refiner-benchmark-model.js";
-import { resolveBenchmarkUpstreamModel } from "./training/training-model-runtime.js";
+import { createTrainingModelRuntime, resolveBenchmarkUpstreamModel } from "./training/training-model-runtime.js";
 import { createBenchmarkRuntimeComposition } from "./training/benchmark-runtime-composition.js";
 import { createMediaPayloads } from "./api/media-payloads.js";
 import { createProfileTurnDependencies } from "./runtime/profile-turn-dependencies.js";
 import { resolveHostedApiAccess } from "./openpond/hosted-api-access.js";
-import { createTrainingModelRuntime } from "./training/training-model-runtime.js";
 import { createLearningHostedJudgeProvider } from "./training/learning-hosted-judge-provider.js";
 import {
   listManagedAdapterProviderModels,
@@ -751,6 +749,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
     streamSelectedOpenPondChatTurn } = createManagedTrainingComposition({
       store, storeDir, resolveAccess: resolveHostedApiAccess,
       resolveWorkspaceAccess: reviewIdentity.access,
+      resolveModelTrainingProject: async id => projectMemberships.hostedDestination(await store.getSession(`resource-draft-${id}`)),
       resolveCatalogAccess: reviewIdentity.catalogAccess,
       resolveWorkspaceActor: reviewIdentity.actorId,
       account: async () => (await bootstrapPayload()).account,
@@ -858,6 +857,8 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
   };
   const chatResources = await createChatResourceRuntime({store,home:storeDir,ownerId:serverId,state:localByokRuntimeState,codexStatus:()=>refreshCodexStatus(true),imports:datasetImportService,visuals:htmlVisuals,improve:experimentImprovementPayload,append:appendRuntimeEvent,resolveInvocation:cliInvocations.resolve,teamExperiments:localExperiments,
     prepareProjectDraftLink: projectMemberships.prepareDraftLink,
+    hostedProjectDestination: projectMemberships.hostedDestination,
+    resolveHostedOrigin: projectMemberships.resolveHostedOrigin,
     access: reviewIdentity.access });
   onStartupFailure(()=>chatResources.close());
   trainingApi.learning.start();
@@ -1733,7 +1734,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
       classifyWorkEvidencePayload: workEvidenceApi.eligibility,
       ...harnessSettingsRoutes,
       ...refinerSettingsRoutes,
-      ...hostedSavedWorkRoutePayloads,
+      ...createHostedSavedWorkRoutePayloads(async () => (await loadAppPreferences()).defaultTeamId),
       ...chatWorkflows.routePayloads,
       usageSummaryPayload: requestUrl => usageSummaryPayload({ requestUrl, store }),
       usageRecordsPayload: requestUrl => usageRecordsPayload({ requestUrl, store }),

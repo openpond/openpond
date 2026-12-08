@@ -102,9 +102,18 @@ export class OpenPondDatasetMarketplaceClient {
     if (result.items.length > parsed.limit) this.#mismatch(); return result;
   }
   async adopt(input: z.infer<typeof AdoptCatalogDataset>, options: RequestOptions = {}) {
-    const request = AdoptCatalogDataset.parse(input), result = CatalogAdoptionReceiptSchema.parse(await this.#request("/adopt", options, request));
+    return (await this.adoptWithDestination(input, options)).receipt;
+  }
+  async adoptWithDestination(input: z.infer<typeof AdoptCatalogDataset>, options: RequestOptions = {}) {
+    let destinationProjectId: string | undefined;
+    const request = AdoptCatalogDataset.parse(input);
+    const result = CatalogAdoptionReceiptSchema.parse(await this.#request("/adopt", options, request, false, response => {
+      const destination = response.headers.get("X-OpenPond-Project-Id");
+      if (destination !== null) destinationProjectId = CatalogId.parse(destination);
+    }));
     if (result.operationId !== request.operationId || result.releaseId !== request.releaseId || result.teamId !== this.#options.teamId || !sameRelease(result.release, request.release) || result.packageHash !== request.packageHash || result.projectId !== (request.projectId ?? null)) this.#mismatch();
-    return result;
+    if (destinationProjectId && request.projectId && destinationProjectId !== request.projectId) this.#mismatch();
+    return { receipt: result, destinationProjectId: destinationProjectId ?? result.projectId ?? undefined };
   }
   async publish(input: z.infer<typeof PublishCatalogDataset>, options: RequestOptions = {}) {
     const request = PublishCatalogDataset.parse(input), result = CatalogVisibilityReceiptSchema.parse(await this.#request("/publish", options, request));
@@ -130,7 +139,7 @@ export class OpenPondDatasetMarketplaceClient {
     if (result.versions.some(item => item.namespace !== result.summary.namespace || item.metadata.slug !== result.summary.metadata.slug)) this.#mismatch();
   }
   #mismatch(): never { throw new OpenPondDatasetMarketplaceError(502, "dataset_catalog_identity_mismatch", "Dataset marketplace response did not match the requested identity or scope."); }
-  async #request(path: string, options: RequestOptions, body?: unknown, authenticated = false): Promise<unknown> {
+  async #request(path: string, options: RequestOptions, body?: unknown, authenticated = false, onResponse?: (response: Response) => void): Promise<unknown> {
     const auth = authenticated || body !== undefined;
     if (auth && (!this.#options.apiKey?.trim() || !this.#options.teamId?.trim())) throw new Error("An API key and explicit workspace are required for this dataset marketplace operation.");
     const response = await (this.#options.fetch ?? globalThis.fetch)(`${this.#options.baseUrl}/v1/dataset-marketplace${path}`, {
@@ -145,6 +154,7 @@ export class OpenPondDatasetMarketplaceClient {
     finally { await reader.cancel(); reader.releaseLock(); }
     let payload: unknown; try { payload = JSON.parse(text); } catch { throw new OpenPondDatasetMarketplaceError(response.status, "invalid_response", "Dataset marketplace response was not valid JSON."); }
     if (!response.ok) { const error = z.object({ code: z.string().min(1), message: z.string().min(1) }).strict().safeParse(payload); throw new OpenPondDatasetMarketplaceError(response.status, error.success ? error.data.code : "invalid_error_response", error.success ? error.data.message : `Dataset marketplace request failed (${response.status}).`); }
+    onResponse?.(response);
     return payload;
   }
 }

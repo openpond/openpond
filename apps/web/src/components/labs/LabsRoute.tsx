@@ -15,6 +15,7 @@ import { useProjectLearningScope } from "../../hooks/useProjectLearningScope";
 import { useProjectResourceLink } from "../../hooks/useProjectResourceLink";
 import { projectScopedTrainingState, projectTasksetLearningRefs } from "./project-training-scope";
 import { useErrorToast } from "../../app/AppToastContext";
+import { RegisteredProjectFolders } from "../projects/RegisteredProjectFolders";
 import { hostedModelScope } from "../../lib/hosted-model-scope";
 import { connectionQueryScope } from "../../lib/query-scope";
 import { buildHostedTrainingModelChatHandoff, buildTrainingModelChatHandoff } from "../../lib/training-model-chat-handoff";
@@ -342,6 +343,7 @@ export function LabsRoute(props: LabsRouteProps) {
             <button type="button" className="training-button secondary" onClick={() => open(modelsLocation("models"))}>Models</button>
             <button type="button" className="training-button secondary" onClick={() => open(modelsLocation("tasksets"))}>Local datasets</button>
           </div>
+          <RegisteredProjectFolders />
         </div>
       </main>
     );
@@ -378,7 +380,11 @@ export function LabsRoute(props: LabsRouteProps) {
   }
   else if (route.page === "runs" && route.resourceId?.startsWith("hosted-run:")) {
     const teamId = training.workspaceTeamId, actorId=props.account?.profile?.id;
-    page = profileView.connection && teamId && actorId ? <HostedTrainingRunRoute key={`${workspaceKey}:${route.resourceId}`} connection={profileView.connection} teamId={teamId} actorId={actorId} projectId={route.projectId??null} jobId={route.resourceId.slice(11)} accountKey={workspaceKey} loadModel={async id => (await training.training.actions.pullHostedModelProject(id))?.project.id ?? null} diagnostics={route.detailTab==="diagnostics"} onDiagnostics={value=>open({...route,detailTab:value?"diagnostics":"details"})} onOpenExperiment={id => open(modelsLocation("experiments",null,{resourceId:id,projectId:route.projectId}))} /> : unavailable("Sign in and select a workspace to open this training run.");
+    const selectedTrainingProject = projectScope.projectKey?.startsWith("training:") ? projectScope.projectKey.slice("training:".length) : null;
+    const projectId = selectedTrainingProject ?? route.projectId ?? null;
+    page = projectScope.projectKey && (!selectedTrainingProject || route.projectId && route.projectId !== selectedTrainingProject)
+      ? unavailable("This training run is unavailable in the selected project.")
+      : profileView.connection && teamId && actorId ? <HostedTrainingRunRoute key={`${workspaceKey}:${projectId}:${route.resourceId}`} connection={profileView.connection} teamId={teamId} actorId={actorId} projectId={projectId} jobId={route.resourceId.slice(11)} accountKey={workspaceKey} loadModel={async id => (await training.training.actions.pullHostedModelProject(id))?.project.id ?? null} diagnostics={route.detailTab==="diagnostics"} onDiagnostics={value=>open({...route,detailTab:value?"diagnostics":"details"})} onOpenExperiment={id => open(modelsLocation("experiments",null,{resourceId:id,projectId}))} /> : unavailable("Sign in and select a workspace to open this training run.");
   }
   else if (route.modelId && !state) page = <p role="status">Loading model…</p>;
   else if (route.modelId && !selected && training.training.loading) page = <p role="status">Loading model…</p>;
@@ -428,7 +434,9 @@ export function LabsRoute(props: LabsRouteProps) {
       />}
     </>;
   } else if (route.page === "serving") {
-    page = <LabServingPage connection={profileView.connection} teamId={training.workspaceTeamId ?? null} actorId={props.account?.profile?.id ?? null} accountKey={modelCatalogScope} profileId={profileId} modelProjectId={route.modelId} />;
+    page = route.projectId && projectScope.projectKey !== `training:${route.projectId}`
+      ? unavailable("This project is unavailable for Serving.")
+      : <LabServingPage connection={profileView.connection} teamId={training.workspaceTeamId ?? null} actorId={props.account?.profile?.id ?? null} accountKey={modelCatalogScope} profileId={profileId} modelProjectId={route.modelId} />;
   } else if (route.page === "runs" && route.collection === "series") {
     page = <>
       <LabModelComparisonsPage connection={profileView.connection} state={scopedState} training={training.training} selectedSeriesId={route.resourceId} selectedEntryId={route.detailTab}

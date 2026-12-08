@@ -62,6 +62,29 @@ Omitted keys inherit defaults. Arrays and model references are replaced as units
 
 Project configuration lives in `.openpond/config.toml` under a canonical project root. Review it before `openpond config trust --project-root <path>`; use `untrust` to revoke trust. Project settings cannot supply account credentials, custom host commands or broader permission grants. `config effective --project-root <path>` reports accepted layers and ignored untrusted project settings.
 
+### Optional hosted project destination
+
+You can keep files anywhere. To associate a folder with a hosted Project, add this section to its `.openpond/config.toml`. Include `schema_version = 1` at the top of a new file.
+
+```toml
+[project.hosted]
+api_origin = "https://api.openpond.ai"
+workspace_id = "your-workspace-id"
+project_id = "your-project-id"
+```
+
+Review the file and run `openpond config trust --project-root .` from the folder. Each installation keeps its own trust decision. Leave credentials out of this file. A binding never signs you in or uploads files.
+
+For new dataset uploads, import completion, learning submissions, model syncs, taskset publication and new hosted draft saves, the CLI checks the current folder and the source folder. Discovery stops at the nearest settings file or Git root. Conflicting destinations, untrusted bindings and mismatched workspaces or API origins block submission. Without a destination, the service chooses the appropriate default. Keep the same destination when retrying an operation.
+
+Dataset folder uploads keep a private receipt in the local state database. It records the source path, hashes, requested destination and last confirmed hosted revision. Retrying an operation with a different source or destination is rejected. The top-level `.openpond` directory stays out of the dataset package.
+
+### Downgrading Desktop
+
+Reconcile pending Model package publications with a Desktop version that supports hosted Project destinations. Use the original account, workspace, Project and local state. Verify the original publication receipt and membership. If recovery remains pending, keep the local state and cached package files, and pause publication until a compatible version can recover the operation.
+
+Before using an older version that does not understand `[project.hosted]`, revoke trust with `openpond config untrust --project-root <path>` and keep the original project configuration. Use the same OpenPond home and account scope as the trust grant. The older app will skip that untrusted project configuration. Review and restore trust in a compatible version before submitting from the folder.
+
 Credentials are references to encrypted records or environment variable names. HTTP endpoint URLs cannot contain passwords, tokens or other authentication parameters. Ordinary settings exports omit credentials and machine-specific references and report values that require rebinding:
 
 ```sh

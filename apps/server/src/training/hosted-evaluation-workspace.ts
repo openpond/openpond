@@ -248,7 +248,12 @@ export function createHostedEvaluationWorkspace(input: { store:Pick<SqliteStore,
       const relay = z.object({ endpoint: z.enum(["read", "commands"]), request: z.unknown() }).strict().parse(request.value);
       const body = (relay.endpoint === "read" ? LearningReadRequestSchema : LearningCommandRequestSchema).parse(relay.request);
       if (body.scope !== access.teamId) throw new Error("Learning workspace differs from the active connection.");
-      const response = await (input.fetch ?? fetch)(`${access.apiBaseUrl}/v1/learning/${relay.endpoint}`, { method: "POST", redirect: "error", headers: { Authorization: `Bearer ${access.token}`, "X-OpenPond-Team-Id": access.teamId, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const response = await (input.fetch ?? fetch)(`${access.apiBaseUrl}/v1/learning/${relay.endpoint}`, {
+        method: "POST", redirect: "error", headers: { Authorization: `Bearer ${access.token}`,
+          "X-OpenPond-Team-Id": access.teamId, "Content-Type": "application/json",
+          ...(request.projectId && relay.endpoint === "commands" ? { "X-OpenPond-Project-Id": request.projectId } : {}),
+        }, body: JSON.stringify(body),
+      });
       const result = await response.json();
       if (!response.ok) throw new Error(z.object({ message: z.string().optional() }).passthrough().parse(result).message ?? `Workspace learning request failed (${response.status}).`);
       return result;
@@ -263,7 +268,17 @@ export function createHostedEvaluationWorkspace(input: { store:Pick<SqliteStore,
     if (request.operation === "marketplacePreview") return marketplace.preview(Identity.parse(request.value).id);
     if (request.operation === "marketplaceRetained") return marketplace.retained(Identity.parse(request.value).id);
     if (request.operation === "marketplaceChecks") { const data = z.object({ id: Id, operationId: Id }).strict().parse(request.value); return marketplace.checks(data.operationId, data.id); }
-    if (request.operation === "marketplaceAdopt") { const data = AdoptCatalogDataset.parse(request.value); if ((data.projectId ?? null) !== request.projectId) throw new Error("Dataset import Project differs from the selected Project."); return marketplace.adopt(data); }
+    if (request.operation === "marketplaceAdopt") {
+      const data = AdoptCatalogDataset.parse(request.value);
+      if ((data.projectId ?? null) !== request.projectId) throw new Error("Dataset import Project differs from the selected Project.");
+      const { receipt, destinationProjectId } = await marketplace.adoptWithDestination(data, { signal });
+      if (!destinationProjectId) throw new Error("The Dataset import returned a receipt. Project confirmation is pending.");
+      const project = await projects.get(destinationProjectId, signal);
+      if (project.archived || !project.content.resources.some(resource => resource.kind === "dataset" && resource.resourceId === receipt.tasksetId &&
+        resource.release?.id === receipt.release.id && resource.release.contentHash === receipt.release.contentHash))
+        throw new Error("The destination Project does not list the imported Dataset release.");
+      return receipt;
+    }
     if (request.operation === "catalogDatasets") return catalog.list({
       ...z.object({ afterId: z.string().trim().min(1).max(2_000).optional(), limit: z.number().int().min(1).max(100).optional(),
         search: z.string().trim().max(100).optional(), sort: z.enum(["id", "name", "updated"]).optional() }).strict().parse(request.value ?? {}),

@@ -19,6 +19,20 @@ The Desktop process owns the main window and browser views. It either reuses a h
 
 Durable sessions, events, approvals, usage, and projections live in the local SQLite store. Renderer state is a bounded live projection, so opening a long-running chat does not load all durable history into memory. Older selected-thread history is loaded in pages.
 
+## Projects and local folders
+
+Use **Home** to browse registered local folders and the hosted resources you can access in the selected workspace. Choose a Project to narrow the view. Personal and workspace Projects have separate visibility. You can keep the default Project or create another in **Manage projects**.
+
+To work with an existing folder, open the hosted Project in **Manage projects**.
+
+1. Under **Local sources**, choose **Register folder** if Desktop does not know the folder yet.
+2. Pick the registered folder and select **Attach folder**. Repeat for other source folders.
+3. Link existing Models, Benchmarks, Datasets or Graders from the Project's resource list. A resource can belong to several authorized Projects.
+
+Attaching a folder leaves it in place. Detaching it preserves the files. Submit or publish the resources you want hosted. A repository checkout and its runtime stay separate from these organizational links. Private benchmark drafts remain visible only to their author.
+
+Desktop remembers folder associations on this device. For a portable destination shared with the CLI, see [trusted project settings](./configuration.md#optional-hosted-project-destination). The **New project directory** preference controls where new folders start.
+
 ## Data locations
 
 The default home is `~/.openpond` for stable and `~/.openpond-nightly` for nightly. `config.toml` holds user settings, `state/state.sqlite` holds durable records, and `secrets/` holds encrypted authentication and the private local server token. Use `OPENPOND_HOME` or `--home` for an isolated home.

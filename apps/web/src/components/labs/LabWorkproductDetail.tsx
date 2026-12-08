@@ -66,6 +66,8 @@ import type { WorkspaceApi } from "./workspace/workspace-api";
 import { modelOverviewRuns } from "./model-overview-runs";
 import { ModelProjectPageHeader } from "./ModelProjectPageHeader";
 import { LabRunStatusBadge } from "./LabRunStatusBadge";
+import { useProjectLearningScope } from "../../hooks/useProjectLearningScope";
+import { projectScopedTrainingState } from "./project-training-scope";
 
 const LabModelVersionDetailPage = lazy(() =>
   import("./LabModelVersionDetailPage").then((module) => ({
@@ -245,6 +247,8 @@ export function LabWorkproductDetail({
           (project) => project.id === workproduct.id,
         ) ?? null
       : null;
+  const projectScope = useProjectLearningScope();
+  const scopedTraining = useMemo(() => projectScopedTrainingState(training.payload, projectScope), [training.payload, projectScope]);
   const modelVersions = useMemo(
     () =>
       workproduct.kind === "model"
@@ -255,16 +259,16 @@ export function LabWorkproductDetail({
   const modelJobs = useMemo(
     () =>
       workproduct.kind === "model"
-        ? labModelJobs(workproduct, runs, training.payload)
+        ? labModelJobs(workproduct, runs, scopedTraining)
         : [],
-    [runs, training.payload, workproduct]
+    [runs, scopedTraining, workproduct]
   );
   const modelLifecycleRuns = useMemo(
     () =>
       workproduct.kind === "model"
-        ? labLifecycleModelRuns(workproduct, training.payload)
+        ? labLifecycleModelRuns(workproduct, scopedTraining)
         : [],
-    [training.payload, workproduct]
+    [scopedTraining, workproduct]
   );
   const selectedModelJob = selectedModelEntryKey?.startsWith("job:")
     ? modelJobs.find(
@@ -644,7 +648,7 @@ export function LabWorkproductDetail({
                       value={modelProject.hosted ? "available" : "not_run"}
                     />
                 ) : undefined}
-                state={training.payload}
+                state={scopedTraining}
                 versions={modelVersions}
               />
             ) : null}

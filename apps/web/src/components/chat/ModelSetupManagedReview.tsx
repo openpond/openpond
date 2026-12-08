@@ -56,12 +56,12 @@ export function ModelSetupManagedReview(props: {
   const method = resourceSetupManagedTrainingMethod(props.draft);
   const api = useMemo(
     () =>
-      props.connection && scope?.actorId && scope.teamId
+      props.connection && scope?.actorId && scope.teamId && !scope.projectUnavailable
         ? createWorkspaceApi(props.connection, {
             accountKey: scope.accountKey,
             actorId: scope.actorId,
             teamId: scope.teamId,
-            projectId: null,
+            projectId: scope.trainingProjectId ?? null,
           })
         : null,
     [props.connection, scope],

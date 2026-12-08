@@ -482,6 +482,7 @@ export async function deleteLocalProject(store: SqliteStore, projectId: string):
       db.prepare("DELETE FROM desktop_project_memberships WHERE project_key = ?").run(projectKey);
       db.prepare("DELETE FROM desktop_project_membership_operations WHERE project_key = ?").run(projectKey);
       db.prepare("DELETE FROM desktop_project_checkouts WHERE local_project_key = ?").run(projectKey);
+      db.prepare("DELETE FROM desktop_training_project_folders WHERE local_project_key = ?").run(projectKey);
       db.prepare("DELETE FROM saved_local_projects WHERE id = ?").run(projectId);
       db.exec("COMMIT");
     } catch (error) {

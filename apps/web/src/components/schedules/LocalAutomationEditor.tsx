@@ -4,6 +4,8 @@ import { useEffect, useRef, useState, type ComponentProps, type FormEvent } from
 import { api, type ClientConnection } from "../../api";
 import { localAutomationDrafts } from "../../api/local-automation-drafts";
 import { useErrorToast } from "../../app/AppToastContext";
+import { useProjectMemberships } from "../../hooks/useProjectMemberships";
+import { sessionInWorkProject } from "../../lib/project-work-attribution";
 import { CreationDialog } from "../dialogs/CreationDialog";
 import { DropdownSelect } from "../DropdownSelect";
 import { X } from "../icons";
@@ -50,6 +52,7 @@ export function LocalAutomationEditor({ connection, initialPrompt, sourceSession
   onCreated: (id: string) => Promise<void>;
   workflow?: ChatWorkflow;
 }) {
+  const { projectKey, scope } = useProjectMemberships();
   const requestId = useRef<string | null>(null);
   const previewRequest = useRef<AbortController | null>(null);
   const [sessions, setSessions] = useState<Session[]>([]);
@@ -70,7 +73,8 @@ export function LocalAutomationEditor({ connection, initialPrompt, sourceSession
   const [fixture, setFixture] = useState("");
   const [error, setError] = useState<unknown>();
   useErrorToast(error, { prefix: "Automation" });
-  const selected = sessions.find((session) => session.id === source);
+  const eligibleSessions = sessions.filter(session => !projectKey || sessionInWorkProject(session, projectKey, scope));
+  const selected = (workflow ? sessions : eligibleSessions).find((session) => session.id === source);
   const oldPlan = workflow?.executionPlan;
   const legacyPlan = oldPlan && oldPlan.workMode !== "compose" ? oldPlan : undefined;
   const readTools = useMcpTools(connection, source, steps.check === "mcp" ? steps.checkConnection : "", setError).filter((tool) => tool.readOnly);
@@ -204,7 +208,7 @@ export function LocalAutomationEditor({ connection, initialPrompt, sourceSession
             <DetailSection title="Work setup">
               {workflow ? <p>{workflow.sessionTitle}</p> : <DropdownSelect label="Source Work conversation" searchable floating topLayer dialogAutoFocus value={source}
                 onChange={(value) => { setSource(value); setPreview(undefined); if (initialPrompt && !name) setProposalSource(value); }}
-                options={[{ value: "", label: "Choose a Work conversation" }, ...sessions.filter(supportsDraft).map((session) => ({
+                options={[{ value: "", label: "Choose a Work conversation" }, ...eligibleSessions.filter(supportsDraft).map((session) => ({
                   value: session.id, label: `${session.title} (${session.modelRef?.modelId ?? session.provider})`,
                 }))]} />}
               <label className="scheduled-field"><span>Name</span><input value={name} maxLength={180} onChange={(event) => setName(event.target.value)} /></label>

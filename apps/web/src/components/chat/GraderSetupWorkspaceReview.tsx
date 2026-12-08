@@ -16,9 +16,10 @@ type Pin = NonNullable<ResourceSetupDraft["managedGrader"]>;
 type Scope = Pick<Pin, "accountKey" | "teamId" | "actorId">;
 const kindByMethod = { "LLM judge": "model_judge", "Human assessment": "human", "Python correctness": "custom_verifier" } as const;
 
-export default function GraderSetupWorkspaceReview({ connection, scope, method, selection, name, criterion, onChange, onClose }: {
+export default function GraderSetupWorkspaceReview({ connection, scope, projectId, method, selection, name, criterion, onChange, onClose }: {
   connection: ClientConnection;
   scope: Scope;
+  projectId: string | null;
   method: Pin["method"];
   selection?: Pin;
   name?: string;
@@ -27,8 +28,8 @@ export default function GraderSetupWorkspaceReview({ connection, scope, method, 
   onClose(): void;
 }) {
   const { accountKey, teamId, actorId } = scope;
-  const api = useMemo(() => createWorkspaceApi(connection, { accountKey, teamId, actorId, projectId: null }),
-    [connection, accountKey, teamId, actorId]);
+  const api = useMemo(() => createWorkspaceApi(connection, { accountKey, teamId, actorId, projectId }),
+    [connection, accountKey, teamId, actorId, projectId]);
   const client = useWorkspaceLearningClient(api);
   const [starting] = useState(selection);
   const authoring = useLearningResource(client, "draft", starting?.draft?.id ?? null, starting?.draft?.revision);

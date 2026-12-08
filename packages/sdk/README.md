@@ -16,6 +16,37 @@ npm install openpond-sdk
 
 Node.js 22.14 or newer is required. This package is server-only: never expose an OpenPond API key in browser code or a `NEXT_PUBLIC_*` environment variable.
 
+## Hosted Projects
+
+Omit a destination to use the service default. To organize existing resources,
+use their stable IDs within the authenticated workspace. A link preserves the
+resource, its visibility and its original execution history.
+
+```ts
+import { OpenPondTrainingProjectClient, projectWriteFetch } from "openpond-sdk/training-projects";
+
+const projects = new OpenPondTrainingProjectClient({ apiKey, teamId });
+const { sharedProject } = await projects.default();
+const page = await projects.resources(sharedProject.id, { kind: "dataset" });
+const send = projectWriteFetch({ projectId: sharedProject.id });
+```
+
+Follow `page.nextCursor` for more results. Pass `available: true` to browse
+link candidates. Use `changeResource(projectId, { action, kind, resourceId, operationId })`
+with `link` or `unlink`. Reuse the operation ID only for retries of the same change.
+
+To review private Models that can be shared, search with `{ kind: "model", available: true, includeShareableModels: true }`.
+After the user explicitly agrees to grant workspace visibility, call `changeResource` with `action: "share"` and `kind: "model"` on the shared Project.
+
+Pass `send` as the fetch option to clients that support Project writes, such as
+Model sync or Grader creation. Supply the same API base URL to both when using a
+custom endpoint. Set `projectId` in a new experiment draft or `originProjectId` in
+a new Dataset workspace to choose a specific Project. Use `projectId` when a
+Benchmark draft should appear in a shared Project. Its signed receipt records
+the exact Project from the request. For other writes that resolve a default,
+the service uses the workspace and resource visibility. Keep explicit
+destinations stable across retries.
+
 ## Experiments
 
 `OpenPondExperimentsClient` from `openpond-sdk/experiments` admits one run and its

@@ -16,6 +16,7 @@ type TrainingDependencies = Parameters<typeof createTrainingService>[0];
 type CompositionDependencies = Pick<TrainingDependencies,
   "store" | "storeDir" | "resolveReleasedHarness" | "resolveTasksetRelease" |
   "gradeTaskAttempt" | "projectDatasetArtifact" | "resolveDatasetTask" | "tasksetWorkRuntime"
+  | "resolveModelTrainingProject"
 > & {
   resolveAccess: Parameters<typeof createTrainingActivityAuthorityResolver>[0]["access"];
   resolveWorkspaceAccess(): Promise<{ apiBaseUrl: string; token: string; teamId: string; actorId: string }>;
@@ -50,6 +51,7 @@ export function createManagedTrainingComposition(deps: CompositionDependencies) 
     notify: deps.notifyCatalogChange, warn: deps.warnCatalogStorage });
   const modelProjectHosting = createModelProjectHostingService({
     store, resolveAccess: deps.resolveWorkspaceAccess, resolveActorId: deps.resolveWorkspaceActor,
+    resolveTrainingProject: deps.resolveModelTrainingProject,
     resolveReleasedHarness: deps.resolveReleasedHarness, env: process.env, catalogCache,
   });
   const localAdapterPublication = createLocalAdapterPublicationService({ store, home: storeDir, resolveAccess: deps.resolveWorkspaceAccess });

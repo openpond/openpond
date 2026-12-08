@@ -21,6 +21,7 @@ import { DatasetWorkspaceRequestError } from "openpond-sdk/dataset-workspaces";
 import { OpenPondLearningError } from "openpond-sdk/learning";
 import { OpenPondTasksetCatalogError } from "openpond-sdk/taskset-catalog";
 import { OpenPondTrainingApiError } from "openpond-sdk/training";
+import { OpenPondTrainingProjectError } from "openpond-sdk/training-projects";
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import path from "node:path";
@@ -451,6 +452,9 @@ export async function handleTrainingRoutes({
       ...(hostedJob[2] === "logs" && (requestUrl.searchParams.has("manifestHash") || requestUrl.searchParams.has("modelProjectId"))
         ? { expected: { manifestHash: requestUrl.searchParams.get("manifestHash"), modelProjectId: requestUrl.searchParams.get("modelProjectId") } }
         : {}),
+      ...(requestUrl.searchParams.has("projectId")
+        ? { projectId: requestUrl.searchParams.get("projectId") }
+        : {}),
       ...(hostedJob[3]
         ? { action: hostedJob[3], command: await readJson(request, { maxBytes: 65_536 }) }
         : {}),
@@ -476,9 +480,10 @@ export async function handleTrainingRoutes({
       if (!controller.signal.aborted) sendJson(response, 200, result);
     } catch (error) {
       if (controller.signal.aborted) return true;
-      if (hostedJob[2] !== "logs") throw error;
+      if (hostedJob[2] !== "logs" && !requestUrl.searchParams.has("projectId")) throw error;
       if (error instanceof ZodError) sendJson(response, 400, { error: "The log request does not match its contract." });
       else if (error instanceof DesktopCatalogAccessError) sendJson(response, error.status, { error: error.message });
+      else if (error instanceof OpenPondTrainingProjectError) sendJson(response, error.status, { code: error.code, error: error.message });
       else if (error instanceof OpenPondTrainingApiError) sendJson(response, error.status, { code: error.code, error: error.message });
       else throw error;
     }
@@ -515,7 +520,8 @@ export async function handleTrainingRoutes({
       else if (error instanceof DesktopCatalogAccessError || error instanceof DesktopCatalogReadError)
         sendJson(response, error.status, { error: error.message });
       else if (error instanceof OpenPondExperimentError || error instanceof OpenPondLearningError ||
-        error instanceof DatasetWorkspaceRequestError || error instanceof OpenPondTasksetCatalogError || error instanceof OpenPondTrainingApiError)
+        error instanceof DatasetWorkspaceRequestError || error instanceof OpenPondTasksetCatalogError ||
+        error instanceof OpenPondTrainingApiError || error instanceof OpenPondTrainingProjectError)
         sendJson(response, error.status, { code: error.code, error: error.message });
       else throw error;
     }

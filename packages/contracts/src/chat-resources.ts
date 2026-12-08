@@ -4,6 +4,7 @@ import {
   StoredExperimentResultReferenceSchema,
 } from "openpond-sdk/training";
 import { BenchmarkRunPinSchema, ManagedBenchmarkDatasetEditsSchema, ManagedBenchmarkVersionsSchema } from "./resource-setup.js";
+import { ProjectMembershipOriginSchema } from "./project-memberships.js";
 export {
   StoredExperimentDraftReferenceSchema,
   type StoredExperimentDraftReference,
@@ -99,6 +100,7 @@ export const LocalDatasetRecordSchema = z
     schemaVersion: z.literal("openpond.localDataset.v1"),
     ownerId: Id,
     projectId: Id.nullable(),
+    projectOrigin: ProjectMembershipOriginSchema.optional(),
     workspace: TasksetDraftWorkspaceSchema,
     checks: z.array(LocalDatasetCheckSchema).max(2),
     packageHash: Hash.nullable(),

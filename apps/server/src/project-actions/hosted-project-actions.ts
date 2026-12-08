@@ -1,18 +1,9 @@
 import { apiFetch, readApiJson } from "@openpond/cloud/api/core";
+import { assertProjectActionInvocation, type ProjectActionInvocation } from "openpond-sdk/project-actions";
 
 import { resolveHostedApiAccess } from "../openpond/hosted-api-access.js";
 
-export type HostedProjectActionInvocation = {
-  id: string;
-  releaseId: string;
-  actionId: string;
-  status: "running" | "succeeded" | "failed";
-  resultJson: Record<string, unknown>;
-  traceJson: Record<string, unknown>[];
-  outputJson: Record<string, unknown>[];
-  failureCode?: string | null;
-  failureMessage?: string | null;
-};
+export type HostedProjectActionInvocation = ProjectActionInvocation;
 
 export async function runHostedProjectAction(input: {
   projectId: string;
@@ -49,6 +40,9 @@ export async function runHostedProjectAction(input: {
     response,
     "Run hosted Project Action",
   );
+  assertProjectActionInvocation(payload.invocation, input);
+  if (payload.invocation.status === "running")
+    throw new Error(`Hosted Action invocation ${payload.invocation.id} is still running. Reuse the original request to check it.`);
   if (payload.invocation.status === "failed") {
     throw new Error(
       payload.invocation.failureMessage ||

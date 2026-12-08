@@ -6,6 +6,7 @@ import {
   WeightSpaceModelServingControlRequestSchema,
   SteeringModelServingControlRequestSchema,
 } from "openpond-sdk/training";
+import { OpenPondTrainingProjectClient, OpenPondTrainingProjectError } from "openpond-sdk/training-projects";
 import { RunFeedbackTargetSchema } from "@openpond/contracts";
 import { contentHash } from "@openpond/harness";
 import { z } from "zod";
@@ -26,11 +27,23 @@ export function createHostedTrainingDetailTransport(deps: {
   catalogAccess?: ReturnType<typeof createCurrentWorkspaceIdentity>["catalogAccess"];
   trainingRequest: ReturnType<typeof createTrainingApi>["request"];
 }): ReturnType<typeof createTrainingApi>["request"] {
+  async function requireProjectRun(access: Awaited<ReturnType<NonNullable<typeof deps.catalogAccess>>>,
+    projectId: string, jobId: string, signal?: AbortSignal) {
+    const client = new OpenPondTrainingProjectClient({
+      baseUrl: access.apiBaseUrl, apiKey: access.token, teamId: access.teamId,
+    });
+    const project = await client.get(projectId, signal);
+    if (!project.content.resources.some(link => link.kind === "training_run" && link.resourceId === jobId)) {
+      throw new OpenPondTrainingProjectError(404, "This training run is unavailable in the selected Project.");
+    }
+  }
+
   return async (action, payload, requestUrl, signal) => {
     if (action === "hosted_training_logs" && deps.catalogAccess) {
       const body = z.object({
         teamId: z.string().min(1),
         jobId: z.string().min(1).max(200),
+        projectId: z.string().trim().min(1).max(240).optional(),
         expected: z.object({
           manifestHash: z.string().regex(/^[a-f0-9]{64}$/),
           modelProjectId: z.string().min(1).max(240),
@@ -38,6 +51,7 @@ export function createHostedTrainingDetailTransport(deps: {
       }).strict().parse(payload);
       const access = await deps.catalogAccess();
       if (body.teamId !== access.teamId) throw new DesktopCatalogAccessError();
+      if (body.projectId) await requireProjectRun(access, body.projectId, body.jobId, signal);
       const detail = createHostedTrainingRunDetail({
         ...access, access, signal,
         currentIdentity: async () => await access.isCurrent(false) ? { ...access, apiOrigin: access.apiBaseUrl } : null,
@@ -224,6 +238,7 @@ export function createHostedTrainingDetailTransport(deps: {
         .object({
           teamId: z.string().min(1),
           jobId: z.string().min(1).max(200),
+          projectId: z.string().trim().min(1).max(240).optional(),
           includeFlow: z.boolean().optional(),
           feedbackTarget: RunFeedbackTargetSchema.optional(),
           action: z.enum(["start", "retry", "cancel"]).optional(),
@@ -238,6 +253,15 @@ export function createHostedTrainingDetailTransport(deps: {
       ]);
       if (body.teamId !== teamId)
         throw new Error("The active workspace changed. Reload this training run.");
+      if (body.projectId) {
+        const scoped = await deps.catalogAccess?.();
+        if (!scoped || scoped.teamId !== teamId || scoped.actorId !== actorId ||
+          scoped.token !== access.token || new URL(scoped.apiBaseUrl).origin !== new URL(access.apiBaseUrl).origin) {
+          throw new DesktopCatalogAccessError();
+        }
+        await requireProjectRun(scoped, body.projectId, body.jobId, signal);
+        if (!await scoped.isCurrent(true)) throw new DesktopCatalogAccessError();
+      }
       const detail = createHostedTrainingRunDetail({
         teamId,
         actorId,

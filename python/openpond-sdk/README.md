@@ -14,6 +14,24 @@ credentials in source or request URLs. The SDK does not perform a second login.
 For the official CLI use the running app's configured OpenPond home as described
 in the repository configuration guide; the SDK accepts the credential explicitly.
 
+## Choose a hosted Project
+
+Leave the destination out to use the service default. To submit to a particular
+Project, pass its stable ID together with the workspace ID. Both `Client` and
+`AsyncClient` accept these arguments.
+
+```python
+from ponder_sdk import Client
+
+with Client(api_key=api_key, team_id=workspace_id, project_id=project_id) as client:
+    dataset = client.create_dataset(id="support-examples", name="Support examples")
+```
+
+The destination applies to supported writes such as new Models, Datasets,
+Graders and evaluation drafts. Keep it unchanged when retrying. A Project link
+does not grant access. The SDK uses the credentials you pass and leaves local
+folders alone. Use separate clients for concurrent destinations.
+
 ## Configure and call a ticket-routing Model
 
 Use `team_id` to select a workspace explicitly. With an omitted selector, the client resolves the first authorized active workspace and retains it for setup, Dataset writes, `pond.model(id)` with default serving settings, and feedback. A workspace-bound key selects its own workspace.

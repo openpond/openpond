@@ -6,6 +6,7 @@ import {
   type LocalProject,
   type ProjectCheckoutAssociation,
   type ProjectMembershipResource,
+  type DesktopTrainingProjectFolder,
 } from "@openpond/contracts";
 import { getLocalRecord, listLocalRecords, withLocalDatabase } from "@openpond/persistence";
 import type { DatabaseSync } from "node:sqlite";
@@ -30,8 +31,13 @@ type CheckoutRow = {
 };
 
 export function projectId(projectKey: string) {
-  return projectKey.slice(6);
+  return projectKey.slice(projectKey.indexOf(":") + 1);
 }
+
+type TrainingFolder = Omit<DesktopTrainingProjectFolder, "source"> & {
+  projectCreatedAt: string;
+  localProjectCreatedAt: string;
+};
 
 function transaction<T>(db: DatabaseSync, action: () => T): T {
   db.exec("BEGIN IMMEDIATE");
@@ -72,6 +78,43 @@ export function createProjectMembershipStore(home: string) {
       ).map(row => ProjectMembershipSchema.parse({
         projectKey: row.project_key, resource: JSON.parse(row.payload),
       })));
+    },
+
+    trainingFolders(ownerKey: string): TrainingFolder[] {
+      return withLocalDatabase(home, db => db.prepare(`
+        SELECT project_key AS projectKey, local_project_key AS localProjectKey,
+          project_created_at AS projectCreatedAt, local_project_created_at AS localProjectCreatedAt
+        FROM desktop_training_project_folders WHERE owner_key = ? ORDER BY local_project_key`).all(ownerKey) as TrainingFolder[]);
+    },
+
+    associateTrainingFolder(ownerKey: string, folder: TrainingFolder) {
+      return withLocalDatabase(home, db => transaction(db, () => {
+        if (readLocalProject(db, folder.localProjectKey)?.createdAt !== folder.localProjectCreatedAt) {
+          throw new ProjectMembershipError(404, "The local folder is unavailable.");
+        }
+        const result = db.prepare(`
+          INSERT INTO desktop_training_project_folders
+            (owner_key, project_key, local_project_key, project_created_at, local_project_created_at)
+          VALUES (?, ?, ?, ?, ?)
+          ON CONFLICT(owner_key, local_project_key) DO UPDATE SET
+            project_key = excluded.project_key, project_created_at = excluded.project_created_at,
+            local_project_created_at = excluded.local_project_created_at
+          WHERE local_project_created_at != excluded.local_project_created_at OR
+            (project_key = excluded.project_key AND project_created_at = excluded.project_created_at)
+        `).run(ownerKey, folder.projectKey, folder.localProjectKey, folder.projectCreatedAt, folder.localProjectCreatedAt);
+        if (!result.changes) throw new ProjectMembershipError(409, "Detach the folder from its current project first.");
+      }));
+    },
+
+    detachTrainingFolder(ownerKey: string, folder: Pick<TrainingFolder, "projectKey" | "localProjectKey">,
+      expected?: Pick<TrainingFolder, "projectCreatedAt" | "localProjectCreatedAt">) {
+      return withLocalDatabase(home, db => db.prepare(`
+        DELETE FROM desktop_training_project_folders
+        WHERE owner_key = ? AND project_key = ? AND local_project_key = ?
+          AND (? IS NULL OR project_created_at = ?) AND (? IS NULL OR local_project_created_at = ?)
+      `).run(ownerKey, folder.projectKey, folder.localProjectKey,
+        expected?.projectCreatedAt ?? null, expected?.projectCreatedAt ?? null,
+        expected?.localProjectCreatedAt ?? null, expected?.localProjectCreatedAt ?? null).changes);
     },
 
     writePrivate(

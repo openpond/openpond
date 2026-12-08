@@ -11,6 +11,7 @@ const Code = z.enum([
   "dataset_not_found",
   "dataset_revision_conflict",
   "dataset_operation_conflict",
+  "project_operation_conflict",
   "dataset_workspace_changed",
   "dataset_validation_changed",
   "dataset_source_context_immutable",

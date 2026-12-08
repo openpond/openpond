@@ -19,9 +19,17 @@ CREATE TABLE IF NOT EXISTS desktop_project_checkouts (
   cloud_project_created_at TEXT NOT NULL, local_project_created_at TEXT NOT NULL, checkout_id TEXT NOT NULL,
   PRIMARY KEY (owner_key, cloud_project_key), UNIQUE (owner_key, local_project_key)
 );
+CREATE TABLE IF NOT EXISTS desktop_training_project_folders (
+  owner_key TEXT NOT NULL, project_key TEXT NOT NULL, local_project_key TEXT NOT NULL,
+  project_created_at TEXT NOT NULL, local_project_created_at TEXT NOT NULL,
+  PRIMARY KEY (owner_key, local_project_key)
+);
 CREATE TABLE IF NOT EXISTS saved_local_projects (id TEXT PRIMARY KEY, payload TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS codex_sidebar_state (id TEXT PRIMARY KEY, payload TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS browser_tab_state (id TEXT PRIMARY KEY, payload TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE IF NOT EXISTS dataset_upload_receipts (id TEXT PRIMARY KEY, payload TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE IF NOT EXISTS dataset_import_sources (id TEXT PRIMARY KEY, payload TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE IF NOT EXISTS project_submission_receipts (id TEXT PRIMARY KEY, payload TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS project_trust (id TEXT PRIMARY KEY, payload TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS refiner_bindings (id TEXT PRIMARY KEY, payload TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS refiner_transitions (id TEXT PRIMARY KEY, payload TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1);
@@ -29,7 +37,7 @@ CREATE TABLE IF NOT EXISTS config_run_snapshots (id TEXT PRIMARY KEY, payload TE
 CREATE TABLE IF NOT EXISTS provider_connection_state (id TEXT PRIMARY KEY, payload TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1);
 `;
 
-export type LocalRecordTable = "scaffold_registrations" | "account_sessions" | "account_selection" | "profile_installations" | "extension_installations" | "client_preferences" | "saved_local_projects" | "codex_sidebar_state" | "browser_tab_state" | "project_trust" | "refiner_bindings" | "refiner_transitions" | "config_run_snapshots" | "provider_connection_state";
+export type LocalRecordTable = "scaffold_registrations" | "account_sessions" | "account_selection" | "profile_installations" | "extension_installations" | "client_preferences" | "saved_local_projects" | "codex_sidebar_state" | "browser_tab_state" | "dataset_upload_receipts" | "dataset_import_sources" | "project_submission_receipts" | "project_trust" | "refiner_bindings" | "refiner_transitions" | "config_run_snapshots" | "provider_connection_state";
 type RecordRow = { payload: string; revision: number };
 
 

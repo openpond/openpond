@@ -14,6 +14,9 @@ export async function captureTasksetDraftWorkspace(input: { directory: string; t
   async function visit(current: string, depth: number): Promise<void> {
     if (depth > 30) throw new Error("Dataset folder nesting exceeds 30 levels.");
     for (const entry of (await readdir(current, { withFileTypes: true })).sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) {
+      // A dataset can itself be the trusted project root. Its settings and
+      // private application state never belong in the uploaded package.
+      if (depth === 0 && entry.name === ".openpond" && entry.isDirectory()) continue;
       if (entry.name.startsWith(".")) throw new Error("Dataset folders cannot include hidden files or directories.");
       if (entry.isSymbolicLink() || !entry.isDirectory() && !entry.isFile()) throw new Error("Dataset folders can contain only regular files and directories.");
       const full = path.join(current, entry.name);

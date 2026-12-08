@@ -1,4 +1,6 @@
 import { ProjectMembershipError } from "../workspace/project-memberships.js";
+import { WorkspaceAccessError } from "../workspace/workspace-common.js";
+import { SavedWorkScopeError } from "../openpond/saved-work.js";
 import { PersistenceError } from "@openpond/persistence";
 import { randomUUID } from "node:crypto";
 import { Buffer } from "node:buffer";
@@ -175,6 +177,10 @@ export function createHttpRequestHandler(
       }
       if (error instanceof ProjectMembershipError) {
         sendJson(response, error.status, { error: error.message, code: error.code });
+        return;
+      }
+      if (error instanceof SavedWorkScopeError || error instanceof WorkspaceAccessError) {
+        sendJson(response, error.status, { error: error.message });
         return;
       }
       logger.error("http request failed", {

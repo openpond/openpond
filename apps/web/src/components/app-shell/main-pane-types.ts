@@ -67,6 +67,7 @@ import type { SkillSourceDocument } from "./skill-source-document";
 import type { SkillPackageSourceSelection } from "./skill-package-source";
 import type { ProjectResourceCatalogScope } from "../projects/project-resource-catalog";
 import type { ChangeProjectFolder } from "../projects/ProjectFolders";
+import type { DesktopTrainingProjects } from "../../hooks/useDesktopTrainingProjects";
 
 export type MainPaneProps = {
   evaluationSidebarActive?: boolean;
@@ -117,6 +118,9 @@ export type MainPaneProps = {
   connection: ClientConnection | null;
   fileProjectAction?: { name: string; open: () => void };
   fileProject?: SidebarProjectItem;
+  trainingProjects: DesktopTrainingProjects;
+  onNewHostedProject(): void;
+  onNewHostedProjectChat(id: string): void;
   onOpenProjectResources?: (id: string) => void;
   workspaceName: string | null;
   workspaceState: WorkspaceState | null;

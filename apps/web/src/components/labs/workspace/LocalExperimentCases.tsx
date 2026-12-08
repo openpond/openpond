@@ -35,7 +35,6 @@ export function LocalExperimentCases({
   api,
   result,
   model,
-  modelProjectId,
   selectedCaseKey,
   onSelectCase,
   graders = [],
@@ -45,7 +44,6 @@ export function LocalExperimentCases({
   api: WorkspaceApi;
   result: LocalExperimentResult;
   model: LocalExperimentRecord["model"];
-  modelProjectId?: string | null;
   selectedCaseKey?: string | null;
   onSelectCase: (caseKey: string | null) => void;
   graders?: ExperimentGraderPin[];
@@ -189,7 +187,7 @@ export function LocalExperimentCases({
           actions={<>
             {logs && <button type="button" onClick={() => logs.open({
               api, id: logOrigin.id, manifestHash: logOrigin.executionHash, taskId: member.taskId,
-              passId: result.execution.kind === "scoring" ? result.execution.id : undefined, modelProjectId,
+              passId: result.execution.kind === "scoring" ? result.execution.id : undefined, executionProjectId: projectInput,
             })}>Open logs</button>}
             <ResultTaskHandoff teamId={api.teamId} projectId={projectId ?? null} output={member.output}
               reference={{

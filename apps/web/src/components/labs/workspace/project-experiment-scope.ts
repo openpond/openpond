@@ -1,22 +1,24 @@
-import type { ProjectLearningScope } from "../../../hooks/useProjectLearningScope";
+import type { ProjectLearningLocation, ProjectLearningScope } from "../../../hooks/useProjectLearningScope";
 import type { ResultsRunSnapshot } from "./results-history-memory";
 
-export function isProjectEvaluation(scope: ProjectLearningScope, location: "local" | "hosted", run: {
+export function isProjectExecution(scope: ProjectLearningScope, executionProjectId?: string | null) {
+  return !scope.projectKey || Boolean(executionProjectId && scope.projectKey === `training:${executionProjectId}`);
+}
+
+export function isProjectEvaluation(scope: ProjectLearningScope, location: ProjectLearningLocation, run: {
   id: string;
-  sourceBenchmarkId?: string | null;
-  modelProjectId?: string | null;
+  executionProjectId?: string | null;
 }) {
-  return scope.allows("benchmark", location, run.id) ||
-    scope.allows("benchmark", location, run.sourceBenchmarkId) ||
-    scope.allows("model", location, run.modelProjectId);
+  // Local and repository projects can have private attachments to an exact run.
+  return isProjectExecution(scope, run.executionProjectId) ||
+    Boolean(scope.projectKey && !scope.projectKey.startsWith("training:") &&
+      scope.directlyAllows("benchmark", location, run.id));
 }
 
 export function isProjectExperiment(scope: ProjectLearningScope, row: ResultsRunSnapshot) {
   if (!scope.projectKey) return true;
-  if (row.kind === "training") {
-    return scope.allows("model", "hosted", row.execution.job.modelProjectId);
-  }
-  if (row.kind === "managed-modification" || row.kind === "modification") return false;
-  if (row.kind === "draft") return scope.allows("benchmark", "hosted", row.id);
-  return isProjectEvaluation(scope, row.location, row);
+  if (row.kind === "draft") return scope.directlyAllows("benchmark", "hosted", row.id);
+  if (row.kind === "managed-modification") return isProjectExecution(scope, row.execution.projectId);
+  if (row.kind === "evaluation") return isProjectEvaluation(scope, row.location, row);
+  return row.kind === "training" && isProjectExecution(scope, row.executionProjectId);
 }

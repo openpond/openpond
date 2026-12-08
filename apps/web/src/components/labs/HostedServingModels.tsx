@@ -7,7 +7,6 @@ import { CollectionDetailCell, CollectionDetailsHeading, CollectionDetailsToggle
 import { useMemo, useState } from "react";
 import { useHostedModelCatalog } from "../../hooks/useHostedModelCatalog";
 import type { HostedModelProjectCatalog } from "../../hooks/hosted-model-project-types";
-import { useProjectLearningScope } from "../../hooks/useProjectLearningScope";
 import { type ClientConnection } from "../../api/api-client";
 import { BaseModelIcon } from "./BaseModelIcon";
 import { HostedModelServeAction } from "./HostedModelServingSetup";
@@ -22,7 +21,6 @@ export function HostedServingModels({ connection, teamId, actorId, accountKey, m
   modelProjectId: string | null;
   profileId: string;
 }) {
-  const projectScope = useProjectLearningScope();
   const [search, setSearch] = useState("");
   const [detailsId, setDetailsId] = useState<string | null>(null);
   const api = useMemo(() => createWorkspaceApi(connection, { teamId, actorId, accountKey, projectId: null }), [connection, teamId, actorId, accountKey]);
@@ -30,7 +28,6 @@ export function HostedServingModels({ connection, teamId, actorId, accountKey, m
   const pending = loadingHosted && !hostedCatalog;
   const rows = (hostedCatalog?.projects ?? []).filter(({ project }) =>
     project.teamId === teamId && (!modelProjectId || project.portableProjectId === modelProjectId)
-    && projectScope.allows("model", "hosted", project.id)
     && (!search.trim() || `${project.name} ${project.objective}`.toLowerCase().includes(search.trim().toLowerCase())));
   const { visible, nextPage } = useCollectionWindow(rows);
   return <section className="labs-operational-section" aria-label="Serving models">
@@ -49,8 +46,8 @@ export function HostedServingModels({ connection, teamId, actorId, accountKey, m
         <CollectionDetailsHeading />
       </tr></TechnicalTableHead>
       <tbody>
-        {pending || projectScope.loading ? <tr><td colSpan={4}>Loading serving models…</td></tr> : null}
-        {!pending && !projectScope.loading && !failed && !rows.length ? <tr><td colSpan={4}>{search ? "No models match this search." : projectScope.projectKey ? "No hosted models are linked to this project." : "No saved models in this workspace yet."}</td></tr> : null}
+        {pending ? <tr><td colSpan={4}>Loading serving models…</td></tr> : null}
+        {!pending && !failed && !rows.length ? <tr><td colSpan={4}>{search ? "No models match this search." : "No saved models in this workspace yet."}</td></tr> : null}
         {visible.map(({ project }) => <HostedServingModelRow key={project.id} project={project} api={api}
           expanded={detailsId === project.id} onToggle={() => setDetailsId(current => current === project.id ? null : project.id)} />)}
       </tbody>

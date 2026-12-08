@@ -12,6 +12,8 @@ import { EvaluationCard, EvaluationTime, evaluationRelativeTime } from "./Evalua
 import { ExperimentComparisonTables } from "./ExperimentComparisonTables";
 import type { ExperimentGraderPin } from "openpond-sdk/experiments";
 import type { WorkspaceApi } from "./workspace-api";
+import { useProjectLearningScope } from "../../../hooks/useProjectLearningScope";
+import { isProjectEvaluation } from "./project-experiment-scope";
 
 export function LocalExperimentCompare({
   api,
@@ -25,6 +27,7 @@ export function LocalExperimentCompare({
   graders?: ExperimentGraderPin[];
   onOpenGrader?: (release: NonNullable<ExperimentGraderPin["release"]>) => void;
 }) {
+  const scope = useProjectLearningScope();
   const collection = useInfiniteQuery({
     queryKey: ["local-experiments", api.key, "compareCandidates"],
     initialPageParam: undefined as string | undefined,
@@ -41,24 +44,27 @@ export function LocalExperimentCompare({
       ),
     getNextPageParam: (page) => page.nextCursor ?? undefined,
   });
-  const executions = collection.data?.pages.flatMap((page) => page.items) ?? [];
+  const executions = (collection.data?.pages.flatMap(page => page.items) ?? []).filter(item =>
+    item.id !== baselineId && item.completedAt && item.cleanupComplete &&
+    isProjectEvaluation(scope, "local", { id: item.id, executionProjectId: item.configuration.request.project?.id }));
   const [candidateId, setCandidateId] = useState("");
   const [feedbackKey, setFeedbackKey] = useState("");
+  const candidate = executions.find(item => item.id === candidateId);
+  const selectedCandidateId = candidate?.id ?? "";
   const comparison = useQuery({
-    queryKey: ["local-experiments", api.key, "compare", baselineId, candidateId],
-    enabled: Boolean(baselineId && candidateId),
+    queryKey: ["local-experiments", api.key, scope.projectKey, "compare", baselineId, selectedCandidateId],
+    enabled: Boolean(baselineId && selectedCandidateId),
     queryFn: async ({ signal }) => {
       const evidence = await localRequest(
         api,
         LocalExperimentComparisonSchema,
         "compare",
-        { baselineId, candidateId },
+        { baselineId, candidateId: selectedCandidateId },
         signal,
       );
       return {evidence,comparison:compareExperiments(evidence.baseline, evidence.candidate)};
     },
   });
-  const candidate = executions.find((item) => item.id === candidateId);
   const retained=comparison.data?.evidence,data=comparison.data?.comparison;
   const sourceIds=retained?[retained.baseline.execution.sourceExecution?.id??retained.baseline.execution.id,retained.candidate.execution.sourceExecution?.id??retained.candidate.execution.id]:null;
   const members=useQuery({queryKey:["local-experiments",api.key,"human-comparison-members",sourceIds],enabled:Boolean(sourceIds&&api.humanContext),queryFn:({signal})=>Promise.all(sourceIds!.map(id=>localRequest(api,LocalExperimentResultSchema,"result",{id},signal)))});
@@ -70,20 +76,18 @@ export function LocalExperimentCompare({
       <label>
         Candidate Benchmark
         <select
-          value={candidateId}
+          value={selectedCandidateId}
           onChange={(event) => {
             setCandidateId(event.target.value);
             setFeedbackKey("");
           }}
         >
           <option value="">Choose a retained Benchmark</option>
-          {executions
-            .filter((item) => item.id !== baselineId && item.completedAt && item.cleanupComplete)
-            .map((item) => (
-              <option key={item.id} value={item.id}>
-                {evaluationRelativeTime(item.createdAt)}, {item.status}, {item.id}
-              </option>
-            ))}
+          {executions.map((item) => (
+            <option key={item.id} value={item.id}>
+              {evaluationRelativeTime(item.createdAt)}, {item.status}, {item.id}
+            </option>
+          ))}
         </select>
       </label>
       {collection.hasNextPage ? (

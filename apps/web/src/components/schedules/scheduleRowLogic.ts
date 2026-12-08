@@ -1,11 +1,11 @@
-import type { ChatWorkflow, HostedSavedWorkDefinition, HostedSavedWorkSchedule, LocalAgentSchedule } from "@openpond/contracts";
+import type { ChatWorkflow, DesktopHostedSavedWorkResponse, HostedSavedWorkSchedule, LocalAgentSchedule } from "@openpond/contracts";
 import type { ScheduledCalendarItem } from "./ScheduledWorkCalendar";
 import { formatLocalTime } from "./scheduledWorkFormatting";
 import { recurrenceCadence } from "./chatWorkflowFormatting";
 
 export type ScheduleFilter = "active" | "paused" | "all";
 export type ScheduledRow = {
-  definition: HostedSavedWorkDefinition;
+  definition: DesktopHostedSavedWorkResponse["definitions"][number];
   schedule: HostedSavedWorkSchedule;
 };
 export type CombinedScheduleRow =
@@ -14,7 +14,7 @@ export type CombinedScheduleRow =
   | { kind: "hosted"; row: ScheduledRow };
 
 export function scheduledRows(
-  definitions: HostedSavedWorkDefinition[]
+  definitions: DesktopHostedSavedWorkResponse["definitions"]
 ): ScheduledRow[] {
   return definitions.flatMap((definition) =>
     definition.schedules.map((schedule) => ({ definition, schedule }))
@@ -97,7 +97,7 @@ export function calendarItemForRow(item: CombinedScheduleRow): ScheduledCalendar
   }
   return {
     enabled: item.row.schedule.enabled,
-    key: hostedScheduleKey(item.row.schedule.id),
+    key: hostedScheduleKey(item.row),
     nextRunAt: item.row.schedule.nextRunAt,
     title: item.row.definition.name,
   };
@@ -159,8 +159,8 @@ export function profileWorkflowKey(workflowId: string): string {
   return `profile:${workflowId}`;
 }
 
-export function hostedScheduleKey(scheduleId: string): string {
-  return `hosted:${scheduleId}`;
+export function hostedScheduleKey(row: ScheduledRow): string {
+  return `hosted:${JSON.stringify([row.definition.teamId, row.schedule.id])}`;
 }
 
 function scheduleTime(value: string | null): number {

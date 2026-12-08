@@ -5,6 +5,7 @@ import type { OrganizationRequestAction } from "../openpond/organizations.js";
 import type { SandboxRequestAction } from "../openpond/sandboxes.js";
 import type { TeamChatRequestAction } from "../openpond/team-chat-client.js";
 import type { CommunityRequestAction } from "../openpond/community-client.js";
+import type { createHostedSavedWorkRoutePayloads } from "../openpond/saved-work-route-payloads.js";
 
 export type HttpRouteLogger = {
   info(message: string, metadata?: Record<string, unknown>): void;
@@ -57,12 +58,7 @@ export type HttpRouteDeps = {
     sessionId: string | null;
   }) => Promise<() => void>;
   refreshCodexStatus: (force?: boolean) => Promise<unknown>;
-  bootstrapPayload: (options?: {
-    forceOpenPond?: boolean;
-    refreshCloudProjects?: boolean;
-    ensureProfile?: boolean;
-    deferProviderDiscovery?: boolean;
-  }) => Promise<BootstrapPayload>;
+  bootstrapPayload: (options?: import("./server-payloads.js").BootstrapOptions) => Promise<BootstrapPayload>;
   skillSourceFilePayload: (
     scope: "codex" | "profile" | "extension" | "builtin",
     skillName: string,
@@ -100,24 +96,12 @@ export type HttpRouteDeps = {
   updateRefinerProfilePayload: (payload: unknown) => Promise<unknown>;
   activateRefinerReleasePayload: (payload: unknown) => Promise<unknown>;
   rollbackRefinerReleasePayload: (payload: unknown) => Promise<unknown>;
-  listHostedSavedWorkPayload: () => Promise<unknown>;
-  automationDraftPayload: typeof import("../openpond/saved-work-route-payloads.js").hostedSavedWorkRoutePayloads.automationDraftPayload;
   localPonder: ReturnType<typeof import("../openpond/local-ponder-service.js").createLocalPonderService>;
   ponderRequestPayload: (input: { path: string; method?: "GET" | "POST"; body?: Record<string, unknown>; idempotencyKey?: string }) => Promise<Record<string, unknown>>;
   ponderDesktopConnectionPayload: (action: "status" | "link" | "unlink") => Promise<unknown>;
   ponderDesktopAttachSessionPayload: (payload: unknown) => Promise<unknown>;
   ponderDesktopProjectsPayload: (after: string | null) => Promise<unknown>;
   ponderDesktopShareProjectPayload: (payload: unknown) => Promise<unknown>;
-  createHostedSavedWorkPayload: (payload: unknown) => Promise<unknown>;
-  updateHostedSavedWorkPayload: (
-    scheduleId: string,
-    payload: unknown
-  ) => Promise<unknown>;
-  deleteHostedSavedWorkPayload: (scheduleId: string) => Promise<unknown>;
-  runHostedSavedWorkPayload: (
-    scheduleId: string,
-    clientRequestId: string
-  ) => Promise<unknown>;
   listChatWorkflowsPayload: (sessionId?: string | null) => Promise<unknown>;
   createChatWorkflowPayload: (payload: unknown) => Promise<unknown>;
   patchChatWorkflowPayload: (workflowId: string, payload: unknown) => Promise<unknown>;
@@ -365,7 +349,7 @@ export type HttpRouteDeps = {
     payload: unknown
   ) => Promise<unknown>;
   resolveApproval: (approvalId: string, payload: unknown) => Promise<unknown>;
-};
+} & ReturnType<typeof createHostedSavedWorkRoutePayloads>;
 
 export type HttpRouteContext = {
   deps: HttpRouteDeps;

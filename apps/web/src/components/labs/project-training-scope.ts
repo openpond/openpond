@@ -1,4 +1,4 @@
-import type { TrainingStateResponse } from "@openpond/contracts";
+import { ManagedTrainingRunEvidenceSchema, type TrainingStateResponse } from "@openpond/contracts";
 import { TaskBatchPackageMetadataSchema } from "openpond-sdk/learning";
 import type { ProjectLearningScope } from "../../hooks/useProjectLearningScope";
 import { modelProjectTasksetIds, trainingJobModelId } from "./models-resource-scope";
@@ -30,29 +30,37 @@ export function projectScopedTrainingState(state: TrainingStateResponse | null, 
     ...(model.trainingSetup.evaluationTasksetRef ? [model.trainingSetup.evaluationTasksetRef.id] : []),
   ]));
   const hasDataset = (id: string) => datasets.has(id) || scope.allows("dataset", "local", id);
-  const comparisonSeries = state.comparisonSeries.filter(series => models.has(series.modelProjectId));
-  const seriesIds = new Set(comparisonSeries.map(series => series.id));
+  const jobs = state.jobs.filter(job => {
+    if (!models.has(trainingJobModelId(job, state) ?? "")) return false;
+    const hostedId = typeof job.metadata.hostedJobId === "string" ? job.metadata.hostedJobId
+      : ManagedTrainingRunEvidenceSchema.safeParse(job.metadata.managedTrainingEvidence).data?.providerRunId;
+    return scope.allowsTrainingRun(hostedId);
+  });
+  const lifecycleRunIds = new Set(jobs.map(job => job.metadata.modelRunId));
   return {
     ...state,
     modelProjects,
-    modelRuns: state.modelRuns.filter(run => models.has(run.modelId)),
+    modelRuns: state.modelRuns.filter(run => models.has(run.modelId) &&
+      (lifecycleRunIds.has(run.id) || run.receipt?.schemaVersion === "openpond.modelRunReceipt.v1" &&
+        scope.allowsTrainingRun(run.receipt.providerRunId))),
     modelVersions: state.modelVersions.filter(version => models.has(version.modelId)),
     models: state.models.filter(lineage => models.has(lineage.modelId)),
     plans: state.plans.filter(plan => models.has(plan.modelId)),
-    jobs: state.jobs.filter(job => models.has(trainingJobModelId(job, state) ?? "")),
+    jobs,
     tasksets: state.tasksets.filter(dataset => hasDataset(dataset.id)),
     modelTasksets: state.modelTasksets.filter(dataset => hasDataset(dataset.id)),
     tasksetDrafts: state.tasksetDrafts.filter(draft =>
       hasDataset(draft.id) || Boolean(draft.modelScope?.modelId && models.has(draft.modelScope.modelId))),
     datasetArtifacts: state.datasetArtifacts.filter(artifact => hasDataset(artifact.tasksetId)),
-    benchmarkRuns: state.benchmarkRuns.filter(run => scope.allows("benchmark", "local", run.id)),
+    benchmarkRuns: state.benchmarkRuns.filter(run => !scope.projectKey?.startsWith("training:") &&
+      scope.directlyAllows("benchmark", "local", run.id)),
     benchmarkComparisons: [],
     evaluationResults: [],
     graderAuditReports: [],
     rewardModelVersions: state.rewardModelVersions.filter(version => scope.allows("grader", "local", version.modelId)),
-    rewardModelRuns: state.rewardModelRuns.filter(run => scope.allows("grader", "local", run.rewardModelId)),
-    comparisonSeries,
-    comparisonSeriesEntries: state.comparisonSeriesEntries.filter(entry => seriesIds.has(entry.seriesId)),
-    continualLearningDailyBatches: state.continualLearningDailyBatches.filter(batch => seriesIds.has(batch.seriesId)),
+    rewardModelRuns: [],
+    comparisonSeries: [],
+    comparisonSeriesEntries: [],
+    continualLearningDailyBatches: [],
   };
 }

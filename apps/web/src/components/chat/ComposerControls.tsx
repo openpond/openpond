@@ -166,8 +166,8 @@ export function ComposerProjectTargetControl({
   const menuRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const noProjectSelected = state.value === "none";
-  const controlLabel = sessionId ? "Chat project" : "Project";
-  const searchLabel = "Search projects";
+  const controlLabel = sessionId ? "Chat source" : "Work source";
+  const searchLabel = "Search folders and repositories";
   const workingFolder = sessionId && state.resourceFolder?.sessionId === sessionId ? state.resourceFolder.path : null;
   const currentLabel = noProjectSelected ? null : state.label;
   const triggerLabel = currentLabel ?? controlLabel;
@@ -277,7 +277,7 @@ export function ComposerProjectTargetControl({
           </div>
           <div className="composer-menu-items">
             {visibleProjectOptions.length === 0 ? (
-              <div className="composer-menu-empty">No projects found</div>
+              <div className="composer-menu-empty">No folders or repositories found</div>
             ) : (
               visibleProjectOptions.map(renderOption)
             )}
@@ -302,7 +302,7 @@ export function ComposerProjectTargetControl({
                   <Plus size={14} />
                   <span>
                     <strong>New</strong>
-                    <small>Create or add a project</small>
+                    <small>Create a repository or register a folder</small>
                   </span>
                   <ChevronRight size={14} />
                 </button>
@@ -313,7 +313,7 @@ export function ComposerProjectTargetControl({
         </div>
       )}
       {open && newMenuOpen ? (
-        <div className="composer-project-new-menu" role="menu" aria-label="New project">
+        <div className="composer-project-new-menu" role="menu" aria-label="New source">
           <button
             type="button"
             role="menuitem"
@@ -321,7 +321,7 @@ export function ComposerProjectTargetControl({
             onClick={() => setNewMenuOpen(false)}
           >
             <ArrowLeft size={14} />
-            <span>New project</span>
+            <span>New source</span>
           </button>
           {visibleCreationOptions.map(renderOption)}
         </div>

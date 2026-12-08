@@ -1,4 +1,5 @@
 import type { TrainingEvaluationTaskPage, TrainingCandidateDecision, TrainingCandidateDecisionRequest } from "openpond-sdk/training";
+import { DesktopHostedSavedWorkResponseSchema } from "@openpond/contracts";
 import type { ChatModelRef, ImmutableReleaseRef, ProfileWorkflow, ProfileWorkflowBinding } from "@openpond/harness";
 import type { ProfileEvaluationComparison, ProfileEvaluationReport, TasksetMetricResult, TasksetRunManifest } from "@openpond/evals";
 import type {
@@ -32,7 +33,6 @@ import type {
   LocalAgentScheduleRunResponse,
   PatchLocalAgentScheduleRequest,
   LocalAgentScheduleRunNowRequest,
-  HostedSavedWorkResponse,
   AutomationDraft,
   PublishAutomationDraftRequest,
   CreateAutomationDraftRequest,
@@ -812,7 +812,7 @@ export const api = {
       body: JSON.stringify({ datasetStorePath }),
     }),
   hostedSavedWork: (connection: ClientConnection) =>
-    apiFetch<HostedSavedWorkResponse>(connection, "/v1/saved-work"),
+    apiFetch<unknown>(connection, "/v1/saved-work").then(DesktopHostedSavedWorkResponseSchema.parse),
   automationDrafts: (connection: ClientConnection) =>
     apiFetch<{ drafts: AutomationDraft[] }>(connection, "/v1/saved-work/drafts"),
   automationDraft: (connection: ClientConnection, taskId: string) =>
@@ -849,31 +849,34 @@ export const api = {
     }),
   updateHostedSavedWork: (
     connection: ClientConnection,
+    teamId: string,
     scheduleId: string,
     input: UpdateHostedSavedWorkRequest
   ) =>
     apiFetch<Record<string, unknown>>(
       connection,
-      `/v1/saved-work/schedules/${encodeURIComponent(scheduleId)}`,
+      `/v1/saved-work/schedules/${encodeURIComponent(scheduleId)}?teamId=${encodeURIComponent(teamId)}`,
       { method: "PATCH", body: JSON.stringify(input) }
     ),
   deleteHostedSavedWork: (
     connection: ClientConnection,
+    teamId: string,
     scheduleId: string
   ) =>
     apiFetch<Record<string, unknown>>(
       connection,
-      `/v1/saved-work/schedules/${encodeURIComponent(scheduleId)}`,
+      `/v1/saved-work/schedules/${encodeURIComponent(scheduleId)}?teamId=${encodeURIComponent(teamId)}`,
       { method: "DELETE" }
     ),
   runHostedSavedWork: (
     connection: ClientConnection,
+    teamId: string,
     scheduleId: string,
     clientRequestId: string
   ) =>
     apiFetch<Record<string, unknown>>(
       connection,
-      `/v1/saved-work/schedules/${encodeURIComponent(scheduleId)}/run`,
+      `/v1/saved-work/schedules/${encodeURIComponent(scheduleId)}/run?teamId=${encodeURIComponent(teamId)}`,
       { method: "POST", body: JSON.stringify({ clientRequestId }) }
     ),
   chatWorkflows: (

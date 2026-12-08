@@ -1,6 +1,14 @@
 import { createHash } from "node:crypto";
 import { canonicalRequestContent, type Session } from "@openpond/contracts";
 
+export class ReservedSessionIdentityMismatchError extends Error {
+  static readonly code = "reserved_session_identity_mismatch";
+
+  constructor() {
+    super(ReservedSessionIdentityMismatchError.code);
+  }
+}
+
 export type LocalSessionReservationIdentity = {
   operationId: string;
   payloadHash: string;

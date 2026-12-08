@@ -201,7 +201,8 @@ export function ProjectDetailView({
           <ProjectCheckout project={project} projects={projects} onOpenProject={onOpenProject}
             onAddLocalProject={onNewLocalProject} onChangeFolder={onChangeProjectFolder} onBrowseFolder={onBrowseProjectFolder}
             canChangeCheckout={canChangeCheckout} />
-          <ProjectResources project={project} connection={connection} scope={resourceCatalog} sessions={resourceSessions}
+          <ProjectResources project={{ id: project.id, name: project.project.name }}
+            connection={connection} scope={resourceCatalog} sessions={resourceSessions}
             workspace={resourceWorkspace} />
         </div>
       ) : tab === "source" ? (

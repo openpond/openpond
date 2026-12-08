@@ -54,8 +54,7 @@ export function HostedExperimentsPage({
     tab = route.detailTab === "cases" ? "tasks" : route.detailTab ?? "tasks";
   useFollowRunLogs(run && (!route.passId || detail.selectedPass.data) ? {
     api, id: run.summary.id, manifestHash: run.summary.manifestHash, label: run.request.name ?? undefined,
-    passId: route.passId ?? undefined, modelProjectId: run.summary.modelProjectId,
-    sourceBenchmarkId: run.configuration.sourceExperimentId,
+    passId: route.passId ?? undefined, executionProjectId: run.request.project?.id ?? null,
   } : null);
   const benchmark = useQuery({
     queryKey: ["benchmark-run-pin", api.key, run?.summary.id],

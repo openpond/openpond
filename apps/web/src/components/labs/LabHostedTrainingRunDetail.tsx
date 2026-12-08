@@ -15,7 +15,6 @@ import { useHostedTrainingRun } from "./use-hosted-training-run";
 import { TrainingRunLineage, ContinualLearningStatus } from "../training/TrainingRunLineage";
 import { TrainingResultDetails } from "./TrainingResultDetails";
 import type { WorkspaceApi } from "./workspace/workspace-api";
-import { useProjectLearningScope } from "../../hooks/useProjectLearningScope";
 
 export function LabHostedTrainingRunDetail({
   connection,
@@ -43,14 +42,13 @@ export function LabHostedTrainingRunDetail({
   jobId: string;
   onOpenExperiment: (id: string) => void;
 }) {
-  const scope = JSON.stringify([connection.serverUrl, connection.token, teamId, actorId, jobId]);
-  const projectScope = useProjectLearningScope();
+  const scope = JSON.stringify([connection.serverUrl, connection.token, teamId, actorId, api.projectId, jobId]);
   const { detail: value, summary, flow, error: readError, refresh, setDetail } = useHostedTrainingRun(connection, teamId, jobId, {
-    allowsModel: projectScope.projectKey ? modelId => projectScope.allows("model", "hosted", modelId) : undefined,
+    executionProjectId: api.projectId,
   });
-  const modelAllowed = projectScope.allows("model", "hosted", summary?.modelProjectId);
-  const logSource = summary && modelAllowed ? {
+  const logSource = summary ? {
     kind: "training" as const, api, id: summary.id, manifestHash: summary.submissionHash, modelProjectId: summary.modelProjectId,
+    executionProjectId: api.projectId,
   } : null;
   const logs = useRunLogs();
   useFollowRunLogs(logSource);
@@ -89,6 +87,8 @@ export function LabHostedTrainingRunDetail({
     if (value && window.location.hash === "#outputs") document.getElementById("outputs")?.scrollIntoView();
   }, [value, jobId]);
   const path = `/v1/training/hosted-jobs/${encodeURIComponent(jobId)}`;
+  const params = new URLSearchParams({ teamId });
+  if (api.projectId) params.set("projectId", api.projectId);
   async function control(action: "start" | "retry" | "cancel") {
     if (!value?.evals || busy) return;
     const callScope = scope,
@@ -130,7 +130,7 @@ export function LabHostedTrainingRunDetail({
       const evals = PostTrainingSummarySchema.parse(
         await apiFetch(
           connection,
-          `${path}/post-training/${command.action}?teamId=${encodeURIComponent(teamId)}`,
+          `${path}/post-training/${command.action}?${params}`,
           { method: "POST", body: JSON.stringify(command.control) },
         ),
       );
@@ -154,9 +154,9 @@ export function LabHostedTrainingRunDetail({
       if (activeScope.current === callScope) setBusy(false);
     }
   }
-  if (projectScope.projectKey && !modelAllowed) {
+  if (api.projectId && !summary) {
     if (readError) return <ErrorToast error={readError}><button type="button" className="training-text-button" onClick={() => void refresh()}>Retry training run</button></ErrorToast>;
-    return <p className="labs-table-empty" role="status">{!summary || projectScope.loading ? "Loading project training run…" : "This training run is unavailable in the selected project."}</p>;
+    return <p className="labs-table-empty" role="status">Loading project training run…</p>;
   }
   return (
     <div className="labs-flat-body labs-resource-page">

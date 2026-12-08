@@ -17,7 +17,7 @@ import type { MainPaneProps } from "./main-pane-types";
 
 export type ProjectFileActions = Pick<
   ComponentProps<typeof ProjectsPage>,
-  "canChangeCheckout" | "onChangeProjectFolder" | "onBrowseProjectFolder"
+  "canChangeCheckout" | "onChangeProjectFolder" | "onBrowseProjectFolder" | "canDetachTrainingFolder"
 >;
 
 export function DockedWorkspacePages({
@@ -62,6 +62,9 @@ export function DockedWorkspacePages({
     projects,
     projectTaskCounts,
     projectsTeamName,
+    trainingProjects,
+    onNewHostedProject,
+    onNewHostedProjectChat,
   } = pane;
   const dock = useWorkspaceDock();
   const communities = dock.resume["team.section"] === "community";
@@ -170,6 +173,9 @@ export function DockedWorkspacePages({
             projects={projects}
             taskCountByProjectId={projectTaskCounts}
             teamName={projectsTeamName}
+            trainingProjects={trainingProjects}
+            onNewHostedProject={onNewHostedProject}
+            onNewHostedProjectChat={onNewHostedProjectChat}
           />
         </Suspense>
       </DockedMainBody>

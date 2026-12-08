@@ -67,6 +67,7 @@ export async function handleSavedWorkRoutes({
       201,
       await deps.runHostedSavedWorkPayload(
         decodeURIComponent(runMatch[1]!),
+        requestUrl.searchParams.get("teamId"),
         typeof input.clientRequestId === "string" ? input.clientRequestId : ""
       )
     );
@@ -82,6 +83,7 @@ export async function handleSavedWorkRoutes({
       200,
       await deps.updateHostedSavedWorkPayload(
         decodeURIComponent(scheduleMatch[1]!),
+        requestUrl.searchParams.get("teamId"),
         UpdateHostedSavedWorkRequestSchema.parse(await readJson(request))
       )
     );
@@ -92,7 +94,8 @@ export async function handleSavedWorkRoutes({
       response,
       200,
       await deps.deleteHostedSavedWorkPayload(
-        decodeURIComponent(scheduleMatch[1]!)
+        decodeURIComponent(scheduleMatch[1]!),
+        requestUrl.searchParams.get("teamId")
       )
     );
     return true;

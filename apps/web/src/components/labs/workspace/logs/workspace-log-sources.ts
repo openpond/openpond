@@ -11,8 +11,7 @@ export type EvaluationLogSource = {
   id: string;
   manifestHash: string;
   label?: string;
-  modelProjectId?: string | null;
-  sourceBenchmarkId?: string | null;
+  executionProjectId?: string | null;
   taskId?: string;
   attempt?: number;
   passId?: string;
@@ -24,6 +23,7 @@ export type TrainingLogSource = {
   manifestHash: string;
   modelProjectId: string;
   label?: string;
+  executionProjectId?: string | null;
 };
 export type LogSource = EvaluationLogSource | TrainingLogSource;
 
@@ -33,7 +33,7 @@ export function workspaceLogQueryKey(connection: ClientConnection) {
 
 export function logSourceKey(source: LogSource) {
   return JSON.stringify([source.kind ?? "evaluation", source.api.key,
-    connectionQueryScope(source.api.connection), source.id, source.manifestHash,
+    connectionQueryScope(source.api.connection), source.id, source.manifestHash, source.executionProjectId,
     source.kind === "training" ? source.modelProjectId : null]);
 }
 
@@ -79,6 +79,7 @@ export function useEvaluationDiagnosticPages(source: EvaluationLogSource, enable
 
 export async function readTrainingLogs({ api, id, manifestHash, modelProjectId }: TrainingLogSource, signal: AbortSignal) {
   const query = new URLSearchParams({ teamId: api.teamId, manifestHash, modelProjectId });
+  if (api.projectId) query.set("projectId", api.projectId);
   const path = `/v1/training/hosted-jobs/${encodeURIComponent(id)}/logs`;
   return RunStageEvidenceSchema.shape.logs.parse(await apiFetch(api.connection, `${path}?${query}`, { signal }));
 }

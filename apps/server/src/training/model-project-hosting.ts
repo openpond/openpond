@@ -55,6 +55,7 @@ type HostedAccess = {
   teamId: string;
   actorId?: string;
 };
+export type ModelTrainingProjectResolver = (localModelId: string) => Promise<{ id: string; teamId: string } | null>;
 
 const HostedProjectSchema = z.object({
   id: z.string().min(1),
@@ -168,6 +169,7 @@ export function createModelProjectHostingService(input: {
   env?: NodeJS.ProcessEnv;
   fetch?: typeof fetch;
   catalogCache?: DesktopCatalogCache;
+  resolveTrainingProject?: ModelTrainingProjectResolver;
 }) {
   const fetchImpl = input.fetch ?? fetch;
   const loadedJobDetails = new WeakMap<HostedManagedJob, HostedManagedJobDetail>();
@@ -499,8 +501,9 @@ export function createModelProjectHostingService(input: {
     const project = await requireProject(input.store, projectId);
     const access = await input.resolveAccess();
     if (project.hosted && (project.hosted.apiOrigin !== new URL(access.apiBaseUrl).origin || project.hosted.teamId !== access.teamId)) throw new Error("Pull this Model from its linked API and workspace before pushing local changes.");
+    const trainingProjectId = await trainingDestination(projectId, access);
     await publishModelHarnessSource({ project, storeDir: input.store.home, access, fetch: fetchImpl, resolveReleasedHarness: input.resolveReleasedHarness });
-    if (project.trainingSetup.tasksetRef) return pushModelTasksetPackage({ store: input.store, projectId, access, fetch: fetchImpl });
+    if (project.trainingSetup.tasksetRef) return pushModelTasksetPackage({ store: input.store, projectId, trainingProjectId, access, fetch: fetchImpl });
     if (project.trainingSetup.evaluationTasksetRef) throw new Error("Select a training Taskset before syncing a Model with a retained evaluation.");
     const syncBody = {
       schemaVersion: "openpond.hostedModelProjectSync.v2" as const,
@@ -515,6 +518,7 @@ export function createModelProjectHostingService(input: {
     };
     const hosted = await requestJson<{ project: unknown }>({
       access,
+      trainingProjectId,
       pathname: `/v1/model-projects/${encodeURIComponent(project.id)}`,
       method: "PUT",
       body: {
@@ -544,6 +548,12 @@ export function createModelProjectHostingService(input: {
     return input.store.saveModelProjectHosting(project, saved);
   }
 
+  async function trainingDestination(localModelId: string, access: HostedAccess) {
+    const project = await input.resolveTrainingProject?.(localModelId);
+    if (project && project.teamId !== access.teamId) throw new Error("Select the workspace that owns this Model's project.");
+    return project?.id;
+  }
+
   async function publishTaskset(inputValue: {
     projectId: string;
     taskset: Taskset;
@@ -554,8 +564,9 @@ export function createModelProjectHostingService(input: {
     try {
       const project = await requireProject(input.store, inputValue.projectId);
       if (project.hosted && (project.hosted.apiOrigin !== new URL(access.apiBaseUrl).origin || project.hosted.teamId !== access.teamId)) throw new Error("Pull this Model from its linked API and workspace before pushing local changes.");
+      const trainingProjectId = await trainingDestination(project.id, access);
       await publishModelHarnessSource({ project, storeDir: input.store.home, access, fetch: fetchImpl, resolveReleasedHarness: input.resolveReleasedHarness });
-      return await pushModelTasksetPackage({ store: input.store, projectId: inputValue.projectId, access, fetch: fetchImpl,
+      return await pushModelTasksetPackage({ store: input.store, projectId: inputValue.projectId, trainingProjectId, access, fetch: fetchImpl,
         attachment: { taskset: inputValue.taskset, release } });
     } catch (caught) {
       await recordTasksetSync({ projectId: inputValue.projectId, taskset: inputValue.taskset, release,
@@ -569,6 +580,7 @@ export function createModelProjectHostingService(input: {
     pathname: string;
     method: "POST" | "PUT";
     body: unknown;
+    trainingProjectId?: string;
   }): Promise<T> {
     const url = `${request.access.apiBaseUrl}${request.pathname}`;
     const headers = hostedApiAuthHeaders(request.access.token);
@@ -582,6 +594,7 @@ export function createModelProjectHostingService(input: {
       isModelProjectRequest ? OPENPOND_MODEL_PROJECT_MEDIA_TYPE : "application/json",
     );
     headers.set("x-openpond-team-id", request.access.teamId);
+    if (request.trainingProjectId) headers.set("x-openpond-project-id", request.trainingProjectId);
     const response = await fetchImpl(url, {
       method: request.method,
       headers,

@@ -36,6 +36,7 @@ export function hasModelSetupAccess(owner: Omit<ModelSetupOwner, "modelId">, acc
 
 export function createChatContextBrowser(deps: {
   store: SqliteStore; access: () => Promise<Access>;
+  hostedProjectDestination?: (session: Awaited<ReturnType<SqliteStore["getSession"]>>) => Promise<{ id: string; teamId: string } | null>;
   resources: () => Promise<CatalogResource[]>;
   hostedResults?: () => Promise<CatalogResource[]>;
   resource: (target: ChatContextTarget) => Promise<ChatResourceSummary>;
@@ -50,6 +51,11 @@ export function createChatContextBrowser(deps: {
 }) {
   const drafts = createChatExperimentDraftStorage(deps.access);
   const syncing = new Set<string>();
+  async function projectDestination(session: Awaited<ReturnType<SqliteStore["getSession"]>>, teamId: string) {
+    const project = await deps.hostedProjectDestination?.(session);
+    if (project && project.teamId !== teamId) throw new Error("Reopen the workspace that owns this draft's project.");
+    return project?.id ?? null;
+  }
   async function readStartingVersion(access: Access, modelId: string, versionHash: string) {
     const reader = createHostedTrainingRunDetail({ ...access, access, currentIdentity: async () => {
       const current = await deps.access();
@@ -365,11 +371,12 @@ export function createChatContextBrowser(deps: {
               canonicalJson(draft.decisionForm.baseModel) !== canonicalJson(decisionSourcePreference())) {
               throw new Error("Choose the supported Decision base and workspace before saving review.");
             }
+            const projectId = await projectDestination(session, modelReviewOwner.teamId);
             const operationId = `model-decision-${createHash("sha256").update(canonicalJson([
-              sessionId, modelReviewOwner, draft,
+              sessionId, modelReviewOwner, draft, ...(projectId ? [projectId] : []),
             ])).digest("hex")}`;
             const { receipt, reference } = await drafts.save({ schemaVersion: "openpond.experimentDraftSave.v1",
-              teamId: modelReviewOwner.teamId, projectId: null, operationId, expectedRevision: 0, draft }, modelReviewOwner);
+              teamId: modelReviewOwner.teamId, projectId, operationId, expectedRevision: 0, draft }, modelReviewOwner);
             await deps.linkStoredDraft(sessionId, receipt.record, reference, {
               ...expected, modelSetupOwner: { ...modelReviewOwner, modelId: owner.data.id },
             });
@@ -497,7 +504,11 @@ export function createChatContextBrowser(deps: {
     }
     if (!selected.storedDraft && input.expectedRevision !== 0)
       throw new Error("An unsaved experiment requires revision zero.");
-    const { receipt, reference } = await drafts.save(input);
+    const projectId = sessionId && input.expectedRevision === 0
+      ? await projectDestination(await deps.store.getSession(sessionId), input.teamId) : null;
+    if (projectId && input.projectId && projectId !== input.projectId)
+      throw new Error("The draft was created for a different project.");
+    const { receipt, reference } = await drafts.save(projectId ? { ...input, projectId } : input);
     if (sessionId && target.scopeId) {
       if (!deps.linkStoredDraft) throw new Error("Stored experiment attachment is unavailable.");
       await deps.linkStoredDraft(sessionId, receipt.record, reference, undefined, target.scopeId);
@@ -522,7 +533,8 @@ export function createChatContextBrowser(deps: {
   async function syncBenchmark(sessionId: string, scopeId: string, expectedRevision: number) {
     const target = { kind: "experiment", location: "local", id: scopeId, scopeId, sessionId } as const;
     const selection = await resolve(target);
-    const scope = chatExperimentContext((await deps.store.getSession(sessionId))?.metadata).scopes.find(item => item.id === scopeId);
+    const session = await deps.store.getSession(sessionId);
+    const scope = chatExperimentContext(session?.metadata).scopes.find(item => item.id === scopeId);
     if (!selection.localDraft || scope?.draft?.operationType !== "evaluate" || scope.draftRevision !== expectedRevision)
       throw new Error("The local Benchmark changed. Reopen it before syncing.");
     const { benchmarkBaseline: _portableBaseline, ...draft } = scope.draft;
@@ -531,6 +543,7 @@ export function createChatContextBrowser(deps: {
     const linked = scope.syncedDraft;
     if (linked && (linked.actorId !== access.actorId || linked.teamId !== access.teamId || linked.apiOrigin !== apiOrigin))
       throw new Error("Select the workspace linked to this Benchmark before syncing.");
+    const projectId = await projectDestination(session, access.teamId);
     const baseline = scope.managedBenchmarkVersions?.baseline;
     if (linked?.sourceRevision === expectedRevision && linked.baselineVersionHash === baseline?.versionHash) return linked;
     if (baseline && scope.managedBenchmarkVersions) {
@@ -544,11 +557,12 @@ export function createChatContextBrowser(deps: {
     const operationId = `sync-benchmark-${createHash("sha256").update(canonicalJson([
       apiOrigin, access.teamId, access.actorId, draft.id, expectedRevision, linked?.hostedRevision ?? 0,
       ...(benchmarkBaseline ? [benchmarkBaseline] : []),
+      ...(projectId ? [projectId] : []),
     ])).digest("hex")}`;
     const { receipt, reference } = await drafts.save({
       schemaVersion: "openpond.experimentDraftSave.v1",
       teamId: access.teamId,
-      projectId: null,
+      projectId,
       operationId,
       expectedRevision: linked?.hostedRevision ?? 0,
       draft: benchmarkBaseline ? { ...draft, benchmarkBaseline } : draft,

@@ -80,6 +80,7 @@ export function createTrainingService(deps: {
     token: string;
     teamId: string;
   }>;
+  resolveModelTrainingProject?: import("./model-project-hosting.js").ModelTrainingProjectResolver;
   searchTrainingModels?: (query: string) => Promise<RegistryModelSearchResult[]>;
   resolveTasksetRelease?: (taskset: Taskset) => Promise<TasksetRelease>;
   resolveReleasedHarness?: (reference?: { id: string; contentHash: string } | null) => Promise<{
@@ -136,6 +137,7 @@ export function createTrainingService(deps: {
     store: deps.store,
     storeDir: deps.storeDir,
     resolveManagedAccess: deps.resolveManagedTrainingAccess,
+    resolveModelTrainingProject: deps.resolveModelTrainingProject,
     resolveActivityAuthority:deps.resolveActivityAuthority,
     catalog: () => portableCatalog(),
   });

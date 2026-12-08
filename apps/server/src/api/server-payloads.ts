@@ -175,6 +175,14 @@ const BOOTSTRAP_EVENT_WINDOW_LIMIT = 500;
 const BOOTSTRAP_DIAGNOSTIC_LIMIT = 50;
 const BOOTSTRAP_CODEX_HISTORY_LIMIT = 50;
 
+export type BootstrapOptions = {
+  forceOpenPond?: boolean;
+  refreshCloudProjects?: boolean;
+  ensureProfile?: boolean;
+  deferProviderDiscovery?: boolean;
+  resolveAccountProfile?: boolean;
+};
+
 export function createServerPayloads(deps: ServerPayloadDependencies) {
   const changeAccountAuthority = deps.changeAccountAuthority ?? (async <T>(mutation: () => Promise<T>) => mutation());
   const {
@@ -912,12 +920,7 @@ export function createServerPayloads(deps: ServerPayloadDependencies) {
   }
 
   async function bootstrapPayload(
-    bootstrapOptions: {
-      forceOpenPond?: boolean;
-      refreshCloudProjects?: boolean;
-      ensureProfile?: boolean;
-      deferProviderDiscovery?: boolean;
-    } = {}
+    bootstrapOptions: BootstrapOptions = {}
   ): Promise<BootstrapPayload> {
     const [
       sessionShells,
@@ -938,7 +941,7 @@ export function createServerPayloads(deps: ServerPayloadDependencies) {
       store.recentRuntimeEventWindow(BOOTSTRAP_EVENT_WINDOW_LIMIT),
       store.recentDiagnostics(BOOTSTRAP_DIAGNOSTIC_LIMIT),
       store.pendingApprovals(),
-      loadOpenPondData({ force: bootstrapOptions.forceOpenPond }),
+      loadOpenPondData({ force: bootstrapOptions.forceOpenPond, resolveAccountProfile: bootstrapOptions.resolveAccountProfile }),
       loadAppPreferences(),
       loadPersonalizationSettings(store, storeDir),
       listLocalProjects(store),

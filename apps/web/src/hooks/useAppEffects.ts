@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { projectMembershipQueryKey } from "./useProjectMemberships";
+import { desktopTrainingProjectQueryKey } from "./useDesktopTrainingProjects";
 import { useQueryClient } from "@tanstack/react-query";
 import type { Dispatch, SetStateAction } from "react";
 import { SessionSchema, type Approval, type RuntimeEvent, type Session } from "@openpond/contracts";
@@ -8,7 +9,16 @@ import { connectionStatus, reportConnectionFailure } from "../api/connection-sta
 import type { SidebarSectionMenuId } from "../app/app-state";
 import { upsertSessionPreservingLocalSidebarState } from "../lib/session-state";
 import { connectionQueryScope } from "../lib/query-scope";
-import { catalogStatus, markCatalogSettled } from "../components/labs/workspace/workspace-transport";
+import { catalogStatus, isHostedWorkspaceQueryKey, markCatalogSettled } from "../components/labs/workspace/workspace-transport";
+
+const workspaceAuthorityQueries = new Set([
+  projectMembershipQueryKey(null)[0],
+  desktopTrainingProjectQueryKey(null)[0],
+  "desktop-project-route-evidence",
+  "desktop-project-benchmark-inputs",
+  "desktop-project-dataset-release",
+  "hosted-training-run",
+]);
 
 type ShortcutInput = {
   searchOpen: boolean;
@@ -104,8 +114,10 @@ export function useRuntimeEvents({
       lastFlushMs = Date.now();
       appendEvents(nextEvents);
       if (nextEvents.some(event => event.name === "diagnostic" && event.source === "server" &&
-        event.action === "desktop.project-memberships.changed"))
+        event.action === "desktop.project-memberships.changed")) {
         void queries.invalidateQueries({ queryKey: projectMembershipQueryKey(eventConnection) });
+        void queries.invalidateQueries({ queryKey: desktopTrainingProjectQueryKey(eventConnection) });
+      }
       const catalogUpdates = new Map<string, Set<string> | null>();
       for (const event of nextEvents) {
         if (event.name !== "diagnostic" || event.source !== "server" || !event.action?.startsWith("desktop.catalog.")) continue;
@@ -120,21 +132,29 @@ export function useRuntimeEvents({
       }
       if (catalogUpdates.size) {
         const authorityChanged = catalogUpdates.has("authority");
+        const connectionScope = connectionQueryScope(eventConnection);
         const matches = (kind: string, snapshotId?: string) => {
           const ids = catalogUpdates.get(kind);
           return authorityChanged || ids === null || Boolean(snapshotId && ids?.has(snapshotId));
         };
         const filters = { predicate: ({ queryKey, state }: { queryKey: readonly unknown[]; state: { data: unknown } }) => {
+          const [family, owner, operation] = queryKey;
+          if (authorityChanged && (
+            owner === connectionScope && typeof family === "string" && workspaceAuthorityQueries.has(family) ||
+            family === "evaluation-workspace" && isHostedWorkspaceQueryKey(owner, connectionScope) ||
+            family === "learning" && owner === "hosted-evaluation-workspace" && operation === connectionScope ||
+            family === "hosted-training-result" && operation === connectionScope
+          )) return true;
           const data = state.data as { pages?: object[]; snapshotId?: string } | undefined;
           const firstPage = data?.pages?.[0] as { snapshotId?: string } | undefined;
           const id = data?.snapshotId ?? firstPage?.snapshotId ?? catalogStatus(firstPage)?.snapshotId;
-          if (queryKey[0] === "workspace-log" && queryKey[1] === connectionQueryScope(eventConnection)) {
+          if (queryKey[0] === "workspace-log" && queryKey[1] === connectionScope) {
             if (authorityChanged) return true;
             return queryKey[2] === "catalog" &&
               (queryKey.at(-1) === "training" && matches("trainingExecutions", id) ||
                 queryKey.at(-1) === "evaluation" && matches("experiments", id));
           }
-          if (queryKey[0] === "project-resource-catalog" && queryKey[1] === connectionQueryScope(eventConnection)) {
+          if (queryKey[0] === "project-resource-catalog" && queryKey[1] === connectionScope) {
             const kind = queryKey[2];
             return authorityChanged || typeof kind === "string" && matches(kind, id);
           }
@@ -142,7 +162,7 @@ export function useRuntimeEvents({
             if (queryKey[2] === "training") return matches("trainingExecutions", id);
             if (queryKey[2] === "catalog") return matches("experiments", id);
           }
-          if (queryKey[0] === "hosted-model-catalog" && queryKey[1] === connectionQueryScope(eventConnection)) return matches("models", id);
+          if (queryKey[0] === "hosted-model-catalog" && queryKey[1] === connectionScope) return matches("models", id);
           if (queryKey[0] !== "evaluation-workspace" || !queryKey.includes("catalogSnapshot")) return false;
           return (queryKey[2] === "datasets" && matches("datasets", id)) ||
             (queryKey[2] === "catalogDatasets" && matches("releasedDatasets", id)) ||

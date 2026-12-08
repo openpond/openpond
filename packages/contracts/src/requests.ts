@@ -205,6 +205,12 @@ export const SessionResourceDraftSchema = z.object({
 }).strict().transform(({ projectHostedDestination: _legacyDestination, ...draft }) => draft);
 export type SessionResourceDraft = z.infer<typeof SessionResourceDraftSchema>;
 
+export function readSessionProjectOrigin(session: Pick<Session, "metadata"> | null | undefined) {
+  const metadata = session?.metadata;
+  return SessionResourceDraftSchema.safeParse(metadata?.resourceDraft).data?.projectOrigin ??
+    ProjectMembershipOriginSchema.safeParse(metadata?.desktopProjectOrigin).data;
+}
+
 export const UploadLocalProjectCloudSourceRequestSchema = z.object({
   teamId: z.string().trim().min(1),
   projectName: z.string().trim().min(1).max(120).optional(),

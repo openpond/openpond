@@ -54,7 +54,7 @@ export const FinishDatasetImportSchema = BeginDatasetMaterializationSchema
   .omit({ allowRejectedRows: true })
   .extend({
     name: z.string().trim().min(1).max(500).refine(value => !value.includes("\0") && !/\p{Cs}/u.test(value)),
-    ownerScope: z.enum(["workspace", "personal"]).default("workspace"),
+    ownerScope: z.enum(["workspace", "personal"]).optional(),
     originProjectId: id.optional(),
     materializationId: id,
     indexHash: hash,

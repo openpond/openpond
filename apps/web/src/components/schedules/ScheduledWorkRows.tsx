@@ -1,6 +1,6 @@
 import type {
   ChatWorkflow,
-  HostedSavedWorkDefinition,
+  DesktopHostedSavedWorkResponse,
   HostedSavedWorkSchedule,
   LocalAgentSchedule,
 } from "@openpond/contracts";
@@ -78,7 +78,7 @@ export function HostedScheduleRow({
   selected,
 }: {
   cadence: string;
-  definition: HostedSavedWorkDefinition;
+  definition: DesktopHostedSavedWorkResponse["definitions"][number];
   onSelect: () => void;
   schedule: HostedSavedWorkSchedule;
   selected: boolean;
@@ -96,7 +96,7 @@ export function HostedScheduleRow({
       <span className="scheduled-list-copy">
         <span className="scheduled-list-title">
           <strong>{definition.name}</strong>
-          <small className="scheduled-environment-badge hosted">Hosted</small>
+          <small className="scheduled-environment-badge hosted">{definition.workspaceName}</small>
         </span>
         <span>{definition.prompt}</span>
         <small>

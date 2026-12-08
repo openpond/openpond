@@ -26,7 +26,7 @@ function resourceKey(kind: ProjectLearningKind, location: ProjectLearningLocatio
 }
 
 export function useProjectLearningScope() {
-  const { projectKey, membershipsFor, scopedModelProjects, loading } = useProjectMemberships();
+  const { projectKey, membershipsFor, scopedModelProjects, loading, hostedActivity } = useProjectMemberships();
   const memberships = membershipsFor(projectKey);
   const evidence = useContext(ProjectLearningEvidenceContext);
   return useMemo(() => {
@@ -54,6 +54,7 @@ export function useProjectLearningScope() {
       }
     }
     const project = parseProjectSelection(projectKey);
+    const trainingRunIds = new Set(hostedActivity?.trainingRunIds);
     return {
       projectKey,
       hasHostedDatasetLinks: memberships.some(link => link.resource.kind === "dataset" && link.resource.location === "hosted") ||
@@ -61,6 +62,9 @@ export function useProjectLearningScope() {
       hostedDatasets: evidence?.projectKey === projectKey ? evidence.hostedDatasets : [],
       loading: Boolean(projectKey && loading),
       evidencePending: Boolean(projectKey && evidence?.projectKey === projectKey && evidence?.pending),
+      allowsTrainingRun(id?: string | null) {
+        return !projectKey || Boolean(id && trainingRunIds.has(id));
+      },
       allowsChatBenchmark(sessionId: string, scopeId: string) {
         return !projectKey || Boolean(evidence?.projectKey === projectKey &&
           evidence.chatBenchmarks.includes(JSON.stringify([sessionId, scopeId])));
@@ -80,7 +84,7 @@ export function useProjectLearningScope() {
           (!revision || revision === record.revision) && (!contentHash || contentHash === record.contentHash)));
       },
     };
-  }, [projectKey, memberships, scopedModelProjects, loading, evidence]);
+  }, [projectKey, memberships, scopedModelProjects, loading, hostedActivity, evidence]);
 }
 
 export type ProjectLearningScope = ReturnType<typeof useProjectLearningScope>;

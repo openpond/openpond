@@ -2,6 +2,7 @@ import { credentialVersions } from "./credentials.js";
 import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { homedir } from "node:os";
 import { readConfig, mergeConfig } from "./config.js";
 import { validateConfigDocument, type ConfigDocument } from "./config-schema.js";
 import { configToPreferences, preferencesToConfig } from "./preference-config.js";
@@ -9,7 +10,7 @@ import { AppPreferencesSchema, PERSONALIZATION_TEMPLATES } from "./schemas/setti
 import { readOptionalFile } from "./private-file.js";
 import { getLocalRecord, putLocalRecord } from "./database.js";
 import { PersistenceError, isMissing, type PersistenceIssue } from "./errors.js";
-import { resolveConfigPath } from "./home.js";
+import { resolveConfigPath, storagePaths } from "./home.js";
 
 export type ConfigLayer = "defaults" | "profile" | "user" | "project" | "task" | "turn";
 export type ConfigSource = { layer: ConfigLayer; path: string; revision: string };
@@ -36,6 +37,35 @@ const trustKey = (root: string, accountId = "local"): string => hash([root, acco
 export async function setProjectTrust(home: string, projectRoot: string, accountId: string, trusted: boolean): Promise<void> {
   const root = await fs.realpath(projectRoot);
   putLocalRecord(home, "project_trust", trustKey(root, accountId), { root, accountId, trusted, updatedAt: new Date().toISOString() });
+}
+
+/** Resolve a destination hint only. Callers must verify the active origin, workspace and project access. */
+export async function resolveHostedProjectBinding(home: string, cwd: string, accountId = "local") {
+  const stat = (file: string) => fs.lstat(file).catch(error => {
+    if (isMissing(error)) return null;
+    throw error;
+  });
+  // The user settings file can sit above every ordinary non-Git folder.
+  // It belongs to the installation even when a different app home is active.
+  const userRoot = await fs.realpath(homedir());
+  for (let root = await fs.realpath(cwd); ; root = path.dirname(root)) {
+    if (root === userRoot) return null;
+    const file = path.join(root, ".openpond", "config.toml");
+    if (file === storagePaths(home).config) return null;
+    const info = await stat(file);
+    if (info) {
+      if (!info.isFile() || await fs.realpath(file) !== file) {
+        throw new Error("Project configuration must be a regular file inside the project root.");
+      }
+      const binding = (await readConfig(home, { path: file, scope: "project" })).document.project?.hosted;
+      if (!binding) return null;
+      if (!getLocalRecord<{ trusted: boolean }>(home, "project_trust", trustKey(root, accountId))?.value.trusted) {
+        throw new Error("Review and trust the project configuration before using its hosted destination.");
+      }
+      return { apiOrigin: binding.api_origin, teamId: binding.workspace_id, projectId: binding.project_id };
+    }
+    if (path.dirname(root) === root || await stat(path.join(root, ".git"))) return null;
+  }
 }
 
 export async function resolveEffectiveConfig(home: string, context: ConfigContext = {}): Promise<EffectiveConfig> {

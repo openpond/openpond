@@ -16,7 +16,7 @@ TRAINING_MEDIA = 'application/vnd.openpond.training+json;version=2'
 MODEL_MEDIA = 'application/vnd.openpond.model-project+json;version=2'
 
 
-def configuration(base_url: str, api_key: str, team_id: str | None) -> tuple[str, dict[str,str]]:
+def configuration(base_url: str, api_key: str, team_id: str | None, project_id: str | None = None) -> tuple[str, dict[str,str]]:
     try:
         url=urlsplit(base_url);url.port
     except (ValueError,TypeError):raise ProtocolError('invalid_base_url') from None
@@ -29,6 +29,10 @@ def configuration(base_url: str, api_key: str, team_id: str | None) -> tuple[str
         if not isinstance(team_id, str) or not team_id or any(not 33 <= ord(c) <= 126 for c in team_id):
             raise ProtocolError('invalid_credentials_or_scope')
         headers['X-OpenPond-Team-Id'] = team_id
+    if project_id is not None:
+        if not team_id or not isinstance(project_id, str) or len(project_id) > 240 or ',' in project_id or not re.fullmatch(r'[!-~]+', project_id):
+            raise ProtocolError('invalid_project_selection')
+        headers['X-OpenPond-Project-Id'] = project_id
     return base_url.rstrip('/'), headers
 
 
@@ -64,8 +68,8 @@ def parse_body(body: bytes, status: int) -> Any:
     return value
 
 class Transport:
-    def __init__(self, base_url: str, api_key: str, team_id: str | None, *, timeout: float = 30, read_attempts: int = 3):
-        self.base_url,self.headers=configuration(base_url,api_key,team_id)
+    def __init__(self, base_url: str, api_key: str, team_id: str | None, *, project_id: str | None = None, timeout: float = 30, read_attempts: int = 3):
+        self.base_url,self.headers=configuration(base_url,api_key,team_id,project_id)
         if not 0<timeout<=300 or not 1<=read_attempts<=3: raise ProtocolError('invalid_transport_limits')
         self.timeout=timeout; self.read_attempts=read_attempts
         self._team_lock = Lock()
@@ -110,8 +114,8 @@ class Transport:
         raise ProtocolError('read_retry_exhausted')
 
 class AsyncTransport:
-    def __init__(self, base_url: str, api_key: str, team_id: str | None, *, timeout: float = 30, read_attempts: int = 3):
-        self.base_url,self.headers=configuration(base_url,api_key,team_id)
+    def __init__(self, base_url: str, api_key: str, team_id: str | None, *, project_id: str | None = None, timeout: float = 30, read_attempts: int = 3):
+        self.base_url,self.headers=configuration(base_url,api_key,team_id,project_id)
         if not 0<timeout<=300 or not 1<=read_attempts<=3: raise ProtocolError('invalid_transport_limits')
         self.timeout=timeout;self.read_attempts=read_attempts
         self._team_lock = asyncio.Lock()

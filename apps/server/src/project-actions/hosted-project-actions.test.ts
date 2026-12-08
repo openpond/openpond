@@ -12,6 +12,7 @@ describe("runHostedProjectAction", () => {
     ) => Response.json({
       invocation: {
         id: "invocation_1",
+        projectId: "project_1",
         releaseId: "release_1",
         actionId: "analytics.get_summary",
         status: "succeeded",
@@ -54,6 +55,7 @@ describe("runHostedProjectAction", () => {
       fetch: async () => Response.json({
         invocation: {
           id: "invocation_1",
+          projectId: "project_1",
           releaseId: "release_1",
           actionId: "analytics.get_summary",
           status: "failed",

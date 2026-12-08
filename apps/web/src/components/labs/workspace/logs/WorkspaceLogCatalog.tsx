@@ -8,7 +8,7 @@ import { createWorkspaceApi } from "../workspace-api";
 import type { ClientConnection } from "../../../../api/api-client";
 import { evaluationEntry, trainingEntry, WorkspaceLogEntries, type LogPreferencesStore } from "./WorkspaceLogEntries";
 import { logSourceKey, readEvaluationDiagnostics, readTrainingLogs, workspaceLogQueryKey, type EvaluationLogSource, type LogSource } from "./workspace-log-sources";
-import { isProjectEvaluation } from "../project-experiment-scope";
+import { isProjectEvaluation, isProjectExecution } from "../project-experiment-scope";
 import type { HostedExperimentCatalogRow } from "../experiment-collection-record";
 import { readLogPreview } from "../result-reads";
 import { catalogStatus } from "../workspace-transport";
@@ -66,7 +66,8 @@ export function WorkspaceLogCatalog({ scope, tab, memory, name, open }: {
       return { nextCursor: page.nextCursor, items: page.items.filter(run => run.teamId === teamId &&
         (!projectId || run.configuration.request.project?.id === projectId) &&
         (!modelIds || run.configuration.request.modelProjectId === modelIds.local) && (!benchmark || run.id === benchmark.id))
-        .map(run => ({ id: run.id, modelProjectId: run.configuration.request.modelProjectId, manifestHash: run.executionHash, label: run.configuration.request.name ?? run.id })) };
+        .map(run => ({ id: run.id, executionProjectId: run.configuration.request.project?.id ?? null,
+          manifestHash: run.executionHash, label: run.configuration.request.name ?? run.id })) };
     },
   });
   const hosted = useInfiniteQuery({
@@ -85,8 +86,8 @@ export function WorkspaceLogCatalog({ scope, tab, memory, name, open }: {
       return { nextCursor: page.nextCursor, snapshotId: catalogStatus(page)?.snapshotId, items: page.items.filter(run => run.summary.teamId === teamId &&
         (!projectId || run.request.project?.id === projectId) &&
         (!modelIds || run.summary.modelProjectId === modelIds.hosted) && (!benchmark || run.summary.id === benchmark.id))
-        .map(run => ({ id: run.summary.id, modelProjectId: run.summary.modelProjectId,
-          sourceBenchmarkId: run.configuration.sourceExperimentId, manifestHash: run.summary.manifestHash, label: run.request.name ?? run.summary.id })) };
+        .map(run => ({ id: run.summary.id, executionProjectId: run.request.project?.id ?? null,
+          manifestHash: run.summary.manifestHash, label: run.request.name ?? run.summary.id })) };
     },
   });
   const trained = useInfiniteQuery({
@@ -112,8 +113,11 @@ export function WorkspaceLogCatalog({ scope, tab, memory, name, open }: {
       .filter(item => isProjectEvaluation(project, api.location, item))
       .map(item => ({ ...item, api }))) ?? [] : []);
   const trainingSources: LogSource[] = training && trained.dataUpdatedAt >= openedAt && !trained.error ? (trained.data?.pages.flatMap(page => page.items) ?? [])
-    .filter(run => run.job.teamId === teamId && project.allows("model", "hosted", run.job.modelProjectId) && (!modelIds || run.job.modelProjectId === modelIds.hosted))
-    .map(run => ({ kind: "training", api: hostedApi, id: run.job.id, modelProjectId: run.job.modelProjectId, manifestHash: run.job.submissionHash, label: run.name })) : [];
+    .filter(run => run.job.teamId === teamId &&
+      isProjectExecution(project, projectId) &&
+      (!modelIds || run.job.modelProjectId === modelIds.hosted))
+    .map(run => ({ kind: "training", api: hostedApi, id: run.job.id, modelProjectId: run.job.modelProjectId,
+      executionProjectId: projectId, manifestHash: run.job.submissionHash, label: run.name })) : [];
   const groups = [trainingSources, ...evaluationSources];
   const unique = (rows: LogSource[]) => [...new Map(rows.map(source => [logSourceKey(source), source])).values()];
   const sources = unique(groups.flat());

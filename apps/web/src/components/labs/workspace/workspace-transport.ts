@@ -21,6 +21,16 @@ export function catalogAccessDenied(error: unknown) {
   return error instanceof ApiRequestError && [401, 403, 404].includes(error.status);
 }
 
+export function isHostedWorkspaceQueryKey(key: unknown, connectionScope: string): boolean {
+  if (typeof key !== "string") return false;
+  try {
+    const fields: unknown = JSON.parse(key);
+    return Array.isArray(fields) && fields[0] === connectionScope && fields[5] === "hosted";
+  } catch {
+    return false;
+  }
+}
+
 export type WorkspaceScope = {
   teamId: string;
   projectId: string | null;

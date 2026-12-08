@@ -56,6 +56,7 @@ export async function handleCoreRoutes({
         forceOpenPond: requestUrl.searchParams.get("refreshOpenPond") === "1",
         ensureProfile: requestUrl.searchParams.get("ensureProfile") !== "0",
         deferProviderDiscovery: requestUrl.searchParams.get("deferProviderDiscovery") === "1",
+        resolveAccountProfile: true,
       })
     );
     return true;

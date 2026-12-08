@@ -274,9 +274,9 @@ class DatasetImports:
 
     def finish(self, import_id: str, *, operation_id: str, name: str, materialization_id: str,
                mapping_revision: int, mapping_hash: str, index_hash: str,
-               owner_scope: Literal["personal", "workspace"] = "workspace",
+               owner_scope: Literal["personal", "workspace"] | None = None,
                origin_project_id: str | None = None) -> DatasetImportDraftReceipt:
-        """Save the verified selection as a draft. Reuse the request to retry."""
+        """Save a draft. Omit scope to use the destination's ownership. Reuse the request to retry."""
         request = finish_input(identifier(operation_id), name, identifier(materialization_id),
                                mapping_revision, mapping_hash, index_hash, owner_scope,
                                identifier(origin_project_id) if origin_project_id is not None else None)
@@ -360,9 +360,9 @@ class AsyncDatasetImports:
 
     async def finish(self, import_id: str, *, operation_id: str, name: str, materialization_id: str,
                      mapping_revision: int, mapping_hash: str, index_hash: str,
-                     owner_scope: Literal["personal", "workspace"] = "workspace",
+                     owner_scope: Literal["personal", "workspace"] | None = None,
                      origin_project_id: str | None = None) -> DatasetImportDraftReceipt:
-        """Save the verified selection as a draft. Reuse the request to retry."""
+        """Save a draft. Omit scope to use the destination's ownership. Reuse the request to retry."""
         request = finish_input(identifier(operation_id), name, identifier(materialization_id),
                                mapping_revision, mapping_hash, index_hash, owner_scope,
                                identifier(origin_project_id) if origin_project_id is not None else None)

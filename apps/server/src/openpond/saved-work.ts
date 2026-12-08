@@ -1,18 +1,84 @@
 import {
   CreateHostedSavedWorkRequestSchema,
+  type DesktopHostedSavedWorkResponse,
   HostedSavedWorkResponseSchema,
   UpdateHostedSavedWorkRequestSchema,
   type CreateHostedSavedWorkRequest,
 } from "@openpond/contracts";
+import { createOpenPondSandboxClient, openPondOrganizationWorkspaceKind } from "@openpond/cloud";
+import { loadOpenPondAccountContext } from "@openpond/runtime";
+import { createCapturedOpenPondPublicApiClient } from "./account-public-api-client.js";
 import { requestOpenPondPublicApi } from "./sandboxes.js";
 
-export async function listHostedSavedWork(): Promise<unknown> {
-  const payload = HostedSavedWorkResponseSchema.parse(
-    await requestOpenPondPublicApi({ path: "/saved-work" })
-  );
+export class SavedWorkScopeError extends Error {
+  constructor(readonly status: number, message: string) { super(message); }
+}
+
+export function createDesktopSavedWork(defaultTeam: () => Promise<string | null>) {
+  async function capture() {
+    const [context, selected] = await Promise.all([loadOpenPondAccountContext(), defaultTeam()]);
+    const token = context.token?.trim();
+    if (!token || context.accountState.state !== "signed_in")
+      throw new SavedWorkScopeError(401, "Sign in to view hosted schedules.");
+    const organizations = await createOpenPondSandboxClient({ apiKey: token, baseUrl: context.apiBaseUrl }).listOrganizations();
+    const teams = new Map(organizations.filter(item => item.status === "active" &&
+      (item.teamId === selected || openPondOrganizationWorkspaceKind(item) === "personal")).map(item => [item.teamId, item.displayName]));
+    async function assertCurrent() {
+      const [current, teamId] = await Promise.all([loadOpenPondAccountContext(), defaultTeam()]);
+      if (current.token?.trim() !== token || current.apiBaseUrl !== context.apiBaseUrl || teamId !== selected ||
+        current.accountState.activeProfile?.handle !== context.accountState.activeProfile?.handle ||
+        current.accountState.activeProfile?.baseUrl !== context.accountState.activeProfile?.baseUrl)
+        throw new SavedWorkScopeError(409, "The account or workspace changed. Reopen Automations.");
+    }
+    const client = (teamId: string) => createCapturedOpenPondPublicApiClient(context, teamId);
+    return { context, teams, client, assertCurrent };
+  }
+
+  async function inventory(access: Awaited<ReturnType<typeof capture>>) {
+    return Promise.all([...access.teams].map(async ([teamId, workspaceName]) => {
+      const payload = HostedSavedWorkResponseSchema.parse(await access.client(teamId).request({ path: "/saved-work", redirect: "error" }));
+      return { teamId, workspaceName, payload };
+    }));
+  }
+
+  async function mutateSchedule(scheduleId: string, teamId: string | null, method: "POST" | "PATCH" | "DELETE", body?: Record<string, unknown>) {
+    const access = await capture();
+    let destination = teamId;
+    if (!destination) {
+      const inventories = await inventory(access);
+      const matches = inventories.filter(({ payload }) => payload.definitions.some(item => item.schedules.some(schedule => schedule.id === scheduleId)));
+      if (matches.length !== 1) throw new SavedWorkScopeError(404, "This schedule is unavailable. Reopen it from Automations.");
+      destination = matches[0]!.teamId;
+    }
+    if (!access.teams.has(destination))
+      throw new SavedWorkScopeError(403, "This schedule's workspace is unavailable. Reopen it from Automations.");
+    await access.assertCurrent();
+    return access.client(destination).request({
+      path: `/saved-work/schedules/${encodeURIComponent(scheduleId)}${method === "POST" ? "/run" : ""}`, method, body, redirect: "error",
+    });
+  }
+
   return {
-    ...payload,
-    webBaseUrl: hostedWebBaseUrl(),
+    async list(): Promise<DesktopHostedSavedWorkResponse> {
+      const access = await capture();
+      const inventories = await inventory(access);
+      await access.assertCurrent();
+      const accountUrl = access.context.accountState.baseUrl;
+      return {
+        definitions: inventories.flatMap(({ teamId, workspaceName, payload }) =>
+          payload.definitions.map(item => ({ ...item, teamId, workspaceName }))),
+        runs: inventories.flatMap(({ teamId, payload }) => payload.runs.map(item => ({ ...item, teamId }))),
+        asOf: inventories.map(({ payload }) => payload.asOf).sort().at(-1) ?? new Date().toISOString(),
+        webBaseUrl: accountUrl && URL.canParse(accountUrl) ? new URL(accountUrl).origin : hostedWebBaseUrl(),
+      };
+    },
+    update(scheduleId: string, teamId: string | null, payload: unknown) {
+      return mutateSchedule(scheduleId, teamId, "PATCH", UpdateHostedSavedWorkRequestSchema.parse(payload));
+    },
+    remove(scheduleId: string, teamId: string | null) { return mutateSchedule(scheduleId, teamId, "DELETE"); },
+    run(scheduleId: string, teamId: string | null, clientRequestId: string) {
+      return mutateSchedule(scheduleId, teamId, "POST", { clientRequestId });
+    },
   };
 }
 
@@ -24,38 +90,6 @@ export async function createHostedSavedWork(
     path: "/saved-work",
     method: "POST",
     body,
-  });
-}
-
-export async function updateHostedSavedWork(
-  scheduleId: string,
-  input: unknown
-): Promise<Record<string, unknown>> {
-  const body = UpdateHostedSavedWorkRequestSchema.parse(input);
-  return requestOpenPondPublicApi({
-    path: `/saved-work/schedules/${encodeURIComponent(scheduleId)}`,
-    method: "PATCH",
-    body,
-  });
-}
-
-export async function deleteHostedSavedWork(
-  scheduleId: string
-): Promise<Record<string, unknown>> {
-  return requestOpenPondPublicApi({
-    path: `/saved-work/schedules/${encodeURIComponent(scheduleId)}`,
-    method: "DELETE",
-  });
-}
-
-export async function runHostedSavedWork(
-  scheduleId: string,
-  clientRequestId: string
-): Promise<Record<string, unknown>> {
-  return requestOpenPondPublicApi({
-    path: `/saved-work/schedules/${encodeURIComponent(scheduleId)}/run`,
-    method: "POST",
-    body: { clientRequestId },
   });
 }
 
