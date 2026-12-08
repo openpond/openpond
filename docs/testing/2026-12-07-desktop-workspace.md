@@ -129,6 +129,8 @@ One live profile refresh sample used two scoped endpoints in parallel. The longe
 
 Five existing conversation sources returned their first page without a cursor. Two sources exceeded the 22-second read-only sample window. The development installation offered one active OpenPond Profile, so a browser-only fixture used the same connection and a separate profile key to exercise pagination. A delayed old page was canceled and its selection cleared, current paging completed, and a simulated 403 removed protected rows and selection. No conversation was uploaded and no access setting changed.
 
+Configuration and Harness were also exercised on the existing development profile. A collapsed Configuration visit made zero requests across 6.8 s with an already fresh status. The previous build made three across a comparable visit. The file editor kept the faster poll, preserved a draft when an external revision changed, disabled Save and reloaded the current file explicitly. A simulated issue appeared on the real 30-second health poll while Appearance was open. Harness activity appeared after 341 ms while a separate Refiner response was delayed four seconds. Switching tabs canceled the held request. Refiner denial hid its profile, kept authorized Harness activity visible and recovered on Retry. Four warm tab switches made no history requests. The denial and revision change were simulated in the browser.
+
 ### Projects
 
 In native Desktop development with the existing RFQ profile, Manage Projects opened the hosted and local directory in a centered dialog. Opening the RFQ row showed its linked resources inside the same dialog. Escape returned focus to the project picker and preserved the selected project, open Model overview and inspection tab in Results.
