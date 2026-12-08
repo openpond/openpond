@@ -221,7 +221,7 @@
   grid-column: 1;
 }
 .workspace-dock-header-actions {
-  height: var(--dv-tabs-and-actions-container-height);
+  height: 100%;
   display: flex;
   align-items: center;
   gap: 2px;
@@ -236,6 +236,11 @@
   height: 28px;
   gap: 4px;
   padding-inline: 6px;
+}
+.chat-history-picker .dropdown-trigger .conversation-source-icon {
+  width: 16px;
+  height: 16px;
+  flex-basis: 16px;
 }
 .workspace-dock-scope {
   max-width: 8rem;
@@ -369,7 +374,7 @@
 }
 .docked-workspace-shell .dv-groupview .dv-tabs-and-actions-container {
   container: dock-header / inline-size;
-  background: transparent;
+  background: color-mix(in srgb, var(--surface-navigation) 80%, var(--surface-panel));
   border: 0;
   padding: 4px;
   box-sizing: border-box;
@@ -416,6 +421,10 @@
   background: var(--state-selected);
   border-radius: 6px;
   box-shadow: none;
+}
+.docked-workspace-shell .dv-groupview .dv-tab:not(.dv-active-tab):hover { background: var(--state-hover); }
+.docked-workspace-shell .dv-groupview .dv-tab.dv-active-tab:hover {
+  background: color-mix(in srgb, var(--state-selected), var(--text-primary) 7%);
 }
 .docked-workspace-shell .workspace-dock-host > .workspace-frame {
   border: 0;
