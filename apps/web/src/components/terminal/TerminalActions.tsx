@@ -1,31 +1,43 @@
-import { usePythonWorkspace } from "./PythonWorkspace";
+import { usePythonWorkspace, type PythonSelection } from "./PythonWorkspace";
 import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Code, List, RotateCcw, Square } from "lucide-react";
+import { Code, List, Plus, RotateCcw, Square } from "lucide-react";
 import { AppDialog } from "../dialogs/AppDialog";
+import { WorkspaceCommandMenu } from "../workspace/ui/WorkspaceFrame";
 import type { TerminalTab } from "./terminal-overlay-types";
 
 type Action = "start" | "restart" | "run";
 
 export function TerminalActions({
   active,
+  visible,
+  available,
   connected,
   start,
   close,
   input,
+  run,
+  inspect,
 }: {
   active?: TerminalTab | null;
+  visible: boolean;
+  available: boolean;
   connected: boolean;
-  start: (interpreter: string) => void;
+  start: (interpreter?: string, restartOf?: TerminalTab) => void;
   close: (id: string) => void;
   input: (id: string, data: string) => boolean;
+  run: (id: string, source: string, origin?: { path: string; line: number }) => boolean;
+  inspect: (tab: TerminalTab) => void;
 }) {
   const workspace = usePythonWorkspace();
   const [action, setAction] = useState<Action | null>(null);
   const [path, setPath] = useState("python3");
   const [code, setCode] = useState("");
+  const [origin, setOrigin] = useState<PythonSelection>();
   const editor = useRef<HTMLTextAreaElement>(null);
   const running = connected && active?.status === "running";
+  const pythonReady = running && active?.python?.ready;
+  const staleOrigin = Boolean(origin && workspace?.selection !== origin);
   const title =
     action === "restart"
       ? "Restart Python"
@@ -39,40 +51,41 @@ export function TerminalActions({
     } else if (action === "restart" && active?.interpreter) {
       if (!connected) return;
       close(active.id);
-      start(active.interpreter);
-    } else if (action === "run" && active?.interpreter && running && editor.current) {
+      start(active.interpreter, active);
+    } else if (action === "run" && active?.interpreter && pythonReady && editor.current) {
       const { selectionStart, selectionEnd } = editor.current;
+      const start = selectionStart === selectionEnd ? 0 : selectionStart;
       const source =
         selectionStart === selectionEnd ? code : code.slice(selectionStart, selectionEnd);
-      if (!source.trim() || !input(active.id, "exec(" + JSON.stringify(source) + ", globals())\r"))
-        return;
-      if (workspace?.selection?.code === code) workspace.stage();
+      const unchanged = origin?.code === code;
+      const sourceOrigin = unchanged && origin && workspace && active.appId === workspace.appId && active.cwd === workspace.root
+        ? { path: origin.path, line: origin.line + code.slice(0, start).split("\n").length - 1 } : undefined;
+      if (staleOrigin || unchanged && !sourceOrigin || !source.trim() || !run(active.id, source, sourceOrigin)) return;
+      if (unchanged) workspace?.stage();
     } else return;
     setAction(null);
   }
   return (
     <>
-      <button
-        type="button"
-        className="terminal-python"
-        title="New Python session"
-        onClick={() => setAction("start")}
-      >
-        Python
-      </button>
+      {available && <WorkspaceCommandMenu label="New terminal tab" icon={<Plus size={15} />}
+        triggerClassName="guake-terminal-icon-button" actions={[
+          { id: "shell", label: "Shell", action: () => start() },
+          { id: "python", label: "Python", action: () => setAction("start") },
+        ]} />}
       {workspace?.selection && (
         <button
           className="terminal-python"
           title={workspace.selection.path}
           onClick={() => {
-            if (!active?.interpreter) {
+            if (!active?.interpreter || active.appId !== workspace.appId || active.cwd !== workspace.root) {
               setAction("start");
               return;
             }
             setCode(workspace.selection!.code);
+            setOrigin(workspace.selection);
             setAction("run");
           }}
-          disabled={!!active?.interpreter && !running}
+          disabled={!available || Boolean(active?.interpreter && active.appId === workspace.appId && active.cwd === workspace.root && !pythonReady)}
         >
           Review selection
         </button>
@@ -94,19 +107,16 @@ export function TerminalActions({
             className="guake-terminal-icon-button"
             title="Review and run Python"
             aria-label="Run Python selection"
-            disabled={!running}
-            onClick={() => setAction("run")}
+            disabled={!pythonReady}
+            onClick={() => { setOrigin(undefined); setCode(""); setAction("run"); }}
           >
             <Code size={15} />
           </button>
           <button
             className="guake-terminal-icon-button"
-            title="List names in the Python session"
-            aria-label="List Python variables"
-            disabled={!running}
-            onClick={() =>
-              input(active.id, "print(sorted(k for k in globals() if not k.startswith('__')))\r")
-            }
+            title="Inspect Python variables"
+            aria-label="Inspect Python variables"
+            onClick={() => inspect(active)}
           >
             <List size={15} />
           </button>
@@ -121,7 +131,7 @@ export function TerminalActions({
           </button>
         </>
       )}
-      {action &&
+      {visible && action &&
         createPortal(
           <AppDialog
             ariaLabel={title}
@@ -143,9 +153,7 @@ export function TerminalActions({
               </label>
             ) : (
               <>
-                <p>
-                  {active?.interpreter} in {active?.cwd ?? "the active workspace"}
-                </p>
+                <p>{active?.python?.executable ?? active?.interpreter} in {active?.cwd ?? "the active workspace"}</p>
                 {action === "restart" ? (
                   <p>
                     This ends the current process and clears its variables. Previous commands will
@@ -175,9 +183,9 @@ export function TerminalActions({
                 className="training-button"
                 disabled={
                   action === "start"
-                    ? !path.trim()
+                    ? !available || !path.trim()
                     : action === "run"
-                      ? !running || !code.trim()
+                      ? staleOrigin || !pythonReady || !code.trim() || code.length > 24_000
                       : !connected
                 }
                 onClick={submit}

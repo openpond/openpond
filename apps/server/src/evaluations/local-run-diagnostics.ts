@@ -11,6 +11,7 @@ export async function readLocalRunDiagnostics(
   store: LocalExperimentStorage,
   execution: LocalExperimentRecord,
   raw: unknown,
+  { includeCaseReceipts = false, caseReceiptId }: { includeCaseReceipts?: boolean; caseReceiptId?: string } = {},
 ) {
   const query = RunDiagnosticsQuerySchema.parse(raw);
   const [trace, charges] = await Promise.all([
@@ -18,10 +19,12 @@ export async function readLocalRunDiagnostics(
       teamId: execution.teamId,
       id: execution.id,
       afterSequence: query.afterSequence,
+      caseReceiptId,
     }),
     store.readLocalExecutionCharges(execution.teamId, execution.id),
   ]);
-  const selected = [...charges]
+  const scopedCharges = caseReceiptId === undefined ? charges : charges.filter(row => row.caseId === caseReceiptId);
+  const selected = [...scopedCharges]
     .sort((a, b) => (a.requestId < b.requestId ? -1 : a.requestId > b.requestId ? 1 : 0))
     .filter((row) => !query.afterCallId || row.requestId > query.afterCallId)
     .slice(0, 101);
@@ -31,6 +34,7 @@ export async function readLocalRunDiagnostics(
   const outstanding = charges.filter((row) =>
     ["reserved", "dispatched", "unknown"].includes(row.status),
   );
+  // Older v1 clients strictly parse event keys. Keep receipts opt-in on the local reader.
   return sealRunDiagnostics({
     schemaVersion: "openpond.runDiagnostics.v1",
     teamId: execution.teamId,
@@ -57,8 +61,8 @@ export async function readLocalRunDiagnostics(
         execution.usage.heldUsd === 0,
       receiptCount: settled.length,
     },
-    events: trace.items.map((row) =>
-      diagnosticEvent({
+    events: trace.items.map((row) => ({
+      ...diagnosticEvent({
         id: `local:${row.sequence}`,
         sequence: row.sequence,
         at: null,
@@ -68,7 +72,8 @@ export async function readLocalRunDiagnostics(
           taskId: row.taskId,
         },
       }),
-    ),
+      ...((includeCaseReceipts || caseReceiptId !== undefined) && row.taskId !== null ? { receiptId: row.case_id } : {}),
+    })),
     eventCount: trace.count,
     nextEventCursor: trace.nextCursor,
     calls: selected.slice(0, 100).map((row) => {
@@ -91,8 +96,9 @@ export async function readLocalRunDiagnostics(
       };
     }),
     nextCallCursor: selected.length > 100 ? selected[99]!.requestId : null,
-    callCount: charges.length,
+    callCount: scopedCharges.length,
     limitations: [
+      ...(caseReceiptId === undefined ? [] : ["Event and call rows cover the selected case. Status and accounting cover the original execution."]),
       "Local execution records retain creation time but no measured execution start. Elapsed execution time is unknown.",
       "Local event records retain sequence but not wall timestamps; phase duration is unknown unless separately retained.",
       "Local provider charges may not retain token or timing receipts. Missing values remain unknown.",

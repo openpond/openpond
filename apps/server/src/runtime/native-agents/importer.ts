@@ -12,7 +12,7 @@ import {
 } from "@openpond/evals/native-conversations";
 import { readProvidersFile } from "../../openpond/provider-settings.js";
 import { nativeTerminalCommand } from "./terminal-command.js";
-import { retainedUploadConnection, uploadConversationPage, saveUploadSelection } from "./importer-selection.js";
+import { finishUploadPicker, readUploadPicker, retainedUploadConnection, uploadConversationPage, saveUploadSelection } from "./importer-selection.js";
 
 const Line = z
   .string()
@@ -56,10 +56,13 @@ const Request = z
     query: z.string().max(500).optional(),
     range: z.enum(["day", "week", "all"]).optional(),
     offset: z.number().int().min(0).max(10_000).optional(),
+    recentOnly: z.boolean().optional(),
     refresh: z.boolean().optional(),
     sessionKeys: z.array(z.string().regex(/^[a-f0-9]{64}$/)).min(1).max(10_000).optional(),
   })
   .strict();
+
+type QueueConnectionRead = <T>(read: () => Promise<T>) => Promise<T>;
 
 async function discover(storeDir: string, directory: string) {
   const settings = await readProvidersFile(join(storeDir, "providers.json"));
@@ -81,8 +84,10 @@ async function discover(storeDir: string, directory: string) {
 }
 
 /** Shared CLI state and quoted setup commands; reading inventory never starts collection. */
-export async function handleNativeImporter(payload: unknown, storeDir: string) {
-  const { command, connectionId, setup, schedule, query, range, offset, sessionKeys, refresh } = Request.parse(payload);
+export async function handleNativeImporter(
+  payload: unknown, storeDir: string, signal?: AbortSignal, queueConnectionRead: QueueConnectionRead = read => read(),
+) {
+  const { command, connectionId, setup, schedule, query, range, offset, sessionKeys, recentOnly, refresh } = Request.parse(payload);
   const directory = collectorDirectory();
   if (command === "inventory") {
     const [sources, collector] = await Promise.all([
@@ -105,7 +110,19 @@ export async function handleNativeImporter(payload: unknown, storeDir: string) {
     return { sources, collector, directory, statusCommand };
   }
   if (command === "status") return collectorStatus(directory);
-  if (command === "conversations") return uploadConversationPage(await retainedUploadConnection(directory, connectionId), query ?? "", range ?? "all", offset ?? 0, refresh);
+  if (command === "conversations") {
+    const { connection, metadata } = await queueConnectionRead(() => {
+      signal?.throwIfAborted();
+      return readUploadPicker(directory, connectionId);
+    });
+    const page = await uploadConversationPage(connection, { query, range, offset, recentOnly, refresh, signal, metadata });
+    signal?.throwIfAborted();
+    await queueConnectionRead(() => {
+      signal?.throwIfAborted();
+      return finishUploadPicker(directory, connection, metadata);
+    });
+    return page;
+  }
   if (
     [
       "sync",

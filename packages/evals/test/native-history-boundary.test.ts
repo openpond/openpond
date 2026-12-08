@@ -1,11 +1,57 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { zstdCompressSync } from "node:zlib";
 import { expect, it } from "vitest";
-import { listSessions, inspectSessionBranches, readSession } from "../src/native-conversations/history.js";
+import { listSessions, listRecentCodexSessions, inspectSessionBranches, readSession } from "../src/native-conversations/history.js";
 import { CollectorStore } from "../src/native-conversations/collector-store.js";
 import { collectorBranchAnchor, selectCollectorBranch } from "../src/native-conversations/collector-branches.js";
 import { discoverSources } from "../src/native-conversations/discovery.js";
+import { NATIVE_UPLOAD_PAGE_SIZE, nativeUploadConversationPage, nativeUploadInventory } from "../src/native-conversations/selection.js";
+
+it("continues a recent Codex page in the exact order of full retained history", async () => {
+  const root = await mkdtemp(join(tmpdir(), "codex-recent-history-"));
+  const source = { source: "codex" as const, root, machineId: "machine", instanceId: "instance", acquisition: "files" as const,
+    available: true, capabilities: { history: true, live: true, nativeResume: false } };
+  const connection = { selectedSessionKeys: [] };
+  const timestamp = 1_800_000_000;
+  const archive = join(root, "archived_sessions");
+  const sessions = join(root, "sessions");
+  const record = (id: string) => Buffer.from(JSON.stringify({ type: "session_meta", payload: { id } }) + "\n");
+  const write = async (path: string, bytes: Buffer, time: number) => {
+    await writeFile(path, bytes);
+    await utimes(path, time, time);
+  };
+  try {
+    await Promise.all([mkdir(archive), mkdir(sessions)]);
+    await write(join(archive, "duplicate.jsonl.zst"), zstdCompressSync(record("shared-id")), timestamp);
+    await write(join(sessions, "duplicate.jsonl"), record("shared-id"), timestamp);
+    await write(join(archive, "bad.jsonl.zst"), Buffer.from("invalid archive"), timestamp + 1);
+    await write(join(sessions, "epoch.jsonl"), record("epoch"), 0);
+    for (let index = 0; index <= NATIVE_UPLOAD_PAGE_SIZE; index++) {
+      await write(join(sessions, `${index}.jsonl`), record(`session-${index}`), timestamp - Math.floor(index / 3) - 1);
+    }
+
+    const full = await nativeUploadInventory(source);
+    const recent = await listRecentCodexSessions(source, NATIVE_UPLOAD_PAGE_SIZE + 1);
+    const first = nativeUploadConversationPage(connection, recent.items, {});
+    expect(recent.items).toHaveLength(NATIVE_UPLOAD_PAGE_SIZE + 2);
+    expect(first.items).toEqual(nativeUploadConversationPage(connection, full, {}).items);
+    expect(first.nextOffset).toBe(NATIVE_UPLOAD_PAGE_SIZE);
+    const duplicates = first.items.filter(item => item.nativeSessionId === "shared-id");
+    expect(duplicates).toHaveLength(2);
+    expect(duplicates[0]?.key).not.toBe(duplicates[1]?.key);
+
+    const next = await listRecentCodexSessions(source, 2 * NATIVE_UPLOAD_PAGE_SIZE + 1, recent);
+    const input = { offset: NATIVE_UPLOAD_PAGE_SIZE };
+    const second = nativeUploadConversationPage(connection, next.items, input);
+    expect(second).toEqual(nativeUploadConversationPage(connection, full, input));
+    expect(second.items.slice(-2)).toMatchObject([
+      { nativeSessionId: "bad.jsonl.zst", issue: expect.any(String) }, { nativeSessionId: "epoch", issue: null },
+    ]);
+    expect(second.nextOffset).toBeNull();
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
 
 // A default-path fallback can upload a different account/profile's history.
 // Discovery must preserve explicit authority and surface ambiguous choices.

@@ -175,16 +175,12 @@ export function useAppSecondaryRuntime(primary: AppPrimaryRuntime) {
   const title =
     view === "apps"
       ? "Apps"
-      : view === "get-started"
-      ? "Walkthroughs"
       : view === "labs"
       ? "Models"
       : view === "scheduled"
       ? "Automations"
       : view === "outputs"
       ? "Outputs"
-      : view === "projects"
-      ? "Projects"
       : view === "team"
       ? teamChat.detail
         ? teamChatThreadTitle(teamChat.detail.thread, teamChat.currentUserId)

@@ -1,5 +1,6 @@
 import { ZodError } from "zod";
 import { ProjectFolderError } from "../../workspace/local-projects.js";
+import { LocalProjectSourceReviewError } from "../../workspace/local-project-source-upload.js";
 import { readJson, sendJson } from "../http.js";
 import type { HttpRouteContext } from "../http-route-types.js";
 
@@ -24,6 +25,7 @@ export async function handleProjectCloudRoutes({ deps, request, requestUrl, resp
     return true;
   }
   if (request.method === "POST" && requestUrl.pathname === "/v1/project-memberships" && deps.projectMemberships) {
+    response.setHeader("Cache-Control", "no-store");
     try {
       sendJson(response, 200, await deps.projectMemberships.request(await readJson(request)));
     } catch (error) {
@@ -70,14 +72,14 @@ export async function handleProjectCloudRoutes({ deps, request, requestUrl, resp
     return true;
   }
   if (request.method === "POST" && localProjectCloudSourceMatch) {
-    sendJson(
-      response,
-      200,
-      await uploadLocalProjectCloudSourcePayload(
-        decodeURIComponent(localProjectCloudSourceMatch[1]!),
-        await readJson(request),
-      ),
-    );
+    try {
+      sendJson(response, 200, await uploadLocalProjectCloudSourcePayload(
+        decodeURIComponent(localProjectCloudSourceMatch[1]!), await readJson(request),
+      ));
+    } catch (error) {
+      if (!(error instanceof LocalProjectSourceReviewError)) throw error;
+      sendJson(response, 409, { error: error.message, code: "cloud_source_review_changed" });
+    }
     return true;
   }
   const localProjectMatch = /^\/v1\/projects\/([^/]+)$/.exec(requestUrl.pathname);

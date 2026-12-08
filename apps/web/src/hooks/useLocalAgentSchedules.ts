@@ -7,15 +7,19 @@ import { connectionQueryScope } from "../lib/query-scope";
 
 const LOCAL_SCHEDULE_REFRESH_INTERVAL_MS = 5_000;
 
+export function localScheduleRunsKey(connection: ClientConnection | null, scope?: string) {
+  return ["local-agent-schedule-runs", connectionQueryScope(connection), scope];
+}
+
 export function useLocalAgentSchedules(connection: ClientConnection | null, active = true, scope?: string) {
   const queryClient = useQueryClient();
   const queryKey = ["local-agent-schedules", connectionQueryScope(connection), scope];
   const query = useQuery({
     queryKey,
-    queryFn: connection ? () => api.localAgentSchedules(connection) : skipToken,
+    queryFn: connection ? ({ signal }) => api.localAgentSchedules(connection, {}, signal) : skipToken,
     enabled: active,
     staleTime: LOCAL_SCHEDULE_REFRESH_INTERVAL_MS,
-    refetchInterval: active ? LOCAL_SCHEDULE_REFRESH_INTERVAL_MS : false,
+    refetchInterval: active ? ({ state }) => isApiAccessDenied(state.error) ? false : LOCAL_SCHEDULE_REFRESH_INTERVAL_MS : false,
     retry: false,
   });
   const [saving, setSaving] = useState(false);
@@ -30,6 +34,7 @@ export function useLocalAgentSchedules(connection: ClientConnection | null, acti
       const payload = await api.syncLocalAgentSchedules(connection);
       await queryClient.cancelQueries({ queryKey, exact: true });
       queryClient.setQueryData(queryKey, payload);
+      await queryClient.invalidateQueries({ queryKey: localScheduleRunsKey(connection, scope) });
     } catch (caught) {
       setActionError(errorMessage(caught));
     } finally {
@@ -43,7 +48,7 @@ export function useLocalAgentSchedules(connection: ClientConnection | null, acti
     setActionError(null);
     try {
       await api.runLocalAgentSchedule(connection, schedule.id);
-      await refreshAfterMutation();
+      await invalidate(schedule.id);
     } catch (caught) {
       setActionError(errorMessage(caught));
     } finally {
@@ -59,7 +64,7 @@ export function useLocalAgentSchedules(connection: ClientConnection | null, acti
       await api.patchLocalAgentSchedule(connection, schedule.id, {
         enabled: !schedule.enabled,
       });
-      await refreshAfterMutation();
+      await invalidate(schedule.id);
     } catch (caught) {
       setActionError(errorMessage(caught));
     } finally {
@@ -67,9 +72,15 @@ export function useLocalAgentSchedules(connection: ClientConnection | null, acti
     }
   }
 
-  async function refreshAfterMutation() {
+  async function invalidate(scheduleId?: string) {
+    const runsKey = localScheduleRunsKey(connection, scope);
+    const runs = { queryKey: scheduleId ? [...runsKey, scheduleId] : runsKey };
     await queryClient.cancelQueries({ queryKey, exact: true });
-    await query.refetch();
+    await queryClient.cancelQueries(runs);
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey, exact: true }),
+      queryClient.invalidateQueries(runs),
+    ]);
   }
 
   function markPending(scheduleId: string, pending: boolean) {
@@ -83,6 +94,8 @@ export function useLocalAgentSchedules(connection: ClientConnection | null, acti
 
   return {
     error: actionError ?? query.error?.message ?? null,
+    unavailable: query.isError,
+    invalidate,
     loading: saving || query.isLoading,
     pendingScheduleIds,
     refresh,

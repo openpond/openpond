@@ -35,7 +35,9 @@
     padding: 0;
   }
 
-  .workspace-diff-panel {
+  /* The dock controls its own pane visibility, including nested Editor views. */
+  .workspace-diff-panel:not(:where(.workspace-dock-host *)),
+  .workspace-dock-host .workspace-diff-panel[hidden] {
     display: none;
   }
 

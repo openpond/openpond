@@ -177,6 +177,11 @@ export type MainPaneProps = {
   projectsTeamName: string;
   projectCloudDestination: string | null;
   projectDetailId: string | null;
+  projectsDialogOpen: boolean;
+  onCloseProjectsDialog: () => void;
+  projectBrowseRequest: import("../../app/useProjectsDialog").ProjectFolderBrowse | null;
+  onBrowseProjectFolder: import("../projects/ProjectFolders").BrowseProjectFolder;
+  onFinishProjectBrowse: () => void;
   onProjectDetail: (id: string | null) => void;
   projectsScopeKey: string;
   projectTaskCounts: Record<string, number>;

@@ -1,38 +1,112 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
-import { CollectorStore, nativeUploadInventory, nativeUploadConversationPage, validateNativeUploadSelection, type CollectorConnection, type NativeSession } from "@openpond/evals/native-conversations";
+import { isDeepStrictEqual } from "node:util";
+import {
+  CollectorStore, listRecentCodexSessions, NATIVE_UPLOAD_PAGE_SIZE, nativeSessionSelectionKey,
+  nativeUploadInventory, nativeUploadConversationPage, validateNativeUploadSelection,
+  type CodexRecentInventory, type CollectorConnection, type NativeSession,
+} from "@openpond/evals/native-conversations";
+import { readCodexPickerMetadata, rememberCodexPickerMetadata, type CodexPickerMetadata } from "./importer-codex-index.js";
 
-const inventories = new Map<string, { expires: number; promise: Promise<NativeSession[]> }>();
-function cachedInventory(connection: CollectorConnection, refresh: boolean) {
-  const key = JSON.stringify(connection.source);
-  const prior = inventories.get(key);
-  if (!refresh && prior && prior.expires > Date.now()) return prior.promise;
-  const promise = nativeUploadInventory(connection.source);
-  inventories.delete(key);
-  inventories.set(key, { expires: Date.now() + 15_000, promise });
-  if (inventories.size > 8) inventories.delete(inventories.keys().next().value!);
-  void promise.catch(() => { if (inventories.get(key)?.promise === promise) inventories.delete(key); });
-  return promise;
+export class CollectorConnectionChangedError extends Error {
+  constructor() { super("This conversation connection changed. Reopen the picker and try again."); }
 }
 
-export async function retainedUploadConnection(directory: string, id?: string) {
+function connectionAuthority({
+  id, source, state, revision, since, selectedSessionKeys, account, accountBaseUrl, credentialHome, apiBaseUrl, teamId, projectId, destinations,
+}: CollectorConnection) {
+  return { id, source, state, revision, since, selectedSessionKeys, account, accountBaseUrl, credentialHome, apiBaseUrl, teamId, projectId, destinations };
+}
+
+// Each request owns pending reads. Cache finished inventories and validated page prefixes.
+const inventories = new Map<string, { expires: number; sessions: NativeSession[] }>();
+const recentInventories = new Map<string, { expires: number; inventory: CodexRecentInventory }>();
+function pickerScope(connection: CollectorConnection) {
+  return createHash("sha256").update(JSON.stringify(connectionAuthority(connection))).digest("hex");
+}
+
+async function cachedInventory(connection: CollectorConnection, key: string, refresh: boolean, signal?: AbortSignal, codexMetadata?: Map<string, NativeSession>) {
+  signal?.throwIfAborted();
+  const prior = inventories.get(key);
+  if (!refresh && prior && prior.expires > Date.now()) return prior.sessions;
+  inventories.delete(key);
+  const sessions = await nativeUploadInventory(connection.source, { includeStorageRevision: false, signal, codexMetadata });
+  signal?.throwIfAborted();
+  if (codexMetadata) {
+    const inspectedPaths = new Set(sessions.filter(item => codexMetadata.get(item.path) === item).map(item => item.path));
+    for (const path of codexMetadata.keys()) if (!inspectedPaths.has(path)) codexMetadata.delete(path);
+  }
+  inventories.set(key, { expires: Date.now() + 15_000, sessions });
+  if (inventories.size > 8) inventories.delete(inventories.keys().next().value!);
+  return sessions;
+}
+
+async function withRetainedUploadConnection<T>(directory: string, id: string | undefined, read: (connection: CollectorConnection, store: CollectorStore) => T, snapshot?: CollectorConnection) {
   const store = await CollectorStore.open(directory);
   try {
     const connection = store.connections().find(item => item.id === id);
+    if (snapshot && (!connection || !isDeepStrictEqual(connectionAuthority(connection), connectionAuthority(snapshot)))) {
+      throw new CollectorConnectionChangedError();
+    }
     if (!connection) throw new Error("Select a retained conversation connection.");
-    return connection;
+    return read(connection, store);
   } finally { store.close(); }
 }
 
-export async function uploadConversationPage(connection: CollectorConnection, query: string, range: string, offset: number, refresh = false) {
-  const inventory = await cachedInventory(connection, refresh);
-  return nativeUploadConversationPage(connection, inventory, { query, range, offset });
+export function retainedUploadConnection(directory: string, id?: string) {
+  return withRetainedUploadConnection(directory, id, connection => connection);
+}
+
+export function readUploadPicker(directory: string, id?: string) {
+  return withRetainedUploadConnection(directory, id, (connection, store) => ({
+    connection,
+    metadata: connection.source.source === "codex" && connection.source.acquisition === "files"
+      ? readCodexPickerMetadata(store, pickerScope(connection)) : undefined,
+  }));
+}
+
+export function finishUploadPicker(directory: string, snapshot: CollectorConnection, metadata: CodexPickerMetadata | undefined) {
+  return withRetainedUploadConnection(directory, snapshot.id, (connection, store) => {
+    if (metadata) rememberCodexPickerMetadata(store, pickerScope(connection), metadata);
+  }, snapshot);
+}
+
+export async function uploadConversationPage(connection: CollectorConnection, input: { query?: string; range?: string; offset?: number; recentOnly?: boolean; refresh?: boolean; signal?: AbortSignal; metadata?: CodexPickerMetadata }) {
+  const { source } = connection;
+  const key = pickerScope(connection);
+  if (input.refresh) {
+    inventories.delete(key);
+    recentInventories.delete(key);
+  }
+  const full = inventories.get(key);
+  if (input.recentOnly && source.source === "codex" && source.acquisition === "files" && source.available && source.capabilities.history &&
+    !input.query?.trim() && (input.range ?? "all") === "all" && !(full && full.expires > Date.now())) {
+    const prior = recentInventories.get(key);
+    const inventory = await listRecentCodexSessions(source, (input.offset ?? 0) + NATIVE_UPLOAD_PAGE_SIZE + 1,
+      prior && prior.expires > Date.now() ? prior.inventory : undefined, input.signal, input.metadata?.rows);
+    input.signal?.throwIfAborted();
+    recentInventories.delete(key);
+    recentInventories.set(key, { expires: Date.now() + 15_000, inventory });
+    if (recentInventories.size > 8) recentInventories.delete(recentInventories.keys().next().value!);
+    const page = nativeUploadConversationPage(connection, inventory.items, input);
+    return { ...page, total: inventory.nextIndex === inventory.ranked.length ? page.total : null };
+  }
+  const inventory = await cachedInventory(connection, key, input.refresh ?? false, input.signal, input.metadata?.rows);
+  input.signal?.throwIfAborted();
+  return nativeUploadConversationPage(connection, inventory, input);
 }
 
 /** Frozen CLI input, scoped to the actual retained source; no transcript bytes. */
 export async function saveUploadSelection(directory: string, connection: CollectorConnection, sessionKeys: string[]) {
-  const selection = await validateNativeUploadSelection(connection.source, { sourceInstanceId: connection.source.instanceId, sessionKeys });
+  const key = pickerScope(connection);
+  const knownPaths = new Map<string, string>();
+  if (connection.source.source === "codex" && connection.source.acquisition === "files") {
+    for (const items of [inventories.get(key)?.sessions, recentInventories.get(key)?.inventory.items]) {
+      for (const item of items ?? []) if (!item.issue) knownPaths.set(nativeSessionSelectionKey(item), item.path);
+    }
+  }
+  const selection = await validateNativeUploadSelection(connection.source, { sourceInstanceId: connection.source.instanceId, sessionKeys }, knownPaths);
   const text = JSON.stringify(selection);
   const folder = join(directory, "upload-selections");
   await mkdir(folder, { recursive: true, mode: 0o700 });

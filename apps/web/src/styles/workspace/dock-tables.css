@@ -2,6 +2,15 @@
   display: none;
 }
 
+.labs-models-table .dock-collection-disclosure {
+  display: table-cell;
+  width: 40px;
+}
+
+:where(.labs-models-table) .dock-collection-detail-toggle {
+  display: none;
+}
+
 .workspace-dock-host :is(.training-table-wrap, .evaluation-table-scroll).dock-collection-frame:has(> table) {
   --collection-inset: var(--workspace-inset, 12px);
   container: collection-table / inline-size;
@@ -23,6 +32,11 @@
 
 .workspace-dock-host .dock-collection-table td {
   overflow-wrap: anywhere;
+}
+
+.dock-collection-table:not([data-manual-columns]) [data-row-column="name"] {
+  width: var(--catalog-name-column);
+  max-width: var(--catalog-name-column);
 }
 
 .workspace-dock-host .local-benchmark-drafts .training-data-table {
@@ -49,9 +63,9 @@
   }
 
   .dock-collection-table.benchmark-collection-table {
-    --collection-columns: [select] 28px [status] 28px [name] minmax(0, 1.5fr)
+    --collection-columns: [select] 28px [status] 28px [name] minmax(0, min(47cqw, var(--catalog-name-column)))
       [cost] var(--summary-cost, 0px) [type] var(--summary-medium) [model] var(--summary-wide)
-      [progress] var(--summary-medium) [disclosure] 34px;
+      [progress] var(--summary-medium) minmax(0, 1fr) [disclosure] 34px;
   }
 
   .dock-collection-table.benchmark-collection-table[data-run-evidence] {
@@ -59,24 +73,25 @@
   }
 
   .dock-collection-table.labs-models-table {
-    --collection-columns: [name] minmax(0, 1.8fr) [base-model] var(--summary-wide)
-      [status] minmax(0, 1fr) [runs] var(--summary-medium)
-      [updated] var(--summary-wide) [disclosure] 34px;
+    --collection-columns: [name] minmax(0, min(44cqw, var(--catalog-name-column))) [base-model] minmax(0, min(33cqw, var(--catalog-name-column)))
+      [method] var(--summary-wide) [adapter] var(--summary-wide) [runs] var(--summary-medium)
+      [updated] var(--summary-wide) minmax(0, 1fr) [disclosure] 48px;
   }
 
+
   .dock-collection-table.dataset-collection-table {
-    --collection-columns: [name] minmax(0, 1.8fr) [tasks] 60px
-      [profile] var(--summary-medium) [status] minmax(min(112px, 35cqw), 1fr)
+    --collection-columns: [name] minmax(0, min(45cqw, var(--catalog-name-column))) [tasks] 60px
+      [status] minmax(min(112px, 35cqw), 1fr)
       [updated] var(--summary-wide) [disclosure] 34px;
   }
 
   .dock-collection-table.grader-collection-table {
-    --collection-columns: [name] minmax(0, 1.8fr) [type] minmax(0, 1fr)
+    --collection-columns: [name] minmax(0, min(48cqw, var(--catalog-name-column))) [type] minmax(0, 1fr)
       [version] var(--summary-medium) [checks] var(--summary-wide) [disclosure] 34px;
   }
 
   .dock-collection-table.serving-collection-table {
-    --collection-columns: [name] minmax(0, 1.8fr) [base-model] var(--summary-medium)
+    --collection-columns: [name] minmax(0, min(48cqw, var(--catalog-name-column))) [base-model] var(--summary-medium)
       [updated] var(--summary-wide) [serving] 80px [disclosure] 34px;
   }
 
@@ -133,6 +148,8 @@
   .dock-collection-table [data-row-column="model"] { --row-column: model; }
   .dock-collection-table [data-row-column="progress"] { --row-column: progress; }
   .dock-collection-table [data-row-column="base-model"] { --row-column: base-model; }
+  .dock-collection-table [data-row-column="method"] { --row-column: method; }
+  .dock-collection-table [data-row-column="adapter"] { --row-column: adapter; }
   .dock-collection-table [data-row-column="runs"] { --row-column: runs; }
   .dock-collection-table [data-row-column="updated"] { --row-column: updated; }
   .dock-collection-table [data-row-column="tasks"] { --row-column: tasks; }

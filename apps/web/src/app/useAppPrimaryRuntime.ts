@@ -1,5 +1,5 @@
 import { projectWorkspaceOrganization } from "../lib/project-workspace";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useModelsRoute } from "../components/labs/lab-primary-tab-state";
 import { trainingStateProjection } from "../components/labs/models-route";
 import type {
@@ -87,6 +87,7 @@ export function useAppPrimaryRuntime() {
   const {
     composerDraftStore,
     dispatch: appDispatch,
+    selectComposerDraftOwner,
     setters: appSetters,
     state: appState,
   } = useAppState();
@@ -325,7 +326,21 @@ export function useAppPrimaryRuntime() {
     () => openPondAccountScopeKey(bootstrap?.account ?? null),
     [bootstrap?.account]
   );
-  const connectedAppRows = useConnectedAppStatusRows(connection, accountScopeKey);
+  const draftAccount = bootstrap?.account;
+  const draftApiUrl = draftAccount?.apiBaseUrl ?? draftAccount?.activeProfile?.baseUrl;
+  const draftAccountOrigin = draftApiUrl && URL.canParse(draftApiUrl) ? new URL(draftApiUrl).origin : null;
+  const draftAccountHandle = draftAccount?.activeProfile?.handle ?? null;
+  const draftAccountOwner = draftAccount?.state === "signed_out" ? ["local"]
+    : draftAccount?.state === "signed_in" && draftAccount.profile?.id && draftAccountOrigin
+      ? ["account", draftAccountOrigin, draftAccount.profile.id, draftAccountHandle]
+      : ["unverified", draftAccountOrigin, draftAccountHandle];
+  const composerDraftOwner = bootstrap ? JSON.stringify([
+    draftAccountOwner,
+    draftAccount?.state === "signed_out" ? null : bootstrap.preferences.defaultTeamId ?? null,
+    bootstrap.profile.activeProfile, bootstrap.profile.repoPath,
+  ]) : null;
+  useLayoutEffect(() => { selectComposerDraftOwner(composerDraftOwner); }, [composerDraftOwner, selectComposerDraftOwner]);
+  const connectedAppRows = useConnectedAppStatusRows(connection, accountScopeKey, bootstrap?.preferences.defaultTeamId ?? null);
   const trainingProfileId = bootstrap?.profile?.activeProfile ?? "default";
   const trainingNavigation = useTrainingNavigation(bootstrap ? connection : null, trainingProfileId);
   const modelsRoute = useModelsRoute();
@@ -541,7 +556,6 @@ export function useAppPrimaryRuntime() {
     setSelectedAppId,
     setSelectedProjectId,
     setSessions,
-    setTerminalOpen,
   });
 
   const { changeCodexPermissionMode, changeCodexReasoningEffort } =

@@ -1,13 +1,13 @@
 import { ErrorToast } from "../common/ErrorToast";
 import { useConnectionReadRetry } from "../../hooks/useConnectionReadRetry";
 import { useEffect, useRef, useState } from "react";
-import { apiFetch, type ClientConnection } from "../../api/api-client";
+import { apiFetch, isApiAccessDenied, type ClientConnection } from "../../api/api-client";
 import { DropdownSelect } from "../DropdownSelect";
 import "../../styles/labs/evaluation-workspace.css";
 import "../../styles/training/training.css";
 
 type Conversation = { key: string; title: string; cwd: string | null; nativeSessionId: string; updatedAt: string; approved: boolean; issue: string | null };
-type Page = { items: Conversation[]; total: number; nextOffset: number | null };
+type Page = { items: Conversation[]; total: number | null; nextOffset: number | null };
 
 export function ConversationUploadPicker({ connection, connectionId, disabled, projectName, onUpload, onClose }: {
   connection: ClientConnection; connectionId: string; disabled: boolean; projectName: string;
@@ -21,33 +21,48 @@ export function ConversationUploadPicker({ connection, connectionId, disabled, p
   const [error, setError] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
   useConnectionReadRetry(connection, error, () => setRevision(value => value + 1));
-  const request = useRef<AbortController | null>(null);
+  const nextPageRequest = useRef<AbortController | null>(null);
   const refreshedRevision = useRef(0);
   useEffect(() => {
     const controller = new AbortController();
-    request.current?.abort(); request.current = controller;
     setLoading(true); setPage(null); setError(null);
     const timer = window.setTimeout(() => {
       const refresh = revision !== refreshedRevision.current;
       refreshedRevision.current = revision;
-      void apiFetch<Page>(connection, "/v1/native-history/collector", { method: "POST", signal: controller.signal,
-        body: JSON.stringify({ command: "conversations", connectionId, query, range, refresh }) })
+      void apiFetch<Page>(connection, "/v1/native-history/collector", { method: "POST", signal: controller.signal, priority: "high",
+        body: JSON.stringify({ command: "conversations", connectionId, query, range, recentOnly: true, refresh }) })
         .then(value => { if (!controller.signal.aborted) setPage(value); })
-        .catch(failure => { if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "Unable to list conversations."); })
+        .catch(failure => {
+          if (controller.signal.aborted) return;
+          if (isApiAccessDenied(failure)) setSelected(new Map());
+          setError(failure instanceof Error ? failure.message : "Unable to list conversations.");
+        })
         .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     }, 200);
-    return () => { window.clearTimeout(timer); controller.abort(); request.current?.abort(); };
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+      nextPageRequest.current?.abort();
+      nextPageRequest.current = null;
+    };
   }, [connection, connectionId, query, range, revision]);
   async function more() {
-    if (loading || page?.nextOffset == null) return;
-    const controller = new AbortController(); request.current = controller;
+    if (loading || nextPageRequest.current || page?.nextOffset == null) return;
+    const controller = new AbortController();
+    nextPageRequest.current = controller;
     setLoading(true); setError(null);
     try {
-      const next = await apiFetch<Page>(connection, "/v1/native-history/collector", { method: "POST", signal: controller.signal,
-        body: JSON.stringify({ command: "conversations", connectionId, query, range, offset: page.nextOffset }) });
+      const next = await apiFetch<Page>(connection, "/v1/native-history/collector", { method: "POST", signal: controller.signal, priority: "high",
+        body: JSON.stringify({ command: "conversations", connectionId, query, range, recentOnly: true, offset: page.nextOffset }) });
       if (!controller.signal.aborted) setPage(previous => ({ ...next, items: [...new Map([...(previous?.items ?? []), ...next.items].map(item => [item.key, item])).values()] }));
-    } catch (failure) { if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "Unable to load more conversations."); }
-    finally { if (!controller.signal.aborted) setLoading(false); }
+    } catch (failure) {
+      if (controller.signal.aborted) return;
+      if (isApiAccessDenied(failure)) { setPage(null); setSelected(new Map()); }
+      setError(failure instanceof Error ? failure.message : "Unable to load more conversations.");
+    } finally {
+      if (nextPageRequest.current === controller) nextPageRequest.current = null;
+      if (!controller.signal.aborted) setLoading(false);
+    }
   }
   function toggle(item: Conversation, checked: boolean) {
     setSelected(previous => { const next = new Map(previous); if (checked) next.set(item.key, item); else next.delete(item.key); return next; });
@@ -67,7 +82,7 @@ export function ConversationUploadPicker({ connection, connectionId, disabled, p
         options={[{ value: "all", label: "All dates" }, { value: "week", label: "Active last week" }, { value: "day", label: "Active last day" }]} />
     </div>
     <div className="conversation-upload-selection" role="status">
-      <span>{selected.size} selected{hidden ? `, ${hidden} outside this view` : ""}{page ? `, ${page.total} matching` : ""}</span>
+      <span>{selected.size} selected{hidden ? `, ${hidden} outside this view` : ""}{page?.total != null ? `, ${page.total} matching` : ""}</span>
       <button type="button" className="settings-secondary" disabled={disabled || loading} onClick={() => setRevision(value => value + 1)}>Refresh</button>
       <button type="button" className="settings-secondary" disabled={disabled || !selected.size} onClick={() => setSelected(new Map())}>Clear selection</button>
     </div>

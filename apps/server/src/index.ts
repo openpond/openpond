@@ -3,6 +3,7 @@ import { loadAuthenticatedOpenPondAccountContext } from "@openpond/runtime";
 import { createPonderHostedService } from "./openpond/ponder-hosted-service.js";
 import { createCapturedOpenPondPublicApiClient } from "./openpond/account-public-api-client.js";
 import { createLocalPonderService } from "./openpond/local-ponder-service.js";
+import { createProjectAgents } from "./openpond/project-agents.js";
 import { createSessionGoalPayload } from "./api/session-goal-payload.js";
 import { createSessionCodexRecovery } from "./api/session-codex-recovery.js";
 import { createLocalAgentSchedulePayloads } from "./api/local-agent-schedule-payloads.js";
@@ -850,9 +851,10 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
   onStartupFailure(()=>schedules.stop());
   await localExperiments.recover();
   const trainingPayload: typeof readTrainingPayload = async (...args) => {
-    const response = await readTrainingPayload(...args);
     const affected = trainingCatalogInvalidation(args[0]);
-    if (affected) await catalogCache.invalidate(affected).catch(() => undefined);
+    const invalidate = affected ? catalogCache.captureInvalidation(affected) : undefined;
+    const response = await readTrainingPayload(...args);
+    await invalidate?.().catch(() => undefined);
     return response;
   };
   const chatResources = await createChatResourceRuntime({store,home:storeDir,ownerId:serverId,state:localByokRuntimeState,codexStatus:()=>refreshCodexStatus(true),imports:datasetImportService,visuals:htmlVisuals,improve:experimentImprovementPayload,append:appendRuntimeEvent,resolveInvocation:cliInvocations.resolve,teamExperiments:localExperiments,
@@ -894,9 +896,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
     storeDir,
     updateSession,
   });
-
   onStartupFailure(closeCoordination);
-
   const processLocalHarnessImprovementBoundary =
     createLocalHarnessImprovementRuntime({
       store,
@@ -907,7 +907,6 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
       upsertModelUsageRecord: safeUpsertModelUsageRecord,
     });
   await processLocalHarnessImprovementBoundary.reconcilePending();
-
   const chatWorkflows = createChatWorkflowRuntime({
     store,
     stream: streamOpenPondHostedChatTurn,
@@ -931,8 +930,14 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
     const client=createCapturedOpenPondPublicApiClient(context,teamId ?? undefined);
     return {client,account:{id,apiBaseUrl:client.audience,teamId}};
   }});
+  const projectAgents = createProjectAgents({
+    store, projects: projectMemberships, installationId: ponderInstallation.installationId,
+    captureOwner: () => captureAutomationOwner(null), reserve: createReservedSession, resolveApproval,
+    admit: (input): Promise<import("@openpond/contracts").TaskInput> => turnRunner.admitUserLocalMessage(input),
+  });
   const turnRunner = createTurnRunner({
     localPonderHosted:hostedPonder,
+    requireProjectAgentTurn: projectAgents.requireTurn,
     isRemoteAgentModel: async (providerId, modelId) => providerId === "custom-openai-compatible" && modelId.startsWith("url:") &&
       (await (await import("./enclave/connection.js")).resolveUrlModel(storeDir, modelId)).protocol === "tvc",
     enclaveChat: async (modelId, prompt, signal) => (await import("@openpond/contracts/enclave")).EnclaveReplySchema.parse(await enclavePayload("chat", { id: modelId, prompt }, signal)),
@@ -1368,7 +1373,6 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
   desktopManagedAgentRoutes.ponderRequestPayload = ponderDesktopManager.request;
   onStartupFailure(() => ponderDesktopManager.close());
   onStartupFailure(() => remoteRelayManager.close());
-
   async function compactSession(
     sessionId: string,
     payload: unknown
@@ -1510,9 +1514,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
       },
     });
   }
-
-  const eventPagePayload = createRuntimeEventPagePayload(request => store.runtimeEventPageRows(request));
-
+  const eventPagePayload = createRuntimeEventPagePayload(request => store.runtimeEventPageRows({ ...request, publicOnly: true }));
   const {
     listLocalAgentSchedulesPayload,
     syncLocalAgentSchedulesPayload,
@@ -1520,7 +1522,6 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
     runLocalAgentSchedulePayload,
     listLocalAgentScheduleRunsPayload,
   } = createLocalAgentSchedulePayloads(localAgentScheduleLoop);
-
   async function patchSessionPayload(
     sessionId: string,
     payload: unknown
@@ -1611,7 +1612,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
       isSessionTurnActive: turnRunner.isSessionTurnActive,
       waitForSessionTurnSettlement: turnRunner.waitForSessionTurnSettlement,
       interruptSessionTurn,
-      resolveApproval,
+      resolveApproval: projectAgents.resolvePublicApproval,
       listProfileWorkflows: profileWorkflowsPayload,
       listProfileEvaluations: profileEvaluationsPayload,
       loadProfileTrainingSource: async () => {
@@ -1696,7 +1697,6 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
     logger,
   });
   onStartupFailure(() => voiceTranscription.close());
-
   const { httpServer, terminalWebSockets } = createOpenPondHttpSurface({
     routeOptions: {
       configuration: createConfigurationPayloads(storeDir, changeAccountAuthority),
@@ -1852,6 +1852,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
       localPonder: createLocalPonderService({hosted:hostedPonder,store,createSession:createSessionWithAutoTitle,createReservedSession,
         notifyControl:relationship=>turnRunner.notifyLocalPonderControl!(relationship),
         providerSettings:() => providerSettingsPayload({refreshCatalog:false}),appendRuntimeEvent}),
+      projectAgents,
       ponderDesktopConnectionPayload: ponderDesktopManager.connection,
       ponderDesktopAttachSessionPayload: ponderDesktopManager.attachSession,
       ponderDesktopProjectsPayload: ponderDesktopManager.projects,

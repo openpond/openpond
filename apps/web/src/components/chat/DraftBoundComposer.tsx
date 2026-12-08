@@ -27,7 +27,7 @@ export const DraftBoundComposer = memo(function DraftBoundComposer({
     status.usedTokens, status.maxTokens, status.percent, status.summary,
     status.tokensLabel, status.detail, status.tooltip, status.tone,
   ]);
-  return <DraftComposerContent {...props} draftStore={draftStore}
+  return <DraftComposerContent key={draftStore.instanceId} {...props} draftStore={draftStore}
     mentionApps={props.mentionApps?.length === 0 ? EMPTY_MENTION_APPS : props.mentionApps}
     contextWindowStatus={contextWindowStatus} onProviderChange={onProviderChange}
     onProviderSetupOpen={onProviderSetupOpen} onProfileTargetChange={onProfileTargetChange}

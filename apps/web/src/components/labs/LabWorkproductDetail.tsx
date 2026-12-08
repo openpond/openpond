@@ -1,4 +1,9 @@
 import { HostedModelLearning } from "./learning/HostedModelLearning";
+import { ConversationServingOwner } from "./learning/ConversationServingOwner";
+import { LabContinualLearningSeries } from "./LabContinualLearningSeries";
+import { ModelToolLearning } from "./ModelToolLearning";
+import { WorkspaceCommandMenu } from "../workspace/ui/WorkspaceFrame";
+import { ChevronDown } from "lucide-react";
 import {
   lazy,
   Suspense,
@@ -123,6 +128,8 @@ export function LabWorkproductDetail({
   selectedModelEntryKey,
   onSelectedModelEntryKeyChange,
   modelDetailTab,
+  onOpenVersions,
+  historicalVersions,
   onModelDetailTabChange,
   hostedWebBaseUrl,
   hostedApiOrigin,
@@ -133,9 +140,11 @@ export function LabWorkproductDetail({
   hostedApiOrigin?: string | null;
   workproduct: LabWorkproductSummary;
   modelSection: "overview" | "training" | "evals" | "versions";
+  historicalVersions?: React.ReactNode;
   selectedModelEntryKey: string | null;
   onSelectedModelEntryKeyChange: (entryKey: string | null) => void;
   modelDetailTab: string | null;
+  onOpenVersions: () => void;
   onModelDetailTabChange: (tab: string) => void;
   runs: CreateImproveRun[];
   profile: OpenPondProfileState | null;
@@ -249,6 +258,19 @@ export function LabWorkproductDetail({
       : null;
   const projectScope = useProjectLearningScope();
   const scopedTraining = useMemo(() => projectScopedTrainingState(training.payload, projectScope), [training.payload, projectScope]);
+  const hostedModel = modelProject?.hosted && modelProject.hosted.apiOrigin === hostedApiOrigin ? modelProject : null;
+  const toolLearningUrl = hostedModel?.hosted && hostedWebBaseUrl
+    ? new URL(`/console/models/${encodeURIComponent(hostedModel.hosted.projectId)}`, hostedWebBaseUrl).href : null;
+  const hasSeries = Boolean(modelProject && scopedTraining?.comparisonSeries.some(series => series.modelProjectId === modelProject.id));
+  const moreModelViews = [
+    ...(hostedModel ? [{ id: "continual-learning", label: "Continual learning" },
+      { id: "conversation-serving", label: "Conversation serving" },
+      { id: "saved-modifications", label: "Saved modifications" }] : []),
+    ...(toolLearningUrl ? [{ id: "tool-learning", label: "Tool learning" }] : []),
+    ...(hasSeries ? [{ id: "continual-series", label: "Continual series" }] : []),
+  ];
+  const modelView = modelDetailTab === "learning" ? "continual-learning" : modelDetailTab;
+  const extraModelView = moreModelViews.some(({ id }) => id === modelView);
   const modelVersions = useMemo(
     () =>
       workproduct.kind === "model"
@@ -601,12 +623,13 @@ export function LabWorkproductDetail({
           </Suspense>
         ) : workproduct.kind === "model" ? (
           <>
-            {modelSection === "overview" ? (
+            {modelSection === "overview" && (!extraModelView || modelView === "saved-modifications") ? (
               <LabModelProjectOverview
                 servingApi={servingApi}
-                hostedWebBaseUrl={hostedWebBaseUrl}
                 hostedApiOrigin={hostedApiOrigin}
                 connection={connection}
+                showSavedModifications={modelView === "saved-modifications"}
+                title={projectScope.deviceModelName(modelProject?.hosted?.projectId)}
                 actions={modelProject ? (
                   <>
                   <button type="button" className="training-button" disabled={readOnlyModel || experimentOpen}
@@ -636,24 +659,35 @@ export function LabWorkproductDetail({
                         ? "Sync project"
                         : "Connect to hosted Team"}
                   </button>
+                  {(modelVersions.length > 0 || hostedModel || moreModelViews.length > 0) && <WorkspaceCommandMenu label="More" icon={<ChevronDown size={14} />} showLabel
+                    actions={[
+                      ...(modelVersions.length || hostedModel ? [{ id: "versions", label: "Versions", action: onOpenVersions }] : []),
+                      ...moreModelViews.map(view => ({ ...view, action: () => onModelDetailTabChange(view.id) })),
+                    ]} />}
                   </>
                 ) : undefined}
                 modelProject={modelProject}
                 modelRuns={modelOverviewRuns(modelRunEntries(modelJobs, modelVersions, modelLifecycleRuns))}
                 onOpenRun={setSelectedModelEntryKey}
-                onOpenSeries={onOpenComparison}
                 status={modelProject ? (
                     <LabStatusBadge
                       label={modelProject.hosted ? "Hosted" : "Local"}
                       value={modelProject.hosted ? "available" : "not_run"}
                     />
                 ) : undefined}
-                state={scopedTraining}
                 versions={modelVersions}
               />
             ) : null}
-            {modelSection === "overview" && connection && modelProject?.hosted ? <HostedModelLearning key={`${connection.serverUrl}:${modelProject.profileId}:${modelProject.id}:${modelProject.hosted.teamId}:${modelProject.hosted.apiOrigin}:${modelDetailTab ?? ""}`}
-              connection={connection} model={modelProject} readOnly={readOnlyModel} openSettings={modelDetailTab === "learning"} /> : null}
+            {modelSection === "overview" && modelView === "continual-learning" && connection && hostedModel ?
+              <HostedModelLearning key={hostedModel.id} connection={connection} model={hostedModel}
+                readOnly={readOnlyModel} openSettings={modelDetailTab === "learning"} /> : null}
+            {modelSection === "overview" && modelView === "conversation-serving" && connection && hostedModel ?
+              <ConversationServingOwner connection={connection} model={hostedModel} readOnly={readOnlyModel} /> : null}
+            {modelSection === "overview" && modelView === "tool-learning" && toolLearningUrl ?
+              <ModelToolLearning consoleUrl={toolLearningUrl} /> : null}
+            {modelSection === "overview" && modelView === "continual-series" && hasSeries ?
+              <LabContinualLearningSeries modelProjectId={modelProject?.id ?? null} state={scopedTraining}
+                onOpenRun={runId => setSelectedModelEntryKey(`model-run:${runId}`)} onOpenSeries={onOpenComparison} /> : null}
             {modelSection === "training" || modelSection === "evals" ? (
               <LabModelRunsPage
                 runs={runs}
@@ -666,8 +700,9 @@ export function LabWorkproductDetail({
                 onNewRun={() => onNewModelRun(taskset?.id ?? null)}
               />
             ) : null}
-            {modelSection === "versions" ? (
-              <LabModelVersionsPage
+            {modelSection === "versions" ? <>
+              {historicalVersions}
+              {modelVersions.length || !historicalVersions ? <LabModelVersionsPage
                 runs={runs}
                 training={training}
                 workproduct={workproduct}
@@ -675,8 +710,8 @@ export function LabWorkproductDetail({
                 onOpenDataset={onOpenDataset}
                 onOpenEntry={setSelectedModelEntryKey}
                 onToast={onToast}
-              />
-            ) : null}
+              /> : null}
+            </> : null}
           </>
         ) : activeTab === "overview" ? (
           <DetailSection title="Overview">

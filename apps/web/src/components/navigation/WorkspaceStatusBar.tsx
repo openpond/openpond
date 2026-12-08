@@ -5,6 +5,7 @@ import type { SidebarProps } from "../sidebar/Sidebar.types";
 import { userAuthIdentity } from "./AccountMenu";
 import { useWorkspaceDock } from "../workspace/dock/workspace-dock-context";
 import { useWorkspaceCommands } from "../workspace/ui/workspace-commands";
+import { CatalogText } from "../labs/CatalogIndicators";
 import "../../styles/navigation/status-bar.css";
 
 export type WorkspaceTrail = {
@@ -25,15 +26,15 @@ export function WorkspaceStatusBar({ trail, sidebar, repository, diff, editorSlo
   const connection = useConnectionStatus(sidebar.connection);
   const connected = Boolean(sidebar.connection && !connection.error);
   const account = userAuthIdentity(sidebar.account).label;
-  const path = [account, trail.workspace, trail.project, trail.focus].filter(Boolean);
+  const path = [account, trail.workspace, trail.project, trail.focus].filter((item): item is string => Boolean(item));
   const branch = repository?.currentBranch;
   const changed = diff?.filesChanged ?? repository?.changedFilesCount;
   const running = sidebar.runningSessionIds.size;
   return <footer className="workspace-status-bar" aria-label="Workspace status">
-    <div className="workspace-status-path" title={path.join(" / ")}>
+    <div className="workspace-status-path">
       {path.map((name, index) => <span key={index}>
         {index > 0 && <ChevronRight size={12} aria-hidden />}
-        <span>{name}</span>
+        <CatalogText compact label={name} />
       </span>)}
     </div>
     <div className="workspace-status-actions">
@@ -43,7 +44,7 @@ export function WorkspaceStatusBar({ trail, sidebar, repository, diff, editorSlo
       </button>}
       {(branch || Boolean(changed)) && <button type="button" className="workspace-status-git"
         title={["Open changes", repository?.repoPath, branch].filter(Boolean).join(" / ")}
-        onClick={() => dock.open("changes")}>
+        onClick={() => void commands?.open({ kind: "tool", tool: "changes" })}>
         {branch && <><GitBranch size={13} aria-hidden /><span>{branch}</span></>}
         {Boolean(changed) && <><FileDiff size={13} aria-hidden /><span>{changed} changed</span></>}
       </button>}

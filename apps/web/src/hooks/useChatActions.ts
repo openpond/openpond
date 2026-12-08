@@ -437,16 +437,8 @@ export function useChatActions({
     }
     if (!projectOrganization) throw new Error("Select a workspace before using /sync-cloud.");
     const teamId = projectOrganization.teamId;
-    if (!await confirmProjectAction({
-      title: "Sync project to Cloud",
-      body: `Upload ${project.name} to ${projectOrganization.displayName}?`,
-      confirmLabel: "Upload source",
-    })) return false;
-    if (currentProjectOwner.current !== projectOwner) return false;
     const organization = await requireProjectWorkspaceAccess(connection, teamId);
     if (currentProjectOwner.current !== projectOwner) return false;
-    const branch =
-      (project.linkedSandboxProject?.teamId === teamId ? project.linkedSandboxProject.defaultBranch?.trim() : null) || "main";
     const projectKey = projectSelectionKey("local", project.id);
     const confirmedCloudProject = confirmedLinkedCloudProject(
       project,
@@ -455,6 +447,17 @@ export function useChatActions({
     if (project.linkedSandboxProject?.teamId === organization.teamId && !confirmedCloudProject) {
       throw new Error("The linked cloud project could not be verified.");
     }
+    const { preview } = await api.previewLocalProjectCloudSource(connection, project.id, { teamId });
+    if (currentProjectOwner.current !== projectOwner) return false;
+    if (preview.targetProjectId !== (confirmedCloudProject?.teamId === teamId ? confirmedCloudProject.id : null))
+      throw new Error("The cloud project link changed. Review the current destination before uploading.");
+    const count = `${preview.fileCount} ${preview.fileCount === 1 ? "file" : "files"}`;
+    if (!await confirmProjectAction({
+      title: "Sync project to Cloud",
+      body: `Upload ${count} from ${project.name} to ${projectOrganization.displayName} / ${preview.targetProjectName} (${preview.branch})?`,
+      confirmLabel: "Upload source",
+    })) return false;
+    if (currentProjectOwner.current !== projectOwner) return false;
     const session = await api.createSession(connection, {
       provider: "openpond",
       modelRef: modelRefForTurn(
@@ -496,9 +499,10 @@ export function useChatActions({
         project.id,
         {
           teamId: organization.teamId,
-          projectName: project.name,
-          branch,
-          expectedTargetProjectId: confirmedCloudProject?.teamId === teamId ? confirmedCloudProject.id : null,
+          projectName: preview.targetProjectName,
+          branch: preview.branch,
+          expectedTargetProjectId: preview.targetProjectId,
+          expectedReviewHash: preview.reviewHash,
           chatSessionId: session.id,
           displayPrompt: input.displayPrompt,
         }

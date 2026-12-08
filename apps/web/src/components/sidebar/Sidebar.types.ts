@@ -23,6 +23,7 @@ import type { OpenPondOrganization } from "../../lib/organization-types";
 import type { ClientConnection } from "../../api";
 
 export type SidebarProps = {
+  openChats?: readonly { id: string; title: string; active: boolean; select(): void }[];
   onOpenPonder?: () => void;
   onOpenBenchmarkSetup: (sessionId: string) => void;
   allSessions?: Session[];
@@ -36,6 +37,7 @@ export type SidebarProps = {
   modelProjects: TrainingNavigationResponse["projects"];
   resourceWorkspaceId: string | null;
   relatedWorkspaceTools?: import("../labs/workspace/workspace-relations").RelatedWorkspaceView[];
+  isWorkspaceToolFixed?: (page: import("../labs/models-route").ModelsPage) => boolean;
   workspaceToolRoute?: (page: import("../labs/models-route").ModelsPage) => import("../labs/models-route").ModelsRoute;
   onSelectModelContext: (modelId: string) => void;
   modelContextRequest?: { id: string; target: ChatContextTarget | null } | null;
@@ -80,6 +82,7 @@ export type SidebarProps = {
   openHomeChat: () => void;
   beginProjectChat: (projectId: string) => void;
   onAddProject: () => void;
+  onViewProjects: () => void;
   dockSessionRight: (session: Session) => void;
   openTeamDm: (userId: string) => void;
   toggleSessionPinned: (session: Session, pinned?: boolean) => void;

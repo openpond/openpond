@@ -59,8 +59,10 @@
 }
 
 .workspace-file-explorer .workspace-diff-files-view {
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
   scrollbar-width: thin;
+  scrollbar-gutter: stable;
   grid-row: 3;
 }
 
@@ -121,10 +123,16 @@
 }
 
 .workspace-file-explorer .workspace-file-tree-row-main {
-  grid-template-columns: 15px minmax(0, 1fr) auto;
+  grid-template-columns: 15px minmax(0, 1fr) minmax(0, 44px);
   gap: 5px;
   min-height: 23px;
   padding-left: 15px;
+}
+
+.workspace-file-explorer .workspace-file-tree-row.file:has(.workspace-file-tree-preview) { padding-inline-end: 28px; }
+.workspace-file-explorer .workspace-file-tree-row.file:has(.workspace-file-tree-bookmark-actions:not(.workspace-file-tree-preview)) { padding-inline-end: 50px; }
+.workspace-file-explorer .workspace-file-tree-row.file:has(.workspace-file-tree-preview):has(.workspace-file-tree-bookmark-actions:not(.workspace-file-tree-preview)) {
+  padding-inline-end: 76px;
 }
 
 .workspace-file-explorer .workspace-file-tree-row-main:focus-visible,
@@ -143,6 +151,7 @@
 }
 
 .workspace-dock-host .workspace-editor-panel {
+  height: 100%;
   grid-template-rows: auto minmax(0, 1fr);
   overflow: hidden;
 }
@@ -164,6 +173,51 @@
 
 .workspace-editor-panel .workspace-active-file-preview {
   min-height: 0;
+}
+
+.workspace-editor-documents {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.workspace-editor-documents[data-split] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 1px;
+  background: var(--border-default);
+}
+
+.workspace-editor-documents > .workspace-active-file-preview {
+  background: var(--surface-page);
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.workspace-editor-document-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-size: var(--ui-caption);
+}
+
+.workspace-editor-document-heading > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@container workspace-panel (max-width: 420px) {
+  .workspace-editor-documents[data-split] {
+    grid-template: repeat(2, minmax(0, 1fr)) / minmax(0, 1fr);
+    row-gap: 1px;
+  }
 }
 
 @container dock-panel (max-width: 350px) {

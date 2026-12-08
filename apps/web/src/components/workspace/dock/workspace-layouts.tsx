@@ -12,7 +12,7 @@ export type { WorkspaceLayout } from "./layout-record";
 export function baseArrangement(layout: WorkspaceLayout | null) {
   if (layout?.arrangement) return layout.arrangement;
   const panels = layout?.geometry.panels;
-  if (panels?.changes && panels.files && panels.terminal) return "Develop";
+  if (panels?.editor && panels.files && panels.terminal) return "Develop";
   if (panels?.results && panels.datasets && panels.graders) return "Research";
   return "Chat";
 }
@@ -78,11 +78,11 @@ export function WorkspaceLayoutMenu({ layouts, onApply, onPreset, onColumns, foc
   const next = presets[(presets.indexOf(current) + 1) % presets.length]!;
   const cycleLabel = `${current} arrangement. Switch to ${next}`;
   return <div className="workspace-command-anchor workspace-arrangement">
-    <button type="button" className="workspace-action-button workspace-command-trigger"
-      aria-label={cycleLabel} title={cycleLabel} disabled={!layouts.ready}
+    <button type="button" className="workspace-action-button workspace-command-trigger app-tooltip"
+      aria-label={cycleLabel} data-tooltip={cycleLabel} data-tooltip-placement="bottom" disabled={!layouts.ready}
       onClick={() => onPreset(next)}><Icon size={17} aria-hidden /></button>
-    <button type="button" ref={trigger} className="workspace-action-button workspace-command-trigger"
-      aria-label="Layout" title="Layout" aria-haspopup="dialog" aria-expanded={expanded}
+    <button type="button" ref={trigger} className="workspace-action-button workspace-command-trigger app-tooltip"
+      aria-label="Layout" data-tooltip={expanded ? undefined : "Layout"} data-tooltip-placement="bottom" aria-haspopup="dialog" aria-expanded={expanded}
       onClick={() => {
         const node = menu.current;
         const anchor = trigger.current?.getBoundingClientRect();

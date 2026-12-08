@@ -1,4 +1,4 @@
-import { localTraceFrame, usePythonWorkspace } from "./PythonWorkspace";
+import { usePythonWorkspace } from "./PythonWorkspace";
 import { memo, useEffect, useRef } from "react";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
@@ -6,6 +6,7 @@ import "@xterm/xterm/css/xterm.css";
 import { terminalTheme } from "../../theme/terminal-theme";
 import { subscribeToTheme } from "../../theme/appearance";
 import { MOVE_CURSOR_TO_LAST_ROW, type TerminalHandle, type TerminalTab } from "./terminal-overlay-types";
+import { terminalTraceLink } from "./terminal-trace-links";
 
 export const TerminalPane = memo(function TerminalPane({
   tab,
@@ -23,8 +24,8 @@ export const TerminalPane = memo(function TerminalPane({
   onResize: (terminalId: string, cols: number, rows: number) => void;
 }) {
   const workspace = usePythonWorkspace();
-  const source = useRef({workspace,tab,active});
-  source.current = {workspace,tab,active};
+  const source = useRef({ workspace, tab, active });
+  source.current = { workspace, tab, active };
   const containerRef = useRef<HTMLDivElement | null>(null);
   const terminalRef = useRef<Terminal | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
@@ -49,18 +50,22 @@ export const TerminalPane = memo(function TerminalPane({
     terminal.loadAddon(fit);
     terminal.open(container);
     terminal.registerLinkProvider({
-      provideLinks(y,callback) {
-        const {workspace,tab,active}=source.current;
-        if (!active || !workspace?.root || !tab.appId || tab.appId!==workspace.appId) return callback(undefined);
-        const text=terminal.buffer.active.getLine(y-1)?.translateToString(true) ?? "";
-        const frame=localTraceFrame(text,workspace.root);
-        if (!frame) return callback(undefined);
-        callback([{text:text.slice(frame.start,frame.start+frame.length),
-          range:{start:{x:frame.start+1,y},end:{x:frame.start+frame.length,y}},
-          activate:()=>{
-            if(source.current.active && source.current.workspace?.owner===workspace.owner) workspace.reveal(frame);
-          }}]);
-      }
+      provideLinks(y, callback) {
+        const { workspace, tab, active } = source.current;
+        if (!active || !workspace?.root || !tab.appId || tab.appId !== workspace.appId) return callback(undefined);
+        const link = terminalTraceLink(terminal.buffer.active, terminal.cols, y, workspace.root);
+        if (!link) return callback(undefined);
+        callback([{
+          text: link.text,
+          range: link.range,
+          activate: () => {
+            const current = source.current;
+            if (current.active && current.tab.appId === tab.appId &&
+                current.workspace?.owner === workspace.owner && current.workspace.appId === workspace.appId &&
+                current.workspace.root === workspace.root) current.workspace.reveal(link.frame);
+          },
+        }]);
+      },
     });
     terminalRef.current = terminal;
     const unsubscribeTheme = subscribeToTheme(() => { terminal.options.theme = terminalTheme(); });
@@ -80,6 +85,10 @@ export const TerminalPane = memo(function TerminalPane({
     };
     const unregister = registerTerminal(tab.id, {
       write: (data) => terminal.write(data),
+      replace: (data) => {
+        terminal.reset();
+        terminal.write(data);
+      },
       focus: () => terminal.focus(),
       fit: () => {
         fitToContainer();

@@ -60,12 +60,14 @@ export function UsageActivityOverview({
   embedded = false,
   summary,
   loading,
+  onRetry,
   range,
 }: {
   account: AccountState | null;
   embedded?: boolean;
   summary: UsageSummaryResponse | null;
   loading: boolean;
+  onRetry?: () => void;
   range: "7d" | "30d" | "90d" | "all";
 }) {
   const activityTitleId = useId();
@@ -139,6 +141,12 @@ export function UsageActivityOverview({
     },
   ];
 
+  if (!summary && !loading) {
+    return onRetry ? <div className="usage-activity-section">
+      <button type="button" className="settings-secondary" onClick={onRetry}>Retry activity summary</button>
+    </div> : null;
+  }
+
   return (
     <div className="usage-activity-overview">
       {!embedded ? <header className="usage-profile-header">
@@ -198,22 +206,22 @@ export function UsageActivityOverview({
       </section>
 
       <div className="usage-insight-grid">
-        <section className="usage-insight-section" aria-labelledby="usage-summary-title">
-          <h2 id="usage-summary-title">Activity summary</h2>
+        <section className="usage-insight-section" aria-labelledby={`${activityTitleId}-summary`}>
+          <h2 id={`${activityTitleId}-summary`}>Activity summary</h2>
           <div className="usage-insight-list">
             {insightRows.map((row) => (
               <div className="usage-insight-row" key={row.label}>
                 <span>{row.label}</span>
-                <strong title={row.value}>{row.value}</strong>
+                {summary ? <strong title={row.value}>{row.value}</strong> : null}
               </div>
             ))}
           </div>
         </section>
-        <ModelMix
+        {summary ? <ModelMix
           colorByModel={colorByModel}
           rows={summary?.models ?? []}
           totalTokens={totals?.totalTokens ?? 0}
-        />
+        /> : null}
       </div>
     </div>
   );

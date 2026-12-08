@@ -21,13 +21,13 @@ export function collectionRows<Page, Row>(
 }
 
 /** Observe the end inside the table's scroll container. Stop on error until explicit retry. */
-export function CollectionNextPage({ query, label }: { query: PageQuery; label: string }) {
+export function CollectionNextPage({ query, label, manual = false }: { query: PageQuery; label: string; manual?: boolean }) {
   const { hasNextPage, isFetching, isFetchNextPageError, fetchNextPage } = query;
   if (!hasNextPage) return null;
-  return <PageBoundary load={isFetching || isFetchNextPageError ? undefined : fetchNextPage}>
-    {isFetchNextPageError
+  return <PageBoundary load={isFetching || isFetchNextPageError || manual ? undefined : fetchNextPage}>
+    {isFetchNextPageError || (manual && !isFetching)
       ? <button type="button" className="training-text-button" disabled={isFetching}
-          onClick={() => void fetchNextPage()}>Retry loading {label}</button>
+          onClick={() => void fetchNextPage()}>{isFetchNextPageError ? `Retry loading ${label}` : `Load more ${label}`}</button>
       : <span role="status">{isFetching ? `Loading more ${label}…` : null}</span>}
   </PageBoundary>;
 }
@@ -49,9 +49,10 @@ function PageBoundary({ load, children }: { load?: () => void; children?: React.
 }
 
 /** Already-local rows still mount expensive per-row controls. Reveal them in batches. */
-export function useCollectionWindow<T>(rows: T[]) {
-  const [limit, setLimit] = useState(25);
-  const more = useCallback(() => setLimit(limit + 25), [limit]);
+export function useCollectionWindow<T>(rows: T[], minimum = 0) {
+  const [expanded, setExpanded] = useState(25);
+  const limit = Math.max(expanded, minimum);
+  const more = useCallback(() => setExpanded(limit + 25), [limit]);
   return {
     visible: rows.slice(0, limit),
     nextPage: rows.length > limit ? <PageBoundary load={more} /> : null,

@@ -1,6 +1,6 @@
 import { ErrorToast } from "../common/ErrorToast";
 import type { OpenPondActionCatalogEntry, Session } from "@openpond/contracts";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { api, type ClientConnection } from "../../api";
 import type { SidebarProjectItem } from "../../lib/app-models";
 import type { hostedModelScope } from "../../lib/hosted-model-scope";
@@ -27,6 +27,7 @@ import {
 import { ProjectCheckout, type CheckoutChangeGuard } from "./ProjectCheckout";
 import type { BrowseProjectFolder, ChangeProjectFolder } from "./ProjectFolders";
 import { ProjectResources } from "./ProjectResources";
+import { WorkspaceTabs } from "../workspace/ui/WorkspaceTabs";
 import type { ProjectResourceCatalogScope } from "./project-resource-catalog";
 
 type ProjectDetailTab = "resources" | "source" | "actions" | "environments" | "deployments" | "requests" | "website";
@@ -79,6 +80,7 @@ export function ProjectDetailView({
   canChangeCheckout,
 }: ProjectDetailViewProps) {
   const [tab, setTab] = useState<ProjectDetailTab>("resources");
+  const tabsId = useId();
   const [hostedProject, setHostedProject] = useState<SandboxProject | null>(null);
   const [workspace, setWorkspace] = useState<SandboxProjectWorkspaceResponse | null>(null);
   const [workspaceUnavailable, setWorkspaceUnavailable] = useState(false);
@@ -178,24 +180,16 @@ export function ProjectDetailView({
         </div>
       </header>
 
-      <div aria-label="Project detail" className="project-detail-tabs" role="tablist">
-        <button aria-selected={tab === "resources"} onClick={() => setTab("resources")} role="tab" type="button">
-          Resources
-        </button>
-        <button aria-selected={tab === "source"} onClick={() => setTab("source")} role="tab" type="button">
-          Source
-        </button>
-        <button aria-selected={tab === "actions"} onClick={() => setTab("actions")} role="tab" type="button">
-          Project Actions
-          {actions.length > 0 ? <span>{actions.length}</span> : null}
-        </button>
-        <button aria-selected={tab === "environments"} onClick={() => setTab("environments")} role="tab" type="button">Environments</button>
-        <button aria-selected={tab === "deployments"} onClick={() => setTab("deployments")} role="tab" type="button">Deployments</button>
-        <button aria-selected={tab === "requests"} onClick={() => setTab("requests")} role="tab" type="button">Requests</button>
-        <button aria-selected={tab === "website"} onClick={() => setTab("website")} role="tab" type="button">Website</button>
-      </div>
+      <WorkspaceTabs className="project-detail-tabs" label="Project detail" idPrefix={tabsId} value={tab} onSelect={setTab}
+        tabs={[
+          { value: "resources", label: "Resources" }, { value: "source", label: "Source" },
+          { value: "actions", label: actions.length ? `Project Actions (${actions.length})` : "Project Actions" },
+          { value: "environments", label: "Environments" }, { value: "deployments", label: "Deployments" },
+          { value: "requests", label: "Requests" }, { value: "website", label: "Website" },
+        ]} />
 
       {error ? <ErrorToast error={error} /> : null}
+      <div role="tabpanel" id={`${tabsId}-${tab}-panel`} aria-labelledby={`${tabsId}-${tab}`}>
       {tab === "resources" ? (
         <div className="project-resources">
           <ProjectCheckout project={project} projects={projects} onOpenProject={onOpenProject}
@@ -218,6 +212,7 @@ export function ProjectDetailView({
       ) : (
         <ProjectWebsiteTab linked={Boolean(hostedTarget)} loading={loading} unavailable={workspaceUnavailable} workspace={workspace} />
       )}
+      </div>
     </section>
   );
 }

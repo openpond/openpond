@@ -23,8 +23,9 @@ export function researchInputs(layout: SerializedDockview): WorkspaceToolId[] | 
 }
 
 export function researchSize(tools: readonly WorkspaceToolId[]): DockSize {
+  const inputWidth = Math.max(workspaceTool("results").width, ...tools.map(id => workspaceTool(id).width));
   return {
-    width: workspaceTool("chat").width + tools.reduce((total, id) => total + workspaceTool(id).width + gap, 0),
+    width: workspaceTool("chat").width + Math.min(2, tools.length) * (inputWidth + gap),
     height: minimumHeight * 2 + gap,
   };
 }
@@ -50,7 +51,7 @@ export function researchLayout(panels: SerializedDockview["panels"], tools: read
     if (height < minimumHeight * 2 + gap) {
       data = [chat, leaf("research-right", [...tools, "results"], sideWidth)];
     } else {
-      const count = Math.min(tools.length, Math.floor((width - chatMinimum) / (inputMinimum + gap)));
+      const count = Math.min(2, tools.length, Math.floor((width - chatMinimum) / (inputMinimum + gap)));
       const rightWidth = Math.max(sideWidth, count * inputMinimum + (count - 1) * gap);
       chat.size = width - gap - rightWidth;
       const topHeight = Math.max(minimumHeight, Math.min(height - gap - minimumHeight, Math.round(height * .56)));

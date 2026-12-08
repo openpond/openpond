@@ -10,6 +10,7 @@ import { OPENPOND_ICON_URL } from "../../lib/public-assets";
 import type { SidebarProps } from "./Sidebar.types";
 import { navigateDesktopRoute } from "../labs/lab-primary-tab-state";
 import { useWorkspaceDock } from "../workspace/dock/workspace-dock-context";
+import { CatalogText } from "../labs/CatalogIndicators";
 
 export function Sidebar(props: SidebarProps) {
   const dock = useWorkspaceDock();
@@ -88,6 +89,12 @@ export function Sidebar(props: SidebarProps) {
           ) : null}
         </div>
         <div className="sidebar-scroll">
+          {props.openChats?.length ? <div className="sidebar-open-chats" role="group" aria-label="Open chats">
+            <h3>Open chats</h3>
+            {props.openChats.map(chat => <div key={chat.id} className="sidebar-row" data-active={chat.active || undefined}>
+              <CatalogText compact label={chat.title} onClick={chat.select} />
+            </div>)}
+          </div> : null}
           {sections}
           {productArea === "chat" && view === "chat" ? <ErrorToast error={nativeHistory.error} /> : null}
         </div>

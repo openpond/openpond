@@ -1,41 +1,31 @@
-import { Suspense, type ComponentProps } from "react";
-import { hostedModelScope } from "../../lib/hosted-model-scope";
+import { Suspense, useEffect, useState, type ReactNode } from "react";
 import { profileStateForRef } from "../../lib/profile-selection";
 import { useWorkspaceDock } from "../workspace/dock/workspace-dock-context";
+import { WorkspaceTabs } from "../workspace/ui/WorkspaceTabs";
 import { DockedMainBody } from "./DockedMainBody";
 import {
-  AppsView,
   CollaborationTabs,
   CommunityView,
-  GetStartedView,
-  ProjectsPage,
   ScheduledWorkPage,
   TeamChatProView,
   TeamChatView,
 } from "./MainPaneLazyViews";
 import type { MainPaneProps } from "./main-pane-types";
 
-export type ProjectFileActions = Pick<
-  ComponentProps<typeof ProjectsPage>,
-  "canChangeCheckout" | "onChangeProjectFolder" | "onBrowseProjectFolder" | "canDetachTrainingFolder"
->;
-
 export function DockedWorkspacePages({
   pane,
   workspaceHidden,
   accountTeamScopeKey,
-  projectFileActions,
+  runningAgents,
 }: {
   pane: MainPaneProps;
   workspaceHidden?: boolean;
   accountTeamScopeKey: string;
-  projectFileActions: ProjectFileActions;
+  runningAgents: ReactNode;
 }) {
   const {
     bootstrap,
-    onPayload,
     connection,
-    showToast,
     view,
     community,
     teamChat,
@@ -46,27 +36,14 @@ export function DockedWorkspacePages({
     onDiffPanelResizeStart,
     onToggleDiffPanelExpanded,
     onOpenSession,
-    projectsScopeKey,
-    projectDetailId,
-    onProjectDetail,
-    projectCloudDestination,
-    projectsAccountBaseUrl,
-    onNewCloudProject,
-    onNewLocalProject,
-    onNewProjectTask,
-    onToggleProjectPinned,
-    onUploadLocalProject,
-    projectResourceCatalog,
-    resourceWorkspaceId,
-    trainingSessions,
-    projects,
-    projectTaskCounts,
-    projectsTeamName,
-    trainingProjects,
-    onNewHostedProject,
-    onNewHostedProjectChat,
   } = pane;
   const dock = useWorkspaceDock();
+  const agentSection = dock.resume["agents.section"] === "scheduled" ? "scheduled" : "running";
+  const scheduledVisible = !workspaceHidden && dock.isVisible("agents") && agentSection === "scheduled";
+  const [scheduledVisited, setScheduledVisited] = useState(false);
+  useEffect(() => {
+    if (scheduledVisible) setScheduledVisited(true);
+  }, [scheduledVisible]);
   const communities = dock.resume["team.section"] === "community";
   // Workflow discovery uses the library selection, independent of the current thread.
   const workflowRef = bootstrap?.profileLibrary?.lastUsed;
@@ -74,19 +51,6 @@ export function DockedWorkspacePages({
     bootstrap?.profileLibrary && profileStateForRef(bootstrap.profileLibrary, workflowRef)?.git;
   return (
     <>
-      <DockedMainBody tool="apps" chrome={view === "apps"}>
-        <Suspense fallback={null}>
-          <AppsView
-            active={!workspaceHidden && dock.isVisible("apps")}
-            payload={bootstrap}
-            onPayload={onPayload}
-            account={bootstrap?.account ?? null}
-            connection={connection}
-            defaultTeamId={bootstrap?.preferences.defaultTeamId ?? null}
-            onToast={showToast}
-          />
-        </Suspense>
-      </DockedMainBody>
       <DockedMainBody tool="team" chrome={view === "team" || view === "community"}>
         <Suspense fallback={null}>
           <CollaborationTabs
@@ -105,26 +69,18 @@ export function DockedWorkspacePages({
           )}
         </Suspense>
       </DockedMainBody>
-      {!dock.tools.includes("team") && (
-        <DockedMainBody tool="community" chrome={view === "community"}>
-          <Suspense fallback={null}>
-            <CommunityView
-              {...community}
-              active={!workspaceHidden && dock.isVisible("community")}
-            />
-          </Suspense>
-        </DockedMainBody>
-      )}
-      <DockedMainBody tool="help" chrome={view === "get-started"}>
-        <Suspense fallback={null}>
-          <GetStartedView />
-        </Suspense>
-      </DockedMainBody>
-      <DockedMainBody tool="automations" chrome={view === "scheduled"}>
-        <Suspense fallback={null}>
+      <DockedMainBody tool="agents" chrome={view === "scheduled"}>
+        <div className="workspace-integrated-tool">
+          <WorkspaceTabs className="workspace-integrated-tabs" label="Agents" value={agentSection} onSelect={section => dock.setResume("agents", { section })}
+            tabs={[{ value: "running", label: "Running" }, { value: "scheduled", label: "Scheduled" }]} />
+          <div className="workspace-integrated-body" hidden={agentSection !== "running"} inert={agentSection !== "running"}>
+            {runningAgents}
+          </div>
+          <div className="workspace-integrated-body" hidden={agentSection !== "scheduled"} inert={agentSection !== "scheduled"}>
+          {scheduledVisible || scheduledVisited ? <Suspense fallback={<p role="status">Loading schedules…</p>}>
           <ScheduledWorkPage
             key={accountTeamScopeKey}
-            active={!workspaceHidden && dock.isVisible("automations")}
+            active={scheduledVisible}
             scopeKey={accountTeamScopeKey}
             connection={connection}
             hostedAvailable={bootstrap?.account.state === "signed_in"}
@@ -140,44 +96,9 @@ export function DockedWorkspacePages({
             onDetailResizeStart={onDiffPanelResizeStart}
             onToggleDetailExpanded={onToggleDiffPanelExpanded}
           />
-        </Suspense>
-      </DockedMainBody>
-      <DockedMainBody tool="projects" chrome={view === "projects"}>
-        <Suspense fallback={null}>
-          <ProjectsPage
-            key={projectsScopeKey}
-            selectedProjectId={projectDetailId}
-            onSelectProject={onProjectDetail}
-            cloudDestination={projectCloudDestination}
-            accountBaseUrl={projectsAccountBaseUrl}
-            connection={connection}
-            onNewCloudProject={onNewCloudProject}
-            onNewLocalProject={onNewLocalProject}
-            onNewTask={onNewProjectTask}
-            onTogglePinned={onToggleProjectPinned}
-            onUploadLocalProject={onUploadLocalProject}
-            resourceCatalog={
-              projectResourceCatalog ?? {
-                teamId: resourceWorkspaceId,
-                actorId: bootstrap?.account.profile?.id ?? null,
-                accountKey: projectsScopeKey,
-                models: [],
-              }
-            }
-            resourceSessions={trainingSessions}
-            resourceWorkspace={hostedModelScope(
-              bootstrap?.account,
-              projectResourceCatalog?.teamId ?? resourceWorkspaceId,
-            )}
-            {...projectFileActions}
-            projects={projects}
-            taskCountByProjectId={projectTaskCounts}
-            teamName={projectsTeamName}
-            trainingProjects={trainingProjects}
-            onNewHostedProject={onNewHostedProject}
-            onNewHostedProjectChat={onNewHostedProjectChat}
-          />
-        </Suspense>
+          </Suspense> : null}
+          </div>
+        </div>
       </DockedMainBody>
     </>
   );

@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
+import { useRunEvidenceTooltip } from "../training/useRunEvidenceTooltip";
 
 const TITLE_CHARACTER_INTERVAL_MS = 24;
 
 export function SidebarAnimatedTitle({ title }: { title: string }) {
   const previousTitleRef = useRef(title);
   const [visibleTitle, setVisibleTitle] = useState(title);
+  const tooltip = useRunEvidenceTooltip(title || "New task");
 
   useEffect(() => {
     const previousTitle = previousTitleRef.current;
@@ -32,10 +34,13 @@ export function SidebarAnimatedTitle({ title }: { title: string }) {
 
   return (
     <span
-      className="sidebar-task-title-text"
+      className="catalog-text catalog-text-compact"
       aria-label={title || "New task"}
+      tabIndex={0}
+      {...tooltip.triggerProps}
     >
       {visibleTitle || "New task"}
+      {tooltip.tooltip}
     </span>
   );
 }

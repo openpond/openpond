@@ -7,7 +7,7 @@ import { SidebarModelResource } from "./SidebarModelResource";
 import { SidebarResourceRow } from "./SidebarResourceRow";
 import { sidebarResourceThreads } from "./sidebar-resource-threads";
 import { hostedModelScope } from "../../lib/hosted-model-scope";
-import { FolderOpen, List } from "../icons";
+import { Layers, List } from "../icons";
 import { clientChoiceStorage } from "../../lib/client-choice-storage";
 import { orderSidebarInbox, sidebarInboxTime } from "../../lib/sidebar-inbox";
 import { useHydratedClientChoice } from "../../lib/client-choice-storage";
@@ -120,6 +120,7 @@ export function SidebarSectionList({
   cloudProjectRows,
   beginProjectChat,
   onAddProject,
+  onViewProjects,
   commitTaskDrop,
   commitTaskPreviewDrop,
   dockSessionRight,
@@ -842,15 +843,15 @@ export function SidebarSectionList({
     <div className="sidebar-toolbar-actions" role="group" aria-label="Thread controls">
       {listControls}
       <button type="button" className={`sidebar-icon${inboxView ? " active" : ""}`}
-        aria-label={inboxView ? "Show Projects View" : "Show thread inbox"}
-        data-tooltip={inboxView ? "Projects View" : "Thread inbox"}
+        aria-label={inboxView ? "Show grouped conversations" : "Show thread inbox"}
+        data-tooltip={inboxView ? "Grouped conversations" : "Thread inbox"}
         data-tooltip-placement="bottom" aria-pressed={inboxView}
         onClick={() => {
           const next = inboxView ? "grouped" : "inbox";
           setPresentation(next);
           clientChoiceStorage.setItem("openpond.sidebar.presentation.v1", next);
         }}>
-        {inboxView ? <FolderOpen size={16} /> : <List size={16} />}
+        {inboxView ? <Layers size={16} /> : <List size={16} />}
       </button>
     </div>,
     <div className="sidebar-sections">
@@ -901,15 +902,7 @@ export function SidebarSectionList({
         actions={
           <SidebarProjectsHeaderActions
             onAddProject={onAddProject}
-            onViewProjects={() => {
-              void (async () => {
-                if (!await navigateDesktopRoute({ kind: "view", view: "projects" })) return;
-                setSelectedAppId(null);
-                setSelectedProjectId(null);
-                setSelectedSessionId(null);
-                setView("projects");
-              })();
-            }}
+            onViewProjects={onViewProjects}
           />
         }
       >

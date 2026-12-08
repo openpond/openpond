@@ -117,10 +117,8 @@ export function mainPaneViewClass(view: AppView, showChatThread: boolean): strin
   if (view === "community") return "community-active";
   if (
     view === "apps" ||
-    view === "get-started" ||
     view === "labs" ||
     view === "outputs" ||
-    view === "projects" ||
     view === "scheduled"
   ) return "page-active";
   return showChatThread ? "chat-active" : "chat-start";

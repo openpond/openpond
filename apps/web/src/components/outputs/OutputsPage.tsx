@@ -8,7 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
-import type { FileOutputRef } from "@openpond/contracts";
+import type { FileOutputRef, Session } from "@openpond/contracts";
 import { api, type ClientConnection } from "../../api";
 import { revealLocalFile, saveLocalFileAs } from "../../lib/desktop-files";
 import {
@@ -51,6 +51,7 @@ export function OutputsPage({
   scope,
   onViewChat,
   project,
+  sessions,
   sessionProjectIds,
 }: {
   active: boolean;
@@ -58,10 +59,12 @@ export function OutputsPage({
   scope: string;
   onViewChat: (sessionId: string) => void;
   project?: { id: string; name: string };
+  sessions: readonly Pick<Session, "id" | "title">[];
   sessionProjectIds: Readonly<Record<string, string | null | undefined>>;
 }) {
   const { error: outputsError, loading, outputs: accessibleOutputs } = useCachedWorkOutputs(connection, scope, active);
   const [includeAll, setIncludeAll] = useState(false);
+  const [sourceFilter, setSourceFilter] = useState("");
   const [filter, setFilter] = useState(ALL_FILE_TYPES);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busyOutputKey, setBusyOutputKey] = useState<string | null>(null);
@@ -71,7 +74,23 @@ export function OutputsPage({
   const outputs = useMemo(() => projectId
     ? accessibleOutputs.filter(output => sessionProjectIds[output.sourceTaskId] === projectId)
     : accessibleOutputs, [accessibleOutputs, projectId, sessionProjectIds]);
-  const preview = requestedPreview && outputs.some(output => outputKey(output) === outputKey(requestedPreview.output))
+  const sourceLabels = useMemo(() => {
+    const titles = new Map(sessions.map(session => [session.id, session.title.trim()]));
+    const sourceIds = new Set(outputs.map(output => output.sourceTaskId));
+    const counts = new Map<string, number>();
+    for (const id of sourceIds) {
+      const title = titles.get(id);
+      if (title) counts.set(title, (counts.get(title) ?? 0) + 1);
+    }
+    return new Map([...sourceIds].map(id => {
+      const title = titles.get(id);
+      const suffix = id.slice(-8);
+      return [id, !title ? `Chat ${suffix}` : (counts.get(title) ?? 0) > 1 ? `${title} (${suffix})` : title];
+    }));
+  }, [outputs, sessions]);
+  const selectedSource = sourceLabels.has(sourceFilter) ? sourceFilter : "";
+  const preview = requestedPreview && (!selectedSource || requestedPreview.output.sourceTaskId === selectedSource) &&
+    outputs.some(output => outputKey(output) === outputKey(requestedPreview.output))
     ? requestedPreview : null;
 
   useEffect(() => {
@@ -97,13 +116,9 @@ export function OutputsPage({
   );
   const effectiveFilter = fileTypes.includes(filter) ? filter : ALL_FILE_TYPES;
   const visibleOutputs = useMemo(
-    () =>
-      effectiveFilter === ALL_FILE_TYPES
-        ? outputs
-        : outputs.filter(
-            (output) => outputFilePresentation(output).label === effectiveFilter
-          ),
-    [effectiveFilter, outputs]
+    () => outputs.filter(output => (!selectedSource || output.sourceTaskId === selectedSource) &&
+      (effectiveFilter === ALL_FILE_TYPES || outputFilePresentation(output).label === effectiveFilter)),
+    [effectiveFilter, outputs, selectedSource]
   );
 
   async function previewOutput(output: FileOutputRef) {
@@ -160,8 +175,11 @@ export function OutputsPage({
           {project || outputs.length > 0 ? (
             <div className="outputs-toolbar" role="group" aria-label="Generated file filters">
               {project && <DropdownSelect label="Output scope" compact floating topLayer
-                value={projectId ?? ALL_PROJECTS} onChange={value => setIncludeAll(value === ALL_PROJECTS)}
+                value={projectId ?? ALL_PROJECTS} onChange={value => { setIncludeAll(value === ALL_PROJECTS); setSourceFilter(""); }}
                 options={[{ value: project.id, label: project.name }, { value: ALL_PROJECTS, label: "All accessible" }]} />}
+              {sourceLabels.size > 1 && <DropdownSelect label="Source chat" compact floating topLayer
+                value={selectedSource} onChange={setSourceFilter}
+                options={[{ value: "", label: "All chats" }, ...[...sourceLabels].map(([value, label]) => ({ value, label }))]} />}
               {outputs.length > 0 && <DropdownSelect label="File type" compact floating topLayer
                 value={effectiveFilter} onChange={setFilter}
                 options={[{ value: ALL_FILE_TYPES, label: "All file types" }, ...fileTypes.map(value => ({ value, label: value }))]} />}
@@ -181,12 +199,13 @@ export function OutputsPage({
           ) : outputs.length === 0 ? (
             <OutputMessage>{projectId ? "No generated files from this project’s chats." : "Files created in Work will appear here."}</OutputMessage>
           ) : visibleOutputs.length === 0 ? (
-            <OutputMessage>No files match this file type.</OutputMessage>
+            <OutputMessage>No files match these filters.</OutputMessage>
           ) : (
             <div className="outputs-grid" data-testid="desktop-output-cards">
               {visibleOutputs.map((output) => {
                 const presentation = outputFilePresentation(output);
                 const key = outputKey(output);
+                const sourceLabel = sourceLabels.get(output.sourceTaskId);
                 return (
                   <article className="output-card" key={key}>
                     <button
@@ -201,6 +220,7 @@ export function OutputsPage({
                       </span>
                       <span className="output-card-copy">
                         <strong>{output.title}</strong>
+                        {sourceLabel && <small title={sourceLabel}>{sourceLabel}</small>}
                         <small>
                           {presentation.label}, {formatBytes(output.sizeBytes)}
                         </small>

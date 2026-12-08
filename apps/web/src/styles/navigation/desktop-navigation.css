@@ -98,6 +98,7 @@
 }
 .workspace-command-row { display: flex; align-items: center; }
 .workspace-command-menu .workspace-shortcut-toggle { flex: 0 0 32px; justify-content: center; }
+.desktop-tools-context-icon { display: inline-flex; position: relative; }
 [data-workspace-shortcut] .desktop-rail-context-dot { right: 2px; top: 3px; }
 @media (pointer: coarse) {
   /* Vertical swipes scroll short rails. Start a dock drag toward the workspace. */

@@ -1,5 +1,5 @@
+import { ResearchCardBack } from "./ResearchCardBack";
 import { ErrorToast } from "../common/ErrorToast";
-import { ModelProjectPageHeader } from "./ModelProjectPageHeader";
 import { HostedEvaluationWorkspace } from "./workspace/HostedEvaluationWorkspace";
 import { resultsHistoryMemory, ResultsHistoryMemory } from "./workspace/results-history-memory";
 import { LabComparisonSeriesCreateDialog } from "./LabComparisonSeriesCreateDialog";
@@ -15,12 +15,12 @@ import { useProjectLearningScope } from "../../hooks/useProjectLearningScope";
 import { useProjectResourceLink } from "../../hooks/useProjectResourceLink";
 import { projectScopedTrainingState, projectTasksetLearningRefs } from "./project-training-scope";
 import { useErrorToast } from "../../app/AppToastContext";
-import { RegisteredProjectFolders } from "../projects/RegisteredProjectFolders";
 import { hostedModelScope } from "../../lib/hosted-model-scope";
 import { connectionQueryScope } from "../../lib/query-scope";
 import { buildHostedTrainingModelChatHandoff, buildTrainingModelChatHandoff } from "../../lib/training-model-chat-handoff";
 import { CreationDialog } from "../dialogs/CreationDialog";
 import { DropdownSelect } from "../DropdownSelect";
+import { WorkspaceTabs } from "../workspace/ui/WorkspaceTabs";
 import { DatasetSourcePickerDialog, type DatasetCreateSource } from "../datasets/DatasetSourcePickerDialog";
 import { HuggingFaceDatasetImportDialog } from "../datasets/HuggingFaceDatasetImportDialog";
 import { TaskIntakeForm } from "./learning/TaskIntakeForm";
@@ -54,9 +54,6 @@ import type { ModelStarterPreview } from "../../hooks/useTraining";
 export type { LabsRouteProps } from "./labs-route-types";
 
 // The collection route should not wait for the Inbox, training runs or editors to load.
-const ConnectedOverview = lazy(() =>
-  import("./workspace/ConnectedOverview").then((module) => ({ default: module.ConnectedOverview }))
-);
 const HostedTrainingRunRoute = lazy(() =>
   import("./HostedTrainingRunRoute").then((module) => ({ default: module.HostedTrainingRunRoute }))
 );
@@ -106,7 +103,11 @@ export function LabsRoute(props: LabsRouteProps) {
   const route = props.dockedRoute ?? location;
   const active = props.dockedActive ?? true;
   const usesWorkspaceInventory = isEvaluationInventoryPage(route);
-  const modelConnection = usesWorkspaceInventory || route?.page === "serving" || route?.page === "home" || route?.page === "inbox"
+  // Results and Serving verify each source independently.
+  const independentCollection = (route?.page === "serving" && !route.modelId) ||
+    (route?.page === "experiments" && route.collection === "results" && !route.benchmarkId && !route.resourceId);
+  const inbox = route?.page === "inbox";
+  const modelConnection = usesWorkspaceInventory || inbox || route?.page === "serving" || route?.page === "home"
     ? null : profileView.connection;
   const learningClient = useLearningClient(modelConnection, profileId);
   const createImprove = useCreateImproveRuns({ connection: modelConnection, profileId });
@@ -151,7 +152,7 @@ export function LabsRoute(props: LabsRouteProps) {
   const reportHostedResourceName = useCallback((name: string | null) => setHostedResourceTitle(current => current?.key === hostedResourceKey && current.name === name ? current : { key: hostedResourceKey, name }), [hostedResourceKey]);
   const priorWorkspace = useRef(workspaceKey);
   const workspaceEstablished = useRef(false);
-  const workspaceReady = Boolean(profileView.connection && profileView.payload && (state || usesWorkspaceInventory || route?.page === "serving" && !route.modelId));
+  const workspaceReady = Boolean(profileView.connection && profileView.payload && (state || usesWorkspaceInventory || inbox || route?.page === "serving" && !route.modelId));
   const workspaceChanged = workspaceEstablished.current && priorWorkspace.current !== workspaceKey;
   useErrorToast(createImprove.error);
   useErrorToast(training.training.error);
@@ -329,26 +330,10 @@ export function LabsRoute(props: LabsRouteProps) {
   const unavailable = (message: string, back = () => open(modelsLocation(route?.page ?? "models"))) => <div className="labs-table-empty" role="status"><p>{message}</p><button className="training-button secondary" type="button" onClick={back}>Return to {route ? MODELS_PAGE_LABELS[route.page] : "Models"}</button></div>;
   let page: ReactNode;
   // These collections use the active workspace account directly. Training state belongs to the Models console.
-  if (projectScope.loading || (workspaceChanged && !usesWorkspaceInventory)) page = <p role="status">Loading workspace…</p>;
+  if ((projectScope.loading && !independentCollection) || (workspaceChanged && !usesWorkspaceInventory && !inbox)) page = <p role="status">Loading workspace…</p>;
   else if (route && ["runs", "versions"].includes(route.page) && route.resourceId && (!props.account || !profileView.payload || (!route.resourceId.startsWith("hosted-run:") && training.training.loading))) page = <p role="status">Loading training run…</p>;
   else if (!route) page = unavailable("This Models location is unavailable.");
-  else if (route.page === "home") {
-    const teamId = training.workspaceTeamId, actorId = props.account?.profile?.id;
-    page = profileView.connection && teamId && actorId && props.account?.apiBaseUrl ? <ConnectedOverview key={resultsScope} connection={profileView.connection} teamId={teamId} actorId={actorId} accountKey={workspaceKey} apiOrigin={props.account.apiBaseUrl} profileId={profileId} projectId={route.projectId ?? null}
-      training={training.training} onNavigate={open} /> : (
-      <main className="evaluation-workspace connected-overview">
-        <div className="connected-overview-content">
-          <ModelProjectPageHeader title="Overview" description="Create drafts and work with resources on this device." />
-          <div className="model-build-actions">
-            <button type="button" className="training-button secondary" onClick={() => open(modelsLocation("models"))}>Models</button>
-            <button type="button" className="training-button secondary" onClick={() => open(modelsLocation("tasksets"))}>Local datasets</button>
-          </div>
-          <RegisteredProjectFolders />
-        </div>
-      </main>
-    );
-  }
-  else if (route.page === "inbox") page = <InboxRoute connection={profileView.connection} teamId={training.workspaceTeamId ?? null} actorId={props.account?.profile?.id ?? null} route={route} onNavigate={open} onSidebarControl={active ? props.onEvaluationSidebarControl : undefined} />;
+  else if (route.page === "inbox") page = <InboxRoute connection={profileView.connection} teamId={training.workspaceTeamId ?? null} actorId={props.account?.profile?.id ?? null} route={route} projectName={props.inboxProjectName} onNavigate={open} onSidebarControl={active ? props.onEvaluationSidebarControl : undefined} />;
   else if (["datasets", "graders", "experiments"].includes(route.page)) {
     page = <WorkspaceInventoryRoute
       account={props.account}
@@ -381,10 +366,13 @@ export function LabsRoute(props: LabsRouteProps) {
   else if (route.page === "runs" && route.resourceId?.startsWith("hosted-run:")) {
     const teamId = training.workspaceTeamId, actorId=props.account?.profile?.id;
     const selectedTrainingProject = projectScope.projectKey?.startsWith("training:") ? projectScope.projectKey.slice("training:".length) : null;
-    const projectId = selectedTrainingProject ?? route.projectId ?? null;
-    page = projectScope.projectKey && (!selectedTrainingProject || route.projectId && route.projectId !== selectedTrainingProject)
+    const jobId = route.resourceId.slice(11);
+    const deviceProject = projectScope.deviceTrainingRunProject(jobId);
+    const projectId = deviceProject ?? route.projectId ?? selectedTrainingProject ?? null;
+    page = projectScope.loading ? <p role="status">Loading run…</p>
+      : projectScope.projectKey && (!projectId || projectId !== selectedTrainingProject && projectId !== deviceProject)
       ? unavailable("This training run is unavailable in the selected project.")
-      : profileView.connection && teamId && actorId ? <HostedTrainingRunRoute key={`${workspaceKey}:${projectId}:${route.resourceId}`} connection={profileView.connection} teamId={teamId} actorId={actorId} projectId={projectId} jobId={route.resourceId.slice(11)} accountKey={workspaceKey} loadModel={async id => (await training.training.actions.pullHostedModelProject(id))?.project.id ?? null} diagnostics={route.detailTab==="diagnostics"} onDiagnostics={value=>open({...route,detailTab:value?"diagnostics":"details"})} onOpenExperiment={id => open(modelsLocation("experiments",null,{resourceId:id,projectId}))} /> : unavailable("Sign in and select a workspace to open this training run.");
+      : profileView.connection && teamId && actorId ? <HostedTrainingRunRoute key={`${workspaceKey}:${projectId}:${route.resourceId}`} connection={profileView.connection} teamId={teamId} actorId={actorId} projectId={projectId} jobId={jobId} accountKey={workspaceKey} loadModel={async id => (await training.training.actions.openHostedModelProject(id, teamId, props.account?.apiBaseUrl ?? "", { includeHistory: true }))?.project.id ?? null} diagnostics={route.detailTab==="diagnostics"} onDiagnostics={value=>open({...route,detailTab:value?"diagnostics":"details"})} onOpenExperiment={id => open(modelsLocation("experiments",null,{resourceId:id,projectId}))} /> : unavailable("Sign in and select a workspace to open this training run.");
   }
   else if (route.modelId && !state) page = <p role="status">Loading model…</p>;
   else if (route.modelId && !selected && training.training.loading) page = <p role="status">Loading model…</p>;
@@ -427,7 +415,7 @@ export function LabsRoute(props: LabsRouteProps) {
     page = <><ModelsLocalViews route={route} views={[["default", "Reusable Rewards"], ["combined", "Combined Rewards"], ["scorers", "Taskset graders"]]} />{route.collection === "scorers" ? <LabScoringPage busy={training.training.busyAction === "create-scorer"} defaultModel={training.defaultModel} onOpenTaskset={openTaskset} onCreateScorer={createScorer} onSelectedScorerIdChange={(id) => open(modelsResourceLocation(route, id))} selectedScorerId={route.resourceId} providerSettings={training.providerSettings} state={scopedState} /> : route.collection === "combined" ? <LearningCombinedRewardsPage key={workspaceKey} client={learningClient} allowsId={projectRefs ? id => projectRefs.bindings.has(id) : undefined} selectedId={route.resourceId} after={route.after} onSelect={(id) => open(modelsResourceLocation(route, id))} onPage={(after) => open({ ...route, after })} /> : <LearningRewardsPage key={workspaceKey} client={learningClient} selectedId={route.resourceId} after={route.after} onSelect={(id) => open(modelsResourceLocation(route, id))} onPage={(after) => open({ ...route, after })} />}</>;
   } else if (route.page === "evaluations") {
     page = <>
-      {route.collection === "review" ? <LearningReviewPage key={workspaceKey} client={learningClient} allowsId={projectRefs ? id => projectRefs.evidence.has(id) : undefined} selectedId={route.resourceId} after={route.after} sourceId={route.sourceId} onClearSource={() => open({ ...route, sourceId: null, resourceId: null, after: null })} onSelect={(id) => open(modelsResourceLocation(route, id))} onPage={(after) => open({ ...route, after })} onBatches={() => open(modelsLocation("tasksets", route.modelId, { collection: "batches" }))} /> : route.collection === "comparisons" ? <LabHumanReviewsPage key={`${workspaceKey}:${route.modelId ?? "all"}`} defaultModel={training.defaultModel} onOpenSeries={(id) => open(modelsLocation("runs", route.modelId, { collection: "series", resourceId: id }))} onToast={toast} onSelectedTasksetIdChange={(id) => open(modelsResourceLocation(route, id))} selectedTasksetId={route.resourceId} state={scopedState} training={training.training} /> : <LabEvaluationsPage
+      {route.collection === "review" ? <LearningReviewPage key={workspaceKey} client={learningClient} allowsId={projectRefs ? id => projectRefs.evidence.has(id) : undefined} selectedId={route.resourceId} after={route.after} sourceId={route.sourceId} onClearSource={() => open({ ...route, sourceId: null, resourceId: null, after: null })} onSelect={(id) => open(modelsResourceLocation(route, id))} onPage={(after) => open({ ...route, after })} onBatches={() => open(modelsLocation("tasksets", route.modelId, { collection: "batches" }))} /> : route.collection === "comparisons" ? <LabHumanReviewsPage key={`${workspaceKey}:${route.modelId ?? "all"}`} defaultModel={training.defaultModel} onOpenSeries={(id) => open(modelsLocation("runs", route.modelId, { area: route.area, projectId: route.projectId, collection: "series", resourceId: id }))} onToast={toast} onSelectedTasksetIdChange={(id) => open(modelsResourceLocation(route, id))} selectedTasksetId={route.resourceId} state={scopedState} training={training.training} /> : <LabEvaluationsPage
         detailTab={route.detailTab as EvaluationDetailTab | null} modelProjectId={route.modelId}
         onDetailTabChange={(tab) => open(modelsResourceLocation(route, route.resourceId, tab))} onSelectedEvaluationIdChange={(id) => open(modelsResourceLocation(route, id))}
         selectedEvaluationId={route.resourceId} state={state} training={training.training} onToast={toast}
@@ -441,19 +429,20 @@ export function LabsRoute(props: LabsRouteProps) {
     page = <>
       <LabModelComparisonsPage connection={profileView.connection} state={scopedState} training={training.training} selectedSeriesId={route.resourceId} selectedEntryId={route.detailTab}
         onSelectedSeriesIdChange={(id) => open(modelsResourceLocation(route, id))} onSelectedEntryIdChange={(id, entryId) => open(modelsResourceLocation(route, id, entryId))}
-        onOpenEvaluation={(id) => open(modelsLocation("evaluations", route.modelId, { resourceId: id }))} onOpenProject={(id) => open(modelsLocation("models", id))}
-        onOpenTaskset={openTaskset} onOpenRun={(_modelId, id) => open(modelsLocation("runs", route.modelId, { resourceId: `model-run:${id}` }))}
-        onOpenVersion={(_modelId, id) => open(modelsLocation("versions", route.modelId, { resourceId: `version:${id}` }))} onToast={toast}
+        onOpenEvaluation={id => open(modelsLocation("evaluations", route.modelId, { area: route.area, projectId: route.projectId, resourceId: id }))}
+        onOpenProject={id => open(modelsLocation("models", id, { projectId: route.projectId }))}
+        onOpenTaskset={openTaskset} onOpenRun={(modelId, id) => open(modelsLocation("runs", modelId, { area: route.area, projectId: route.projectId, resourceId: `model-run:${id}` }))}
+        onOpenVersion={(modelId, id) => open(modelsLocation("versions", modelId, { projectId: route.projectId, resourceId: `version:${id}` }))} onToast={toast}
       />
     </>;
-  } else if (route.page === "models" && !route.modelId) {
+  } else if ((route.page === "models" || route.page === "home") && !route.modelId) {
     page = <LabModelsPage activeProfileId={profileId} expectedTeamId={training.workspaceTeamId ?? null} hostedScope={props.account?.state === "signed_in" ? modelCatalogScope : null} hostedApiOrigin={props.account?.apiBaseUrl ?? null} items={models} loading={training.training.loading && !models.length} runs={createImprove.runs} state={state} training={training.training}
       connection={profileView.connection} actorId={props.account?.profile?.id ?? null}
       query={route.query} onSearch={query => { void navigateModelsRoute({ ...route, query, after: null }, "replace"); }}
       onCompare={() => open(modelsLocation("runs", null, { collection: "series" }))} onPulled={name => toast(`${name} pulled.`, "success")}
-      onOpened={(id) => open(modelsLocation("models", id))}
+      onOpened={(id) => open(modelsLocation("models", id, { query: route.query, projectId: route.projectId }))}
       onOpenRun={(id, runKey) => open(modelsLocation("runs", id, { area: "console", resourceId: runKey }))}
-      onSelect={(key) => { const model = models.find((model) => model.key === key); if (model) open(modelsLocation("models", model.id)); }} onUseModel={useModel} onConfigure={(id) => { props.onResearchSetup?.(); setStarterPreview(null); setEditingModelId(id); setModelCreateOpen(true); }}
+      onSelect={(key) => { const model = models.find((model) => model.key === key); if (model) open(modelsLocation("models", model.id, { query: route.query, projectId: route.projectId })); }} onUseModel={useModel} onConfigure={(id) => { props.onResearchSetup?.(); setStarterPreview(null); setEditingModelId(id); setModelCreateOpen(true); }}
     />;
   } else if ((route.page === "runs" || (route.page === "versions" && !route.modelId)) && (!route.resourceId || newRun)) {
     const runs = <>
@@ -475,11 +464,13 @@ export function LabsRoute(props: LabsRouteProps) {
     </> : unavailable("This resource is unavailable in the active workspace.", () => open(modelsLocation(route.page, route.modelId)));
   }
   return <LabsView>
-    {route && (route.page === "runs" || route.page === "evaluations" || (route.page === "experiments" && route.resourceId && route.collection !== "drafts" && !["overview","configuration","versions"].includes(route.detailTab ?? ""))) &&
-      <div className="inspection-actions results-return"><button onClick={() => open(modelsLocation("experiments", null, { area: route.area, projectId: route.projectId, collection: "results", query: route.query }))}>← All runs</button></div>}
+    {route && !route.modelId && (route.page === "models" || route.page === "serving") &&
+      <WorkspaceTabs className="workspace-integrated-tabs" label="Models views" value={route.page} tabs={[{ value: "models", label: "Models" }, { value: "serving", label: "Serving" }]}
+        onSelect={page => open(modelsLocation(page, null, { area: page === "serving" ? route.area : undefined, projectId: route.projectId }))} />}
     {hostedRefreshError ? <ErrorToast error={hostedRefreshError} /> : null}
     {route && !route.modelId && (route.page === "runs" || route.page === "evaluations") ? <ModelsRunViews route={route} /> : null}
     <ResultsHistoryMemory.Provider value={resultsMemory}>
+      {route && <ResearchCardBack route={route} />}
       {page}
     </ResultsHistoryMemory.Provider>
     {active && newRun && runModel ? <ModelRunEditorPage
@@ -552,5 +543,5 @@ function ModelsLocalViews({ route, views }: { route: ModelsRoute; views: Array<[
 
 function ModelsRunViews({ route }: { route: ModelsRoute }) {
   const views = [["runs", "default", "Training"], ["evaluations", "results", "Evaluations"], ["runs", "series", "Experiments"], ["evaluations", "comparisons", "Comparison review"]] as const;
-  return <nav className="taskset-draft-tabs" aria-label="Run views">{views.map(([page, collection, label]) => <button type="button" key={label} className={route.page === page && route.collection === collection ? "active" : undefined} aria-current={route.page === page && route.collection === collection ? "page" : undefined} onClick={() => { void navigateModelsRoute(modelsLocation(page, route.modelId, { collection })); }}>{label}</button>)}</nav>;
+  return <nav className="taskset-draft-tabs" aria-label="Run views">{views.map(([page, collection, label]) => <button type="button" key={label} className={route.page === page && route.collection === collection ? "active" : undefined} aria-current={route.page === page && route.collection === collection ? "page" : undefined} onClick={() => { void navigateModelsRoute(modelsLocation(page, route.modelId, { area: route.area, projectId: route.projectId, collection })); }}>{label}</button>)}</nav>;
 }

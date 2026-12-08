@@ -25,7 +25,7 @@ export type GitStatusEntry = {
 };
 
 export class WorkspaceAccessError extends Error {
-  constructor(readonly status: 400 | 404, message: string) {
+  constructor(readonly status: 400 | 404 | 409, message: string) {
     super(message);
   }
 }

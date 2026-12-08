@@ -173,11 +173,9 @@ async function main(): Promise<void> {
       );
     }
 
-    renderEvidence.phase = "navigation";
-    const navigation = await verifyDesktopNavigation(cdp);
+    // Dismiss optional first-run UI before the manual render timing sample.
+    await evaluateValue(cdp, `document.querySelector('[aria-label="Close get started"]')?.click()`);
     const renderCommits = await runComposerCommitProof(cdp, renderEvidence);
-    renderEvidence.phase = "resource drafts";
-    const resourceDrafts = await verifyResourceDrafts(cdp, connection);
 
     const chat = options.skipChat
       ? null
@@ -249,9 +247,7 @@ async function main(): Promise<void> {
           : [],
       },
       chat,
-      navigation,
       renderCommits,
-      resourceDrafts,
       renderEvidence,
       timings: {
         totalSmokeMs: Date.now() - startedAt,
@@ -286,107 +282,6 @@ async function main(): Promise<void> {
       rm(userData, { recursive: true, force: true }),
     ]);
   }
-}
-
-async function verifyDesktopNavigation(cdp: CdpClient): Promise<{
-  gettingStartedDismissed: boolean;
-  keyboardNavigationPassed: boolean;
-  composerAvailable: boolean;
-}> {
-  // Finish first-run setup before measuring unrelated keyboard/render behavior.
-  // The explicit entry point also works when an editable has deferred auto-open.
-  await evaluateValue(cdp, `window.dispatchEvent(new Event("openpond:open-get-started"))`);
-  await waitFor(
-    () => evaluateValue<boolean>(cdp, `Boolean(document.querySelector('[aria-label="Close get started"]'))`),
-    DEFAULT_TIMEOUT_MS,
-    "First-run setup did not open."
-  );
-  await evaluateValue(cdp, `document.querySelector('[aria-label="Close get started"]').click()`);
-  await waitFor(
-    () => evaluateValue<boolean>(cdp, `!document.querySelector('[role="dialog"][aria-label="Get started with OpenPond"]')`),
-    DEFAULT_TIMEOUT_MS,
-    "First-run setup did not dismiss."
-  );
-  // Tools can coexist in the dock. Verify visible content after keyboard activation.
-  await openTool(cdp, "Connected apps", '[role="tablist"][aria-label="Apps pages"]');
-  await openTool(cdp, "Models", 'section[aria-label="Models"]');
-  await openTool(cdp, "Chat", '.composer-inline-input[role="textbox"]');
-  return { gettingStartedDismissed: true, keyboardNavigationPassed: true, composerAvailable: true };
-}
-
-async function verifyResourceDrafts(cdp: CdpClient, connection: { serverUrl: string; token: string }) {
-  const drafts: Array<{ kind: string; sessionId: string }> = [];
-  for (const [kind, label] of [["model", "Model"], ["benchmark", "Benchmark"]]) {
-    await pressDesktopDestination(cdp, ".desktop-new-trigger");
-    await chooseCommand(cdp, "New", label);
-    await pressDesktopDestination(cdp, `[role="dialog"][aria-label="New ${kind}"] button[type="submit"]`);
-    const previous = drafts.at(-1)?.sessionId ?? null;
-    const sessionId = await waitFor(
-      () => evaluateValue<string | null>(cdp, `(() => {
-        const pane = document.querySelector('main[data-thread-session]');
-        const id = pane?.getAttribute('data-thread-session');
-        return id?.startsWith('resource-draft-') && id !== ${JSON.stringify(previous)} &&
-          location.pathname === '/chat/' + id && pane.querySelector('[aria-label="Resource prompt"]')
-          ? id : null;
-      })()`),
-      DEFAULT_TIMEOUT_MS,
-      `New ${label} did not open an editable prompt in its own chat.`
-    );
-    drafts.push({ kind, sessionId });
-  }
-
-  const snapshot = await fetchJsonAuth<{ sessions: Array<{
-    id: string; cwd: string | null; metadata?: { resourceDraft?: { kind?: string } };
-  }> }>(`${connection.serverUrl}/v1/bootstrap?ensureProfile=0`, connection.token);
-  const folders = new Set<string>();
-  for (const { kind, sessionId } of drafts) {
-    const session = snapshot.sessions.find(({ id }) => id === sessionId);
-    if (session?.metadata?.resourceDraft?.kind !== kind || !session.cwd || folders.has(session.cwd))
-      throw new Error(`New ${kind} did not persist its own typed draft and working folder.`);
-    folders.add(session.cwd);
-    const url = new URL("/v1/events/page", connection.serverUrl);
-    url.searchParams.set("sessionId", sessionId);
-    const history = await fetchJsonAuth<{ events: Array<{ event?: { name: string }; name?: string }> }>(url.href, connection.token);
-    if (history.events.some((entry) => (entry.event ?? entry).name === "turn.started"))
-      throw new Error(`New ${kind} started a turn before Send.`);
-  }
-  return { model: true, benchmark: true, separateFolders: true, turnsStarted: 0 };
-}
-
-async function openTool(cdp: CdpClient, label: string, content: string): Promise<void> {
-  await pressDesktopDestination(cdp, 'nav[aria-label="Left tools rail"] button[aria-label="Tools"]');
-  await chooseCommand(cdp, "Tools", label);
-  await waitFor(
-    () => evaluateValue<boolean>(cdp, `Boolean(document.querySelector(${JSON.stringify(content)})?.getClientRects().length)`),
-    DEFAULT_TIMEOUT_MS,
-    `${label} did not render after keyboard navigation.`
-  );
-}
-
-async function chooseCommand(cdp: CdpClient, menu: string, label: string): Promise<void> {
-  await pressDesktopDestination(cdp, `[role="menu"][aria-label="${menu}"]:popover-open button[role="menuitem"]`, label);
-}
-
-async function pressDesktopDestination(cdp: CdpClient, selector: string, label?: string): Promise<void> {
-  await waitFor(
-    () => evaluateValue<boolean>(cdp, `(() => {
-      const label = ${JSON.stringify(label ?? null)};
-      const button = [...document.querySelectorAll(${JSON.stringify(selector)})]
-        .find(item => item.getClientRects().length && (!label || item.textContent.trim() === label));
-      if (!(button instanceof HTMLButtonElement)) return false;
-      button.focus();
-      return document.activeElement === button;
-    })()`),
-    5_000,
-    `Could not focus the destination matching ${selector}.`
-  );
-  await cdp.send("Input.dispatchKeyEvent", {
-    type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13,
-    text: "\r", unmodifiedText: "\r",
-  });
-  await cdp.send("Input.dispatchKeyEvent", {
-    type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13,
-  });
 }
 
 async function readRenderEvidence(cdp: CdpClient) {

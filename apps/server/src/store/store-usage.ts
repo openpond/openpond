@@ -1,5 +1,5 @@
 import { ContextUsageSnapshotSchema, type ContextUsageSnapshot } from "@openpond/contracts/settings";
-import { ModelUsageRecordSchema, type ModelUsageRecord, type ModelUsageStatus, type ModelUsageVisibility } from "@openpond/contracts/usage";
+import { ModelUsageRecordSchema, type ModelUsageRecord, type ModelUsageStatus, type ModelUsageVisibility, type UsageThreadBreakdown } from "@openpond/contracts/usage";
 import type { PayloadRow } from "../types.js";
 import { modelUsageRecordFromRow, modelUsageRecordParams, runtimeEventWithSequence } from "./store-codecs.js";
 import { SqliteStoreDomain } from "./store-domain.js";
@@ -7,6 +7,8 @@ import { SqliteStoreDomain } from "./store-domain.js";
 type EventPagePayloadRow = PayloadRow & {
   sequence: number;
 };
+
+export type UsageThreadShell = { id: string } & Pick<UsageThreadBreakdown, "title" | "workspaceKind" | "workspaceId">;
 
 type ModelUsageRecordRow = {
   id: string;
@@ -39,6 +41,20 @@ type ModelUsageRecordRow = {
 
 export class SqliteUsageStore extends SqliteStoreDomain {
 
+  async usageThreadShells(sessionIds: readonly string[]): Promise<UsageThreadShell[]> {
+    if (!sessionIds.length) return [];
+    await this.ready;
+    await this.writeQueue;
+    return this.all<UsageThreadShell>(
+      `SELECT shell.id,
+              json_extract(shell.payload, '$.title') AS title,
+              json_extract(shell.payload, '$.workspaceKind') AS workspaceKind,
+              json_extract(shell.payload, '$.workspaceId') AS workspaceId
+       FROM json_each(?) AS wanted
+       JOIN projection_session_shells AS shell ON shell.id = wanted.value`,
+      [JSON.stringify(sessionIds)],
+    );
+  }
 
   async upsertModelUsageRecord(record: ModelUsageRecord): Promise<ModelUsageRecord> {
     await this.ready;

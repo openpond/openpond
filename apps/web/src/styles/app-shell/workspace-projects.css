@@ -1,0 +1,51 @@
+.workspace-projects-dialog {
+  --creation-width: 1100px;
+  height: min(800px, calc(100dvh - 48px));
+}
+
+.creation-backdrop > .workspace-projects-dialog {
+  overflow: hidden;
+}
+
+.workspace-projects-header {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--border-default);
+}
+
+.workspace-projects-header h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.workspace-projects-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  padding: 20px clamp(12px, 3vw, 28px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.workspace-projects-content > :is(.projects-page, .project-detail-view) {
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  padding: 0;
+}
+
+.workspace-projects-content .projects-cloud-actions {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 600px) {
+  .creation-backdrop > .workspace-projects-dialog {
+    width: calc(100vw - 24px);
+    height: calc(100dvh - 24px);
+    max-height: calc(100dvh - 24px);
+  }
+}

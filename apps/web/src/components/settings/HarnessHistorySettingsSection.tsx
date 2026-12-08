@@ -12,7 +12,8 @@ import type {
 } from "@openpond/contracts";
 
 import { api, type ClientConnection } from "../../api";
-import { ApiRequestError } from "../../api/api-client";
+import { isApiAccessDenied } from "../../api/api-client";
+import { useErrorToast } from "../../app/AppToastContext";
 import { connectionQueryScope } from "../../lib/query-scope";
 import { ConfirmDialog, useConfirmDialog } from "../common/ConfirmDialog";
 import { AppDialog } from "../dialogs/AppDialog";
@@ -276,32 +277,18 @@ function OverviewPage({
   );
 }
 
-function RefinerPage({
+function RefinerActivity({
   history,
-  refiner,
-  busyReleaseHash,
-  onRequestRefinerRelease,
-  onStartRefinerAuthoring,
   onOpenChangeDiff,
   onOpenSourceSession,
 }: {
   history: HarnessHistoryPayload;
-  refiner: RefinerHistoryPayload;
-  busyReleaseHash: string | null;
-  onRequestRefinerRelease: (release: RefinerRelease, operation: "activate" | "rollback") => void;
-  onStartRefinerAuthoring?: (objective: string) => void;
   onOpenChangeDiff: (change: HarnessHistoryChange) => void;
   onOpenSourceSession?: (sessionId: string) => void;
 }) {
   const [detailsChange, setDetailsChange] = useState<HarnessHistoryChange | null>(null);
   return (
-    <div className="harness-page-sections">
-      <RefinerProfileSettings
-        busyReleaseHash={busyReleaseHash}
-        history={refiner}
-        onRequestRelease={onRequestRefinerRelease}
-        onStartAuthoring={onStartRefinerAuthoring}
-      />
+    <>
       <section className="harness-history-section">
         <div className="harness-section-heading"><div><h2>Applied changes</h2><p>Every release transition with exact edits and validation receipts.</p></div><span>{history.changes.length}</span></div>
         {history.changes.length ? (
@@ -341,7 +328,7 @@ function RefinerPage({
         ) : <div className="harness-empty compact">No recommendations have been routed.</div>}
       </section>
       {detailsChange ? <RefinerChangeDetailsDialog change={detailsChange} onClose={() => setDetailsChange(null)} /> : null}
-    </div>
+    </>
   );
 }
 
@@ -454,18 +441,20 @@ export function HarnessHistorySettingsSection({
   const connectionKey = connectionQueryScope(connection);
   const historyKey = useMemo(() => ["desktop-harness-history", connectionKey, scopeKey], [connectionKey, scopeKey]);
   const refinerKey = useMemo(() => ["desktop-refiner-history", connectionKey, scopeKey], [connectionKey, scopeKey]);
+  const refinerVisible = enabled && page === "refiner";
   const historyQuery = useQuery({
-    queryKey: historyKey, enabled, retry: false,
+    queryKey: historyKey, enabled, subscribed: enabled, retry: false,
     queryFn: connection ? ({ signal }) => api.harnessHistory(connection, signal) : skipToken,
   });
   const refinerQuery = useQuery({
-    queryKey: refinerKey, enabled: enabled && page === "refiner", retry: false,
+    queryKey: refinerKey, enabled: refinerVisible, subscribed: refinerVisible, retry: false,
     queryFn: connection ? ({ signal }) => api.refinerHistory(connection, signal) : skipToken,
   });
-  const history = accessDenied(historyQuery.error) ? null : historyQuery.data ?? null;
-  const refinerHistory = accessDenied(refinerQuery.error) ? null : refinerQuery.data ?? null;
-  const loading = historyQuery.isLoading || (page === "refiner" && refinerQuery.isLoading);
-  const readError = historyQuery.error ?? (page === "refiner" ? refinerQuery.error : null);
+  const history = isApiAccessDenied(historyQuery.error) ? null : historyQuery.data ?? null;
+  const refinerHistory = isApiAccessDenied(refinerQuery.error) ? null : refinerQuery.data ?? null;
+  const refinerReadError = refinerVisible ? refinerQuery.error : null;
+  const readError = historyQuery.error ?? refinerReadError;
+  useErrorToast(readError, { enabled });
   const setHistory = useCallback((payload: HarnessHistoryPayload) => {
     void queryClient.cancelQueries({ queryKey: historyKey, exact: true });
     queryClient.setQueryData(historyKey, payload);
@@ -503,10 +492,6 @@ export function HarnessHistorySettingsSection({
       onDefaultReleaseDiff(releaseDiffSelection(history.workspace.id, history.releases[index + 1] ?? null, release));
     }
   }, [enabled, history, onDefaultReleaseDiff]);
-
-  useEffect(() => {
-    if (enabled && !loading) onError(readError?.message ?? null);
-  }, [enabled, loading, readError, onError]);
 
   const reviewEvaluation = useCallback(async (maxEstimatedCostUsd: number) => {
     if (!connection || !history?.workspace) return;
@@ -688,16 +673,26 @@ export function HarnessHistorySettingsSection({
       </div> : null}
 
       {!connection ? <div className="harness-empty">Connect to the Local OpenPond server to inspect the Harness.</div> : null}
-      {connection && loading && (!history || page === "refiner" && !refinerHistory)
+      {connection && historyQuery.isLoading && !history
         ? <div className="harness-empty" role="status">Loading Harness history…</div> : null}
       {readError ? <button type="button" className="settings-secondary" onClick={() => {
         if (historyQuery.error) void historyQuery.refetch();
-        if (page === "refiner" && refinerQuery.error) void refinerQuery.refetch();
+        if (refinerReadError) void refinerQuery.refetch();
       }}>Retry history</button> : null}
       {history && !history.workspace ? <div className="harness-empty">No Personal Harness workspace has been created yet.</div> : null}
 
       {history?.workspace && page === "overview" ? <OverviewPage history={history} onReviewProposal={reviewProposal} reviewingProposalId={reviewingProposalId} /> : null}
-      {history && refinerHistory && page === "refiner" ? <RefinerPage busyReleaseHash={refinerRollbackHash} history={history} refiner={refinerHistory} onOpenChangeDiff={openChangeDiff} onOpenSourceSession={onOpenSourceSession} onRequestRefinerRelease={(release, operation) => void requestRefinerRelease(release, operation)} onStartRefinerAuthoring={onStartRefinerAuthoring} /> : null}
+      {page === "refiner" ? (
+        <div className="harness-page-sections">
+          {refinerHistory ? <RefinerProfileSettings
+            busyReleaseHash={refinerRollbackHash}
+            history={refinerHistory}
+            onRequestRelease={(release, operation) => void requestRefinerRelease(release, operation)}
+            onStartAuthoring={onStartRefinerAuthoring}
+          /> : refinerVisible && refinerQuery.isLoading ? <div className="harness-empty" role="status">Loading Refiner profile…</div> : null}
+          {history ? <RefinerActivity key={JSON.stringify([connectionKey, scopeKey])} history={history} onOpenChangeDiff={openChangeDiff} onOpenSourceSession={onOpenSourceSession} /> : null}
+        </div>
+      ) : null}
       {history?.workspace && page === "continuous-review" ? (
         <HarnessEvaluationReviewSettings
           acceptingReviewId={acceptingEvaluationReviewId}
@@ -721,8 +716,4 @@ export function HarnessHistorySettingsSection({
       <ConfirmDialog onResolve={resolveConfirmDialog} state={confirmDialog} />
     </section>
   );
-}
-
-function accessDenied(error: unknown) {
-  return error instanceof ApiRequestError && (error.status === 401 || error.status === 403);
 }

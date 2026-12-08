@@ -47,8 +47,10 @@ export async function loadRemoteAccessPreference(storeDir: string) {
           try { await handle.writeFile(JSON.stringify({ version: 1, disabled: [...next], devices: nextDevices })); await handle.sync(); }
           finally { await handle.close(); }
           await rename(temporary, file);
-          const handleDirectory = await open(directory, "r");
-          try { await handleDirectory.sync(); } finally { await handleDirectory.close(); }
+          if (process.platform !== "win32") {
+            const directoryHandle = await open(directory, "r");
+            try { await directoryHandle.sync(); } finally { await directoryHandle.close(); }
+          }
           disabled = next; devices = nextDevices;
         } finally { await unlink(temporary).catch(error => { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }); }
       });

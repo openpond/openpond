@@ -2,9 +2,25 @@ import { z } from "zod";
 import { ChatResourceSummarySchema, LocalExperimentRecordPageSchema, LocalDatasetRecordSchema } from "@openpond/contracts";
 import { contentHash } from "@openpond/harness";
 import { useQuery } from "@tanstack/react-query";
+import { chatResourceRequest } from "../../../api/chat-resource-api";
+import type { ClientConnection } from "../../../api/api-client";
 import type { Inventory, WorkspaceApi } from "./workspace-api";
 import { connectionQueryScope } from "../../../lib/query-scope";
 import { useCatalogVisible } from "./catalog-visibility";
+
+export type LocalLearningApi = Pick<WorkspaceApi, "key" | "connection" | "accountKey" | "actorId"> & {
+  localDatasets<T>(action: "list" | "read", payload: unknown, id?: string, signal?: AbortSignal): Promise<T>;
+};
+
+export function createLocalLearningApi(connection: ClientConnection, accountKey: string, actorId: string | null): LocalLearningApi {
+  return {
+    key: JSON.stringify([connectionQueryScope(connection), accountKey, actorId, "device-learning"]),
+    connection, accountKey, actorId,
+    localDatasets<T>(action: "list" | "read", payload: unknown, id?: string, signal?: AbortSignal) {
+      return chatResourceRequest<T>(connection, "dataset", { action, payload, ...(id ? { id } : {}) }, signal);
+    },
+  };
+}
 
 export const LocalLearningCatalogSchema = z.array(z.object({
   summary: ChatResourceSummarySchema,
@@ -20,6 +36,22 @@ export const LocalLearningCatalogSchema = z.array(z.object({
 export const LocalDatasetMetadataSchema = z.object({ record: LocalDatasetRecordSchema.omit({ workspace: true }).extend({
   workspace: LocalDatasetRecordSchema.shape.workspace.omit({ files: true }),
 }), summary: ChatResourceSummarySchema });
+
+export function localDatasetMetadataQuery(api: LocalLearningApi | null, datasetId: string | null, revision?: number) {
+  return {
+    queryKey: ["local-dataset-metadata", api?.key, datasetId, revision],
+    retry: false as const,
+    async queryFn({ signal }: { signal: AbortSignal }) {
+      const result = LocalDatasetMetadataSchema.parse(await api!.localDatasets("read", {
+        view: "metadata", ...(revision ? { revision } : {}),
+      }, datasetId!, signal));
+      const { draft } = result.record.workspace;
+      if (draft.id !== datasetId || result.summary.id !== datasetId || result.summary.revision !== draft.revision ||
+        (revision && draft.revision !== revision)) throw new Error("The saved Dataset differs from the selected revision.");
+      return result;
+    },
+  };
+}
 
 export function localMetadataGraders(record: z.infer<typeof LocalDatasetMetadataSchema>["record"]): LocalLearningDataset["graders"] {
   const draft = record.workspace.draft;
@@ -38,7 +70,7 @@ export function localMetadataGraders(record: z.infer<typeof LocalDatasetMetadata
 
 export type LocalLearningDataset = z.infer<typeof LocalLearningCatalogSchema>[number];
 
-export function useLocalLearningCatalog(api: WorkspaceApi | null, enabled = true) {
+export function useLocalLearningCatalog(api: LocalLearningApi | null, enabled = true) {
   const visible = useCatalogVisible();
   return useQuery({ queryKey: ["installation-learning-catalog", connectionQueryScope(api?.connection ?? null), api?.accountKey, api?.actorId],
     enabled: visible && Boolean(api && enabled),

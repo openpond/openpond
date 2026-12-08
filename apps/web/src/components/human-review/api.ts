@@ -1,10 +1,14 @@
 import { HumanInboxSchema, HumanReviewViewSchema, HumanReviewTransportSchema, HumanInspectionSchema, type HumanReviewTransportRequest } from "@openpond/evals/human-review";
-import { apiFetch, type ClientConnection } from "../../api/api-client";
+import { ApiRequestError, apiFetch, isApiAccessDenied, type ClientConnection } from "../../api/api-client";
 import { connectionQueryScope } from "../../lib/query-scope";
 export type HumanInboxLocation = "local" | "hosted";
 export type HumanInboxContext = { connection: ClientConnection; scope: string; actorId: string; location: HumanInboxLocation };
 export function inboxQueryScope(context: HumanInboxContext) {
   return ["human-inbox", connectionQueryScope(context.connection), context.scope, context.actorId, context.location];
+}
+export function inboxAccessDenied(error: unknown) {
+  return isApiAccessDenied(error) || error instanceof ApiRequestError &&
+    (error.code === "api_key_scope_denied" || error.message === "api_key_scope_denied");
 }
 export async function humanRequest(context: HumanInboxContext, raw: HumanReviewTransportRequest, signal?: AbortSignal) {
   if (raw.scope !== context.scope) throw new Error("Review workspace changed. Reload the assignment.");

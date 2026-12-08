@@ -49,6 +49,7 @@ export function runtimeStoreMethods(context: SqliteDomainContext, lifecycle: Sto
       "upsertModelUsageRecord",
       "getModelUsageRecordByRequestId",
       "listModelUsageRecords",
+      "usageThreadShells",
       "latestContextUsageForTurn",
     ]),
     ...sidebarPreferences.methods([
@@ -57,7 +58,7 @@ export function runtimeStoreMethods(context: SqliteDomainContext, lifecycle: Sto
       "reorderSidebarApps",
     ]),
     ...taskInbox.methods([
-      "assertLocalPonderInput", "localPonderState", "saveLocalPonderState", "localPonderAgents", "registerLocalPonderAgent",
+      "assertLocalPonderInput", "localPonderState", "saveLocalPonderState", "localPonderAgents", "registerLocalPonderAgent", "projectAgentWorkers",
       "initializeRemoteDeviceStore",
       "setRemoteDeviceAuthority",
       "getRemoteDeviceReceipt",

@@ -10,6 +10,14 @@ import { type Session, type Turn } from "@openpond/contracts/sessions";
 import { z } from "zod";
 import { TaskInputMutationSchema } from "@openpond/contracts/task-inbox";
 import type { TurnRunner } from "./turns/ports.js";
+import { isProjectAgentSessionId, requirePublicSessionId } from "../openpond/project-agent-origin.js";
+
+function publicSession<TArgs extends unknown[], T>(action: (id: string, ...args: TArgs) => T) {
+  return (id: string, ...args: TArgs): T => {
+    requirePublicSessionId(id);
+    return action(id, ...args);
+  };
+}
 
 export function createAgentRuntimePorts(deps: {
   bindHome?: boolean;
@@ -62,7 +70,7 @@ export function createAgentRuntimePorts(deps: {
   const capabilities = async (params?: unknown): Promise<AgentProtocolCapabilities> => {
     const parsed = z.object({ threadId: z.string().trim().min(1).optional() }).passthrough().safeParse(params ?? {});
     const latestTurn = parsed.success && parsed.data.threadId
-      ? (await deps.turnsForSession(parsed.data.threadId))[0]
+      ? (await publicSession(deps.turnsForSession)(parsed.data.threadId))[0]
       : null;
     const recordedTools = Array.isArray(latestTurn?.metadata.toolCapabilities)
       ? latestTurn.metadata.toolCapabilities.filter(
@@ -113,17 +121,17 @@ export function createAgentRuntimePorts(deps: {
   const callbacks = {
     capabilities,
     createThread: deps.createSession,
-    readThread: deps.getSession,
-    listTurns: deps.turnsForSession,
-    listEvents: deps.runtimeEventsForSession,
-    startTurn: deps.sendTurn,
-    steerTurn: deps.steerSessionTurn,
-    readTaskInbox: deps.readTaskInbox,
-    queueTaskInput: deps.queueTaskInput,
-    updateTaskInput: (sessionId: string, inputId: string, input: unknown) => deps.updateTaskInput(sessionId, inputId, TaskInputMutationSchema.parse(input)),
-    isTurnActive: deps.isSessionTurnActive,
-    waitForTurnSettlement: deps.waitForSessionTurnSettlement,
-    interruptTurn: deps.interruptSessionTurn,
+    readThread: publicSession(deps.getSession),
+    listTurns: publicSession(deps.turnsForSession),
+    listEvents: publicSession(deps.runtimeEventsForSession),
+    startTurn: publicSession(deps.sendTurn),
+    steerTurn: publicSession(deps.steerSessionTurn),
+    readTaskInbox: publicSession(deps.readTaskInbox),
+    queueTaskInput: publicSession(deps.queueTaskInput),
+    updateTaskInput: publicSession((sessionId: string, inputId: string, input: unknown) => deps.updateTaskInput(sessionId, inputId, TaskInputMutationSchema.parse(input))),
+    isTurnActive: publicSession(deps.isSessionTurnActive),
+    waitForTurnSettlement: publicSession(deps.waitForSessionTurnSettlement),
+    interruptTurn: publicSession(deps.interruptSessionTurn),
     resolveApproval: deps.resolveApproval,
     listProfileWorkflows: deps.listProfileWorkflows,
     listProfileEvaluations: deps.listProfileEvaluations,
@@ -151,7 +159,9 @@ export function createAgentRuntimePorts(deps: {
     updateRefiner: deps.updateRefiner,
     activateRefiner: deps.activateRefiner,
     rollbackRefiner: deps.rollbackRefiner,
-    subscribeEvents: deps.subscribeRuntimeEvents,
+    subscribeEvents: (listener: (event: RuntimeEvent) => void) => deps.subscribeRuntimeEvents(event => {
+      if (!isProjectAgentSessionId(event.sessionId)) listener(event);
+    }),
     eventNotification: runtimeEventNotification,
     telemetry: deps.observeRuntimeOperation,
   };

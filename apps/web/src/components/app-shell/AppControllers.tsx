@@ -1,3 +1,4 @@
+import { ResultsEvidenceFollow } from "../labs/workspace/results-evidence-follow";
 import { EditorStatusSlot } from "../workspace-diff/editor-status";
 import { WorkspaceStatusBar, type WorkspaceTrail } from "../navigation/WorkspaceStatusBar";
 import { PythonWorkspace } from "../terminal/PythonWorkspace";
@@ -5,16 +6,19 @@ import type { WorkspaceLogScope } from "../labs/workspace/logs/WorkspaceLogCatal
 import { LogSources, WorkspaceLogs, type LogWorkspaceSession } from "../labs/workspace/logs/WorkspaceLogs";
 import { chatResumeReference, modelResumeReference, restoreModelRoute } from "../workspace/dock/dock-resume";
 import { AppTerminalPanel } from "./MainPaneLazyViews";
+import { WorkspaceConnections, type ConnectionsSection } from "./WorkspaceConnections";
 import { DesktopWorkspaceMenus, DesktopWorkspacePeople } from "../navigation/DesktopWorkspaceMenus";
 import { WorkspaceCommandsContext, workspaceCommands, type LiveTool } from "../workspace/ui/workspace-commands";
 import { WorkspaceDockBody, WorkspaceDockGrid, useWorkspaceDockController } from "../workspace/dock/WorkspaceDock";
+import { useWorkspaceToolLaunch } from "../workspace/dock/useWorkspaceToolLaunch";
 import { WorkspaceDockProvider } from "../workspace/dock/workspace-dock-context";
-import { toolForModelRoute, toolForRoute, workspaceTool, workspaceToolIds, type WorkspaceToolId } from "../workspace/dock/workspace-tools";
-import { clearDesktopRouteForLayout, navigateDesktopRoute, useDesktopRoute, type ModelsRoute } from "../labs/lab-primary-tab-state";
+import { toolForModelRoute, toolForRoute, workspaceTool, workspaceToolIds, workspaceTools, type WorkspaceToolId } from "../workspace/dock/workspace-tools";
+import { clearDesktopRouteForLayout, navigateDesktopRoute, useDesktopRoute, type DesktopRoute, type ModelsRoute } from "../labs/lab-primary-tab-state";
 import { isNativeTrainingResource } from "../labs/models-route";
 import {
   lazy,
   Suspense,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -42,11 +46,14 @@ export type AppShellControllerProps = {
   style: CSSProperties;
   sidebar: ComponentProps<typeof Sidebar>;
   topBar: ComponentProps<typeof AppTopBar>;
-  mainPane: MainPaneProps;
+  mainPane: Omit<MainPaneProps, "onOpenProviderSettings" | "teamChat"> & {
+    teamChat: Omit<MainPaneProps["teamChat"], "onOpenProviderSettings">;
+  };
   layoutScope: string;
   resetHome?: () => void;
   trail: WorkspaceTrail;
   workspaceHidden?: boolean;
+  deviceLogConnection: MainPaneProps["connection"];
   logScope: WorkspaceLogScope | null;
   settings: ComponentProps<typeof AppSettingsRoute>;
   researchRequest: { id: number; tool: "models" | "benchmarks"; newDraft: boolean } | null;
@@ -66,6 +73,7 @@ export function AppShellController({
   resetHome,
   trail,
   workspaceHidden,
+  deviceLogConnection,
   logScope,
   settings,
   researchRequest,
@@ -74,20 +82,19 @@ export function AppShellController({
   lazyPanels,
   toast,
 }: AppShellControllerProps) {
-  const logSession = useMemo<LogWorkspaceSession>(() => ({ pin: null, preferences: new Map() }), [topBar.accountScope, layoutScope]);
+  const logSession = useMemo<LogWorkspaceSession>(() => ({ pin: null, link: null, preferences: new Map(), agentTails: new Map() }), [topBar.accountScope]);
   return <DesktopShell
       resetHome={resetHome} key={layoutScope || "loading"} className={className} style={style} sidebar={sidebar} topBar={topBar}
-      mainPane={mainPane} trail={trail} layoutScope={layoutScope} workspaceHidden={workspaceHidden} logScope={logScope} logSession={logSession} settings={settings} researchRequest={researchRequest} cloudSetup={cloudSetup}
+      mainPane={mainPane} trail={trail} layoutScope={layoutScope} workspaceHidden={workspaceHidden} deviceLogConnection={deviceLogConnection} logScope={logScope} logSession={logSession} settings={settings} researchRequest={researchRequest} cloudSetup={cloudSetup}
       projectConfirm={projectConfirm} lazyPanels={lazyPanels} toast={toast} />;
 }
 
 function DesktopShell({
-  className, style, sidebar, topBar, mainPane, layoutScope, resetHome, trail, workspaceHidden, logScope, logSession, settings, researchRequest, cloudSetup, projectConfirm, lazyPanels, toast,
+  className, style, sidebar, topBar, mainPane, layoutScope, resetHome, trail, workspaceHidden, deviceLogConnection, logScope, logSession, settings, researchRequest, cloudSetup, projectConfirm, lazyPanels, toast,
 }: AppShellControllerProps & { logSession: LogWorkspaceSession }) {
   const route = useDesktopRoute();
   const destination = toolForRoute(route);
-  const selected = destination === "outputs" ? "files"
-    : destination === "community" && sidebar.teamChatEnabled ? "team" : destination;
+  const selected = destination;
   const [modelRoutes, rememberRoutes] = useState<Partial<Record<WorkspaceToolId, ModelsRoute>>>({});
   const owner = useRef(topBar.accountScope);
   owner.current = topBar.accountScope;
@@ -101,11 +108,12 @@ function DesktopShell({
     : mainPane.rightPanelMode === "changes" && sideRequest?.overview === "agents" ? "agents"
     : mainPane.rightPanelMode === "changes" && sideRequest?.tab === "file" ? "editor"
     : mainPane.rightPanelMode === "changes" && sideRequest?.tab === "files" ? "files"
-    : mainPane.rightPanelMode === "changes" && sideRequest?.tab === "summary" ? "changes" : "details";
+    : mainPane.rightPanelMode === "changes" && sideRequest?.tab === "summary" ? "editor" : "details";
+  const openHiddenTool = useWorkspaceToolLaunch(sidebar, isCurrentOwner);
   const dock = useWorkspaceDockController({
     scope: layoutScope,
     conversations: true,
-    team: sidebar.teamChatEnabled,
+    onOpenHiddenTool: openHiddenTool,
     onNewChat: () => { void commands.open({ kind: "route", route: { kind: "chat", sessionId: null } })
       .then(opened => { if (opened) sidebar.openHomeChat(); }); },
     onArrangementApplied(open) {
@@ -130,9 +138,7 @@ function DesktopShell({
         return;
       }
       if (id === "files") mainPane.onShowFilesPanel();
-      else if (id === "changes") mainPane.onShowDiffPanel();
       else if (id === "browser") mainPane.onShowBrowserPanel();
-      else if (id === "agents") mainPane.onShowAgentsPanel();
       else if (id === "chat") {
         if (mainPane.view !== "chat") void commands.open({ kind: "route", route: { kind: "chat", sessionId: mainPane.selectedSessionId } });
       } else if (id === "team" && route?.kind !== "view") {
@@ -143,7 +149,7 @@ function DesktopShell({
         else if (toolRoute?.kind === "models") {
           if (!modelRoutes[id]) {
             const scoped = sidebar.workspaceToolRoute?.(toolRoute.route.page);
-            void commands.openResource(id === "results"
+            void commands.openResource(id === "results" || id === "architecture"
               ? { ...toolRoute.route, projectId: scoped?.projectId }
               : scoped ?? toolRoute.route);
           }
@@ -153,6 +159,63 @@ function DesktopShell({
       }
     },
   });
+
+  const resultsOpen = dock.isOpen("results");
+  useLayoutEffect(() => {
+    if (!dock.ready || !resultsOpen) return;
+    // A saved layout can open Results directly. Keep its route for the next rail activation.
+    rememberRoutes(current => current.results ? current : { ...current, results: workspaceTools.results.route.route });
+  }, [dock.ready, resultsOpen]);
+
+  const [followedRoutes, setFollowedRoutes] = useState<Partial<Record<WorkspaceToolId, ModelsRoute>>>({});
+  const evidenceOwner = useRef({ dock, workspaceHidden, isFixed: sidebar.isWorkspaceToolFixed, selected });
+  evidenceOwner.current = { dock, workspaceHidden, isFixed: sidebar.isWorkspaceToolFixed, selected };
+  const followEvidence = useCallback((routes: readonly ModelsRoute[]) => {
+    const owner = evidenceOwner.current;
+    const next: Partial<Record<WorkspaceToolId, ModelsRoute>> = {};
+    for (const candidate of routes) {
+      const tool = toolForModelRoute(candidate);
+      if (!owner.workspaceHidden && owner.dock.isVisible(tool) && owner.selected !== tool &&
+          !owner.isFixed?.(candidate.page) && !(tool === "models" && owner.isFixed?.("models"))) {
+        next[tool] = candidate;
+      }
+    }
+    setFollowedRoutes(previous => Object.keys(previous).length || Object.keys(next).length ? next : previous);
+  }, []);
+  const followingModelRoutes = { ...modelRoutes };
+  for (const tool of ["datasets", "graders", "models"] as const) {
+    const candidate = followedRoutes[tool];
+    if (candidate && dock.isVisible(tool) && selected !== tool && !sidebar.isWorkspaceToolFixed?.(candidate.page) &&
+        !(tool === "models" && sidebar.isWorkspaceToolFixed?.("models"))) followingModelRoutes[tool] = candidate;
+  }
+
+  const [connectionsRoute, setConnectionsRoute] = useState<{ route: DesktopRoute | null } | null>(null);
+  const canOpenConnections = dock.ready && Boolean(settings.connection && settings.payload);
+  const connectionsOpen = canOpenConnections && connectionsRoute?.route === route;
+  const connectionsSection = dock.resume["connections.section"] === "providers" ? "providers" : "apps";
+  const isAppsRoute = route?.kind === "view" && route.view === "apps";
+  function selectConnectionsSection(section: ConnectionsSection) {
+    dock.setResume("connections", { section });
+  }
+  function openConnections(section?: ConnectionsSection) {
+    if (!canOpenConnections) return;
+    if (section) selectConnectionsSection(section);
+    setConnectionsRoute({ route });
+  }
+  function closeConnections() {
+    setConnectionsRoute(null);
+    if (isAppsRoute) {
+      clearDesktopRouteForLayout();
+      requestAnimationFrame(() => {
+        if (document.activeElement === document.body) document.querySelector<HTMLElement>("[data-connections-trigger]")?.focus();
+      });
+    }
+  }
+  useEffect(() => {
+    if (isAppsRoute && canOpenConnections) openConnections("apps");
+    else setConnectionsRoute(null);
+  }, [route, canOpenConnections]);
+  const openProviders = () => openConnections("providers");
 
   const previousResume = useRef(dock.resume);
   useEffect(() => {
@@ -192,17 +255,22 @@ function DesktopShell({
     if (route?.kind === "chat" && dock.ready && (route.sessionId === null || sidebar.allSessions?.some(session => session.id === route.sessionId))) {
       dock.setResume("chat", chatResumeReference(route.sessionId));
     }
-    if (dock.ready && selected === "files" && destination === "outputs") dock.setResume("files", {section:"outputs"});
-    if (dock.ready && selected === "team") dock.setResume("team", {section:destination === "community" ? "community" : "team"});
+    if (dock.ready && route?.kind === "view") {
+      if (route.view === "outputs") dock.setResume("files", {section:"outputs"});
+      if (route.view === "community" || route.view === "team") dock.setResume("team", {section:route.view});
+      if (route.view === "scheduled") dock.setResume("agents", {section:"scheduled"});
+    }
     if (selected) dock.reveal(selected);
   }, [route, selected, dock.ready]);
 
-  const sideIntent = sideTool ? `${sideTool}:${sideRequest?.id ?? ""}` : null;
+  const sideIntent = sideTool ? `${sideTool}:${sideRequest?.id ?? ""}:${sideRequest?.tab ?? ""}` : null;
   const lastSideIntent = useRef(sideIntent);
   useEffect(() => {
     if (lastSideIntent.current === sideIntent) return;
     lastSideIntent.current = sideIntent;
     if (dock.ready && sideTool === "files") dock.setResume("files", {section:"files"});
+    if (dock.ready && sideTool === "editor") dock.setResume("editor", {section:sideRequest?.tab === "summary" ? "changes" : "files"});
+    if (dock.ready && sideTool === "agents") dock.setResume("agents", {section:"running"});
     if (dock.ready && sideTool) dock.reveal(sideTool);
   }, [sideIntent, dock.ready]);
   const lastTerminalIntent = useRef(mainPane.terminalOpen);
@@ -211,16 +279,29 @@ function DesktopShell({
     lastTerminalIntent.current = mainPane.terminalOpen;
     if (dock.ready && mainPane.terminalOpen) dock.reveal("terminal");
   }, [mainPane.terminalOpen, dock.ready]);
+  useEffect(() => {
+    function toggleTerminal(event: KeyboardEvent) {
+      if (!dock.ready || event.defaultPrevented || !(event.ctrlKey || event.metaKey) ||
+        event.altKey || event.shiftKey || event.key !== "`") return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) dock.toggle("terminal");
+    }
+    // Capture before the focused terminal can handle the key as input.
+    window.addEventListener("keydown", toggleTerminal, true);
+    return () => window.removeEventListener("keydown", toggleTerminal, true);
+  }, [dock.ready, dock.toggle]);
   function openResearch(tool: "models" | "benchmarks", newDraft = false) {
+    const catalogs = [tool, tool === "models" ? "benchmarks" : "models", "datasets", "graders"] as const;
     // A new draft has no verified inputs yet. Offer both catalogs without
     // following links from the chat that was active before navigation.
     if (newDraft) {
-      dock.startResearch([tool, "datasets", "graders"]);
+      dock.startResearch(catalogs);
       return;
     }
     const related = sidebar.relatedWorkspaceTools ?? [];
     const inputs = related.map(link => toolForModelRoute(link.route)).filter(id => id === "datasets" || id === "graders");
-    if (!dock.startResearch([tool, ...new Set(inputs)])) return;
+    if (!dock.startResearch(catalogs)) return;
     const exact = new Map<WorkspaceToolId, ModelsRoute>();
     for (const id of inputs) {
       const matches = related.filter(link => toolForModelRoute(link.route) === id);
@@ -237,10 +318,26 @@ function DesktopShell({
     openResearch(researchRequest.tool, researchRequest.newDraft);
   }, [dock.ready, researchRequest]);
 
-  const actions = Object.fromEntries((["files", "browser", "agents", "changes", "terminal"] as const).map(tool => [
-    tool, { show: () => dock.open(tool), hide: () => dock.close(tool) },
-  ])) as Record<LiveTool, { show: () => void; hide: () => void }>;
-  const visible = Object.fromEntries(Object.keys(actions).map(tool => [tool, dock.isOpen(tool as LiveTool)]));
+  function openChanges() {
+    dock.setResume("editor", { section: "changes" });
+    mainPane.onShowDiffPanel();
+    dock.reveal("editor");
+  }
+  function openRunningAgents() {
+    dock.setResume("agents", { section: "running" });
+    dock.reveal("agents");
+  }
+  const actions = {
+    files: { show: () => dock.open("files"), hide: () => dock.close("files") },
+    browser: { show: () => dock.open("browser"), hide: () => dock.close("browser") },
+    agents: { show: openRunningAgents, hide: () => dock.close("agents") },
+    changes: { show: openChanges, hide: () => dock.setResume("editor", { section: "files" }) },
+    terminal: { show: () => dock.open("terminal"), hide: () => dock.close("terminal") },
+  } satisfies Record<LiveTool, { show: () => void; hide: () => void }>;
+  const visible = {
+    files: dock.isOpen("files"), browser: dock.isOpen("browser"), agents: dock.isOpen("agents"),
+    changes: dock.isOpen("editor") && dock.resume["editor.section"] === "changes", terminal: dock.isOpen("terminal"),
+  };
   const commands = workspaceCommands({
     sidebar, actions, visible, isCurrentOwner,
     openBeside: (sessionId, session) => {
@@ -251,66 +348,83 @@ function DesktopShell({
   });
   const workspacePane: MainPaneProps = {
     ...mainPane,
+    teamChat: { ...mainPane.teamChat, onOpenProviderSettings: openProviders },
+    onOpenProviderSettings: openProviders,
     onShowFilesPanel: () => { dock.setResume("files", {section:"files"}); mainPane.onShowFilesPanel(); dock.reveal("files"); },
     onShowBrowserPanel: () => dock.open("browser"),
-    onShowAgentsPanel: () => dock.open("agents"),
-    onShowDiffPanel: () => dock.open("changes"),
+    onShowAgentsPanel: openRunningAgents,
+    onShowDiffPanel: openChanges,
     onAddRightChat: () => void commands.open({ kind: "beside" }),
     onOpenRightChatForSession: (sessionId, session) => void commands.open({ kind: "beside", sessionId, session }),
     onCloseTerminal: () => dock.close("terminal"),
     onToggleTerminal: () => dock.toggle("terminal"),
   };
   const modelRoute = route?.kind === "models" ? route.route : null;
-  const exactLogRoute = modelRoute?.page === "experiments" && modelRoute.resourceId && modelRoute.collection !== "drafts"
-    ? { id: modelRoute.resourceId, location: modelRoute.executionLocation, passId: modelRoute.passId ?? undefined }
+  const mainThread = (sidebar.allSessions ?? sidebar.activeSessions).find(session => session.id === mainPane.selectedSessionId);
+  const activeSplit = mainPane.rightChatPanels.reduce<(typeof mainPane.rightChatPanels)[number] | undefined>(
+    (active, panel) => !active || panel.activationVersion > active.activationVersion ? panel : active, undefined);
+  const openChats = [
+    ...(dock.isOpen("chat") ? [{ id: "main", title: mainThread?.title || "New chat",
+      active: dock.isActive("chat"), select: () => dock.reveal("chat") }] : []),
+    ...mainPane.rightChatPanels.map(panel => ({ id: panel.id, title: panel.title || "New split chat",
+      active: panel.id === activeSplit?.id && dock.isActive("beside"), select: () => {
+        mainPane.onActivateRightChatPanel(panel.id);
+        mainPane.onShowRightChatPanel();
+        dock.reveal("beside");
+      } })),
+  ];
+  const evaluationId = modelRoute?.page === "experiments" && modelRoute.collection !== "drafts"
+    ? modelRoute.resourceId ?? (modelRoute.collection === "results" ? modelRoute.benchmarkId : null) : null;
+  const exactLogRoute = modelRoute && evaluationId
+    ? { id: evaluationId, location: modelRoute.executionLocation, passId: modelRoute.passId ?? undefined }
     : modelRoute?.page === "runs" && modelRoute.resourceId?.startsWith("hosted-run:")
       ? { id: modelRoute.resourceId.slice("hosted-run:".length), location: "hosted" as const }
       : modelRoute?.page === "runs" && modelRoute.resourceId && isNativeTrainingResource(modelRoute.resourceId)
         ? { id: modelRoute.resourceId } : null;
-  const logNavigationKey = JSON.stringify(modelRoute ? [modelRoute.page, modelRoute.modelId, modelRoute.resourceId,
-    modelRoute.passId, modelRoute.caseKey, modelRoute.projectId, modelRoute.executionLocation] : route);
   return (
     <WorkspaceCommandsContext.Provider value={commands}>
       <WorkspaceDockProvider value={dock}>
-        <PythonWorkspace owner={JSON.stringify([mainPane.terminalScope,mainPane.activeWorkspaceAppId,mainPane.terminalCwd])}
+        <PythonWorkspace owner={JSON.stringify([topBar.accountScope,mainPane.terminalScope,mainPane.activeWorkspaceAppId,mainPane.terminalCwd])}
           root={mainPane.terminalCwd} appId={mainPane.activeWorkspaceAppId}>
-        <LogSources key={topBar.accountScope} scope={logScope} session={logSession} active={!workspaceHidden} exactRoute={exactLogRoute} resultsActive={selected === "results"} navigationKey={logNavigationKey} diagnostics={<AppSettingsRoute {...settings} embedded initialSection="diagnostics" onBack={() => dock.close("logs")} />}>
+        <LogSources key={topBar.accountScope} scope={logScope && { ...logScope, agentSessions: mainPane.bootstrap?.sessions }} session={logSession}
+          deviceConnection={deviceLogConnection} projectAgentConnection={mainPane.connection} active={!workspaceHidden} exactRoute={exactLogRoute} resultsActive={selected === "results"}
+          diagnostics={<AppSettingsRoute {...settings} embedded initialSection="diagnostics" onBack={() => dock.close("logs")} />}>
         <div className={`${className} desktop-panel-shell docked-workspace-shell`} style={style} hidden={workspaceHidden} inert={workspaceHidden}>
           <AppTopBar {...topBar}
             leading={<DesktopWorkspaceMenus sidebar={sidebar} topBar={topBar} />}
             people={<DesktopWorkspacePeople key={`team-people:${topBar.accountScope}`} sidebar={sidebar} />} />
-          <DesktopNavigationRail sidebar={sidebar} side="left" />
+          <DesktopNavigationRail sidebar={sidebar} side="left" connectionsOpen={connectionsOpen}
+            onOpenConnections={canOpenConnections ? openConnections : undefined} />
           <div className="content-shell">
             <WorkspaceDockGrid scopeLabels={{
-              automations: "Workspace and device",
-              apps: "Workspace and device",
-              providers: "On this device",
-              activity: "Workspace and device",
+              agents: dock.resume["agents.section"] === "scheduled" ? "Workspace and device" : undefined,
               harness: settings.payload?.profile.activeProfile ? `Profile: ${settings.payload.profile.activeProfile}` : "Profile",
               team: dock.resume["team.section"] === "community" ? "All communities" : mainPane.teamChat.teamName ?? "Workspace",
-              community: "All communities",
             }} />
-            <WorkspaceDockBody tool="conversations"><Sidebar {...sidebar} /></WorkspaceDockBody>
+            <WorkspaceDockBody tool="conversations"><Sidebar {...sidebar} openChats={openChats} /></WorkspaceDockBody>
             <EditorStatusSlot.Provider value={editorStatus}><Suspense fallback={null}>
-              <MainPane {...workspacePane} dockedModelRoutes={modelRoutes} forgetModelRoute={(tool, stale) => {
+              <ResultsEvidenceFollow.Provider value={followEvidence}>
+              <MainPane {...workspacePane} dockedModelRoutes={followingModelRoutes}
+                chatHistorySessions={dock.isVisible("conversations") ? undefined : sidebar.allSessions ?? sidebar.activeSessions}
+                forgetModelRoute={(tool, stale) => {
                 if (modelRoutes[tool] !== stale) return;
                 dock.setResume(tool, {});
                 rememberRoutes(current => current[tool] === stale ? { ...current, [tool]: undefined } : current);
               }} activeDockRoute={route} workspaceHidden={workspaceHidden} onResearchSetup={openResearch} />
+              </ResultsEvidenceFollow.Provider>
             </Suspense></EditorStatusSlot.Provider>
-            <WorkspaceDockBody tool="terminal">
+            <WorkspaceDockBody tool="terminal" retain={dock.isOpen("variables") ||
+              mainPane.terminalTabs.some(tab => tab.status === "running" || tab.status === "connecting")}>
               <Suspense fallback={null}>
-                <AppTerminalPanel open={!workspaceHidden && dock.isVisible("terminal")} connection={mainPane.connection}
+                <AppTerminalPanel open={!workspaceHidden && dock.isVisible("terminal")} inspectorOpen={dock.isOpen("variables")} connection={mainPane.connection}
                   scope={mainPane.terminalScope} tabs={mainPane.terminalTabs} onTabsChange={mainPane.onTerminalTabsChange}
                   cwd={mainPane.terminalCwd} appId={mainPane.activeWorkspaceAppId} workspaceName={mainPane.workspaceName}
                   queuedCommand={mainPane.pendingTerminalCommand} onClose={workspacePane.onCloseTerminal} />
               </Suspense>
             </WorkspaceDockBody>
-            {([
-              ["providers", "providers"], ["activity", "usage"], ["harness", "harness"],
-            ] as const).map(([tool, section]) => <WorkspaceDockBody key={tool} tool={tool}>
-              <AppSettingsRoute {...settings} embedded visible={!workspaceHidden && dock.isVisible(tool)} initialSection={section} onBack={() => dock.close(tool)} />
-            </WorkspaceDockBody>)}
+            <WorkspaceDockBody tool="harness">
+              <AppSettingsRoute {...settings} embedded visible={!workspaceHidden && dock.isVisible("harness")} initialSection="harness" onBack={() => dock.close("harness")} />
+            </WorkspaceDockBody>
             <WorkspaceDockBody tool="logs"><WorkspaceLogs /></WorkspaceDockBody>
             <AppToastHost><AppToastView {...toast} /></AppToastHost>
           </div>
@@ -320,6 +434,9 @@ function DesktopShell({
           <ProjectConfirmDialog {...projectConfirm} />
           <AppLazyPanels {...lazyPanels} />
         </div>
+        {workspaceHidden && <AppSettingsController settings={{ ...settings, onOpenApps: canOpenConnections ? () => openConnections("apps") : undefined }} toast={toast} />}
+        {connectionsOpen && <WorkspaceConnections settings={settings} section={connectionsSection}
+          onSelect={selectConnectionsSection} onClose={closeConnections} />}
         </LogSources>
         </PythonWorkspace>
       </WorkspaceDockProvider>

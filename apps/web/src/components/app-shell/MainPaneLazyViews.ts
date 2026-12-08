@@ -15,9 +15,6 @@ export const CollaborationTabs = lazy(() =>
 export const AppsView = lazy(() =>
   import("../apps/AppsView").then((module) => ({ default: module.AppsView })),
 );
-export const GetStartedView = lazy(() =>
-  import("../get-started/GetStartedView").then((module) => ({ default: module.GetStartedView })),
-);
 export const LabsRoute = lazy(() =>
   import("../labs/LabsRoute").then((module) => ({ default: module.LabsRoute })),
 );

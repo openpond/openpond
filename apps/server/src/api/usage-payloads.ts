@@ -24,6 +24,7 @@ import {
   type UsageTurnCacheSummary,
   type UsageVisibilityFilter,
 } from "@openpond/contracts";
+import type { UsageThreadShell } from "../store/store-usage.js";
 
 type UsageStore = {
   listModelUsageRecords(query?: {
@@ -49,6 +50,7 @@ type UsageStore = {
     model?: string | null;
   }): Promise<ModelUsageRecord[]>;
   sessionShells(): Promise<Session[]>;
+  usageThreadShells?(sessionIds: readonly string[]): Promise<UsageThreadShell[]>;
 };
 
 type UsageQueryRange = {
@@ -103,7 +105,7 @@ export async function usageSummaryPayload(input: {
     model: input.requestUrl.searchParams.get("model") ?? undefined,
   });
   const range = usageQueryRange(query.range, input.now ?? new Date());
-  const [records, sessions] = await Promise.all([
+  const [records, allSessions] = await Promise.all([
     completeUsageRecords(input.store, {
       startedAtFrom: range.startedAtFrom,
       startedAtTo: range.startedAtTo,
@@ -112,8 +114,11 @@ export async function usageSummaryPayload(input: {
       provider: query.provider,
       model: query.model,
     }),
-    input.store.sessionShells(),
+    input.store.usageThreadShells ? [] : input.store.sessionShells(),
   ]);
+  const sessions = input.store.usageThreadShells
+    ? await input.store.usageThreadShells([...new Set(records.map(record => record.sessionId).filter(id => id !== null))])
+    : allSessions;
   const sessionById = new Map(sessions.map((session) => [session.id, session]));
   const sortedRecords = [...records].sort((left, right) => left.startedAt.localeCompare(right.startedAt));
   const effectiveRange = query.range === "all" && sortedRecords[0]
@@ -414,7 +419,7 @@ function modelBreakdowns(records: ModelUsageRecord[]): UsageModelBreakdown[] {
 
 function threadBreakdowns(
   records: ModelUsageRecord[],
-  sessionById: Map<string, Session>,
+  sessionById: Map<string, Session | UsageThreadShell>,
 ): UsageThreadBreakdown[] {
   const groups = new Map<string, BreakdownAccumulator>();
   for (const record of records) {

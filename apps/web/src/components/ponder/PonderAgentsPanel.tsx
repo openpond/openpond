@@ -8,6 +8,7 @@ import { ArrowLeft, Cloud } from "../icons";
 import { useAgentTranscript } from "./useAgentTranscript";
 import type { Session, PonderHostedAssignment } from "@openpond/contracts";
 import { HostedAgentDetails, hostedLocation, hostedStateLabels } from "./HostedAgentDetails";
+import { useRunLogs } from "../labs/workspace/logs/WorkspaceLogs";
 export type AgentPanelItem = {session:Session; status:string; assignment:string; latestActivity:string|null; owner?:"ponder"|"user"};
 
 export function PonderAgentsPanel({connection, accountScopeKey, agents, hostedAgents = [], onControl, onOpenChat, selectionRequest, docked = false}: {
@@ -41,6 +42,8 @@ export function PonderAgentsPanel({connection, accountScopeKey, agents, hostedAg
   }
 
   const selected = selection?.kind === "local" ? agents.find(agent => agent.session.id === selection.id) : undefined;
+  const logs = useRunLogs();
+  const logSource = selected && logs?.agent(selected.session.id);
   const selectedHosted = selection?.kind === "hosted" ? hostedAgents.find(agent => agent.id === selection.id) : undefined;
   const history = useAgentTranscript(connection, selected?.session);
   useErrorToast(history.error);
@@ -71,7 +74,9 @@ export function PonderAgentsPanel({connection, accountScopeKey, agents, hostedAg
     </header> : null}
     {selectedHosted ? <HostedAgentDetails connection={connection} accountScopeKey={accountScopeKey} assignment={selectedHosted}/> : selected ? <>
       <div className="ponder-agent-assignment">{selected.session.metadata?.nativeWorkerCanResume === false ? <span>Controlled by its parent conversation, Read-only transcript</span> : null}{selected.owner ? <><span>{selected.owner === "user" ? "You are directing this agent" : "Pal is directing this agent"}</span>
-        <button type="button" disabled={busy} onClick={() => void control(selected, selected.owner === "ponder" ? "user" : "ponder")}>{selected.owner === "ponder" ? "Take control" : "Return to Pal"}</button></> : <button type="button" disabled={busy} onClick={() => void openChat(selected)}>{selected.session.metadata?.nativeWorkerCanResume === false ? "Open transcript" : "Open chat"}</button>}</div>
+        <button type="button" disabled={busy} onClick={() => void control(selected, selected.owner === "ponder" ? "user" : "ponder")}>{selected.owner === "ponder" ? "Take control" : "Return to Pal"}</button></> : <button type="button" disabled={busy} onClick={() => void openChat(selected)}>{selected.session.metadata?.nativeWorkerCanResume === false ? "Open transcript" : "Open chat"}</button>}
+        {logs && logSource && <button type="button" onClick={() => logs.open(logSource)}>Open logs</button>}
+      </div>
       <AgentConversation connection={connection} conversationId={selected.session.id} messages={history.messages} loading={history.loading}
         running={history.running} hasMore={history.hasMore} loadOlder={async () => (await history.loadOlder()) !== false}/>
     </> : <div className="ponder-agent-list">{agents.length || hostedAgents.length ? ["Active", "Needs attention", "Done"].map(label => {

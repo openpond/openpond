@@ -1,6 +1,7 @@
 import { cloudSourceUploadSummary } from "./cloud-source-upload-summary.js";
 import { loadBuiltInSkill, loadBuiltInSkillCatalog } from "../runtime/built-in-skill-catalog.js";
 import { resolveNativeWorkerParents } from "../native-worker-sessions.js";
+import { isProjectAgentSessionId } from "../openpond/project-agent-origin.js";
 import { isRegisteredAcpProvider } from "@openpond/contracts/providers";
 import { z } from "zod";
 import { createAcpRegistrationService } from "../runtime/native-agents/acp-registrations.js";
@@ -147,9 +148,16 @@ import {
   listLocalProjects,
   updateLocalProjectAgentSetup,
 } from "../workspace/local-projects.js";
-import { previewLocalProjectSourceUpload } from "../workspace/local-project-source-upload.js";
+import {
+  captureReviewedLocalProjectSource,
+  LocalProjectSourceReviewError,
+  localProjectSourceReviewHash,
+  previewLocalProjectSourceUpload,
+  type ReviewedLocalProjectSource,
+} from "../workspace/local-project-source-upload.js";
 import { createServerWorkspacePayloads } from "../workspace/server-workspace-payloads.js";
 import {
+  assertCurrentCloudSourceReview,
   fetchCloudProjects,
   asRecord,
   stringValue,
@@ -937,10 +945,10 @@ export function createServerPayloads(deps: ServerPayloadDependencies) {
       builtInSkills,
       extensionCatalog,
     ] = await Promise.all([
-      store.sessionShells(),
-      store.recentRuntimeEventWindow(BOOTSTRAP_EVENT_WINDOW_LIMIT),
-      store.recentDiagnostics(BOOTSTRAP_DIAGNOSTIC_LIMIT),
-      store.pendingApprovals(),
+      store.sessionShells().then(sessions => sessions.filter(session => !isProjectAgentSessionId(session.id))),
+      store.recentRuntimeEventWindow(BOOTSTRAP_EVENT_WINDOW_LIMIT, true),
+      store.recentDiagnostics(BOOTSTRAP_DIAGNOSTIC_LIMIT, true),
+      store.pendingApprovals().then(approvals => approvals.filter(approval => !isProjectAgentSessionId(approval.sessionId))),
       loadOpenPondData({ force: bootstrapOptions.forceOpenPond, resolveAccountProfile: bootstrapOptions.resolveAccountProfile }),
       loadAppPreferences(),
       loadPersonalizationSettings(store, storeDir),
@@ -1177,6 +1185,7 @@ export function createServerPayloads(deps: ServerPayloadDependencies) {
       rootPath: string;
       headCommit: string | null;
       branch: string;
+      reviewHash: string;
       targetProjectId: string | null;
       targetProjectName: string;
       fileCount: number;
@@ -1205,6 +1214,8 @@ export function createServerPayloads(deps: ServerPayloadDependencies) {
         rootPath: preview.rootPath,
         headCommit: preview.headCommit,
         branch,
+        reviewHash: localProjectSourceReviewHash(localProject.id, input.teamId ?? null,
+          linkedProject?.projectId ?? null, targetProjectName, branch, preview.sourceHash),
         targetProjectId: linkedProject?.projectId ?? null,
         targetProjectName,
         fileCount: preview.initializedEmptyProject ? 1 : preview.fileCount,
@@ -1254,7 +1265,7 @@ export function createServerPayloads(deps: ServerPayloadDependencies) {
         : null;
     if (input.expectedTargetProjectId !== undefined &&
       input.expectedTargetProjectId !== (linkedProject?.projectId ?? null)) {
-      throw new Error("The cloud project link changed. Review the current destination before uploading.");
+      throw new LocalProjectSourceReviewError("The cloud project link changed. Review the current destination before uploading.");
     }
     const branch =
       input.branch?.trim() || linkedProject?.defaultBranch?.trim() || "main";
@@ -1280,7 +1291,13 @@ export function createServerPayloads(deps: ServerPayloadDependencies) {
       });
     }
 
+    let reviewed: ReviewedLocalProjectSource | undefined;
     try {
+      if (input.expectedReviewHash) {
+        reviewed = await captureReviewedLocalProjectSource(localProject);
+        await assertCurrentCloudSourceReview({ expectedReviewHash: input.expectedReviewHash, reviewed, linkedProject,
+          projectId: localProject.id, teamId: input.teamId, projectName, branch, reloadProject: () => findLocalProject(store, projectId) });
+      }
       const internalRepoPath =
         linkedProject?.sourceRepoUrl?.trim() ||
         internalRepoPathForLocalProject(localProject);
@@ -1338,6 +1355,7 @@ export function createServerPayloads(deps: ServerPayloadDependencies) {
         branch,
         commitMessage,
         fallbackReadme,
+        reviewed,
       });
       const syncPayload = uploadResult.syncPayload;
       const uploadedProjectRecord = asRecord(syncPayload.project);
@@ -1409,6 +1427,8 @@ export function createServerPayloads(deps: ServerPayloadDependencies) {
         });
       }
       throw error;
+    } finally {
+      await reviewed?.dispose();
     }
   }
 

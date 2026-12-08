@@ -1,5 +1,8 @@
 export const AGENTS_OVERVIEW_TAB_ID = -2;
 import type { WorkspaceDiffFile } from "@openpond/contracts";
+import type { FileLocationRange } from "../../lib/file-locations";
+import type { DesktopRoute } from "../labs/lab-primary-tab-state";
+export type { FileLocationRange } from "../../lib/file-locations";
 
 export type DiffTab = "goal" | "summary" | "files" | "file" | "outputs";
 
@@ -30,7 +33,18 @@ export type WorkspaceDiffOpenFileRequest = {
   imageUrl?: string;
   source?: boolean;
   projectFolderWorkspaceId?: string;
+  workingSource?: { kind: "local" | "sandbox"; workspaceId: string };
+  exactPath?: boolean;
+  range?: FileLocationRange;
+  origin?: WorkspaceDocumentOrigin | null;
+  documentLabel?: string;
+  documentRevision?: string;
 };
+
+export type WorkspaceDocumentOrigin = DesktopRoute | { kind: "changes"; owner: string } |
+  { kind: "skill"; source: "native-skill" | "skill-package"; owner: string };
+
+export type WorkspaceDiffSourceLine = { file: WorkspaceDiffFile; line: number; revision?: string };
 
 export type WorkspaceDiffSideChatTab = {
   id: string;
@@ -66,6 +80,11 @@ export type SandboxFileSource = {
 };
 
 export const WORKSPACE_TEMPLATE_CONFIG_PATH = "openpond.config.json";
+
+export function workspaceSnapshotPath(identity: readonly unknown[], path: string): string {
+  const name = path.split(/[\\/]/).filter(Boolean).at(-1) ?? "source.txt";
+  return `openpond-source:/${encodeURIComponent(JSON.stringify([...identity, path]))}/${name}`;
+}
 
 export type RovingTabKey = "ArrowRight" | "ArrowLeft" | "Home" | "End";
 
@@ -148,12 +167,14 @@ export function workspaceDiffPanelViewStatesEqual(
 export function normalizeWorkspaceDiffPath(
   value: string,
   workspaceRootPath: string | null | undefined = null,
+  exact = false,
 ): string {
   let normalized = normalizeWorkspaceDiffPathValue(value);
   const root = workspaceRootPath?.trim().replace(/\\/g, "/").replace(/\/+$/, "");
   if (!root) return normalized;
   if (normalized === root) return "";
-  if (normalized.startsWith(`${root}/`)) normalized = normalized.slice(root.length + 1);
+  if (normalized.startsWith(`${root}/`)) return normalized.slice(root.length + 1);
+  if (exact) return normalized;
   const rootName = root.split("/").filter(Boolean).at(-1);
   if (rootName && normalized.startsWith(`${rootName}/`)) normalized = normalized.slice(rootName.length + 1);
   return normalized;

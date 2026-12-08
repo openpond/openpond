@@ -67,6 +67,10 @@ export function AppDialog({
     function handleKeyDown(event: KeyboardEvent) {
       if (dialogStack.at(-1) !== instance) return;
       if (inertExclusionSelector && event.target instanceof Element && event.target.closest(inertExclusionSelector)) return;
+      if (event.target instanceof Element) {
+        const nested = event.target.closest('[role="dialog"][aria-modal="true"]');
+        if (nested && nested !== dialogRef.current && dialogRef.current?.contains(nested)) return;
+      }
       if (event.key === "Escape") {
         if (event.target instanceof Element && event.target.closest(".dropdown-select")?.querySelector('[role="menu"]')) return;
         event.preventDefault();
@@ -106,7 +110,8 @@ export function AppDialog({
   }
 
   function handleDialogKeyDown(event: ReactKeyboardEvent<HTMLElement>) {
-    if (event.key === "Escape") event.stopPropagation();
+    if (event.key === "Escape" && event.target instanceof Element &&
+        event.target.closest('[role="dialog"]') === event.currentTarget) event.stopPropagation();
   }
 
   return (
@@ -135,7 +140,8 @@ export function AppDialog({
 function focusableElements(root: HTMLElement | null): HTMLElement[] {
   if (!root) return [];
   return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
-    .filter((element) => !element.hidden && element.getAttribute("aria-hidden") !== "true" && element.getClientRects().length > 0);
+    .filter((element) => !element.hidden && element.getAttribute("aria-hidden") !== "true" &&
+      (!element.hasAttribute("tabindex") || element.tabIndex >= 0) && element.getClientRects().length > 0);
 }
 
 function trapTabFocus(event: KeyboardEvent, dialog: HTMLElement | null): void {

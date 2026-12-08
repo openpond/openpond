@@ -1,5 +1,17 @@
 import type { RemoteAccessPeer, RemoteAccessStatus } from "@openpond/contracts";
 import { Power, RefreshCw, RadioTower, WifiOff } from "../icons";
+import { useState } from "react";
+import { useRemoteAccessSettings } from "./useRemoteAccessSettings";
+
+export function DirectRemoteAccessSettings({ visible, ...props }:
+  Omit<Parameters<typeof useRemoteAccessSettings>[0], "enabled"> & { visible: boolean }) {
+  const [open, setOpen] = useState(false);
+  const settings = useRemoteAccessSettings({ ...props, enabled: open && visible });
+  return <details onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary>Direct Tailscale access</summary>
+    {open ? <RemoteAccessSettingsSection {...settings} /> : null}
+  </details>;
+}
 
 type RemoteAccessSettingsSectionProps = {
   status: RemoteAccessStatus | null;

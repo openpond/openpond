@@ -10,7 +10,10 @@ import { organizationRequestPayload } from "../openpond/organizations.js";
 import { sandboxRequestPayload } from "../openpond/sandboxes.js";
 import {
   collectLocalProjectSourceUploadBundle,
+  LocalProjectSourceReviewError,
+  localProjectSourceReviewHash,
   pushLocalProjectSourceToGit,
+  type ReviewedLocalProjectSource,
 } from "../workspace/local-project-source-upload.js";
 
 type OpenPondOrganizationSummary = {
@@ -258,6 +261,30 @@ type LocalProjectCloudSourceUploadResult = {
   syncPayload: Record<string, unknown>;
 };
 
+export async function assertCurrentCloudSourceReview(input: {
+  expectedReviewHash: string;
+  reviewed: ReviewedLocalProjectSource;
+  projectId: string;
+  teamId: string;
+  projectName: string;
+  branch: string;
+  linkedProject: LocalProject["linkedSandboxProject"];
+  reloadProject: () => Promise<LocalProject | null>;
+}): Promise<void> {
+  const { expectedReviewHash, reviewed, projectId, teamId, projectName, branch, linkedProject, reloadProject } = input;
+  const reviewHash = localProjectSourceReviewHash(projectId, teamId, linkedProject?.projectId ?? null,
+    projectName, branch, reviewed.sourceHash);
+  const staleMessage = "The source or destination changed. Refresh the upload review.";
+  if (expectedReviewHash !== reviewHash) throw new LocalProjectSourceReviewError(staleMessage);
+
+  const currentProject = await reloadProject();
+  const currentLink = currentProject?.linkedSandboxProject?.teamId === teamId ? currentProject.linkedSandboxProject : null;
+  if (!currentProject || (currentProject.repoPath ?? currentProject.workspacePath) !== reviewed.selection.rootPath ||
+    currentLink?.projectId !== linkedProject?.projectId || currentLink?.sourceRepoUrl !== linkedProject?.sourceRepoUrl) {
+    throw new LocalProjectSourceReviewError(staleMessage);
+  }
+}
+
 export async function uploadLocalProjectCloudSource(input: {
   localProject: LocalProject;
   targetProjectId: string;
@@ -267,6 +294,7 @@ export async function uploadLocalProjectCloudSource(input: {
   branch: string;
   commitMessage: string;
   fallbackReadme: string;
+  reviewed?: ReviewedLocalProjectSource;
 }): Promise<LocalProjectCloudSourceUploadResult> {
   try {
     const gitPush = await pushLocalProjectSourceToGit(input.localProject, {
@@ -275,7 +303,7 @@ export async function uploadLocalProjectCloudSource(input: {
       branch: input.branch,
       commitMessage: input.commitMessage,
       fallbackReadme: input.fallbackReadme,
-    });
+    }, input.reviewed);
     const syncPayload = asRecord(
       await sandboxRequestPayload({
         type: "project_sync",
@@ -295,7 +323,7 @@ export async function uploadLocalProjectCloudSource(input: {
       syncPayload,
     };
   } catch {
-    const bundle = await collectLocalProjectSourceUploadBundle(input.localProject);
+    const bundle = await collectLocalProjectSourceUploadBundle(input.localProject, input.reviewed);
     const initializedEmptyProject = bundle.entries.length === 0;
     const entries = initializedEmptyProject
       ? [

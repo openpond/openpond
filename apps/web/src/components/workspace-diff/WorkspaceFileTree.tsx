@@ -4,6 +4,7 @@ import { Code2, ExternalLink, FileImage, FileJson } from "lucide-react";
 import type { SidebarFileStatus, WorkspaceDiffFile } from "@openpond/contracts";
 import { buildFileTree, type FileTreeNode } from "./workspace-diff-summary-model";
 import { WorkspaceFileBookmarkActions } from "./WorkspaceFileBookmarkActions";
+import { useRunEvidenceTooltip } from "../training/useRunEvidenceTooltip";
 
 export function WorkspaceFileTree({
   changedByPath,
@@ -146,37 +147,46 @@ function FileTreeNodeRow({
   onToggleFolder: (path: string) => void;
 }) {
   const resolvedPath = rootPath ? `${rootPath}/${node.path}` : node.path;
+  const tooltip = useRunEvidenceTooltip(resolvedPath);
   const groupId = useId();
   const open = node.type === "folder" && expandedFolderPaths.has(resolvedPath);
   const changed = changedByPath.get(resolvedPath);
   const ide = Boolean(onFocusPath);
-  const rowPaddingLeft = 2 + depth * (ide ? 15 : 11);
+  const rowPadding = `min(${2 + depth * (ide ? 15 : 11)}px, 36cqw)`;
   const treeItem = ide ? {
     role: "treeitem",
     "aria-level": depth + 1,
     "data-tree-path": resolvedPath,
     tabIndex: tabPath === resolvedPath ? 0 : -1,
-    onFocus: () => onFocusPath?.(resolvedPath),
   } : {};
+  const tooltipProps = {
+    ...tooltip.triggerProps,
+    onFocus: (event: React.FocusEvent<HTMLButtonElement>) => {
+      onFocusPath?.(resolvedPath);
+      tooltip.triggerProps.onFocus(event);
+    },
+  };
 
   if (node.type === "folder") {
     return (
       <div className="workspace-file-tree-node" role={ide ? "none" : undefined}>
         <button
           {...treeItem}
+          {...tooltipProps}
           type="button"
           className="workspace-file-tree-row folder"
           aria-expanded={open}
           aria-owns={ide && open ? groupId : undefined}
-          style={{ paddingLeft: rowPaddingLeft }}
+          style={{ paddingInlineStart: rowPadding }}
           onClick={() => onToggleFolder(resolvedPath)}
         >
           {ide ? (open ? <ChevronDown size={13} /> : <ChevronRight size={13} />) : null}
           {open ? <FolderOpen size={14} /> : <Folder size={14} />}
           <span>{node.name}</span>
         </button>
+        {tooltip.tooltip}
         {open ? <div id={ide ? groupId : undefined} className={ide ? "workspace-file-tree-children" : undefined}
-          role={ide ? "group" : undefined} style={ide ? { "--folder-guide": `${rowPaddingLeft + 7}px` } as CSSProperties : undefined}>
+          role={ide ? "group" : undefined} style={ide ? { "--folder-guide": `calc(${rowPadding} + 7px)` } as CSSProperties : undefined}>
           {node.children.map((child) => (
             <FileTreeNodeRow
               changedByPath={changedByPath}
@@ -206,26 +216,26 @@ function FileTreeNodeRow({
   return (
     <div
       className={`workspace-file-tree-row file ${changed ? "changed" : ""} ${selectedPath === resolvedPath ? "selected" : ""}`}
-      style={{ paddingLeft: rowPaddingLeft }}
+      style={{ paddingInlineStart: rowPadding }}
       role={ide ? "none" : undefined}
     >
       <button
         type="button"
         {...treeItem}
+        {...tooltipProps}
         aria-selected={ide ? selectedPath === resolvedPath : undefined}
         className="workspace-file-tree-row-main"
-        title={resolvedPath}
         onClick={() => onOpenFile(resolvedPath)}
       >
         <Icon size={13} />
         <span>{node.name}</span>
-        {dirtyFilePaths?.has(resolvedPath) ? <small className="workspace-diff-tab-dirty" aria-label="Unsaved changes" /> : changed && (
-          <small>
-            <span className="diff-addition">+{changed.additions}</span>
-            <span className="diff-deletion">-{changed.deletions}</span>
-          </small>
-        )}
+        <span className="workspace-file-tree-status">
+          {dirtyFilePaths?.has(resolvedPath) ? <small className="workspace-diff-tab-dirty" aria-label="Unsaved changes" />
+            : changed && <small><span className="diff-addition">+{changed.additions}</span>
+              <span className="diff-deletion">-{changed.deletions}</span></small>}
+        </span>
       </button>
+      {tooltip.tooltip}
       {/\.html?$/i.test(resolvedPath) && (
         <button type="button" className="workspace-file-tree-bookmark-actions workspace-file-tree-preview"
           title={onPreviewFile ? "Preview in Browser" : "View source"}

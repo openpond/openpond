@@ -1,7 +1,7 @@
 import {
-  Activity, Bot, CalendarClock, ChartColumnIncreasing, Code2, Database, FileDiff, FileOutput, FlaskConical, Folder, Globe2,
-  Inbox, Layers3, ListChecks, Logs, MessageCircle, MessagesSquare, MessageSquare, Plug, Radio,
-  Settings2, Shapes, SquareTerminal, type LucideIcon,
+  Network, Bot, ChartColumnIncreasing, Code2, Database, FlaskConical, Folder, Globe2,
+  Inbox, Layers3, ListChecks, Logs, MessageCircle, MessagesSquare, MessageSquare,
+  Settings2, SquareTerminal, type LucideIcon,
 } from "lucide-react";
 import { modelsLocation, type DesktopRoute, type ModelsPage, type ModelsRoute } from "../../labs/lab-primary-tab-state";
 
@@ -16,6 +16,7 @@ type Tool = {
   launcher?: boolean;
   team?: boolean;
   shortcut?: false;
+  internal?: boolean;
 };
 
 const models = (page: ModelsPage): DesktopRoute => ({
@@ -28,33 +29,30 @@ export const workspaceTools = {
   files: { label: "Files", Icon: Folder, position: "right", width: 360, section: 0 },
   editor: { label: "Editor", Icon: Code2, position: "center", width: 460, section: 0, shortcut: false },
   browser: { label: "Browser", Icon: Globe2, position: "right", width: 360, section: 0 },
-  changes: { label: "Changes", Icon: FileDiff, position: "right", width: 360, section: 0 },
-  models: { label: "Models", Icon: Layers3, position: "bottom-left", width: 320, section: 1, route: models("models") },
+  models: { label: "Models", Icon: Layers3, position: "bottom-left", width: 320, section: 1,
+    route: { kind: "models", route: modelsLocation("models") } },
+  architecture: { label: "Architecture", Icon: Network, position: "right", width: 500, section: 1,
+    route: { kind: "models", route: modelsLocation("models", null, { detailTab: "architecture" }) } },
   benchmarks: { label: "Benchmarks", Icon: FlaskConical, position: "bottom-left", width: 320, section: 1, route: models("experiments") },
   datasets: { label: "Datasets", Icon: Database, position: "top-right", width: 320, section: 1, route: models("datasets") },
   graders: { label: "Graders", Icon: ListChecks, position: "bottom-right", width: 320, section: 1, route: models("graders") },
   results: { label: "Results", Icon: ChartColumnIncreasing, position: "bottom", width: 320, section: 1, route: { kind: "models", route: modelsLocation("experiments", null, { area: "console", collection: "results" }) } },
-  serving: { label: "Serving", Icon: Radio, position: "right", width: 320, section: 1, shortcut: false, route: models("serving") },
   inbox: { label: "Inbox", Icon: Inbox, position: "right", width: 320, section: 2, route: models("inbox") },
   agents: { label: "Agents", Icon: Bot, position: "right", width: 320, section: 2 },
-  automations: { label: "Automations", Icon: CalendarClock, position: "bottom-left", width: 320, section: 2, route: { kind: "view", view: "scheduled" } },
-  activity: { label: "Activity", Icon: Activity, position: "bottom", width: 320, section: 2, shortcut: false, route: { kind: "settings", section: "usage" } },
-  apps: { label: "Connected apps", Icon: Shapes, position: "right", width: 320, section: 3, shortcut: false, route: { kind: "view", view: "apps" } },
-  providers: { label: "Providers", Icon: Plug, position: "right", width: 320, section: 3, shortcut: false, route: { kind: "settings", section: "providers" } },
   harness: { label: "Harness", Icon: Settings2, position: "right", width: 320, section: 3, shortcut: false, route: { kind: "settings", section: "harness" } },
-  team: { label: "Team chat", Icon: MessageSquare, position: "right", width: 320, section: 2, route: { kind: "view", view: "team" }, team: true },
+  team: { label: "Team chat", Icon: MessageSquare, position: "right", width: 320, section: 2, route: { kind: "view", view: "team" } },
   terminal: { label: "Terminal", Icon: SquareTerminal, position: "bottom", width: 240, section: 2 },
+  variables: { label: "Variables", Icon: ListChecks, position: "right", width: 320, section: 2, shortcut: false, internal: true },
   logs: { label: "Logs", Icon: Logs, position: "bottom", width: 240, section: 2, route: { kind: "settings", section: "diagnostics" } },
-  beside: { label: "Chat beside", Icon: MessageCircle, position: "right", width: 320, section: 0, shortcut: false },
+  beside: { label: "Split Chat", Icon: MessageCircle, position: "right", width: 320, section: 0, shortcut: false, internal: true },
   details: { label: "Details", Icon: Layers3, position: "right", width: 320, section: 0, shortcut: false },
-  outputs: { label: "Generated outputs", Icon: FileOutput, position: "right", width: 320, section: 0, shortcut: false, route: { kind: "view", view: "outputs" } },
-  projects: { label: "Projects", Icon: Folder, position: "center", width: 320, section: 0, shortcut: false, route: { kind: "view", view: "projects" } },
-  community: { label: "Communities", Icon: Globe2, position: "right", width: 320, section: 0, shortcut: false, route: { kind: "view", view: "community" } },
-  overview: { label: "Overview", Icon: Activity, position: "center", width: 320, section: 0, shortcut: false, route: models("home") },
-  help: { label: "Walkthroughs", Icon: Globe2, position: "center", width: 320, section: 0, shortcut: false, route: { kind: "view", view: "get-started" } },
 } as const satisfies Record<string, Tool>;
 
 export type WorkspaceToolId = keyof typeof workspaceTools;
+export const consoleTools = ["terminal", "logs"] as const;
+export function isConsoleTool(id: WorkspaceToolId): id is typeof consoleTools[number] {
+  return id === "terminal" || id === "logs";
+}
 export const workspaceToolIds = Object.keys(workspaceTools) as WorkspaceToolId[];
 export function isWorkspaceTool(id: string): id is WorkspaceToolId {
   return Object.hasOwn(workspaceTools, id);
@@ -64,9 +62,10 @@ export function workspaceTool(id: WorkspaceToolId): Tool {
 }
 
 export function toolForModelRoute(route: ModelsRoute): WorkspaceToolId {
+  if (route.page === "models" && route.detailTab === "architecture") return "architecture";
   switch (route.page) {
-    case "get-started": return "help";
-    case "home": return "overview";
+    case "get-started":
+    case "home": return "models";
     case "experiments":
       if (route.collection === "results" || route.executionKind) return "results";
       if (!route.resourceId || route.collection === "drafts") return "benchmarks";
@@ -74,9 +73,10 @@ export function toolForModelRoute(route: ModelsRoute): WorkspaceToolId {
     case "tasks":
     case "tasksets": return "datasets";
     case "rewards": return "graders";
-    case "runs":
+    case "runs": return route.collection === "new" || (route.collection === "default" && route.modelId && !route.resourceId) ? "models" : "results";
     case "evaluations": return "results";
-    case "versions": return "models";
+    case "versions":
+    case "serving": return "models";
     case "labeling": return "inbox";
     default: return route.page;
   }
@@ -86,8 +86,15 @@ export function toolForRoute(route: DesktopRoute | null): WorkspaceToolId | null
   if (!route || route.kind === "settings") return null;
   if (route.kind === "chat") return "chat";
   if (route.kind === "models") return toolForModelRoute(route.route);
-  if (route.kind === "models_unavailable") return "overview";
-  return route.view === "get-started" ? "help" : route.view === "scheduled" ? "automations" : route.view;
+  if (route.kind === "models_unavailable") return "models";
+  switch (route.view) {
+    case "scheduled": return "agents";
+    case "community": return "team";
+    case "outputs": return "files";
+    case "apps":
+    case "projects": return null;
+    default: return route.view;
+  }
 }
 
 export const dockPositions: ReadonlyArray<[DockPosition, string]> = [

@@ -9,6 +9,7 @@ const TerminalOverlay = lazy(() =>
 
 export function AppTerminalPanel({
   open,
+  inspectorOpen = false,
   connection,
   scope,
   tabs,
@@ -20,6 +21,7 @@ export function AppTerminalPanel({
   onClose,
 }: {
   open: boolean;
+  inspectorOpen?: boolean;
   connection: ClientConnection | null;
   scope: TerminalScope;
   tabs: TerminalTab[];
@@ -36,7 +38,7 @@ export function AppTerminalPanel({
     if (open) setLoaded(true);
   }, [open]);
 
-  if (!open && !loaded) return null;
+  if (!open && !inspectorOpen && !loaded && !tabs.some(tab => tab.status === "running" || tab.status === "connecting")) return null;
 
   return (
     <Suspense fallback={null}>

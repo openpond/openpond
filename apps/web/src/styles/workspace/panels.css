@@ -187,8 +187,6 @@
   .desktop-panel-shell > .app-titlebar { gap: 6px; padding-right: 5px; }
   .desktop-panel-shell .titlebar-left { gap: 3px; }
   .desktop-panel-shell .workspace-command-trigger { font-size: var(--ui-caption); }
-  .desktop-panel-shell .desktop-workspace-scope { max-width: 55%; }
-  .desktop-panel-shell .desktop-workspace-scope .dropdown-trigger { max-width: min(100%, 145px); }
 }
 @media (prefers-reduced-motion: reduce) {
   .desktop-panel-shell.app-shell,

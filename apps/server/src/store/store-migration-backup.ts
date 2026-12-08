@@ -127,7 +127,8 @@ export async function ensureMigrationBackup(input: {
       sourceFingerprint,
       backupDigest: await digest(target),
     };
-    const handle = await fs.open(target, "r");
+    // Windows requires write access to flush the existing backup file.
+    const handle = await fs.open(target, "r+");
     try {
       await handle.sync();
     } finally {

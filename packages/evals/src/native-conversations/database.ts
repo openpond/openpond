@@ -24,17 +24,21 @@ function open(source: NativeSource) {
 }
 export function listDatabaseSessions(
   source: NativeSource,
-  input: { since?: string; cursor?: string; limit: number },
+  input: { since?: string; cursor?: string; limit: number; includeStorageRevision?: boolean },
 ) {
   if (source.source === "openclaw") return listOpenClawSessions(source, input);
   const database = open(source);
   try {
     const since = input.since ? Date.parse(input.since) : 0;
+    const includeStorageRevision = input.includeStorageRevision !== false;
+    const openCodeRevision = includeStorageRevision
+      ? ", time_updated || ':' || COALESCE((SELECT MAX(time_updated) FROM message WHERE session_id=session.id),0) || ':' || COALESCE((SELECT MAX(time_updated) FROM part WHERE session_id=session.id),0) || ':' || (SELECT COUNT(*) FROM part WHERE session_id=session.id) AS revision"
+      : "";
     const rows =
       source.source === "opencode"
         ? database
             .prepare(
-              "SELECT id,title,directory AS cwd,time_updated AS updated, time_updated || ':' || COALESCE((SELECT MAX(time_updated) FROM message WHERE session_id=session.id),0) || ':' || COALESCE((SELECT MAX(time_updated) FROM part WHERE session_id=session.id),0) || ':' || (SELECT COUNT(*) FROM part WHERE session_id=session.id) AS revision FROM session WHERE id > ? AND time_updated >= ? ORDER BY id LIMIT ?",
+              `SELECT id,title,directory AS cwd,time_updated AS updated${openCodeRevision} FROM session WHERE id > ? AND time_updated >= ? ORDER BY id LIMIT ?`,
             )
             .all(input.cursor ?? "", since, input.limit + 1)
         : database
@@ -50,7 +54,7 @@ export function listDatabaseSessions(
       cwd: typeof row.cwd === "string" ? row.cwd : null,
       updatedAt: new Date(Number(row.updated)).toISOString(),
       storageRevision:
-        source.source === "opencode" ? String(row.revision) : undefined,
+        source.source === "opencode" && includeStorageRevision ? String(row.revision) : undefined,
     }));
     return {
       items,

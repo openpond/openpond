@@ -9,6 +9,7 @@ import type { ModelsRoute } from "../models-route";
 import { useState } from "react";
 import { useProjectLearningScope } from "../../../hooks/useProjectLearningScope";
 import { useCollectionWindow } from "../../workspace/ui/CollectionNextPage";
+import { CatalogSourceIcon, CatalogText } from "../CatalogIndicators";
 export function DatasetCollectionTable({ nextPage, api, inventory, route, navigate, loading, error, retry, showHistory }: {
   nextPage: React.ReactNode;
   api: WorkspaceApi; inventory: Inventory | null; route: ModelsRoute; navigate: (value: ModelsRoute) => void;
@@ -45,12 +46,14 @@ export function DatasetCollectionTable({ nextPage, api, inventory, route, naviga
       scope.allows("dataset", "local", item.summary.id, item.summary.revision, item.summary.contentHash) &&
       (!route.query || item.summary.name.toLowerCase().includes(route.query.toLowerCase())))
       .map(item => ({ key: `local:${item.summary.id}`, id: item.summary.id, name: item.summary.name, status: item.summary.state,
-        revision: item.summary.revision, count: null, updatedAt: item.updatedAt, location: "local" as const, release: null,
+        revision: item.summary.revision, count: item.summary.taskCount ?? null, updatedAt: item.updatedAt, location: "local" as const, release: null,
         source: item.profileTarget ? { profileId: item.profileTarget.profileId, target: item.profileTarget.workflowId ? { kind: "workflow" as const, workflowId: item.profileTarget.workflowId } : null } : null })),
   ].filter(row => showHistory || !row.id.startsWith("connected-")).sort((a, b) =>
     Number(b.id.startsWith("tool-captures-")) - Number(a.id.startsWith("tool-captures-")) ||
     (route.sort === "updated" ? b.updatedAt.localeCompare(a.updatedAt) : route.sort === "id" ? a.id.localeCompare(b.id) : a.name.localeCompare(b.name)));
   const { visible, nextPage: moreLoadedRows } = useCollectionWindow(rows);
+  const profiles = rows.some(row => Boolean(row.source?.profileId));
+  const workflows = rows.some(row => row.source?.target?.kind === "workflow");
   const open = (row: typeof rows[number]) => navigate({ ...route, resourceId: row.id, executionLocation: row.location,
     datasetKind: row.release ? "release" : undefined, detailTab: "tasks",
     revision: scope.projectKey ? row.release?.revision : undefined,
@@ -63,12 +66,11 @@ export function DatasetCollectionTable({ nextPage, api, inventory, route, naviga
       <TechnicalTableHead><tr>
         <th data-row-column="name">Dataset</th>
         <th data-row-column="tasks" className="evaluation-numeric">Tasks</th>
-        <th data-row-column="profile" data-row-priority="medium">Profile</th>
-        <th data-row-priority="detail">Workflow</th>
+        {profiles && <th data-row-priority="detail">Profile</th>}
+        {workflows && <th data-row-priority="detail">Workflow</th>}
         <th data-row-column="status">Status</th>
         <th data-row-priority="detail" className="evaluation-numeric">Revision</th>
         <th data-row-column="updated" data-row-priority="wide">Updated</th>
-        <th data-row-priority="detail">Location</th>
         <CollectionDetailsHeading />
       </tr></TechnicalTableHead>
       <tbody>{visible.map(row => {
@@ -77,17 +79,17 @@ export function DatasetCollectionTable({ nextPage, api, inventory, route, naviga
         const name = hasName ? row.name : `Untitled dataset (${row.id.slice(-8)})`;
         return <tr key={row.key} data-collection-expanded={expanded || undefined} tabIndex={0} onClick={() => open(row)}
           onKeyDown={event => { if (event.key === "Enter" && event.currentTarget === event.target) open(row); }}>
-          <td data-row-column="name"><span className="evaluation-cell-text" title={hasName ? name : row.id}>{name}</span></td>
+          <td data-row-column="name"><div className="catalog-named-cell"><CatalogSourceIcon location={row.location} />
+            <CatalogText compact label={hasName ? name : row.id} shortLabel={name} /></div></td>
           <CollectionDetailsToggle expanded={expanded} name={name} onToggle={() => setDetailsKey(expanded ? null : row.key)} />
           <td data-row-column="tasks" className="evaluation-numeric">{row.count ?? "—"}</td>
-          <CollectionDetailCell label="Profile" column="profile" priority="medium">{profileDisplayName(row.source?.profileId)}</CollectionDetailCell>
-          <CollectionDetailCell label="Workflow">{row.source?.target?.kind === "workflow" ? row.source.target.workflowId : "—"}</CollectionDetailCell>
+          {profiles && <CollectionDetailCell label="Profile">{profileDisplayName(row.source?.profileId)}</CollectionDetailCell>}
+          {workflows && <CollectionDetailCell label="Workflow">{row.source?.target?.kind === "workflow" ? row.source.target.workflowId : "—"}</CollectionDetailCell>}
           <td data-row-column="status"><EvaluationStatus status={row.status} /></td>
           <CollectionDetailCell label="Revision" className="evaluation-numeric">{row.revision}</CollectionDetailCell>
           <CollectionDetailCell label="Updated" column="updated" priority="wide"><EvaluationTime value={row.updatedAt} /></CollectionDetailCell>
-          <CollectionDetailCell label="Location">{row.location === "local" ? "Desktop" : "Hosted"}</CollectionDetailCell>
         </tr>;
-      })}<EvaluationTableState columns={8} loading={!rows.length && (scope.loading || scope.evidencePending || loading || local.isPending || Boolean(api.projectId && associations.isPending))} empty={!rows.length}>{scope.projectKey ? "No datasets linked to this project match this view." : "Create or discover a Dataset."}</EvaluationTableState></tbody>
+      })}<EvaluationTableState columns={6 + Number(profiles) + Number(workflows)} loading={!rows.length && (scope.loading || scope.evidencePending || loading || local.isPending || Boolean(api.projectId && associations.isPending))} empty={!rows.length}>{scope.projectKey ? "No datasets linked to this project match this view." : "Create or discover a Dataset."}</EvaluationTableState></tbody>
     </table>{moreLoadedRows ?? nextPage}</div>
   </>;
 }

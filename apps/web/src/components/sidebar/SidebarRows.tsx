@@ -5,7 +5,6 @@ import {
   useState,
   type CSSProperties,
   type DragEvent,
-  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
 import type {
@@ -60,23 +59,6 @@ function syncedRunningPulseStyle(): CSSProperties {
   return {
     animationDelay: `${-(Date.now() % SIDEBAR_RUNNING_PULSE_MS)}ms`,
   };
-}
-
-function prepareSidebarTitleTicker(event: ReactPointerEvent<HTMLSpanElement>) {
-  const viewport = event.currentTarget;
-  const title = viewport.firstElementChild;
-  if (!(title instanceof HTMLElement)) return;
-  const overflow = Math.max(0, title.scrollWidth - viewport.clientWidth);
-  const overflowing = overflow > 2;
-  viewport.dataset.overflowing = String(overflowing);
-  viewport.style.setProperty(
-    "--sidebar-title-ticker-distance",
-    `${-overflow}px`,
-  );
-  viewport.style.setProperty(
-    "--sidebar-title-ticker-duration",
-    `${Math.min(6.5, Math.max(2.8, overflow / 42 + 2.4))}s`,
-  );
 }
 
 export function SidebarSection({
@@ -329,16 +311,9 @@ export function SidebarSessionRow({
         </button>
       ) : null}
       {!inbox && threadGroup ? <SidebarThreadGroupIndicator group={threadGroup} inbox={false} /> : null}
-      <span
-        className="row-label-shell"
-        title={session.title}
-      >
+      <span className="row-label-shell">
         <span className="sidebar-session-title-line">
-          <span
-            className="row-label sidebar-task-title"
-            data-overflowing="false"
-            onPointerEnter={prepareSidebarTitleTicker}
-          >
+          <span className="row-label sidebar-task-title">
             <SidebarAnimatedTitle title={session.title} />
           </span>
         </span>

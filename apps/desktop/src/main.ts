@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { readWorkspaceLayout, saveWorkspaceLayout } from "./desktop-workspace-layout.js";
+import { registerComposerDraftIpc } from "./desktop-composer-drafts.js";
 import { DesktopAnalytics } from "./desktop-analytics.js";
 import { desktopAnalyticsConfig } from "./desktop-analytics-config.js";
 import { codexThreadUrl } from "./desktop-codex-thread.js";
@@ -501,6 +502,7 @@ function registerIpcHandlers(): void {
   });
   handleTrackedIpc("openpond:layout:read", (_event, scope: unknown) => readWorkspaceLayout(appHomePath(), scope));
   handleTrackedIpc("openpond:layout:save", (_event, request: unknown) => saveWorkspaceLayout(appHomePath(), request));
+  registerComposerDraftIpc(ipcMain, appHomePath, () => ({ window: mainWindow, packaged: app.isPackaged, trustedRendererUrl, startupPageUrl }));
   handleTrackedIpc("openpond:connection", async () => {
     const server=await ensureServer();
     // Server recovery can stop the worker without reloading the window.
@@ -580,6 +582,17 @@ function registerIpcHandlers(): void {
     const result = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
     if (result.canceled || !result.filePaths[0]) return { canceled: true, path: null };
     return { canceled: false, path: result.filePaths[0] };
+  });
+  handleTrackedIpc("openpond:retained-evaluations:select", async (event, folderPath) => {
+    const window = BrowserWindow.fromWebContents(event.sender) ?? mainWindow;
+    const options = {
+      title: "Choose retained evaluation pages",
+      defaultPath: typeof folderPath === "string" ? folderPath : undefined,
+      properties: ["openFile", "multiSelections"],
+      filters: [{ name: "Evaluation pages", extensions: ["json"] }],
+    } satisfies Electron.OpenDialogOptions;
+    const result = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
+    return result.canceled ? [] : result.filePaths;
   });
   handleTrackedIpc("openpond:file:reveal", async (_event, payload) => {
     const rawPath = payload && typeof payload === "object" && !Array.isArray(payload)

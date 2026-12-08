@@ -5,7 +5,6 @@ import { AntigravityProviderCard } from "./AntigravityProviderCard";
 import { apiFetch } from "../../api/api-client";
 import { UrlModelConnections } from "./UrlModelConnections";
 import { api } from "../../api";
-import { navigateDesktopRoute } from "../labs/lab-primary-tab-state";
 import { useAgentDialogFocus } from "../apps/useAgentDialogFocus";
 import "../../styles/settings/provider-connections.css";
 import type { ClientConnection } from "../../api/api-client";
@@ -42,6 +41,7 @@ import {
 type ProviderSettingsSectionProps = {
   embedded?: boolean;
   visible?: boolean;
+  onOpenApps?(): void;
   onProvidersChanged: (providers: ProviderSettings) => void;
   checkNativeProvider: CheckNativeProvider;
   connection: ClientConnection | null;
@@ -197,6 +197,7 @@ export function ProviderSettingsSection({
   account,
   codex,
   providers,
+  onOpenApps,
   providerBusy,
   validationMessage,
   deleteProviderCredential,
@@ -218,12 +219,13 @@ export function ProviderSettingsSection({
   }
 
   const browseAgents = <AcpAgentBrowser connection={connection} onChanged={onProvidersChanged} onAdded={id => setDetailsProviderId(id)} />;
-  const openApps = <button type="button" className="settings-secondary" onClick={() => void navigateDesktopRoute({ kind: "view", view: "apps" })}>Apps & learning</button>;
   return (
     <section className="account-settings provider-connections-settings" aria-label={embedded ? "Provider connections" : undefined}>
-      {embedded ? <div className="docked-settings-toolbar" role="group" aria-label="Provider actions">{browseAgents}{openApps}</div> : <>
+      {embedded ? <div className="docked-settings-toolbar" role="group" aria-label="Provider actions">{browseAgents}</div> : <>
         <div className="provider-connections-heading"><h1>Providers</h1>{browseAgents}</div>
-        <div className="provider-connections-intro"><p>Manage your installed agents and login. Sync conversations from Continuous learning.</p>{openApps}</div>
+        <div className="provider-connections-intro"><p>Manage your installed agents and login. Sync conversations from Continuous learning.</p>
+          <button type="button" className="settings-secondary" disabled={!onOpenApps} onClick={onOpenApps}>Apps & learning</button>
+        </div>
       </>}
 
       {providers ? (

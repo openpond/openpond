@@ -1,6 +1,7 @@
 import { useCallback, useRef, type Dispatch, type SetStateAction } from "react";
 import type { BootstrapPayload, CloudProject, LocalProject, Session, WorkspaceKind, WorkspaceState } from "@openpond/contracts";
 import { api, type ClientConnection } from "../api";
+import { ApiRequestError } from "../api/api-client";
 import type { AppAction, ShowAppToast } from "../app/app-state";
 import type { CloudSetupDialogState } from "../components/workspace/CloudSetupDialog";
 import {
@@ -222,6 +223,7 @@ export function useCloudWorkspaceSetup({
           projectName: dialog.preview.targetProjectName,
           branch,
           expectedTargetProjectId: dialog.preview.targetProjectId,
+          expectedReviewHash: dialog.preview.reviewHash,
           chatSessionId: syncSession.id,
           displayPrompt: `/sync-cloud ${project.name}`,
         });
@@ -275,6 +277,15 @@ export function useCloudWorkspaceSetup({
         const payload = connection ? await api.bootstrap(connection).catch(() => null) : null;
         if (currentOwner.current !== ownerKey) return;
         if (payload) applyBootstrapPayload(payload);
+        if (targetError instanceof ApiRequestError && targetError.code === "cloud_source_review_changed") {
+          const branch = dialog.preview.branch;
+          setCloudSetupDialog(current => current?.ownerKey === ownerKey && current.localProjectId === project.id
+            ? { ...current, status: "confirm", branch, preview: null, previewLoading: true, previewError: null, error: null }
+            : current);
+          showToast(message, "info");
+          void loadCloudSourcePreview(project, branch, dialog.teamId!);
+          return;
+        }
         setError(message);
         setCloudSetupDialog((current) =>
           current
@@ -302,6 +313,7 @@ export function useCloudWorkspaceSetup({
       ownerKey,
       projectOrganization?.teamId,
       expandProject,
+      loadCloudSourcePreview,
       localProjectById,
       setCloudSetupDialog,
       setError,

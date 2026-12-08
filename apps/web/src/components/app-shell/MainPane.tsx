@@ -1,5 +1,6 @@
 import { useDockedBrowser } from "./useDockedBrowser";
 import { useDockedFilePanes } from "./useDockedFilePanes";
+import { WorkspaceProjects } from "./WorkspaceProjects";
 import { MainConversationPane } from "./MainConversationPane";
 import { DockedResearchPanes } from "./DockedResearchPanes";
 import { DockedWorkspacePages } from "./DockedWorkspacePages";
@@ -25,7 +26,8 @@ import {
     useCallback,
     useMemo,
     useRef,
-    useState
+    useState,
+    type ComponentProps,
 } from "react";
 import { projectFolderFromWorkspaceId, type ChatProvider, type SidebarFileBookmark } from "@openpond/contracts";
 import { api } from "../../api";
@@ -103,6 +105,7 @@ type DockedMainPaneProps = MainPaneProps & {
   dockedModelRoutes: Partial<Record<WorkspaceToolId, ModelsRoute>>;
   activeDockRoute: DesktopRoute | null;
   workspaceHidden?: boolean;
+  chatHistorySessions?: ComponentProps<typeof MainConversationPane>["historySessions"];
   onResearchSetup: (tool: "models" | "benchmarks") => void;
 };
 
@@ -403,7 +406,8 @@ export function MainPane(pane: DockedMainPaneProps) {
     const { file, id } = sidebarFileOpenRequest;
     dock.reveal("editor");
     setOpenDiffFileRequest({ id, path: file.path,
-      projectFolderWorkspaceId: projectFolderFromWorkspaceId(file.workspaceId) ? file.workspaceId : undefined });
+      projectFolderWorkspaceId: projectFolderFromWorkspaceId(file.workspaceId) ? file.workspaceId : undefined,
+      workingSource: { kind: file.workspaceKind === "sandbox" ? "sandbox" : "local", workspaceId: file.workspaceId } });
     if (!connection || sidebarFileOpenRequest.browseOnly) return;
     let cancelled = false;
     const loadFile =
@@ -1063,6 +1067,7 @@ export function MainPane(pane: DockedMainPaneProps) {
       session={selectedNativeSession}
       sessionId={selectedSessionId}
       onOpenSession={onOpenSession}
+      historySessions={pane.chatHistorySessions}
       focusRequestId={mainComposerFocusRequestId}
       ponderMode={Boolean(ponderMode)}
       ponder={ponderMode && connection && bootstrap ? (
@@ -1188,7 +1193,13 @@ export function MainPane(pane: DockedMainPaneProps) {
       }}
     />
     <DockedWorkspacePages pane={pane} workspaceHidden={workspaceHidden}
-      accountTeamScopeKey={accountTeamScopeKey} projectFileActions={filePanes.projectFileActions} />
+      accountTeamScopeKey={accountTeamScopeKey}
+      runningAgents={<Suspense fallback={null}>{connection ? <PonderAgentsView docked
+        selectionRequest={ponderMode ? agentSelectionRequest : undefined} connection={connection}
+        accountScopeKey={accountTeamScopeKey} ponder={Boolean(ponderMode)} parentSessionId={selectedSessionId}
+        sessions={trainingSessions} onOpenChat={onOpenSession} /> : null}</Suspense>} />
+    {pane.projectsDialogOpen && bootstrap ? <WorkspaceProjects pane={pane} projectId={pane.projectDetailId}
+      onClose={pane.onCloseProjectsDialog} projectFileActions={filePanes.projectFileActions} /> : null}
     <DockedResearchPanes pane={pane} dockedModelRoutes={dockedModelRoutes} activeDockRoute={activeDockRoute}
       workspaceHidden={workspaceHidden} forgetModelRoute={forgetModelRoute} onResearchSetup={onResearchSetup}
       liveSessionId={liveSessionId} selectedNativeSession={selectedNativeSession} activeTrainingTasksetId={activeTrainingTasksetId}
@@ -1200,12 +1211,6 @@ export function MainPane(pane: DockedMainPaneProps) {
       }} />
 
     {filePanes.panes}
-    <WorkspaceDockBody tool="agents">
-      <Suspense fallback={null}>{connection ? <PonderAgentsView docked
-        selectionRequest={ponderMode ? agentSelectionRequest : undefined} connection={connection}
-        accountScopeKey={accountTeamScopeKey} ponder={Boolean(ponderMode)} parentSessionId={selectedSessionId}
-        sessions={trainingSessions} onOpenChat={onOpenSession} /> : null}</Suspense>
-    </WorkspaceDockBody>
     {browser.pane}
     <WorkspaceDockBody tool="beside"><Suspense fallback={null}>{rightChatPanel ?? <div className="workspace-empty-tool"><p>Open another conversation alongside Chat.</p><button className="training-button" onClick={onAddRightChat}>New chat</button></div>}</Suspense></WorkspaceDockBody>
     <WorkspaceDockBody tool="details">

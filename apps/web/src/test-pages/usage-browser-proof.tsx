@@ -19,6 +19,7 @@ function UsageBrowserProof() {
       <UsageSettingsContent
         summary={summary}
         recordsResponse={usageRecords()}
+        recordsLoading={false}
         loading={false}
         error={null}
         range="all"

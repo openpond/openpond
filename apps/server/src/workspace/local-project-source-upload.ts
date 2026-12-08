@@ -1,4 +1,5 @@
-import { promises as fs } from "node:fs";
+import { createHash } from "node:crypto";
+import { constants, promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { LocalProject } from "@openpond/contracts";
@@ -32,6 +33,7 @@ export type LocalProjectSourceUploadBundle = {
 export type LocalProjectSourceUploadPreview = {
   rootPath: string;
   headCommit: string | null;
+  sourceHash: string;
   fileCount: number;
   byteCount: number;
   skippedCount: number;
@@ -63,15 +65,38 @@ type LocalProjectSourceSelection = {
   skipped: LocalProjectSourceUploadSkippedFile[];
 };
 
+export type ReviewedLocalProjectSource = {
+  selection: LocalProjectSourceSelection;
+  headCommit: string | null;
+  sourceHash: string;
+  matchesGitHead: boolean;
+  snapshotPath: string;
+  dispose: () => Promise<void>;
+};
+
+export class LocalProjectSourceReviewError extends Error {}
+
+export function localProjectSourceReviewHash(
+  projectId: string,
+  teamId: string | null,
+  targetProjectId: string | null,
+  targetProjectName: string,
+  branch: string,
+  sourceHash: string,
+): string {
+  return createHash("sha256").update(JSON.stringify([projectId, teamId, targetProjectId, targetProjectName, branch, sourceHash])).digest("hex");
+}
+
 const MAX_SOURCE_UPLOAD_FILES = 5000;
 const MAX_SOURCE_UPLOAD_FILE_BYTES = 32 * 1024 * 1024;
 const MAX_SOURCE_UPLOAD_TOTAL_BYTES = 250 * 1024 * 1024;
 
 export async function collectLocalProjectSourceUploadBundle(
   project: LocalProject,
+  reviewed?: ReviewedLocalProjectSource,
 ): Promise<LocalProjectSourceUploadBundle> {
-  const selection = await selectLocalProjectSourceFiles(project);
-  const headCommit = await readGitHeadCommit(selection.rootPath);
+  const selection = reviewed?.selection ?? await selectLocalProjectSourceFiles(project);
+  const headCommit = reviewed ? reviewed.headCommit : await readGitHeadCommit(selection.rootPath);
   const entries: LocalProjectSourceUploadEntry[] = [];
   for (const file of selection.files) {
     entries.push({
@@ -93,17 +118,87 @@ export async function collectLocalProjectSourceUploadBundle(
 export async function previewLocalProjectSourceUpload(
   project: LocalProject,
 ): Promise<LocalProjectSourceUploadPreview> {
-  const selection = await selectLocalProjectSourceFiles(project);
-  const headCommit = await readGitHeadCommit(selection.rootPath);
+  const { selection, headCommit, sourceHash } = await readSourceVersion(project);
   return {
     rootPath: selection.rootPath,
     headCommit,
+    sourceHash,
     fileCount: selection.files.length,
     byteCount: selection.totalBytes,
     skippedCount: selection.skipped.length,
     initializedEmptyProject: selection.files.length === 0,
     skipped: selection.skipped,
   };
+}
+
+export async function captureReviewedLocalProjectSource(project: LocalProject): Promise<ReviewedLocalProjectSource> {
+  const snapshotPath = await fs.mkdtemp(path.join(os.tmpdir(), "openpond-cloud-source-"));
+  const dispose = () => fs.rm(snapshotPath, { recursive: true, force: true });
+  try {
+    return { ...await readSourceVersion(project, snapshotPath), snapshotPath, dispose };
+  } catch (error) {
+    await dispose();
+    throw error;
+  }
+}
+
+async function readSourceVersion(project: LocalProject, snapshotPath?: string) {
+  const selection = await selectLocalProjectSourceFiles(project);
+  const headCommit = await readGitHeadCommit(selection.rootPath);
+  const tree = snapshotPath && project.repoPath && headCommit
+    ? await readGitSourceTree(selection.rootPath, headCommit)
+    : null;
+  let matchesGitHead = Boolean(tree && tree.size === selection.files.length);
+  const digest = createHash("sha256");
+  digest.update(JSON.stringify([selection.rootPath, headCommit, selection.skipped]));
+  for (const file of selection.files) {
+    const { bytes, mode } = await readSelectedSource(file);
+    digest.update(JSON.stringify([file.path, mode, createHash("sha256").update(bytes).digest("hex")]));
+    if (matchesGitHead) {
+      const gitMode = mode ? "100755" : "100644";
+      const blob = createHash(headCommit!.length === 64 ? "sha256" : "sha1")
+        .update(`blob ${bytes.length}\0`).update(bytes).digest("hex");
+      matchesGitHead = tree!.get(file.path) === `${gitMode} blob ${blob}`;
+    }
+    if (snapshotPath) {
+      file.absolutePath = path.join(snapshotPath, file.path);
+      await fs.mkdir(path.dirname(file.absolutePath), { recursive: true });
+      await fs.writeFile(file.absolutePath, bytes, { mode: mode ? 0o755 : 0o644 });
+    }
+  }
+  return { selection, headCommit, sourceHash: digest.digest("hex"), matchesGitHead };
+}
+
+async function readSelectedSource(file: LocalProjectSourceSelectedFile) {
+  const sourceChanged = () => new LocalProjectSourceReviewError("The local files changed. Refresh the upload review.");
+  const flags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
+  const handle = await fs.open(file.absolutePath, flags).catch(() => { throw sourceChanged(); });
+  try {
+    const stat = await handle.stat();
+    if (!stat.isFile() || stat.size !== file.sizeBytes) throw sourceChanged();
+    const bytes = Buffer.allocUnsafe(file.sizeBytes + 1);
+    let offset = 0;
+    while (offset < bytes.length) {
+      const { bytesRead } = await handle.read(bytes, offset, bytes.length - offset, offset);
+      if (!bytesRead) break;
+      offset += bytesRead;
+    }
+    if (offset !== file.sizeBytes) throw sourceChanged();
+    return { bytes: bytes.subarray(0, offset), mode: stat.mode & 0o111 ? 1 : 0 };
+  } finally {
+    await handle.close();
+  }
+}
+
+async function readGitSourceTree(root: string, commit: string): Promise<Map<string, string> | null> {
+  const result = await runWorkspaceCommand("git", ["ls-tree", "-rz", "--full-tree", commit], root);
+  if (result.code !== 0) return null;
+  const entries = new Map<string, string>();
+  for (const item of result.stdout.split("\0")) {
+    const separator = item.indexOf("\t");
+    if (separator !== -1) entries.set(item.slice(separator + 1), item.slice(0, separator));
+  }
+  return entries;
 }
 
 export async function pushLocalProjectSourceToGit(
@@ -115,14 +210,15 @@ export async function pushLocalProjectSourceToGit(
     commitMessage: string;
     fallbackReadme: string;
   },
+  reviewed?: ReviewedLocalProjectSource,
 ): Promise<LocalProjectSourceGitPushResult> {
   const branch = normalizeGitBranchName(input.branch);
-  const selection = await selectLocalProjectSourceFiles(project);
-  const headCommit = await readGitHeadCommit(selection.rootPath);
+  const selection = reviewed?.selection ?? await selectLocalProjectSourceFiles(project);
+  const headCommit = reviewed ? reviewed.headCommit : await readGitHeadCommit(selection.rootPath);
   if (
     project.repoPath &&
     selection.files.length > 0 &&
-    (await gitRepoHasCleanHead(selection.rootPath))
+    (reviewed ? reviewed.matchesGitHead : await gitRepoHasCleanHead(selection.rootPath))
   ) {
     try {
       await pushGitHead({
@@ -130,6 +226,7 @@ export async function pushLocalProjectSourceToGit(
         repoUrl: input.repoUrl,
         apiKey: input.apiKey,
         branch,
+        revision: reviewed?.headCommit ?? undefined,
       });
       return {
         rootPath: selection.rootPath,
@@ -146,14 +243,14 @@ export async function pushLocalProjectSourceToGit(
     }
   }
 
-  const snapshotPath = await fs.mkdtemp(
+  const snapshotPath = reviewed?.snapshotPath ?? await fs.mkdtemp(
     path.join(os.tmpdir(), "openpond-cloud-source-"),
   );
   const initializedEmptyProject = selection.files.length === 0;
   try {
     if (initializedEmptyProject) {
       await fs.writeFile(path.join(snapshotPath, "README.md"), input.fallbackReadme, "utf8");
-    } else {
+    } else if (!reviewed) {
       await copySelectedFilesToSnapshot(selection, snapshotPath);
     }
     await createSnapshotCommit({
@@ -182,7 +279,7 @@ export async function pushLocalProjectSourceToGit(
       transport: "snapshot",
     };
   } finally {
-    await fs.rm(snapshotPath, { recursive: true, force: true });
+    if (!reviewed) await fs.rm(snapshotPath, { recursive: true, force: true });
   }
 }
 
@@ -412,13 +509,14 @@ async function pushGitHead(input: {
   repoUrl: string;
   apiKey: string;
   branch: string;
+  revision?: string;
 }): Promise<void> {
   const result = await runGitWithAuth(
     input.cwd,
     [
       "push",
       input.repoUrl,
-      `HEAD:${input.branch}`,
+      `${input.revision ?? "HEAD"}:refs/heads/${input.branch}`,
     ],
     input.apiKey,
   );

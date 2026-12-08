@@ -49,7 +49,10 @@ export async function runModelProjectHostingAction(
     return service.tasksetRuns.get(selected);
   }
   if (action === "hosted_model_projects") {
-    return service.listProjects({ refresh: input.refresh === true, latest: input.latest === true });
+    return service.listProjects({
+      profileId: typeof input.profileId === "string" ? input.profileId.trim() : undefined,
+      refresh: input.refresh === true, latest: input.latest === true,
+    });
   }
   if (action === "pull_hosted_model_project") {
     return service.pullProject({

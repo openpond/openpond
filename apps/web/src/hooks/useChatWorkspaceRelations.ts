@@ -77,6 +77,7 @@ export function useChatWorkspaceRelations({
       route: modelsLocation("graders", null, {
         area: "console", resourceId: grader.id, detailTab: "overview", revision: grader.revision, contentHash: grader.contentHash,
         executionLocation: grader.location === "cloud" ? "hosted" : "local",
+        ...(grader.location === "local" ? { sourceId: datasetIdentity.id } : {}),
       }),
     });
   }

@@ -3,6 +3,7 @@ import type { RuntimeEvent } from "@openpond/contracts";
 import type { SqliteStore } from "../store/store.js";
 import { sanitizeRuntimeEvent } from "./runtime-event-sanitizer.js";
 import { createRuntimeEventWriteQueue } from "./runtime-event-write-queue.js";
+import { isProjectAgentSessionId } from "../openpond/project-agent-origin.js";
 
 type RuntimeEventLogger = {
   info(message: string, metadata?: Record<string, unknown>): void;
@@ -102,6 +103,7 @@ export function createRuntimeEventBus({
 
   async function persistAndBroadcastRuntimeEvent(runtimeEvent: RuntimeEvent): Promise<void> {
     const persistedRuntimeEvent = (await store.appendRuntimeEvent(runtimeEvent)) ?? runtimeEvent;
+    if (isProjectAgentSessionId(persistedRuntimeEvent.sessionId)) return;
     logRuntimeEvent(persistedRuntimeEvent);
     for (const listener of runtimeListeners) listener(persistedRuntimeEvent);
     for (const subscriber of Array.from(subscribers)) {
@@ -143,6 +145,7 @@ export function createRuntimeEventBus({
           afterSequence: cursor,
           beforeSequence: null,
           limit: EVENT_CATCHUP_PAGE_SIZE,
+          publicOnly: true,
         });
         for (const entry of page.entries) {
           if (!writeSubscriberEvent(subscriber, entry.event)) break;

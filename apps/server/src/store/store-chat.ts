@@ -19,6 +19,7 @@ import {
 } from "./store-codecs.js";
 import { SqliteStoreCore } from "./store-core.js";
 import { readWorkOutputEvents, type WorkOutputEventRow } from "./store-work-outputs.js";
+import { publicEventCount, publicSessionPredicate } from "../openpond/project-agent-origin.js";
 import { assistantResponseText } from "./assistant-response-text.js";
 import { normalizeSessionPayload, readStoreData, persistStoreData } from "./store-persistence.js";
 
@@ -42,6 +43,7 @@ type RuntimeEventPageQuery = {
   afterSequence: number;
   beforeSequence: number | null;
   limit: number;
+  publicOnly?: boolean;
 };
 
 type RuntimeEventPageRows = {
@@ -326,20 +328,20 @@ export class SqliteChatStore extends SqliteStoreCore implements RuntimeHistorySt
     );
     return row ? threadDetailProjectionFromRow(row) : null;
   }
-
   async runtimeEventPageRows(query: RuntimeEventPageQuery): Promise<RuntimeEventPageRows> {
     await this.ready;
     await this.writeQueue;
-    const whereSession = query.sessionId ? "session_id = ?" : "1 = 1";
+    const publicGlobal = query.publicOnly && !query.sessionId;
+    const whereSession = [query.sessionId ? "session_id = ?" : "1 = 1", query.publicOnly ? publicSessionPredicate("session_id") : null].filter(Boolean).join(" AND ");
     const sessionParams = query.sessionId ? [query.sessionId] : [];
     const total = await this.get<{ count: number }>(
-      `SELECT COUNT(*) AS count FROM events WHERE ${whereSession}`,
+      publicGlobal ? publicEventCount() : `SELECT COUNT(*) AS count FROM events WHERE ${whereSession}`,
       sessionParams,
     );
     if (query.beforeSequence !== null) {
       const remainingParams = [...sessionParams, query.beforeSequence];
       const remaining = await this.get<{ count: number }>(
-        `SELECT COUNT(*) AS count FROM events WHERE ${whereSession} AND sequence < ?`,
+        publicGlobal ? publicEventCount("older") : `SELECT COUNT(*) AS count FROM events WHERE ${whereSession} AND sequence < ?`,
         remainingParams,
       );
       const rows = await this.all<EventPagePayloadRow>(
@@ -363,7 +365,7 @@ export class SqliteChatStore extends SqliteStoreCore implements RuntimeHistorySt
 
     const remainingParams = [...sessionParams, query.afterSequence];
     const remaining = await this.get<{ count: number }>(
-      `SELECT COUNT(*) AS count FROM events WHERE ${whereSession} AND sequence > ?`,
+      publicGlobal ? publicEventCount("newer") : `SELECT COUNT(*) AS count FROM events WHERE ${whereSession} AND sequence > ?`,
       remainingParams,
     );
     const rows = await this.all<EventPagePayloadRow>(
@@ -515,12 +517,13 @@ export class SqliteChatStore extends SqliteStoreCore implements RuntimeHistorySt
     return assistantResponseText(rows.map(row => runtimeEventWithSequence(row.payload, row.sequence)));
   }
 
-  async recentRuntimeEventWindow(limit: number): Promise<RuntimeEventRecentWindow> {
+  async recentRuntimeEventWindow(limit: number, publicOnly = false): Promise<RuntimeEventRecentWindow> {
     await this.ready;
     await this.writeQueue;
     const normalizedLimit = Math.max(0, Math.trunc(limit));
-    const total = await this.get<{ count: number }>("SELECT COUNT(*) AS count FROM events", []);
-    const latest = await this.latestEventSequence();
+    const where = publicOnly ? ` WHERE ${publicSessionPredicate("session_id")}` : "";
+    const total = await this.get<{ count: number }>(publicOnly ? publicEventCount() : "SELECT COUNT(*) AS count FROM events", []);
+    const latest = publicOnly ? (await this.get<{ sequence: number | null }>(`SELECT MAX(sequence) AS sequence FROM events${where}`, []))?.sequence ?? 0 : await this.latestEventSequence();
     if (normalizedLimit === 0) {
       return {
         entries: [],
@@ -532,7 +535,7 @@ export class SqliteChatStore extends SqliteStoreCore implements RuntimeHistorySt
       };
     }
     const rows = await this.all<EventPagePayloadRow>(
-      `SELECT sequence, payload FROM events
+      `SELECT sequence, payload FROM events${where}
        ORDER BY sequence DESC
        LIMIT ?`,
       [normalizedLimit],
@@ -549,17 +552,16 @@ export class SqliteChatStore extends SqliteStoreCore implements RuntimeHistorySt
       latestSequence: latest,
       oldestSequence,
       totalEvents: total?.count ?? 0,
-      hasMoreBefore: oldestSequence > 1,
+      hasMoreBefore: publicOnly ? (total?.count ?? 0) > entries.length : oldestSequence > 1,
       limit: normalizedLimit,
     };
   }
-
-  async recentDiagnostics(limit: number): Promise<RuntimeEvent[]> {
+  async recentDiagnostics(limit: number, publicOnly = false): Promise<RuntimeEvent[]> {
     await this.ready;
     await this.writeQueue;
     const rows = await this.all<EventPagePayloadRow>(
       `SELECT sequence, payload FROM events
-       WHERE name = ?
+       WHERE name = ?${publicOnly ? ` AND ${publicSessionPredicate("session_id")}` : ""}
        ORDER BY sequence DESC
        LIMIT ?`,
       ["diagnostic", Math.max(0, Math.trunc(limit))],

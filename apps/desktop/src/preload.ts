@@ -13,7 +13,18 @@ const updates: DesktopUpdatesBridge = {
   },
 };
 
+// The renderer must be able to finish a draft save before unload or an update restart.
+function composerDraftRequest(request: unknown) {
+  const result = ipcRenderer.sendSync("openpond:composer-drafts", request);
+  if (!result?.ok) throw new Error("Could not access unsent drafts on this device.");
+  return result.value;
+}
+
 contextBridge.exposeInMainWorld("openpond", {
+  composerDrafts: {
+    read: (scope: string) => composerDraftRequest({ action: "read", scope }),
+    save: (scope: string, expected: number | null, value: string) => composerDraftRequest({ action: "save", scope, expected, value }),
+  },
   workspaceLayouts: {
     read: (scope: string) => ipcRenderer.invoke("openpond:layout:read", scope),
     save: (request: unknown) => ipcRenderer.invoke("openpond:layout:save", request),
@@ -82,6 +93,7 @@ contextBridge.exposeInMainWorld("openpond", {
   exportDiagnostics: () => ipcRenderer.invoke("openpond:diagnostics:export"),
   selectFolder: () => ipcRenderer.invoke("openpond:folder:select"),
   selectTasksetPackage: () => ipcRenderer.invoke("openpond:taskset-package:select"),
+  selectRetainedEvaluationPages: (folderPath: string) => ipcRenderer.invoke("openpond:retained-evaluations:select", folderPath),
   requestMicrophoneAccess: () => ipcRenderer.invoke("openpond:microphone:request"),
   logRendererError: (payload: unknown) => ipcRenderer.invoke("openpond:renderer:error", payload),
   minimizeWindow: () => ipcRenderer.invoke("openpond:window:minimize"),

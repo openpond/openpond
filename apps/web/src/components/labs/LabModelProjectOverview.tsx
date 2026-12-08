@@ -1,11 +1,11 @@
 import { ModelTrainingJourney } from "./ModelTrainingJourney";
 import type { ClientConnection } from "../../api/api-client";
 import type { ReactNode } from "react";
-import type { ModelProject, TrainingStateResponse } from "@openpond/contracts";
+import type { ModelProject } from "@openpond/contracts";
+import { useProjectMemberships } from "../../hooks/useProjectMemberships";
 
 import { formatDateTime, statusLabel } from "../training/training-model-data";
 import type { LabModelVersion } from "./lab-models";
-import { LabContinualLearningSeries } from "./LabContinualLearningSeries";
 import { isActiveRunStatus, LabRunStatusBadge } from "./LabRunStatusBadge";
 import { ModelProjectPageHeader } from "./ModelProjectPageHeader";
 import { LabProjectMetricCharts } from "./LabProjectMetricCharts";
@@ -20,24 +20,22 @@ export function LabModelProjectOverview({
   modelProject,
   modelRuns,
   onOpenRun,
-  onOpenSeries,
-  state,
   status,
   versions,
-  hostedWebBaseUrl,
   hostedApiOrigin,
   servingApi,
+  showSavedModifications,
+  title,
 }: {
   servingApi?: WorkspaceApi;
-  hostedWebBaseUrl?: string | null;
+  showSavedModifications?: boolean;
+  title?: string;
   hostedApiOrigin?: string | null;
   actions?: ReactNode;
   connection?: ClientConnection | null;
   modelProject: ModelProject | null;
   modelRuns: ModelOverviewRun[];
   onOpenRun: (runId: string) => void;
-  onOpenSeries: (seriesId: string) => void;
-  state: TrainingStateResponse | null;
   status?: ReactNode;
   versions: LabModelVersion[];
 }) {
@@ -71,13 +69,18 @@ export function LabModelProjectOverview({
     null;
   const servingReady = currentVersion?.lineage.managedServing?.customerBindingAllowed ?? false;
   const tasksetCount = modelProjectTasksetIds(modelProject).size;
-  const toolLearningUrl =
-    hostedWebBaseUrl && modelProject?.hosted && modelProject.hosted.apiOrigin === hostedApiOrigin
-      ? new URL(
-          `/console/models/${encodeURIComponent(modelProject.hosted.projectId)}`,
-          hostedWebBaseUrl,
-        ).href
-      : null;
+  const { retainedEvaluations, scope } = useProjectMemberships();
+  const host = modelProject?.hosted;
+  const retained = host && host.teamId === scope?.teamId && host.apiOrigin === hostedApiOrigin
+    ? (retainedEvaluations ?? []).filter(run => run.model?.projectId === host.projectId) : [];
+  const latestRetained = retained.find(run => run.kind === "candidate");
+  const baseline = latestRetained && retained.find(run => run.kind === "baseline" &&
+    run.jobId === latestRetained.jobId && run.panelHash === latestRetained.panelHash &&
+    run.scored === run.total && latestRetained.scored === latestRetained.total);
+
+  if (showSavedModifications && connection && modelProject?.hosted && modelProject.hosted.apiOrigin === hostedApiOrigin) {
+    return <SavedTrainingModel query={savedModel} connection={connection} api={servingApi} />;
+  }
 
   return (
     <div className="labs-model-overview">
@@ -129,7 +132,7 @@ export function LabModelProjectOverview({
                 ? `Version ${currentVersion.number}`
                 : "Base only",
             hint: savedVersion
-              ? "See saved modifications below"
+              ? "See More → Saved modifications"
               : currentVersion
                 ? servingReady
                   ? "Ready to serve"
@@ -164,51 +167,21 @@ export function LabModelProjectOverview({
                 : evaluation.score.toFixed(3)
               : latestEvaluation
                 ? statusLabel(latestEvaluation.status)
-                : "Not run",
+                : latestRetained?.meanScore.toFixed(3) ?? "Not run",
             hint: evaluation
               ? evaluation.baseline === null
                 ? "Retained candidate score"
                 : evaluation.passRate
                   ? `${signedPercent(evaluation.score - evaluation.baseline)}, retention ${evaluation.retentionPassed ? "passed" : "failed"}`
                   : `Baseline ${evaluation.baseline.toFixed(3)}, retained evaluation`
-              : "No comparable evaluation result",
+              : latestRetained
+                ? `Retained candidate score, ${latestRetained.scored}/${latestRetained.total} tasks`
+                : "No linked evaluation history",
           },
         ]}
         status={status}
-        title={modelProject?.name ?? "Model Project"}
+        title={title ?? modelProject?.name ?? "Model Project"}
       />
-      {connection && modelProject?.hosted && modelProject.hosted.apiOrigin === hostedApiOrigin ? (
-        <SavedTrainingModel query={savedModel} connection={connection} api={servingApi} />
-      ) : null}
-      {toolLearningUrl ? (
-        <section className="training-detail-section" aria-label="Tool learning">
-          <div className="labs-project-trends-heading">
-            <div>
-              <h2>Tool learning</h2>
-              <p>
-                Capture tool errors from OpenPond, Claude Code, OpenCode, or Codex CLI into your
-                private Fix-it dataset, then review the saved examples.
-              </p>
-              <p>
-                OpenPond and Claude Code can consult a qualified specialist. OpenCode and Codex CLI
-                currently support capture.
-              </p>
-              <p>
-                Capture is opt-in. Training and learned specialist activation require reviewed
-                evidence and separate qualification.
-              </p>
-            </div>
-            <a
-              className="training-button secondary"
-              href={toolLearningUrl}
-              target="_blank"
-              rel="noreferrer"
-            >
-              Set up tool learning
-            </a>
-          </div>
-        </section>
-      ) : null}
       {connection && modelProject?.hosted && currentRun?.hostedJobId ? (
         <ModelTrainingJourney
           key={`${modelProject.hosted.projectId}:${currentRun.hostedJobId}`}
@@ -220,13 +193,15 @@ export function LabModelProjectOverview({
           initialStatus={currentRun.status}
         />
       ) : null}
-      <LabProjectMetricCharts runs={modelRuns} />
-      <LabContinualLearningSeries
-        modelProjectId={modelProject?.id ?? null}
-        onOpenRun={(runId) => onOpenRun(`model-run:${runId}`)}
-        onOpenSeries={onOpenSeries}
-        state={state}
-      />
+      {modelRuns.length > 0 && <LabProjectMetricCharts runs={modelRuns} />}
+      {latestRetained && <section className="training-detail-section labs-retained-model-metrics" aria-label="Retained evaluation scores">
+        <h2>Retained evaluation scores</h2>
+        {[baseline, latestRetained].filter(run => run !== undefined).map(run => <div key={run.id}>
+          <span>{run.kind === "baseline" ? "Baseline" : "Candidate"}</span>
+          <meter min={0} max={1} value={run.meanScore} aria-label={`${run.kind} score`} />
+          <strong>{run.meanScore.toFixed(3)}</strong>
+        </div>)}
+      </section>}
     </div>
   );
 }

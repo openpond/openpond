@@ -10,6 +10,7 @@ import { PostTrainingSummarySchema, postTrainingActive } from "openpond-sdk/post
 import { apiFetch, type ClientConnection } from "../../api/api-client";
 import { ModelProjectPageHeader } from "./ModelProjectPageHeader";
 import { TrainingRecoveryLineage } from "../training/TrainingRecoveryLineage";
+import { HostedTrainingStop } from "./HostedTrainingStop";
 import "./hosted-training-run.css";
 import { useHostedTrainingRun } from "./use-hosted-training-run";
 import { TrainingRunLineage, ContinualLearningStatus } from "../training/TrainingRunLineage";
@@ -43,7 +44,7 @@ export function LabHostedTrainingRunDetail({
   onOpenExperiment: (id: string) => void;
 }) {
   const scope = JSON.stringify([connection.serverUrl, connection.token, teamId, actorId, api.projectId, jobId]);
-  const { detail: value, summary, flow, error: readError, refresh, setDetail } = useHostedTrainingRun(connection, teamId, jobId, {
+  const { detail: value, summary, flow, error: readError, refresh, setDetail, setSummary } = useHostedTrainingRun(connection, teamId, jobId, {
     executionProjectId: api.projectId,
   });
   const logSource = summary ? {
@@ -170,6 +171,7 @@ export function LabHostedTrainingRunDetail({
       ] : []} />
       <nav className="evaluation-workspace-tabs" aria-label="Training sections"><button aria-selected={!diagnostics} onClick={()=>onDiagnostics?.(false)}>Overview</button><button aria-selected={diagnostics} onClick={()=>onDiagnostics?.(true)}>Diagnostics</button>{logSource && logs && <button type="button" onClick={() => logs.open(logSource)}>Open logs</button>}</nav>
       <ErrorToast error={error ?? readError} />
+      <HostedTrainingStop key={`${api.key}:${jobId}`} api={api} job={readError ? null : summary} onUpdate={setSummary} refresh={refresh} />
       {pending.current ? (
         <button type="button" disabled={busy} onClick={() => void control(pending.current!.action)}>
           Retry retained {pending.current.action} action

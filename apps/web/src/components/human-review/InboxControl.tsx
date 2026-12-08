@@ -1,6 +1,8 @@
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
-import { humanApi, inboxQueryScope, type HumanInboxContext } from "./api";
+import { humanApi, inboxAccessDenied, inboxQueryScope, type HumanInboxContext } from "./api";
+
+export const inboxRefreshInterval = 15_000;
 
 export function useInboxActionCount(context: HumanInboxContext | null, active = true) {
   const queryClient = useQueryClient();
@@ -12,9 +14,10 @@ export function useInboxActionCount(context: HumanInboxContext | null, active = 
       await humanApi.inbox(context, { view: "mine", status: "active", limit: 1 }, signal)
     ).actionCount : skipToken,
     enabled: active,
-    staleTime: 15_000,
+    staleTime: inboxRefreshInterval,
     retry: false,
-    refetchInterval: active ? 15_000 : false,
+    refetchInterval: active ? ({ state }) =>
+      state.data === null || inboxAccessDenied(state.error) ? false : inboxRefreshInterval : false,
   });
   useEffect(() => {
     if (!active) return;

@@ -17,8 +17,9 @@ export function experimentRecordRoute(
   if (row.kind === "training")
     return modelsLocation("runs", null, {
       area: route.area,
-      projectId: row.api.projectId,
+      projectId: route.projectId,
       query: route.query,
+      after: route.after,
       resourceId: `hosted-run:${row.id}`,
       detailTab: detailTab === "tasks" ? "details" : detailTab,
     });

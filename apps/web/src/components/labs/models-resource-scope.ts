@@ -19,6 +19,7 @@ export function modelResourceOwner(route: ModelsRoute, state: TrainingStateRespo
     const job = state.jobs.find((job) => job.id === id);
     return job ? trainingJobModelId(job, state) : null;
   }
+  if (kind === "hosted-version" && /^[a-f0-9]{64}$/.test(id)) return route.modelId;
   if (kind === "version") {
     return state.modelVersions.find((version) => version.artifactLineageId === id)?.modelId
       ?? state.models.find((lineage) => lineage.id === id)?.modelId ?? null;

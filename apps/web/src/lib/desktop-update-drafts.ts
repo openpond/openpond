@@ -8,20 +8,30 @@ const MAX_SNAPSHOT_CHARACTERS = 512 * 1024;
 // Renderer reloads and explicit update restarts share this recovery snapshot.
 // Storage stays local to the Electron profile; no draft is sent over updater IPC.
 export function saveDesktopUpdateDrafts(drafts: Record<string, StoredComposerDraft>, storage: Storage = window.localStorage): void {
+  storage.setItem(KEY, serializeComposerDrafts(drafts));
+}
+
+export function serializeComposerDrafts(drafts: Record<string, StoredComposerDraft>): string {
   if (Object.keys(drafts).length > 512) throw new Error("Too many unsent drafts for local recovery.");
   const serialized = JSON.stringify(drafts);
   if (serialized.length > MAX_SNAPSHOT_CHARACTERS) throw new Error("Unsent drafts exceed local recovery capacity.");
-  storage.setItem(KEY, serialized);
+  return serialized;
 }
 
 export function restoreDesktopUpdateDrafts(storage?: Storage): Record<string, StoredComposerDraft> {
   try {
-    const target = storage ?? window.localStorage;
-    const raw = target.getItem(KEY);
-    if (!raw || raw.length > MAX_SNAPSHOT_CHARACTERS) return {};
+    return parseComposerDrafts((storage ?? window.localStorage).getItem(KEY)) ?? {};
+  } catch {
+    return {};
+  }
+}
+
+export function parseComposerDrafts(raw: string | null): Record<string, StoredComposerDraft> | null {
+  try {
+    if (!raw || raw.length > MAX_SNAPSHOT_CHARACTERS) return null;
     const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
-    if (Object.keys(parsed).length > 512) return {};
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    if (Object.keys(parsed).length > 512) return null;
     const drafts: Record<string, StoredComposerDraft> = {};
     for (const [key, value] of Object.entries(parsed)) {
       if (!/^(?:new-chat|(?:session|project|hosted-project|app|setup):.+)$/.test(key)) continue;
@@ -38,6 +48,6 @@ export function restoreDesktopUpdateDrafts(storage?: Storage): Record<string, St
     }
     return drafts;
   } catch {
-    return {};
+    return null;
   }
 }

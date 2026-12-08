@@ -10,6 +10,7 @@ import type { CreateImproveRun, OpenPondProfileState } from "@openpond/contracts
 import type { LabsRouteProps } from "./labs-route-types";
 import type { LabWorkproductSummary } from "./lab-workproducts";
 import { LabWorkproductDetail } from "./LabWorkproductDetail";
+import { ExactHostedModelVersion, HostedHistoricalVersions } from "./HostedHistoricalVersions";
 import { MODELS_PAGE_LABELS, modelsLocation, navigateModelsRoute, type ModelsRoute } from "./lab-primary-tab-state";
 
 export function ModelsResourceDetail({ props, model, profile, runs, route, accountKey }: {
@@ -66,20 +67,28 @@ export function ModelsResourceDetail({ props, model, profile, runs, route, accou
     });
   }, [props.onDetailOpenChange, route.page, route.modelId, model.id, model.name]);
   const closeDetail = useCallback(() => {
-    void navigateModelsRoute(modelsLocation(route.page, route.modelId));
-  }, [route.page, route.modelId]);
+    void navigateModelsRoute(modelsLocation(route.page, route.modelId, { area: route.area, projectId: route.projectId }));
+  }, [route.page, route.modelId, route.area, route.projectId]);
+  const project = training.training.payload?.modelProjects.find(item => item.id === model.id);
   const openDataset = (id: string) => { void navigateModelsRoute(modelsLocation("tasksets", route.modelId, { resourceId: id })); };
   const openEntry = (ref: string | null) => {
     const page = ref?.startsWith("version:") ? "versions" : route.page === "versions" ? "versions" : "runs";
-    void navigateModelsRoute(modelsLocation(page, route.modelId, { resourceId: ref }));
+    void navigateModelsRoute(modelsLocation(page, route.modelId, { resourceId: ref, area: route.area, projectId: route.projectId }));
   };
+  const evaluatedVersionHash = route.resourceId?.startsWith("hosted-version:") ? route.resourceId.slice(15) : null;
+  if (evaluatedVersionHash && project?.hosted && servingApi) return <ExactHostedModelVersion
+    project={project} workspace={servingApi} versionHash={evaluatedVersionHash} />;
   const detail = <LabWorkproductDetail
     servingApi={servingApi}
     hostedWebBaseUrl={props.account?.baseUrl ?? null}
     hostedApiOrigin={props.account?.apiBaseUrl ?? null}
     connection={profileView.connection} profile={profile} runs={runs} training={training.training} workproduct={model}
+    historicalVersions={route.page === "versions" && project?.hosted && servingApi
+      ? <HostedHistoricalVersions key={project.id} project={project} workspace={servingApi} /> : null}
     modelSection={route.page === "runs" ? "training" : route.page === "versions" ? "versions" : "overview"}
     modelDetailTab={route.detailTab} selectedModelEntryKey={route.resourceId}
+    onOpenVersions={() => { void navigateModelsRoute(modelsLocation("versions", route.modelId, { query: route.query,
+      projectId: route.projectId })); }}
     onModelDetailTabChange={(detailTab) => { void navigateModelsRoute({ ...route, detailTab }); }}
     onSelectedModelEntryKeyChange={openEntry}
     onAnswerQuestion={props.onAnswerQuestion} onApplyCandidate={props.onApplyCandidate} onApprove={props.onApprove} onCancel={props.onCancel}

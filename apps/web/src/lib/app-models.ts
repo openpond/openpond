@@ -42,10 +42,8 @@ export type AppView =
   | "team"
   | "community"
   | "apps"
-  | "get-started"
   | "labs"
   | "outputs"
-  | "projects"
   | "scheduled"
   | "settings";
 export type SettingsSection =

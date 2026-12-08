@@ -1,4 +1,5 @@
 import type { Session } from "@openpond/contracts";
+import { isProjectAgentSessionId } from "../../openpond/project-agent-origin.js";
 
 /** Paths are coordination hints, never an authorization boundary. */
 export function tasksShareProject(left: Session, right: Session): boolean {
@@ -9,6 +10,7 @@ export function tasksShareProject(left: Session, right: Session): boolean {
 }
 
 export async function canCoordinateTasks(left: Session, right: Session, getSession: (id: string) => Promise<Session>): Promise<boolean> {
+  if (isProjectAgentSessionId(left.id) || isProjectAgentSessionId(right.id)) return false;
   if (left.id === right.id || (left.systemKind && left.systemKind !== "openpond.ponder") || (right.systemKind && right.systemKind !== "openpond.ponder") || left.status === "closed" || right.status === "closed" || left.archived || right.archived) return false;
   if (tasksShareProject(left, right)) return true;
   if (left.cloudTeamId !== right.cloudTeamId) return false;

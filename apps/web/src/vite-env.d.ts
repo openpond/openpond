@@ -253,6 +253,10 @@ type BrowserDiagnostics = {
 
 interface Window {
   openpond?: {
+    composerDrafts?: {
+      read(scope: string): { value: string; revision: number } | null;
+      save(scope: string, expected: number | null, value: string): number | null;
+    };
     workspaceLayouts?: {
       read(scope: string): Promise<{ value: string; revision: number } | null>;
       save(request: { scope: string; expected: number | null; value: string; preserve: boolean }): Promise<number | null>;
@@ -318,6 +322,7 @@ interface Window {
     exportDiagnostics?: () => Promise<{ ok: boolean; path?: string; error?: string }>;
     selectFolder?: () => Promise<{ canceled: boolean; path: string | null }>;
     selectTasksetPackage?: () => Promise<{ canceled: boolean; path: string | null }>;
+    selectRetainedEvaluationPages?: (folderPath: string) => Promise<string[]>;
     requestMicrophoneAccess?: () => Promise<boolean>;
     logRendererError?: (payload: unknown) => Promise<boolean>;
     minimizeWindow?: () => Promise<boolean>;

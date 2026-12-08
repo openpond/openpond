@@ -80,7 +80,7 @@ export function AppTopBar({
   terminalOpen: boolean;
   onToggleDiffPanel: () => void;
   onOpenSearch: () => void;
-  projectActions?: { addFolder: () => void; createCloud?: () => void };
+  projectActions?: { addFolder: () => void; createCloud?: () => void; manage: () => void };
   onToggleTerminal: () => void;
   onRunTerminalCommand: (command: string) => void;
   onWorkspaceToolAction: (

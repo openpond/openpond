@@ -18,11 +18,20 @@ type Props = { api: WorkspaceApi; modelId: string; name: string; versionHash?: s
 export function HostedModelServeAction({ api, modelId, name, compact = false }: Omit<Props, "onClose" | "versionHash"> & {
   compact?: boolean;
 }) {
+  const managing = useHostedModelManaging(api, modelId);
+  return <HostedModelServeButton api={api} modelId={modelId} name={name} compact={compact} managing={managing} />;
+}
+
+export function HostedModelServeButton({ api, modelId, name, compact = false, managing }: Omit<Props, "onClose" | "versionHash"> & {
+  compact?: boolean;
+  managing: boolean | undefined;
+}) {
   const [reviewing, setReviewing] = useState(false);
-  const label = useHostedModelManaging(api, modelId) ? "Manage" : "Serve";
+  const label = managing === undefined ? "Review" : managing ? "Manage" : "Serve";
   return <div className="labs-serve-action" onClick={event => event.stopPropagation()}>
     <button type="button" className={`training-button${compact ? " secondary labs-compact-button" : ""}`}
-      aria-label={`${label} ${name}`} onClick={() => setReviewing(true)}>
+      aria-label={managing === undefined ? `Review serving for ${name}` : `${label} ${name}`}
+      onClick={() => setReviewing(true)}>
       {label}
     </button>
     {reviewing ? <HostedModelServingSetup key={`${api.key}:${modelId}`} api={api} modelId={modelId} name={name}

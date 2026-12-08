@@ -637,7 +637,8 @@ export const api = {
       afterSequence?: number;
       beforeSequence?: number | null;
       limit?: number;
-    } = {}
+    } = {},
+    signal?: AbortSignal,
   ) => {
     const params = new URLSearchParams();
     if (input.sessionId) params.set("sessionId", input.sessionId);
@@ -650,7 +651,8 @@ export const api = {
     const query = params.size ? `?${params.toString()}` : "";
     return apiFetch<RuntimeEventPagePayload>(
       connection,
-      `/v1/events/page${query}`
+      `/v1/events/page${query}`,
+      { signal },
     );
   },
   sessionFiles: (connection: ClientConnection, sessionId: string) =>
@@ -759,10 +761,10 @@ export const api = {
       `/v1/training/catalog${params.size ? `?${params.toString()}` : ""}`
     );
   },
-  datasetCatalog: (connection: ClientConnection, profileId: string) =>
+  datasetCatalog: (connection: ClientConnection, profileId: string, signal?: AbortSignal) =>
     apiFetch<DatasetCatalogResponse>(
       connection,
-      `/v1/training/datasets?profileId=${encodeURIComponent(profileId)}`
+      `/v1/training/datasets?profileId=${encodeURIComponent(profileId)}`, { signal },
     ),
   trainingRunDetail: (
     connection: ClientConnection,
@@ -804,15 +806,15 @@ export const api = {
           ? undefined
           : JSON.stringify(input),
     }),
-  datasetStorageState: (connection: ClientConnection) =>
-    apiFetch<DatasetStorageState>(connection, "/v1/settings/dataset-storage"),
+  datasetStorageState: (connection: ClientConnection, signal?: AbortSignal) =>
+    apiFetch<DatasetStorageState>(connection, "/v1/settings/dataset-storage", { signal }),
   updateDatasetStorage: (connection: ClientConnection, datasetStorePath: string) =>
     apiFetch<DatasetStorageState>(connection, "/v1/settings/dataset-storage", {
       method: "PATCH",
       body: JSON.stringify({ datasetStorePath }),
     }),
-  hostedSavedWork: (connection: ClientConnection) =>
-    apiFetch<unknown>(connection, "/v1/saved-work").then(DesktopHostedSavedWorkResponseSchema.parse),
+  hostedSavedWork: (connection: ClientConnection, signal?: AbortSignal) =>
+    apiFetch<unknown>(connection, "/v1/saved-work", { signal }).then(DesktopHostedSavedWorkResponseSchema.parse),
   automationDrafts: (connection: ClientConnection) =>
     apiFetch<{ drafts: AutomationDraft[] }>(connection, "/v1/saved-work/drafts"),
   automationDraft: (connection: ClientConnection, taskId: string) =>
@@ -882,6 +884,7 @@ export const api = {
   chatWorkflows: (
     connection: ClientConnection,
     sessionId?: string | null,
+    signal?: AbortSignal,
   ) => {
     const query = sessionId
       ? `?sessionId=${encodeURIComponent(sessionId)}`
@@ -889,6 +892,7 @@ export const api = {
     return apiFetch<ChatWorkflowsResponse>(
       connection,
       `/v1/chat-workflows${query}`,
+      { signal },
     );
   },
   createChatWorkflow: (
@@ -934,7 +938,8 @@ export const api = {
     ),
   localAgentSchedules: (
     connection: ClientConnection,
-    input: { localProjectId?: string | null } = {}
+    input: { localProjectId?: string | null } = {},
+    signal?: AbortSignal,
   ) => {
     const params = new URLSearchParams();
     if (input.localProjectId)
@@ -942,7 +947,8 @@ export const api = {
     const query = params.size ? `?${params.toString()}` : "";
     return apiFetch<LocalAgentSchedulesResponse>(
       connection,
-      `/v1/local-agent-schedules${query}`
+      `/v1/local-agent-schedules${query}`,
+      { signal },
     );
   },
   syncLocalAgentSchedules: (connection: ClientConnection) =>
@@ -983,14 +989,16 @@ export const api = {
   localAgentScheduleRuns: (
     connection: ClientConnection,
     scheduleId: string,
-    input: { limit?: number } = {}
+    input: { limit?: number } = {},
+    signal?: AbortSignal,
   ) => {
     const params = new URLSearchParams();
     if (input.limit !== undefined) params.set("limit", String(input.limit));
     const query = params.size ? `?${params.toString()}` : "";
     return apiFetch<LocalAgentScheduleRunsResponse>(
       connection,
-      `/v1/local-agent-schedules/${encodeURIComponent(scheduleId)}/runs${query}`
+      `/v1/local-agent-schedules/${encodeURIComponent(scheduleId)}/runs${query}`,
+      { signal },
     );
   },
   refreshOpenPondAccounts: (connection: ClientConnection) =>
@@ -1183,8 +1191,8 @@ export const api = {
     apiFetch<BootstrapPayload["profile"]>(connection, "/v1/profile"),
   profileCatalog: (connection: ClientConnection) =>
     apiFetch<OpenPondProfileLibrary>(connection, "/v1/profile/catalog"),
-  availableProfileWorkflows: (connection: ClientConnection) =>
-    apiFetch<ProfileWorkflowDiscovery | null>(connection, "/v1/profile/workflows?optional=true"),
+  availableProfileWorkflows: (connection: ClientConnection, signal?: AbortSignal) =>
+    apiFetch<ProfileWorkflowDiscovery | null>(connection, "/v1/profile/workflows?optional=true", { signal }),
   profileWorkflows: (connection: ClientConnection) =>
     apiFetch<ProfileWorkflowDiscovery>(connection, "/v1/profile/workflows"),
   profileEvaluations: (connection: ClientConnection) =>
@@ -1379,8 +1387,8 @@ export const api = {
         method: "POST",
       }
     ),
-  remoteAccess: (connection: ClientConnection) =>
-    apiFetch<RemoteAccessStatus>(connection, "/v1/remote-access"),
+  remoteAccess: (connection: ClientConnection, signal?: AbortSignal) =>
+    apiFetch<RemoteAccessStatus>(connection, "/v1/remote-access", { signal }),
   enableRemoteAccess: (connection: ClientConnection) =>
     apiFetch<RemoteAccessToggleResponse>(
       connection,
@@ -1641,7 +1649,8 @@ export const api = {
     ),
   signChatAttachmentImageUrl: (
     connection: ClientConnection,
-    input: NonNullable<ChatAttachmentSummary["imagePreview"]>
+    input: NonNullable<ChatAttachmentSummary["imagePreview"]>,
+    options: { signal?: AbortSignal } = {}
   ) =>
     apiFetch<{ url: string; expiresAt: number }>(
       connection,
@@ -1649,11 +1658,13 @@ export const api = {
       {
         method: "POST",
         body: JSON.stringify(input),
+        signal: options.signal,
       }
     ),
   chatAttachmentFile: (
     connection: ClientConnection,
-    input: NonNullable<ChatAttachmentSummary["filePreview"]>
+    input: NonNullable<ChatAttachmentSummary["filePreview"]>,
+    options: { signal?: AbortSignal } = {}
   ) =>
     apiFetch<{
       path: string;
@@ -1663,6 +1674,7 @@ export const api = {
     }>(connection, "/v1/assets/chat-attachment-file", {
       method: "POST",
       body: JSON.stringify(input),
+      signal: options.signal,
     }),
   workspaceLspTouch: (
     connection: ClientConnection,
@@ -1741,7 +1753,7 @@ export const api = {
         body: JSON.stringify(input),
       }
     ),
-  previewLocalProjectCloudSource: (
+  previewLocalProjectCloudSource: async (
     connection: ClientConnection,
     projectId: string,
     input: { branch?: string | null; teamId?: string } = {}
@@ -1750,12 +1762,15 @@ export const api = {
     if (input.branch?.trim()) query.set("branch", input.branch.trim());
     if (input.teamId) query.set("teamId", input.teamId);
     const suffix = query.toString() ? `?${query.toString()}` : "";
-    return apiFetch<LocalProjectCloudSourcePreviewResponse>(
+    const response = await apiFetch<LocalProjectCloudSourcePreviewResponse>(
       connection,
       `/v1/projects/${encodeURIComponent(
         projectId
       )}/cloud-source/preview${suffix}`
     );
+    if (!/^[a-f0-9]{64}$/.test(response.preview?.reviewHash ?? ""))
+      throw new Error("This server did not return a current upload review.");
+    return response;
   },
   deleteLocalProject: (connection: ClientConnection, projectId: string) =>
     apiFetch<BootstrapPayload>(

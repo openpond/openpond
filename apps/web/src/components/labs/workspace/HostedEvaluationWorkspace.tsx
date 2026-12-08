@@ -1,3 +1,4 @@
+import { useProjectMemberships } from "../../../hooks/useProjectMemberships";
 import { CollectionNextPage, collectionRows } from "../../workspace/ui/CollectionNextPage";
 import { CatalogRefreshButton } from "./CatalogRefreshButton";
 import { useProjectLearningScope } from "../../../hooks/useProjectLearningScope";
@@ -14,12 +15,13 @@ import {
   type EvaluationSidebarControl,
 } from "./WorkspacePanel";
 import { lazy, Suspense, useMemo } from "react";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { apiFetch, type ClientConnection } from "../../../api/api-client";
 import { connectionQueryScope } from "../../../lib/query-scope";
 import { modelsLocation, type ModelsRoute } from "../models-route";
 import { createWorkspaceApi, workspaceApiForLocation, type Inventory } from "./workspace-api";
+import { createLocalLearningApi } from "./local-learning-catalog";
 import { ExperimentWorkspaceFrame } from "./ExperimentWorkspaceFrame";
 import { EvaluationSetupProvider, useEvaluationSetup } from "./EvaluationSetupState";
 import "../../../styles/labs/evaluation-workspace.css";
@@ -110,6 +112,8 @@ function HostedEvaluationWorkspaceContent({
 }) {
   const setup = useEvaluationSetup();
   const catalogVisible = useCatalogVisible();
+  const queryClient = useQueryClient();
+  const memberships = useProjectMemberships();
   const { projectKey } = useProjectLearningScope();
   const linkProjectResource = useProjectResourceLink();
   const storedDraft = route.collection === "drafts" && Boolean(route.resourceId);
@@ -158,6 +162,8 @@ function HostedEvaluationWorkspaceContent({
       modelProjectId,
     ],
   );
+  const deviceLearningApi = useMemo(() => connection && !api ? createLocalLearningApi(connection, accountKey, actorId ?? null) : null,
+    [connection, api, accountKey, actorId]);
   const hostedApi = useMemo(() => (api ? workspaceApiForLocation(api, "hosted") : null), [api]);
   const admission = useProjectInventoryAdmission(api, route);
   const setupApi = useMemo(
@@ -178,9 +184,12 @@ function HostedEvaluationWorkspaceContent({
     [api, setup.reviewRoute?.executionLocation, setup.reviewRoute?.projectId],
   );
   const loadingSetup = setup.editorOpen && Boolean(setup.draft || setup.advancedTarget);
+  const needsProjects = loadingSetup || Boolean(route.projectId && (
+    route.page === "datasets" || route.page === "graders" || route.resourceId
+  ));
   const projects = useQuery({
     queryKey: ["evaluation-workspace", hostedApi?.key, "projects"],
-    enabled: Boolean(hostedApi && !deviceApi && !resolvingDevice && (route.projectId || loadingSetup)),
+    enabled: catalogVisible && Boolean(hostedApi && !deviceApi && !resolvingDevice && needsProjects),
     staleTime: 60_000,
     retry: false,
     queryFn: ({ signal }) => hostedApi!.request<Inventory["projects"]>("projects", {}, signal),
@@ -237,7 +246,8 @@ function HostedEvaluationWorkspaceContent({
     return <div className="labs-table-empty" role="status">
       <p>This resource is unavailable in the selected project.</p>
       <button type="button" className="training-button secondary" onClick={() => onNavigate(modelsLocation(route.page, null, {
-        area: route.area, ...(route.benchmarkId || route.collection === "results" ? { collection: "results" } : {}),
+        area: route.area, projectId: route.projectId, query: route.query, after: route.after,
+        ...(route.benchmarkId || route.collection === "results" ? { collection: "results" } : {}),
       }))}>Back to collection</button>
     </div>;
   }
@@ -258,6 +268,19 @@ function HostedEvaluationWorkspaceContent({
       </WorkspaceResourceName.Provider>
     );
   }
+  if (deviceLearningApi && !projectKey && !memberships.inventoryBlock && !route.projectId && !modelProjectId &&
+    route.collection === "default" && route.executionLocation === "local" && route.resourceId && route.revision && route.contentHash &&
+    (route.page === "datasets" && !route.datasetKind && !route.resourceId.startsWith("local-profile-") || route.page === "graders" && route.sourceId)) {
+    return (
+      <WorkspaceResourceName.Provider value={onResourceName}>
+        <ExperimentWorkspaceFrame>
+          {route.page === "graders"
+            ? <LocalGraderPage api={deviceLearningApi} route={route} navigate={onNavigate} />
+            : <LocalSavedDatasetPage api={deviceLearningApi} route={route} navigate={onNavigate} />}
+        </ExperimentWorkspaceFrame>
+      </WorkspaceResourceName.Provider>
+    );
+  }
   if (!api)
     return (
       <div className="labs-table-empty" role="status">
@@ -268,7 +291,7 @@ function HostedEvaluationWorkspaceContent({
   return (
     <WorkspaceResourceName.Provider value={onResourceName}>
       <ExperimentWorkspaceFrame>
-        {projects.error && route.projectId ? (
+        {needsProjects && projects.error && route.projectId ? (
           <ErrorToast error={projects.error} prefix="Projects">
             <button className="training-button secondary" onClick={() => void projects.refetch()}>
               Retry projects
@@ -292,7 +315,7 @@ function HostedEvaluationWorkspaceContent({
             route.resourceId.startsWith("local-profile-") ? (
               <LocalProfileDatasetPage api={api} route={route} navigate={onNavigate} />
             ) : (
-              <LocalSavedDatasetPage api={api} route={route} navigate={onNavigate} />
+              <LocalSavedDatasetPage api={api} experimentsApi={api} route={route} navigate={onNavigate} />
             )
           ) : (
             <HostedDatasetsPage
@@ -300,6 +323,8 @@ function HostedEvaluationWorkspaceContent({
                 snapshots={[catalogStatus(datasets.data?.pages[0]), catalogStatus(releasedDatasets.data?.pages[0])]}
                 error={Boolean(datasets.error || releasedDatasets.error)} fetching={datasets.isFetching || releasedDatasets.isFetching}
                 onRefresh={() => {
+                  memberships.refresh();
+                  void queryClient.invalidateQueries({ queryKey: ["installation-learning-catalog"] });
                   hostedApi!.refreshCatalog("datasets");
                   hostedApi!.refreshCatalog("catalogDatasets");
                   void datasets.refetch();

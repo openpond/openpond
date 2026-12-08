@@ -16,12 +16,14 @@ import {
 import { event, now } from "../utils.js";
 import { publicSessionMetadata, preserveDeviceSessionIdentity, DeviceLocalOwnerSchema,
   type DeviceLocalOwner } from "../remote-relay/local-scope.js";
+import { ProjectAgentOriginSchema, type ProjectAgentOrigin } from "../openpond/project-agent-origin.js";
 
 export type ReservedSessionCreation = {
   sessionId: string;
   operationId: string;
   payloadHash: string;
   owner?: DeviceLocalOwner;
+  projectAgentOrigin?: ProjectAgentOrigin;
   desktopOperation?: PonderDesktopOperation;
   remoteStarterSourceSessionId?: string;
 };
@@ -87,6 +89,7 @@ export function createSessionStore(deps: {
       metadata.ponderWorkspaceRevision = workspaceRevision;
     }
     if (owner) metadata.ponderLocalOwner = DeviceLocalOwnerSchema.parse(owner);
+    if (reservation?.projectAgentOrigin) metadata.projectAgentOrigin = ProjectAgentOriginSchema.parse(reservation.projectAgentOrigin);
     if (reservation?.remoteStarterSourceSessionId) metadata.remoteStarterSourceSessionId = reservation.remoteStarterSourceSessionId;
     const creationHash = reservation ? localSessionCreationHash(JSON.parse(JSON.stringify({ ...input, metadata }))) : "";
     if (reservation) {

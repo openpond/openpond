@@ -1,4 +1,7 @@
 import { useRunLogs } from "./logs/WorkspaceLogs";
+import { useResultsEvidenceFollow } from "./results-evidence-follow";
+import { useProjectLearningScope } from "../../../hooks/useProjectLearningScope";
+import type { ModelsRoute } from "../models-route";
 import { EvidenceValue, Inspection, inspectKey } from "./ResultInspection";
 import { EvidenceBlock, TaskEvidence, TaskVerdicts, TracePages } from "./ResultTaskEvidence";
 import { ResultTaskHandoff } from "./ResultTaskHandoff";
@@ -18,6 +21,7 @@ import {humanApi,type HumanInboxContext} from "../../human-review/api";
 import type {HumanReviewView} from "@openpond/evals/human-review";
 import { ExperimentGraderLabel } from "./ExperimentGraderLabel";
 import type { ExperimentGraderPin } from "openpond-sdk/experiments";
+import { experimentElapsed } from "./ExperimentIdentity";
 import { EvaluationTableState } from "./EvaluationTableState";
 import { useEffect,useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -35,21 +39,26 @@ export function LocalExperimentCases({
   api,
   result,
   model,
+  installationRead = false,
   selectedCaseKey,
   onSelectCase,
   graders = [],
-  onOpenGrader, humanContext:contextInput, projectId:projectInput, humanDataset,
+  onOpenGrader, humanContext:contextInput, projectId:projectInput, humanDataset, previewOnly = false, onReviewRerun, followedModel,
 }: {
   humanContext?:HumanInboxContext; projectId?:string; humanGraders?:{id:string;name:string}[]; humanDataset?:{id:string;revision:number;contentHash:string};
   api: WorkspaceApi;
+  installationRead?: boolean;
+  previewOnly?: boolean;
+  followedModel?: ModelsRoute;
   result: LocalExperimentResult;
   model: LocalExperimentRecord["model"];
   selectedCaseKey?: string | null;
   onSelectCase: (caseKey: string | null) => void;
   graders?: ExperimentGraderPin[];
   onOpenGrader?: (release: NonNullable<ExperimentGraderPin["release"]>) => void;
+  onReviewRerun?: (receiptId: string) => void;
 }) {
-  const humanContext=contextInput??api.humanContext??undefined,projectId=projectInput??api.projectId??undefined;
+  const humanContext=previewOnly?undefined:contextInput??api.humanContext??undefined,projectId=projectInput??api.projectId??undefined;
   const humanChoices=useHumanGraderChoices(humanContext,projectId,humanDataset),humanGraders=humanChoices.choices;
   const [humanReview,setHumanReview]=useState<HumanReviewView|null>(null),[humanError,setHumanError]=useState<string|null>(null);
   async function openHuman(id:string){if(!humanContext)return;try{setHumanReview(await humanApi.get(humanContext,id));}catch(e){setHumanError(e instanceof Error?e.message:"Review unavailable.");}}
@@ -62,6 +71,11 @@ export function LocalExperimentCases({
   const [descending, setDescending] = useState(false);
   const controls = useWorkspacePanelControls();
   const member = result.cases.find(row => row.receiptId === (selectedCaseKey ?? preview));
+  const inlineCase = previewOnly ? selectedCaseKey ?? preview : selectedCaseKey ? null : preview;
+  const selectPreview = (value: string | null) => {
+    if (previewOnly && selectedCaseKey) onSelectCase(value);
+    setPreview(value);
+  };
   const after = tracePage?.caseKey === member?.receiptId ? tracePage?.cursor : undefined;
   const components = (row: LocalExperimentResult["cases"][number]) => row.grade?.grades.flatMap(grade => grade.components) ?? [];
   const visible = result.cases.filter(row => {
@@ -72,19 +86,29 @@ export function LocalExperimentCases({
     if (filter === "cancelled") return row.status === "cancelled";
     return true;
   }).sort((a, b) => (descending ? -1 : 1) * a.taskId.localeCompare(b.taskId));
-  const feedback = member ? components(member).map(check => {
+  const feedback = member ? components(member).map((check, index) => {
     const pin = graders.find(grader => grader.id === check.graderId && grader.version === check.graderVersion);
     const release = pin?.release;
     return {
-      key: check.graderId, label: pin?.name ?? check.graderId,
+      key: `${check.graderId}:${index}`, label: pin?.name ?? check.graderId,
       status: check.status ?? (check.score == null ? "unavailable" : "scored"),
       value: check.score, passed: check.passed, notes: check.feedback,
       revision: check.graderVersion, fingerprint: pin?.contentHash ?? check.contentHash,
       open: release && onOpenGrader ? () => onOpenGrader(release) : undefined,
     };
   }) : [];
+  const project = useProjectLearningScope();
+  const hostedDataset = humanDataset && project.hostedDatasets.some(({ release }) => release.id === humanDataset.id &&
+    release.revision === humanDataset.revision && release.contentHash === humanDataset.contentHash) ? humanDataset : undefined;
+  const recordedGrades = member ? components(member) : [];
+  const selectedGrader = graderFilter ? recordedGrades.find(check => check.graderId === graderFilter)
+    : recordedGrades.length === 1 ? recordedGrades[0] : undefined;
+  const graderRelease = selectedGrader && graders.find(pin =>
+    pin.id === selectedGrader.graderId && pin.version === selectedGrader.graderVersion)?.release;
+  useResultsEvidenceFollow({ enabled: previewOnly && Boolean(member), taskId: member?.taskId, dataset: hostedDataset,
+    grader: graderRelease ?? undefined, projectId, model: followedModel });
   const logOrigin = result.execution.sourceExecution ?? { id: result.execution.id, executionHash: result.execution.executionHash };
-  useWorkspaceActions(selectedCaseKey && member ? [{ id: "case", label: "Case", onSelect: () => {} }] : []);
+  useWorkspaceActions(!previewOnly && selectedCaseKey && member ? [{ id: "case", label: "Case", onSelect: () => {} }] : []);
   const inspection = useQuery({
     queryKey: ["local-experiments", api.key, "case", result.execution.id, result.execution.executionHash, member?.receiptId, after],
     enabled: Boolean(member),
@@ -107,14 +131,20 @@ export function LocalExperimentCases({
   useEffect(()=>{setTracePage(undefined);setHumanReview(null);setHumanError(null);},[api.key,result.execution.id]);
   function inspect(id: string) {
     setPreview(id);
-    if (id === selectedCaseKey) controls?.select({ id: "case", label: "Case", onSelect: () => {} });
-    else onSelectCase(id);
+    if (id !== selectedCaseKey) onSelectCase(id);
+    else if (!previewOnly) controls?.select({ id: "case", label: "Case", onSelect: () => {} });
   }
+  const openTaskLogs = logs && member && <button type="button" onClick={() => logs.open({
+    api, id: logOrigin.id, manifestHash: logOrigin.executionHash, taskId: member.taskId, receiptId: member.receiptId,
+    passId: result.execution.kind === "scoring" ? result.execution.id : undefined,
+    executionProjectId: projectInput, deviceLocal: installationRead,
+  })}>Open task logs</button>;
   return (
     <>
       <p>{result.cases.length} retained local cases</p>
-      <Inspection title={preview && !selectedCaseKey ? member?.taskId : undefined}
-        close={() => setPreview(null)} open={() => preview && inspect(preview)}
+      {previewOnly && selectedCaseKey && !member && <p role="status">This case is unavailable for the selected execution and scoring pass.</p>}
+      <Inspection title={inlineCase ? member?.taskId : undefined}
+        close={() => selectPreview(null)} open={previewOnly && selectedCaseKey ? undefined : () => preview && inspect(preview)}
         list={<>
         <div className="evaluation-workspace-scope">
           <input type="search" aria-label="Search tasks" placeholder="Search tasks" value={search}
@@ -135,6 +165,7 @@ export function LocalExperimentCases({
             <col className="benchmark-count-column" />
             <col className="benchmark-status-column" />
             <col className="benchmark-grader-column" />
+            <col className="benchmark-count-column" />
           </colgroup>
           <TechnicalTableHead>
             <tr>
@@ -144,6 +175,7 @@ export function LocalExperimentCases({
               <th>Seed</th>
               <th>Status</th>
               <th>{graderFilter ? "Grader score" : "Overall score"}</th>
+              <th scope="col" className="evaluation-numeric">Duration</th>
             </tr>
           </TechnicalTableHead>
           <tbody>
@@ -151,20 +183,26 @@ export function LocalExperimentCases({
               <tr
                 key={row.receiptId}
                 tabIndex={0}
-                aria-selected={preview === row.receiptId}
-                onClick={() => setPreview(row.receiptId)}
+                aria-selected={inlineCase === row.receiptId}
+                onClick={() => selectPreview(row.receiptId)}
                 onDoubleClick={() => inspect(row.receiptId)}
-                onKeyDown={event => inspectKey(event, () => setPreview(row.receiptId), () => inspect(row.receiptId))}
+                onKeyDown={event => inspectKey(event, () => selectPreview(row.receiptId), () => inspect(row.receiptId))}
               >
                 <td><span className="evaluation-task-name" title={row.taskId}>{row.taskId}</span></td>
                 <td>{row.seed}</td>
                 <td>
                   <EvaluationStatus status={row.status} />
                 </td>
-                <td>{(graderFilter ? components(row).find(check => check.graderId === graderFilter)?.score : row.grade?.score) ?? "Unscored"}</td>
+                <td>{graderFilter
+                  ? components(row).filter(check => check.graderId === graderFilter && check.score !== null)
+                    .map(check => check.score).join(", ") || "Unscored"
+                  : row.grade?.score ?? "Unscored"}</td>
+                <td className="evaluation-numeric">{row.profileNative
+                  ? experimentElapsed(row.profileNative.startedAt, row.profileNative.completedAt, 0)
+                  : "—"}</td>
               </tr>
             ))}
-            <EvaluationTableState columns={4} empty={!visible.length}>
+            <EvaluationTableState columns={5} empty={!visible.length}>
               {result.cases.length ? "No tasks match the current filters." : "No local cases retained."}
             </EvaluationTableState>
           </tbody>
@@ -185,21 +223,24 @@ export function LocalExperimentCases({
           </>}
           failure={member.error} error={inspection.error}
           actions={<>
-            {logs && <button type="button" onClick={() => logs.open({
-              api, id: logOrigin.id, manifestHash: logOrigin.executionHash, taskId: member.taskId,
-              passId: result.execution.kind === "scoring" ? result.execution.id : undefined, executionProjectId: projectInput,
-            })}>Open logs</button>}
-            <ResultTaskHandoff teamId={api.teamId} projectId={projectId ?? null} output={member.output}
+            {onReviewRerun && <button type="button" onClick={() => onReviewRerun(member.receiptId)}>Rerun selected</button>}
+            {openTaskLogs}
+            <ResultTaskHandoff teamId={api.teamId} projectId={projectInput ?? null}
+              evidence={{
+                input: { input: member.input, context: member.policyVisibleContext }, output: member.output,
+                verdicts: feedback.map(({ key, label, status, value, passed, revision, fingerprint }) =>
+                  ({ key, label, status, value, passed, revision, fingerprint })),
+              }}
               reference={{
-                location: "local", execution: logOrigin, scoringPass: result.execution.kind === "scoring"
+                kind: "local_benchmark_task", execution: logOrigin, scoringPass: result.execution.kind === "scoring"
                   ? { id: result.execution.id, executionHash: result.execution.executionHash } : null,
                 taskId: member.taskId, receiptId: member.receiptId, seed: member.seed, resultHash: result.contentHash,
-                dataset: humanDataset, model,
+                dataset: humanDataset, model: { providerId: model.providerId, modelId: model.modelId, configurationHash: model.configurationHash },
                 graders: graders.map(({ id, version, contentHash, release }) => ({ id, version, contentHash, release })),
               }} />
           </>} />}
       </Inspection>
-      {selectedCaseKey && member ? (
+      {!previewOnly && selectedCaseKey && member ? (
         <WorkspacePanel
           action="case"
           label="Local case inspector"
@@ -211,7 +252,8 @@ export function LocalExperimentCases({
               source={member.profileNative?.source ?? member.native?.source}
               policy={"configuration" in result.execution ? result.execution.configuration.request.policy : undefined}
             /></small>
-          {humanContext && projectId?<HumanReviewLaunch context={humanContext} projectId={projectId} selections={[{executionId:result.execution.id,receiptId:member.receiptId}]} graders={humanGraders} onOpenReview={setHumanReview}/>:null}
+            {openTaskLogs}
+            {humanContext && projectId?<HumanReviewLaunch context={humanContext} projectId={projectId} selections={[{executionId:result.execution.id,receiptId:member.receiptId}]} graders={humanGraders} onOpenReview={setHumanReview}/>:null}
           </header>
           <BenchmarkCaseConversation messages={member.messages} />
           {processSession?<ClaudeProcessControls key={`${api.key}:${result.execution.id}:${member.receiptId}:${processSession}`} api={api} executionId={result.execution.id} receiptId={member.receiptId} sessionId={processSession} active={member.status==="running"&&Boolean(session?.success&&session.data.holdOpen)} onChanged={()=>{void inspection.refetch();void initialTrace.refetch();}}/>:null}

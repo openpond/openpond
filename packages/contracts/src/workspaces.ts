@@ -103,6 +103,7 @@ export type WorkspaceBranchRequest = z.infer<typeof WorkspaceBranchRequestSchema
 export const SaveWorkspaceFileRequestSchema = z.object({
   path: z.string().trim().min(1),
   content: z.string(),
+  expectedVersion: z.string().regex(/^sha256:[a-f0-9]{64}$/).optional(),
 });
 
 export type SaveWorkspaceFileRequest = z.infer<typeof SaveWorkspaceFileRequestSchema>;

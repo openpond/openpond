@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode }
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ProjectMembershipListSchema,
+  ProjectMembershipProjectKeySchema,
   DesktopProjectAvailableResourcesSchema,
   projectResourceIdentity,
   type AccountState,
@@ -18,11 +19,15 @@ import { ApiRequestError, apiFetch, type ClientConnection } from "../api/api-cli
 import { connectionQueryScope } from "../lib/query-scope";
 import type { FileDraft } from "../components/workspace-diff/workspace-diff-panel-model";
 
+export type ProjectInventoryBlock = "pending" | "unavailable" | null;
+
 type ProjectMemberships = {
   scope: ProjectMembershipScope | null;
   hostedActivity?: ReturnType<typeof ProjectMembershipListSchema.parse>["hostedActivity"];
+  retainedEvaluations?: ReturnType<typeof ProjectMembershipListSchema.parse>["retainedEvaluations"];
   checkoutDrafts?: Map<string, Record<string, FileDraft>>;
   projectKey: string | null;
+  inventoryBlock: ProjectInventoryBlock;
   owner: string;
   scopedModelProjects: TrainingNavigationResponse["projects"];
   sourceFolders: readonly { path: string; projectName: string; unavailable: boolean }[];
@@ -33,6 +38,7 @@ type ProjectMemberships = {
   loading: boolean;
   refreshing: boolean;
   available: boolean;
+  authorityLost: boolean;
   error: unknown;
   cloudError: string | null;
   membershipsFor(projectKey: string | null): readonly ProjectMembership[];
@@ -53,6 +59,7 @@ const unavailable = async () => { throw new Error("Wait for OpenPond to reconnec
 const MembershipContext = createContext<ProjectMemberships>({
   scope: null,
   projectKey: null,
+  inventoryBlock: null,
   owner: "disconnected",
   scopedModelProjects: [],
   sourceFolders: [],
@@ -63,6 +70,7 @@ const MembershipContext = createContext<ProjectMemberships>({
   loading: false,
   refreshing: false,
   available: false,
+  authorityLost: false,
   error: null,
   cloudError: null,
   membershipsFor: () => noMemberships,
@@ -93,61 +101,91 @@ export function projectMembershipScope(
   };
 }
 
+// A cold workspace opens several hosted catalogs together. Let that burst
+// clear without retrying permission failures or replaying any writes.
+export const projectReadRetry = {
+  retry: (attempt: number, error: unknown) =>
+    attempt < 3 && error instanceof ApiRequestError && error.status === 429,
+  retryDelay: (attempt: number) => 5_000 * 2 ** attempt,
+};
+
 export const projectMembershipQueryKey = (connection: ClientConnection | null) =>
   ["project-memberships", connectionQueryScope(connection)] as const;
 
-export function ProjectMembershipProvider({ children, connection, scope, projectKey, collectionVisible, scopedModelProjects,
-  trainingFolders, localProjects, unavailableFolders, recheckFolders }: {
-  children: ReactNode;
+type ProjectMembershipSource = {
   connection: ClientConnection | null;
   scope: ProjectMembershipScope | null;
-  projectKey: string | null;
-  collectionVisible: boolean;
   scopedModelProjects: TrainingNavigationResponse["projects"];
   trainingFolders: readonly DesktopTrainingProjectFolder[];
   localProjects: readonly LocalProject[];
   unavailableFolders: ReadonlySet<string>;
   recheckFolders(): void;
+};
+
+const ProjectMembershipSourceContext = createContext<ProjectMembershipSource | null>(null);
+
+export function ProjectMembershipProvider({ children, projectKey, collectionVisible, selectionBlock, pendingHostedProjectKey, ...source }: ProjectMembershipSource & {
+  children: ReactNode;
+  projectKey: string | null;
+  collectionVisible: boolean;
+  selectionBlock?: ProjectInventoryBlock;
+  pendingHostedProjectKey?: string | null;
 }) {
+  const { connection, scope, scopedModelProjects, trainingFolders, localProjects, unavailableFolders, recheckFolders } = source;
   const queryClient = useQueryClient();
   const connectionScope = connectionQueryScope(connection);
   const scopeIdentity = JSON.stringify(scope);
+  const owner = JSON.stringify([connectionScope, scopeIdentity]);
+  const parent = useContext(MembershipContext);
   // Switching project layouts remounts MainPane. Keep dirty local files above
   // that boundary, and forget them when the authenticated scope changes.
-  const checkoutDrafts = useMemo(() => new Map<string, Record<string, FileDraft>>(), [connectionScope, scopeIdentity]);
+  const ownedDrafts = useMemo(() => new Map<string, Record<string, FileDraft>>(), [owner]);
+  const checkoutDrafts = parent.owner === owner ? parent.checkoutDrafts ?? ownedDrafts : ownedDrafts;
   const scopeQueryKey = useMemo(() => ["project-memberships", connectionScope, scopeIdentity] as const,
     [connectionScope, scopeIdentity]);
-  const queryKey = [...scopeQueryKey, projectKey] as const;
+  // The exact membership read can run while the catalog verifies the retained selection.
+  const pendingLookup = scope?.actorId && scope.teamId && pendingHostedProjectKey?.startsWith("training:") &&
+    ProjectMembershipProjectKeySchema.safeParse(pendingHostedProjectKey).success ? pendingHostedProjectKey : null;
+  const lookupKey = projectKey ?? pendingLookup;
+  const queryKey = [...scopeQueryKey, lookupKey] as const;
   const retainedOperations = useRef(new Map<string, string>());
   const membershipsQuery = useQuery({
     queryKey,
-    enabled: Boolean(connection && scope && (projectKey || collectionVisible)),
+    enabled: Boolean(connection && scope && (lookupKey || collectionVisible)),
     staleTime: membershipStaleTime,
     gcTime: 60_000,
     refetchOnWindowFocus: true,
     refetchInterval: projectKey && !projectKey.startsWith("local:") && scope?.teamId ? 30_000 : false,
     refetchIntervalInBackground: false,
-    retry: false,
+    ...projectReadRetry,
     queryFn: async ({ signal }) => {
       const result = ProjectMembershipListSchema.safeParse(await apiFetch(connection!, "/v1/project-memberships", {
         method: "POST",
-        body: JSON.stringify({ action: "list", scope, projectKey }),
+        body: JSON.stringify({ action: "list", scope, projectKey: lookupKey }),
         signal,
       }));
       if (!result.success) throw new Error("The project resource list could not be read.");
       return result.data;
     },
   });
-  const membershipAuthorityLost = membershipsQuery.error instanceof ApiRequestError &&
-    [401, 403, 404, 409].includes(membershipsQuery.error.status);
+  const selectedLookup = lookupKey === projectKey;
+  const membershipError = selectedLookup ? membershipsQuery.error : null;
+  const membershipAuthorityLost = membershipError instanceof ApiRequestError &&
+    [401, 403, 404, 409].includes(membershipError.status);
   useEffect(() => {
     if (membershipAuthorityLost) queryClient.removeQueries({ queryKey: scopeQueryKey, type: "inactive" });
   }, [membershipAuthorityLost, queryClient, scopeQueryKey]);
-  const data = membershipAuthorityLost ? undefined : membershipsQuery.data;
-  const memberships = useMemo(() => membershipsQuery.error
+  const data = selectedLookup && !membershipAuthorityLost ? membershipsQuery.data : undefined;
+  // Device Project identity comes from bootstrap. Hosted selections also need a
+  // successful membership read before any Learning card can open their catalog.
+  const hostedSelection = projectKey && !projectKey.startsWith("local:");
+  const inventoryBlock = selectionBlock ?? (hostedSelection && (!data || membershipError)
+    ? connection && scope && membershipsQuery.isPending ? "pending" : "unavailable"
+    : null);
+  const memberships = useMemo(() => membershipError
     ? data?.memberships.filter(item => item.projectKey.startsWith("local:")) ?? noMemberships
-    : data?.memberships ?? noMemberships, [data, membershipsQuery.error]);
-  const checkouts = membershipsQuery.error ? noCheckouts : data?.checkouts ?? noCheckouts;
+    : data?.memberships ?? noMemberships, [data, membershipError]);
+  const checkouts = membershipError ? noCheckouts : data?.checkouts ?? noCheckouts;
   const index = useMemo(() => {
     const entries = new Map<string, ProjectMembership[]>();
     function add(key: string, membership: ProjectMembership) {
@@ -199,22 +237,25 @@ export function ProjectMembershipProvider({ children, connection, scope, project
     if (hostedLink) void queryClient.invalidateQueries({ queryKey: ["project-resource-catalog", connectionScope] });
   }
 
-  return <MembershipContext.Provider value={{
+  return <ProjectMembershipSourceContext.Provider value={source}><MembershipContext.Provider value={{
     scope,
-    hostedActivity: !membershipsQuery.error && data?.hostedActivity?.projectKey === projectKey ? data?.hostedActivity : undefined,
+    hostedActivity: !membershipError && data?.hostedActivity?.projectKey === projectKey ? data?.hostedActivity : undefined,
+    retainedEvaluations: !membershipError && data?.hostedActivity?.projectKey === projectKey ? data?.retainedEvaluations : undefined,
     checkoutDrafts,
     projectKey,
-    owner: JSON.stringify([connectionScope, scopeIdentity]),
+    inventoryBlock,
+    owner,
     scopedModelProjects,
     sourceFolders,
     unavailableFolders,
     recheckFolders,
     checkouts,
-    uploadedCheckouts: membershipsQuery.error ? noCheckouts : data?.uploadedCheckouts ?? noCheckouts,
-    loading: membershipsQuery.isLoading,
-    refreshing: membershipsQuery.isFetching,
-    available: Boolean(connection && scope && data && !membershipsQuery.error),
-    error: membershipsQuery.error,
+    uploadedCheckouts: membershipError ? noCheckouts : data?.uploadedCheckouts ?? noCheckouts,
+    loading: selectedLookup && membershipsQuery.isLoading,
+    refreshing: selectedLookup && membershipsQuery.isFetching,
+    available: Boolean(connection && scope && data && !membershipError),
+    authorityLost: membershipAuthorityLost,
+    error: membershipError,
     cloudError: data?.cloudError ?? null,
     membershipsFor,
     has: (key, resource) => {
@@ -239,7 +280,12 @@ export function ProjectMembershipProvider({ children, connection, scope, project
         method: "POST", signal, body: JSON.stringify({ action: "available_training_resources", scope, projectKey, kind, search, cursor }),
       }));
     },
-  }}>{children}</MembershipContext.Provider>;
+  }}>{children}</MembershipContext.Provider></ProjectMembershipSourceContext.Provider>;
+}
+
+export function ProjectManagementMemberships({ children, projectKey }: { children: ReactNode; projectKey: string | null }) {
+  const source = useContext(ProjectMembershipSourceContext);
+  return source ? <ProjectMembershipProvider {...source} projectKey={projectKey} collectionVisible>{children}</ProjectMembershipProvider> : children;
 }
 
 export function useProjectMemberships() {

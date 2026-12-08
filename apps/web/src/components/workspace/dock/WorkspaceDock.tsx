@@ -1,4 +1,4 @@
-import { mergeTool, removeFromGeometry } from "./dock-geometry-migration";
+import { removeFromGeometry } from "./dock-geometry-migration";
 import {
   createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode,
   type MouseEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent,
@@ -13,7 +13,7 @@ import { Maximize2, Minimize2, MoreHorizontal, X } from "lucide-react";
 import { WorkspaceDockHeaderContext, useWorkspaceDock } from "./workspace-dock-context";
 import { WorkspaceCommandMenu } from "../ui/WorkspaceFrame";
 import { useAppToast } from "../../../app/AppToastContext";
-import { dockPositions, isWorkspaceTool, type DockPosition, type WorkspaceToolId, workspaceTool, workspaceToolIds } from "./workspace-tools";
+import { consoleTools, dockPositions, isConsoleTool, isWorkspaceTool, type DockPosition, type WorkspaceToolId, workspaceTool, workspaceToolIds } from "./workspace-tools";
 import { compactLayout } from "./compact-layout";
 import { addWorkspacePanel, closeDockPanel, defaultTabGroup, dockOptions, loadDockGeometry, minDockSize, oppositeDefaultTarget, placeWorkspacePanel, proposeDockPlacement, type DockTarget } from "./dock-placement";
 import { baseArrangement, useWorkspaceLayouts, WorkspaceLayoutMenu, type WorkspaceLayout } from "./workspace-layouts";
@@ -25,8 +25,8 @@ import "../../../styles/workspace/collection-search.css";
 type ToolActivation = (id: WorkspaceToolId, shown: boolean) => void;
 type DockProps = {
   scope: string;
-  team: boolean;
   conversations: boolean;
+  onOpenHiddenTool?: (id: WorkspaceToolId, reveal: () => void) => boolean;
   onToolActivation: ToolActivation;
   onNewChat: () => void;
   onArrangementApplied: (open: ReadonlySet<string>) => void;
@@ -45,7 +45,7 @@ type Placement = WorkspaceLayout["placements"][string];
 type Preset = "Chat" | "Research" | "Develop";
 const defaultHidden = workspaceToolIds.filter(id => workspaceTool(id).shortcut === false);
 const initialTools = ["chat", "conversations"] as const;
-const defaultChatTools = new Set<WorkspaceToolId>([...initialTools, "automations"]);
+const defaultChatTools = new Set<WorkspaceToolId>([...initialTools, "agents"]);
 const defaultRailPins = ["chat", "conversations", "models", "benchmarks", "results", "editor", "files", "browser", "datasets", "graders", "terminal", "logs"];
 const labels = new Map(dockPositions);
 
@@ -59,8 +59,8 @@ function isLegacyChatLayout(layout: WorkspaceLayout) {
 
 function addDefaultAutomations(view: DockviewApi) {
   const conversations = view.getPanel("conversations");
-  if (conversations) addWorkspacePanel(view, "automations", { referenceGroup: conversations.group.id, direction: "below" });
-  else placeWorkspacePanel(view, "automations", { position: "left" });
+  if (conversations) addWorkspacePanel(view, "agents", { referenceGroup: conversations.group.id, direction: "below" });
+  else placeWorkspacePanel(view, "agents", { position: "left" });
 }
 
 function addDefaultChatLayout(view: DockviewApi, conversations: boolean) {
@@ -70,7 +70,7 @@ function addDefaultChatLayout(view: DockviewApi, conversations: boolean) {
   chat.api.setActive();
 }
 
-export function useWorkspaceDockController({ scope, team, conversations, onToolActivation, onArrangementApplied, onNewChat }: DockProps) {
+export function useWorkspaceDockController({ scope, conversations, onOpenHiddenTool, onToolActivation, onArrangementApplied, onNewChat }: DockProps) {
   const layouts = useWorkspaceLayouts(scope);
   const toast = useAppToast();
   const viewport = useRef<HTMLDivElement>(null);
@@ -99,10 +99,10 @@ export function useWorkspaceDockController({ scope, team, conversations, onToolA
   const [drag, setDrag] = useState<Drag | null>(null);
   const [announcement, setAnnouncement] = useState("");
   const refresh = () => setRevision(value => value + 1);
-  const available = (id: WorkspaceToolId) =>
-    id !== "outputs" && !(team && id === "community") && (id !== "conversations" || conversations) && (!workspaceTool(id).team || team);
-  const eligible = workspaceToolIds.filter(available);
-  const tools = [...new Set([...short.current.order.filter(isWorkspaceTool), ...eligible])].filter(available);
+  const available = (id: WorkspaceToolId) => id !== "conversations" || conversations;
+  const listed = (id: WorkspaceToolId) => available(id) && !workspaceTool(id).internal;
+  const eligible = workspaceToolIds.filter(listed);
+  const tools = [...new Set([...short.current.order.filter(isWorkspaceTool), ...eligible])].filter(listed);
   const activated = useRef(onToolActivation);
   activated.current = onToolActivation;
 
@@ -198,6 +198,10 @@ export function useWorkspaceDockController({ scope, team, conversations, onToolA
   function currentTool(id: WorkspaceToolId) { return api.current?.getPanel(id); }
   function isActive(id: WorkspaceToolId) { return api.current?.activePanel?.id === id; }
   function isVisible(id: WorkspaceToolId) { return Boolean(currentTool(id)?.api.isVisible); }
+  function open(id: WorkspaceToolId) {
+    if (layouts.ready && api.current && !isVisible(id) && onOpenHiddenTool?.(id, () => reveal(id, false))) return;
+    reveal(id, true);
+  }
   // A split adds the same minimum size on either side of a group. Try both
   // axes, starting with the largest available card, before covering a tool.
   function splitCard(id: WorkspaceToolId, deliberate: boolean) {
@@ -244,7 +248,7 @@ export function useWorkspaceDockController({ scope, team, conversations, onToolA
         : { position: preferredRailPlacement(id, !reopen && remembered && remembered.position !== "center" ? remembered.position : tool.position), intent: "default" };
       const opposite = oppositeDefaultTarget(view, target);
       if (!applyPlacement(id, target, false, remembered) && !(opposite && applyPlacement(id, opposite, false, remembered)) &&
-        !splitCard(id, false)) {
+        (isConsoleTool(id) || !splitCard(id, false))) {
         const tab = { position: "center" as const, group: defaultTabGroup(view, id) };
         if (!applyPlacement(id, tab, false)) {
           placeWorkspacePanel(view, id, tab, remembered);
@@ -271,7 +275,7 @@ export function useWorkspaceDockController({ scope, team, conversations, onToolA
 
   function syncOpenRailSides(view: DockviewApi) {
     for (const panel of view.panels) {
-      if (!isWorkspaceTool(panel.id)) continue;
+      if (!isWorkspaceTool(panel.id) || isConsoleTool(panel.id)) continue;
       const side = panelRailSide(view, panel.id);
       if (side) railSides.current[panel.id] = side;
     }
@@ -305,7 +309,7 @@ export function useWorkspaceDockController({ scope, team, conversations, onToolA
     remember(id, target.position);
     if (!compactGeometry.current) {
       const placedSide = !target.group ? positionRailSide(target.position) : undefined;
-      if (placedSide) railSides.current[id] = placedSide;
+      if (placedSide && !isConsoleTool(id)) railSides.current[id] = placedSide;
       syncOpenRailSides(view);
     }
     if (deliberate) {
@@ -320,15 +324,11 @@ export function useWorkspaceDockController({ scope, team, conversations, onToolA
   }
 
   function load(layout: WorkspaceLayout | null, {
-    preset = "Chat", researchTools = ["models", "datasets", "graders"], upgradeChat = false,
-  }: { preset?: Preset; researchTools?: readonly WorkspaceToolId[]; upgradeChat?: boolean } = {}) {
+    preset = "Chat", researchTools = ["models", "benchmarks", "datasets", "graders"], upgradeChat = false, retainConnectionsSection = false,
+  }: { preset?: Preset; researchTools?: readonly WorkspaceToolId[]; upgradeChat?: boolean; retainConnectionsSection?: boolean } = {}) {
     const view = api.current;
     if (!view) return;
     changing.current = true;
-    if (layout) {
-      layout = mergeTool(layout, "outputs", "files");
-      if (team) layout = mergeTool(layout, "community", "team");
-    }
     const previouslyOpen = new Set(view.panels.map(panel => panel.id));
     compactGeometry.current = null;
     const { order, hidden, pins: savedPins } = layouts.shortcuts;
@@ -340,9 +340,11 @@ export function useWorkspaceDockController({ scope, team, conversations, onToolA
       ? eligible.filter(id => !short.current.hidden.includes(id))
       : defaultRailPins.filter(id => !short.current.hidden.includes(id) || id === "editor");
     pins.current = new Set(savedPins ?? [...inheritedPins, ...(layout?.pins ?? [])].filter(id => !preferredHidden.includes(id)));
+    for (const id of consoleTools) pins.current.add(id);
     if (!order.length) pins.current.add("chat");
     railSides.current = { ...(layouts.shortcuts.railSides ?? layout?.railSides) };
-    resume.current = { ...layout?.resume };
+    const connectionsSection = retainConnectionsSection ? resume.current["connections.section"] : undefined;
+    resume.current = { ...layout?.resume, ...(connectionsSection ? { "connections.section": connectionsSection } : {}) };
     arrangement.current = layout ? baseArrangement(layout) : preset;
     customized.current = layout?.customized ?? preset !== "Chat";
     try {
@@ -350,13 +352,15 @@ export function useWorkspaceDockController({ scope, team, conversations, onToolA
       view.clear();
       if (layout) {
         loadDockGeometry(view, layout.geometry, available);
+        if (!view.panels.length) addDefaultChatLayout(view, conversations);
         if (upgradeChat) {
           const selected = view.activePanel;
           addDefaultAutomations(view);
           selected?.api.setActive();
         }
       } else if (preset === "Develop") {
-        addWorkspacePanel(view, "changes");
+        resume.current["editor.section"] = "changes";
+        addWorkspacePanel(view, "editor");
         const chat = placeWorkspacePanel(view, "chat", { position: "left" });
         placeWorkspacePanel(view, "files", { position: "right" });
         placeWorkspacePanel(view, "terminal", { position: "bottom" });
@@ -376,6 +380,9 @@ export function useWorkspaceDockController({ scope, team, conversations, onToolA
         view.getPanel("chat")?.api.setActive();
       } else {
         addDefaultChatLayout(view, conversations);
+      }
+      if (arrangement.current === "Chat" && !customized.current && view.getPanel("agents")) {
+        resume.current["agents.section"] ??= "scheduled";
       }
       syncOpenRailSides(view);
       for (const panel of view.panels) if (isWorkspaceTool(panel.id)) {
@@ -461,17 +468,12 @@ export function useWorkspaceDockController({ scope, team, conversations, onToolA
     ];
   }
 
-  const previousTeam = useRef(team);
   useLayoutEffect(() => {
     if (!api.current || !layouts.ready) return;
-    const changedTeamAccess = previousTeam.current !== team;
-    previousTeam.current = team;
-    const collaborationLayout = layouts.current?.geometry.panels;
-    if (previous.current === layouts.current &&
-      !(changedTeamAccess && (collaborationLayout?.team || collaborationLayout?.community))) return;
+    if (previous.current === layouts.current) return;
     dragCleanup.current?.();
     restoreCurrent(api.current);
-  }, [layouts.current, layouts.ready, team]);
+  }, [layouts.current, layouts.ready]);
 
   const layoutViewport = useRef(fitViewport);
   layoutViewport.current = fitViewport;
@@ -507,6 +509,7 @@ export function useWorkspaceDockController({ scope, team, conversations, onToolA
   }
 
   function preferredRailPlacement(id: WorkspaceToolId, position: DockPosition): DockPosition {
+    if (isConsoleTool(id)) return position;
     const side = railSides.current[id];
     if (!side) return position;
     if (!positionRailSide(position)) return !placements.current[id] ? side : position;
@@ -522,9 +525,8 @@ export function useWorkspaceDockController({ scope, team, conversations, onToolA
   }
 
   function shortcutNeighbor(id: WorkspaceToolId, delta: number) {
-    const consoleTool = (id: WorkspaceToolId) => id === "terminal" || id === "logs";
     const peers = tools.filter(tool => railSide(tool) === railSide(id) && pins.current.has(tool) === pins.current.has(id) &&
-      consoleTool(tool) === consoleTool(id));
+      isConsoleTool(tool) === isConsoleTool(id));
     return peers[peers.indexOf(id) + delta];
   }
 
@@ -660,6 +662,7 @@ export function useWorkspaceDockController({ scope, team, conversations, onToolA
   }
 
   const setShortcut = (id: WorkspaceToolId, visible: boolean) => {
+    if (isConsoleTool(id)) return;
     if (visible) pins.current.add(id);
     else pins.current.delete(id);
     const hidden = visible ? short.current.hidden.filter(tool => tool !== id) : [...new Set([...short.current.hidden, id])];
@@ -667,7 +670,7 @@ export function useWorkspaceDockController({ scope, team, conversations, onToolA
   };
   const showAll = () => { pins.current = new Set(tools); updateShortcuts(tools, []); };
   const applyArrangement = (layout: WorkspaceLayout | null, preset?: Preset) => {
-    load(layout, { preset });
+    load(layout, { preset, retainConnectionsSection: true });
     if (layout && isLegacyChatLayout(layout)) customized.current = true;
     onArrangementApplied(new Set(api.current?.panels.map(panel => panel.id) ?? []));
     store({ immediate: true });
@@ -702,7 +705,7 @@ export function useWorkspaceDockController({ scope, team, conversations, onToolA
   return {
     viewport, parking, connect, mountHost, host, headerHost, revision, drag, menu, menuState,
     ready: layouts.ready, resume: resume.current,
-    setResume(id: WorkspaceToolId, reference: Record<string, string>) {
+    setResume(id: WorkspaceToolId | "connections", reference: Record<string, string>) {
       const next = Object.fromEntries(Object.entries(resume.current).filter(([key]) => !key.startsWith(id + ".")));
       for (const [field, value] of Object.entries(reference)) next[id + "." + field] = value;
       if (JSON.stringify(next) === JSON.stringify(resume.current)) return;
@@ -711,7 +714,7 @@ export function useWorkspaceDockController({ scope, team, conversations, onToolA
       store({ immediate: true });
     }, dismissMenu: () => setMenu(null),
     announcement, destination, focused, toggleFocus, resetLayout, onNewChat, tools, hidden: tools.filter(id => !pins.current.has(id)),
-    open: (id: WorkspaceToolId) => reveal(id, true),
+    open,
     reveal: (id: WorkspaceToolId) => reveal(id, false),
     close: remove,
     separateCard(id: WorkspaceToolId) {
@@ -724,12 +727,13 @@ export function useWorkspaceDockController({ scope, team, conversations, onToolA
       // tools, saved presets, explicit moves and resized splits.
       const starter = view.panels.every(panel => defaultChatTools.has(panel.id as WorkspaceToolId));
       if (!starter && !researchInputs(compactGeometry.current ?? view.toJSON())) return false;
-      load(null, { preset: "Research", researchTools: tools });
+      load(null, { preset: "Research", researchTools: tools, retainConnectionsSection: true });
       customized.current = false;
       store({ immediate: true });
       return true;
     },
-    toggle: (id: WorkspaceToolId) => isActive(id) || (id === "conversations" && isVisible(id)) ? remove(id) : reveal(id, true),
+    toggle: (id: WorkspaceToolId) => isActive(id) || ((id === "conversations" || isConsoleTool(id)) && isVisible(id))
+      ? remove(id) : open(id),
     visited: (id: WorkspaceToolId) => readyTools.current.has(id),
     isOpen: (id: WorkspaceToolId) => Boolean(currentTool(id)), isActive, isVisible,
     setShortcut, moveShortcut, canMoveShortcut: (id: WorkspaceToolId, delta: number) => Boolean(shortcutNeighbor(id, delta)), moveShortcutToRail, railSide, showAll, startDrag, openToolMenu, openCustomize: () => setMenu("customize"),
@@ -886,8 +890,8 @@ function ToolBody({ api }: IDockviewPanelProps) {
 function ToolTab({ api }: IDockviewPanelHeaderProps) {
   const dock = useWorkspaceDock();
   const id = api.id;
-  if (!isWorkspaceTool(id)) return null;
-  const tool = workspaceTool(id);
+  const tool = isWorkspaceTool(id) ? workspaceTool(id) : undefined;
+  if (!tool || !isWorkspaceTool(id)) return null;
   return <div className="workspace-dock-tab" data-dock-tab={id} tabIndex={0}
     onPointerDown={event => { if (!(event.target as HTMLElement).closest("button")) dock.startDrag(event, id, "tab"); }}
     onContextMenu={event => dock.openToolMenu(event, id, api.group.id)}
@@ -898,7 +902,7 @@ function ToolTab({ api }: IDockviewPanelHeaderProps) {
       api.setActive();
     }}>
     <tool.Icon size={14} aria-hidden />
-    <span>{tool.label}</span>
+    <span className="catalog-text catalog-text-compact">{tool.label}</span>
   </div>;
 }
 
@@ -921,7 +925,7 @@ function ToolHeaderActions({ activePanel, group }: IDockviewHeaderActionsProps) 
   const scopeLabel = scopeLabels[id];
   const maximized = activePanel.api.isMaximized();
   return <div className="workspace-dock-header-actions">
-    {scopeLabel && <span className="workspace-dock-scope" title={scopeLabel}>{scopeLabel}</span>}
+    {scopeLabel && <span className="workspace-dock-scope catalog-text catalog-text-compact" aria-label={scopeLabel}>{scopeLabel}</span>}
     <div ref={slot} className="workspace-dock-header-slot" />
     <button type="button" aria-label={`${name} placement`} title={scopeLabel ? `${name} placement · ${scopeLabel}` : `${name} placement`}
       onClick={event => dock.openToolMenu(event, id, group.id)}><MoreHorizontal size={16} /></button>
@@ -983,9 +987,9 @@ export function WorkspaceDockGrid({ scopeLabels }: { scopeLabels: Partial<Record
   </div></ToolScopeLabels.Provider>;
 }
 
-export function WorkspaceDockBody({ tool, children }: { tool: WorkspaceToolId; children: ReactNode }) {
+export function WorkspaceDockBody({ tool, children, retain = false }: { tool: WorkspaceToolId; children: ReactNode; retain?: boolean }) {
   const dock = useWorkspaceDock();
-  if (!dock.visited(tool)) return null;
+  if (!retain && !dock.visited(tool)) return null;
   return createPortal(
     <WorkspaceDockHeaderContext.Provider value={dock.headerHost(tool)}>{children}</WorkspaceDockHeaderContext.Provider>,
     dock.host(tool),

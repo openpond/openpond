@@ -362,7 +362,7 @@ function MarkdownLinkMenu({
           type="button"
           role="menuitem"
           onClick={() => {
-            onOpenFileInSidebar?.(menu.path);
+            onOpenFileInSidebar?.(menu.path, menu.range ? { source: true, range: menu.range } : undefined);
             onClose();
           }}
         >

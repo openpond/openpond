@@ -1,8 +1,14 @@
 import { ReservedSessionIdentityMismatchError } from "../../store/local-session-reservation.js";
 import { readJson, sendJson } from "../http.js";
 import type { HttpRouteContext } from "../http-route-types.js";
+import { isProjectAgentSessionId } from "../../openpond/project-agent-origin.js";
 
 export async function handleSessionRoutes({ deps, request, requestUrl, response }: HttpRouteContext): Promise<boolean> {
+  const target = /^\/v1\/sessions\/([^/]+)/.exec(requestUrl.pathname)?.[1];
+  if (target && isProjectAgentSessionId(decodeURIComponent(target))) {
+    sendJson(response, 404, { error: "Session not found." });
+    return true;
+  }
   const {
     patchSession,
     runSessionCommand,

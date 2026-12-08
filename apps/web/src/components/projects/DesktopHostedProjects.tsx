@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import type { DesktopTrainingProject } from "@openpond/contracts";
 import { useErrorToast } from "../../app/AppToastContext";
 import type { DesktopTrainingProjects } from "../../hooks/useDesktopTrainingProjects";
@@ -49,8 +49,9 @@ export function DesktopHostedProjectList({ training, onSelect, onCreate }: {
   </section>;
 }
 
-export function DesktopHostedProjectDetail({ project, training, sources, onBack, onNewChat, onRegisterFolder,
+export function DesktopHostedProjectDetail({ children, project, training, sources, onBack, onNewChat, onRegisterFolder,
   onBrowseFolder, onChangeFolder, canDetachFolder, ...resources }: Omit<ProjectResourcesProps, "project"> & {
+  children?: ReactNode;
   project: DesktopTrainingProject;
   training: DesktopTrainingProjects;
   sources: SidebarProjectItem[];
@@ -101,6 +102,7 @@ export function DesktopHostedProjectDetail({ project, training, sources, onBack,
         {project.archived ? " (archived)" : ""}</p>
       {project.description ? <p>{project.description}</p> : null}
     </div>
+    {children}
     <ProjectResources project={{ id: projectKey, name: project.name, archived: project.archived }} {...resources} />
     <section aria-labelledby={foldersId}>
       <header className="project-resources-heading"><h2 id={foldersId}>Local sources</h2>

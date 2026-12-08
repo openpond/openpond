@@ -1,9 +1,11 @@
-import type { TerminalCommandStatus, TerminalScope } from "@openpond/contracts";
+import type { PythonVariableSummary, TerminalCommandStatus, TerminalPythonRequest, TerminalScope } from "@openpond/contracts";
 
 export type TerminalStatus = "connecting" | "running" | "exited" | "error";
 
 export type TerminalTab = {
   interpreter?: string;
+  python?: { executable: string; version: string; ready: boolean };
+  pythonVariables?: TerminalVariableInspection;
   attached?: boolean;
   id: string;
   scope: TerminalScope;
@@ -17,6 +19,14 @@ export type TerminalTab = {
   shell: string | null;
   detail: string | null;
   updatedAt: number;
+};
+
+export type TerminalVariableInspection = {
+  selected: boolean;
+  requestId?: string;
+  rows?: PythonVariableSummary[];
+  capturedAt?: number;
+  stale: boolean;
 };
 
 export type TerminalSetupCommand = { command: string; displayCommand: string };
@@ -55,7 +65,8 @@ export type TerminalClientMessage =
   | {
       type: "kill";
       terminalId: string;
-    };
+    }
+  | TerminalPythonRequest;
 
 export type TerminalServerMessage =
   | {
@@ -70,11 +81,13 @@ export type TerminalServerMessage =
       shell: string;
       cols: number;
       rows: number;
+      python?: { executable: string; version: string; ready: boolean };
     }
   | {
       type: "output";
       terminalId: string;
       data: string;
+      snapshot?: boolean;
     }
   | {
       type: "exit";
@@ -99,6 +112,10 @@ export type TerminalServerMessage =
       terminalId: string;
       sequence: number;
     }
+  | { type: "python_ready"; terminalId: string; executable: string; version: string }
+  | { type: "python_busy"; terminalId: string }
+  | { type: "python_variables"; terminalId: string; requestId: string; rows: PythonVariableSummary[] }
+  | { type: "python_action_error"; terminalId: string; requestId: string; message: string }
   | {
       type: "error";
       terminalId: string | null;
@@ -107,6 +124,7 @@ export type TerminalServerMessage =
 
 export type TerminalHandle = {
   write: (data: string) => void;
+  replace: (data: string) => void;
   focus: () => void;
   fit: () => void;
   prepareForStart: () => { cols: number; rows: number };

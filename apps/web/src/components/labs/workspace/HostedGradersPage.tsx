@@ -61,7 +61,7 @@ export function HostedGradersPage({ api, inventory, route, navigate }: {
           throw new Error("Grader source differs from the selected release.");
         const reference = release.implementation.verifierRef;
         const asset = await client.get("asset", reference.id, 1, { signal });
-        return { owner: `grader/${reward.id}/${reward.revision}/${reward.contentHash}`,
+        return { kind: "hosted-grader", owner: reward.id, revision: `${reward.revision}:${reward.contentHash}`,
           path: reference.path, content: verifyLearningTextAsset(asset, reference) };
       },
     });
@@ -73,6 +73,7 @@ export function HostedGradersPage({ api, inventory, route, navigate }: {
   async function showVerifier(reward: RewardRelease) {
     const request = ++sourceSequence.current;
     if (!openSource || !client || reward.implementation.kind !== "custom_verifier") return;
+    const origin = { ...latestRoute.current, revision: reward.revision, contentHash: reward.contentHash };
     const reference = reward.implementation.verifierRef;
     try {
       const asset = await client.get("asset", reference.id, 1);
@@ -80,8 +81,8 @@ export function HostedGradersPage({ api, inventory, route, navigate }: {
       if (sourceSequence.current !== request || target.resourceId !== reward.id ||
         (target.revision != null && target.revision !== reward.revision) ||
         (target.contentHash != null && target.contentHash !== reward.contentHash)) return;
-      openSource({ owner: `grader/${reward.id}/${reward.revision}/${reward.contentHash}`,
-        path: reference.path, content: verifyLearningTextAsset(asset, reference) });
+      openSource({ kind: "hosted-grader", owner: reward.id, revision: `${reward.revision}:${reward.contentHash}`,
+        path: reference.path, content: verifyLearningTextAsset(asset, reference) }, { kind: "models", route: origin });
     } catch (error) {
       if (sourceSequence.current === request && latestRoute.current.resourceId === reward.id)
         toast?.(error instanceof Error ? error.message : "The exact grader source could not be opened.", "error");

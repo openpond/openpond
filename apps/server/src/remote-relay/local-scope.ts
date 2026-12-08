@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { Session } from "@openpond/contracts";
 import type { RuntimeAccountContext } from "@openpond/runtime";
+import { isProjectAgentSessionId } from "../openpond/project-agent-origin.js";
 
 export const DeviceLocalOwnerSchema = z
   .object({
@@ -49,6 +50,7 @@ export function deviceLocalOwner(
 }
 
 export function deviceOwnsLocalSession(session: Session, owner: DeviceLocalOwner): boolean {
+  if (isProjectAgentSessionId(session.id)) return false;
   const stored = DeviceLocalOwnerSchema.safeParse(session.metadata?.ponderLocalOwner);
   if (!stored.success) return false;
   return (
@@ -68,6 +70,7 @@ export function publicSessionMetadata(
     ponderLocalOwner: _owner,
     ponderDesktopReservation: _reservation,
     ponderWorkspaceRevision: _workspace,
+    projectAgentOrigin: _projectAgentOrigin,
     remoteStarterSourceSessionId: _remoteStarter,
     resourceDraft: _resourceDraft,
     chatExperimentContext: _chatExperimentContext,
@@ -83,6 +86,7 @@ export function preserveDeviceSessionIdentity(
   return {
     ...publicSessionMetadata(metadata),
     ...(existing?.resourceDraft !== undefined ? { resourceDraft: existing.resourceDraft } : {}),
+    ...(existing?.projectAgentOrigin !== undefined ? { projectAgentOrigin: existing.projectAgentOrigin } : {}),
     ...(existing?.chatExperimentContext !== undefined ? { chatExperimentContext: existing.chatExperimentContext } : {}),
     ...(existing?.ponderLocalOwner !== undefined
       ? { ponderLocalOwner: existing.ponderLocalOwner }

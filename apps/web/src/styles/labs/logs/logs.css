@@ -10,6 +10,7 @@
   overflow: auto;
   box-sizing: border-box;
   background: var(--surface-panel);
+  container-type: inline-size;
 }
 
 .workspace-log-header,
@@ -130,4 +131,24 @@
 
 .workspace-log-more {
   margin-block: 6px;
+}
+
+.workspace-log-line-detail {
+  display: none;
+}
+
+@container (max-width: 420px) {
+  .workspace-log-entries .workspace-log-wide-column {
+    display: none;
+  }
+
+  .workspace-log-line-detail {
+    display: block;
+    color: var(--text-muted);
+    white-space: normal;
+  }
+
+  .workspace-log-line-detail time {
+    display: block;
+  }
 }

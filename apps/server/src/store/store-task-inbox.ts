@@ -28,6 +28,17 @@ import {
 const LEASE_MS = 90_000;
 
 export class SqliteTaskInboxStore extends SqliteStoreDomain {
+  async projectAgentWorkers(ownerKey: string, projectKey: string) {
+    await this.ready;
+    await this.writeQueue;
+    const rows = this.database.all<{ payload: string }>(
+      `SELECT payload FROM projection_session_shells WHERE id GLOB 'project-agent-worker-*'
+       AND json_extract(payload, '$.metadata.projectAgentOrigin.ownerKey') = ?
+       AND json_extract(payload, '$.metadata.projectAgentOrigin.projectKey') = ? ORDER BY sort_index ASC`, [ownerKey, projectKey],
+    );
+    return rows.map(row => SessionSchema.parse(JSON.parse(row.payload)));
+  }
+
   async localPonderState(): Promise<LocalPonderCoordinator | null> {
     return this.inboxWrite(db => { db.exec(LOCAL_PONDER_SCHEMA);
       const row = db.get<{payload:string}>("SELECT payload FROM local_ponder_state WHERE id=1");

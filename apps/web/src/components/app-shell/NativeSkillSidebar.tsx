@@ -65,7 +65,7 @@ export function NativeSkillSidebar({
         )}
         <div className="workspace-diff-toolbar-actions">
           {openSource ? <WorkspaceActionButton label="Open skill file in Editor" icon={<Code2 />} action={() => openSource({
-            owner: `native-skill/${skill.path}/${contentHash(body)}`, path: filePath, content: body,
+            kind: "native-skill", owner: skill.path, revision: contentHash(body), path: filePath, content: body,
           })} /> : null}
           <button
             className="diff-icon-button"

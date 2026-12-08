@@ -30,6 +30,7 @@ test("grader inspection resolves attached IDs and bounds fixtures and verifier s
     const result=await inspect(listed.summaries[0]!.id) as {dataset:{id:string;revision:number};grader:{id:string};fixtures:{total:number;items:unknown[];hasMore:boolean};files:{path:string;content:string;truncated:boolean}[]};
     expect(result.dataset).toMatchObject({id,revision:1});
     expect(result.grader.id).toBe("facts");
+    expect(listed.summaries[0]).toMatchObject({location:"local",datasetId:id,datasetRevision:1,contentHash:contentHash(result.grader)});
     expect(result).not.toHaveProperty("record");
     expect(result.fixtures).toMatchObject({total:30,hasMore:true});
     expect(result.fixtures.items).toHaveLength(20);

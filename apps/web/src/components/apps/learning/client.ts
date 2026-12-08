@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { apiFetch, type ClientConnection } from "../../../api/api-client";
+import { apiFetch, isApiAccessDenied, type ClientConnection } from "../../../api/api-client";
+import { connectionQueryScope } from "../../../lib/query-scope";
 import type { ConversationPolicy, LearningConfiguration, LearningOptions } from "./contracts";
 
 export function learningRequest<T>(
@@ -26,16 +27,17 @@ export function useLearningOptions(
   signedIn: boolean,
 ) {
   const cache = useQueryClient();
-  const key = ["native-conversation-learning", connection?.serverUrl, accountKey, teamId];
+  const key = ["native-conversation-learning", connectionQueryScope(connection), accountKey, teamId];
   const query = useQuery({
     queryKey: key,
     enabled: Boolean(connection && teamId && signedIn),
     queryFn: ({ signal }) =>
       learningRequest<LearningOptions>(connection!, teamId!, "options", undefined, signal),
     staleTime: 15000,
-    refetchInterval: 30000,
+    retry: (failures, error) => failures < 1 && !isApiAccessDenied(error),
+    refetchInterval: query => isApiAccessDenied(query.state.error) ? false : 30_000,
   });
-  return { ...query, refresh: () => cache.invalidateQueries({ queryKey: key }) };
+  return { ...query, data: isApiAccessDenied(query.error) ? undefined : query.data, refresh: () => cache.invalidateQueries({ queryKey: key }) };
 }
 export function saveLearningPolicy(
   connection: ClientConnection,

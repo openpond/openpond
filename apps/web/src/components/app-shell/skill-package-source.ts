@@ -7,3 +7,7 @@ export type SkillPackageSourceSelection = {
   packagePath: string;
   files: string[];
 };
+
+export function skillPackageSourceOwner(selection: SkillPackageSourceSelection): string {
+  return JSON.stringify([selection.scope, selection.name, selection.packagePath]);
+}

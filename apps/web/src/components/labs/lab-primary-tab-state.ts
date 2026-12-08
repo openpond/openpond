@@ -4,18 +4,20 @@ import { modelsPath, modelsRouteFromLocation, type ModelsRoute } from "./models-
 import { diagnosticLocationHash } from "./diagnostic-location";
 export * from "./models-route";
 
+export type ProjectsDesktopRoute = { kind: "view"; view: "projects"; projectId?: string };
 export type DesktopRoute =
   | { kind: "models"; route: ModelsRoute }
   | { kind: "models_unavailable"; pathname: string; search: string }
   | { kind: "settings"; section: SettingsSection; returnTo?: string }
   | { kind: "chat"; sessionId: string | null }
-  | { kind: "view"; view: "apps" | "outputs" | "projects" | "scheduled" | "get-started" | "team" | "community" };
+  | ProjectsDesktopRoute
+  | { kind: "view"; view: "apps" | "outputs" | "scheduled" | "team" | "community" };
 type NavigationMode = "push" | "replace";
 type NavigationGuard = (destination: string, changingProject?: boolean) => boolean | Promise<boolean>;
 const guards = new Set<NavigationGuard>();
 const listeners = new Set<() => void>();
 const settingsSections = new Set<SettingsSection>(["appearance", "account", "notifications", "harness", "harness-refiner", "harness-continuous-review", "harness-contents", "harness-releases", "profile", "skills", "configuration", "context", "training", "subagents", "editor", "providers", "conversation-imports", "dataset-storage", "remote", "usage", "personalization", "diagnostics"]);
-const viewPaths = { apps: "/apps", outputs: "/outputs", projects: "/projects", scheduled: "/workflows", "get-started": "/get-started", team: "/team", community: "/community" } as const;
+const viewPaths = { apps: "/apps", outputs: "/outputs", projects: "/projects", scheduled: "/workflows", team: "/team", community: "/community" } as const;
 let listening = false;
 let cacheKey = "";
 let cachedDesktop: DesktopRoute | null = null;
@@ -28,8 +30,9 @@ let allowedPopIndex: number | null = null;
 let deciding = false;
 
 export function desktopRouteFromLocation(input: { pathname: string; search?: string }): DesktopRoute | null {
+  if (input.pathname === "/get-started" || input.pathname === "/get-started/") return { kind: "chat", sessionId: null };
   const route = modelsRouteFromLocation(input);
-  if (route) return { kind: "models", route };
+  if (route) return { kind: "models", route: route.page === "home" ? { ...route, page: "models" } : route };
   const parts = input.pathname.split("/").filter(Boolean);
   if (parts[0] === "models" || parts[0] === "console") return { kind: "models_unavailable", pathname: input.pathname, search: input.search ?? "" };
   if (parts[0] === "settings" && parts.length === 2 && settingsSections.has(parts[1] as SettingsSection)) {
@@ -38,6 +41,10 @@ export function desktopRouteFromLocation(input: { pathname: string; search?: str
   }
   if (parts[0] === "chat" && parts.length <= 2) {
     try { return { kind: "chat", sessionId: parts[1] && parts[1] !== "new" ? decodeURIComponent(parts[1]) : null }; } catch { return null; }
+  }
+  if (parts[0] === "projects" && parts.length <= 2) {
+    try { return parts[1] ? { kind: "view", view: "projects", projectId: decodeURIComponent(parts[1]) } : { kind: "view", view: "projects" }; }
+    catch { return null; }
   }
   const view = (Object.keys(viewPaths) as Array<keyof typeof viewPaths>).find((key) => viewPaths[key] === input.pathname);
   return view ? { kind: "view", view } : null;
@@ -51,6 +58,7 @@ export function desktopPath(route: DesktopRoute): string {
     return `/settings/${route.section}${returnTo ? `?${new URLSearchParams({ returnTo })}` : ""}`;
   }
   if (route.kind === "chat") return route.sessionId ? `/chat/${encodeURIComponent(route.sessionId)}` : "/chat/new";
+  if (route.view === "projects" && route.projectId) return `/projects/${encodeURIComponent(route.projectId)}`;
   return viewPaths[route.view];
 }
 
@@ -155,8 +163,8 @@ export function registerDesktopNavigationGuard(guard: NavigationGuard): () => vo
   return () => { guards.delete(guard); };
 }
 /** Local detail panes must honor the same draft guards as URL navigation. */
-export async function requestDesktopViewChange(action: () => void): Promise<void> {
-  if (!popDecisionPending && await permit(locationPath())) action();
+export async function requestDesktopViewChange(action: () => void, changingProject = false): Promise<void> {
+  if (!popDecisionPending && await permit(locationPath(), changingProject)) action();
 }
 export function useModelsRoute(): ModelsRoute | null {
   return useSyncExternalStore(subscribe, () => { readLocation(); return cachedModels; }, () => null);
@@ -164,6 +172,19 @@ export function useModelsRoute(): ModelsRoute | null {
 export function useDesktopRoute(): DesktopRoute | null {
   return useSyncExternalStore(subscribe, () => { readLocation(); return cachedDesktop; }, () => null);
 }
+/** The Projects dialog sits over the workspace, so its internal navigation is not a workspace exit. */
+export function replaceDesktopProjectsRoute(current: ProjectsDesktopRoute, destination: DesktopRoute | null): boolean {
+  startListening();
+  if (popDecisionPending || deciding || cachedDesktop !== current || locationPath() !== acceptedPath) return false;
+  const path = destination ? desktopPath(destination) : "/";
+  if (path !== acceptedPath) {
+    acceptedPath = path;
+    window.history.replaceState(historyState(acceptedIndex), "", path);
+    notify();
+  }
+  return true;
+}
+
 export async function navigateDesktopRoute(route: DesktopRoute, mode: NavigationMode = "push", isCurrent: () => boolean = () => true, changingProject = false): Promise<boolean> {
   if (typeof window === "undefined" || !isCurrent()) return false;
   startListening();
@@ -174,7 +195,7 @@ export async function navigateDesktopRoute(route: DesktopRoute, mode: Navigation
     if (returnTo) route = { ...route, returnTo };
   }
   const path = desktopPath(route);
-  // Switching projects can unmount every editor while the URL stays /projects.
+  // A scope switch can unmount editors even if the URL is unchanged.
   if (locationPath() === path && !changingProject) return true;
   if (!await permit(path, changingProject) || !isCurrent()) return false;
   if (locationPath() === path) return true;

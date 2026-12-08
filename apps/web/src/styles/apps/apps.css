@@ -172,7 +172,11 @@
   transition: background-color 140ms ease;
 }
 
-.connected-app-row:hover,
+.connected-app-row:disabled {
+  cursor: default;
+}
+
+.connected-app-row:enabled:hover,
 .connected-app-row:focus-visible {
   background: var(--state-hover);
   outline: none;

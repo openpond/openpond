@@ -72,7 +72,7 @@ import {
   upsertLocalProject,
 } from "./local-projects.js";
 import { subagentIsolatedWorkspaceRepoPath } from "./subagent-workspace.js";
-import { normalizeWorkspacePath, resolveForRead, writeWorkspaceFile } from "../workspace-tools/workspace-tool-file-system.js";
+import { normalizeWorkspacePath, resolveForRead, resolveForWrite } from "../workspace-tools/workspace-tool-file-system.js";
 import { loadWorkspaceImageFileAtPath } from "./workspace-diff.js";
 import type { SqliteStore } from "../store/store.js";
 import { now, textFromUnknown } from "../utils.js";
@@ -434,32 +434,49 @@ export function createServerWorkspacePayloads(deps: {
     return state.repoPath;
   }
 
+  const pendingFileWrites = new Map<string, Promise<WorkspaceDiffFile>>();
+  async function resolveWorkspaceSaveTarget(appId: string, filePath: string, requireExisting: boolean) {
+    const linkedFolder = await linkedProjectFolder(appId);
+    const localPath = linkedFolder ? null : await localPathWorkspaceForId(appId);
+    const localProject = linkedFolder || localPath ? null : await findLocalWorkspace(appId);
+    const repoPath = linkedFolder ?? localPath?.paths.repoPath ?? (localProject
+      ? localProjectWorkspacePaths(localProject).repoPath : appWorkspacePaths(storeDir, (await findOpenPondApp(appId)).id).repoPath);
+    if (linkedFolder || requireExisting) {
+      const resolved = await resolveForRead(repoPath, filePath);
+      if (!(await fs.lstat(path.join(repoPath, resolved.relativePath))).isFile()) {
+        throw new WorkspaceAccessError(404, "File not found: not a regular file");
+      }
+      return { ...resolved, repoPath, existing: true, canonicalPath: resolved.targetPath };
+    }
+    const resolved = await resolveForWrite(repoPath, filePath);
+    const canonicalPath = await fs.realpath(resolved.targetPath).catch(async (error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT") throw error;
+      return path.join(await fs.realpath(path.dirname(resolved.targetPath)), path.basename(resolved.targetPath));
+    });
+    return { ...resolved, repoPath, existing: false, canonicalPath };
+  }
+
   async function saveWorkspaceFilePayload(appId: string, payload: unknown): Promise<WorkspaceDiffFile> {
     const input = SaveWorkspaceFileRequestSchema.parse(payload);
-    const linkedFolder = await linkedProjectFolder(appId);
-    if (linkedFolder) {
-      const { relativePath, targetPath } = await resolveForRead(linkedFolder, input.path);
-      if (!(await fs.lstat(path.join(linkedFolder, relativePath))).isFile()) throw new Error("File not found: not a regular file");
-      const handle = await fs.open(targetPath, constants.O_WRONLY | constants.O_TRUNC | constants.O_NOFOLLOW);
-      try { await handle.writeFile(input.content); }
-      finally { await handle.close(); }
-      return WorkspaceDiffFileSchema.parse(await loadWorkspaceFileAtPath(linkedFolder, relativePath));
-    }
-    const localPathWorkspace = await localPathWorkspaceForId(appId);
-    if (localPathWorkspace) {
-      const saved = await writeWorkspaceFile(localPathWorkspace.paths.repoPath, input.path, input.content);
-      return WorkspaceDiffFileSchema.parse(await loadWorkspaceFileAtPath(localPathWorkspace.paths.repoPath, saved.path));
-    }
-    const localProject = await findLocalWorkspace(appId);
-    if (localProject) {
-      const { repoPath } = localProjectWorkspacePaths(localProject);
-      const saved = await writeWorkspaceFile(repoPath, input.path, input.content);
-      return WorkspaceDiffFileSchema.parse(await loadWorkspaceFileAtPath(repoPath, saved.path));
-    }
-    const app = await findOpenPondApp(appId);
-    const { repoPath } = appWorkspacePaths(storeDir, app.id);
-    const saved = await writeWorkspaceFile(repoPath, input.path, input.content);
-    return WorkspaceDiffFileSchema.parse(await loadWorkspaceFileAtPath(repoPath, saved.path));
+    const requireExisting = Boolean(input.expectedVersion);
+    const { canonicalPath: key } = await resolveWorkspaceSaveTarget(appId, input.path, requireExisting);
+    const previous = pendingFileWrites.get(key) ?? Promise.resolve();
+    const write = previous.catch(() => undefined).then(async () => {
+      const target = await resolveWorkspaceSaveTarget(appId, input.path, requireExisting);
+      if (target.canonicalPath !== key) throw new WorkspaceAccessError(409, "The workspace file target changed before saving.");
+      if (input.expectedVersion && (await workspaceFileVersion(target.repoPath, target.relativePath)).revision !== input.expectedVersion) {
+        throw new WorkspaceAccessError(409, "This file changed on disk. Reload its current version before saving.");
+      }
+      if (target.existing) {
+        const handle = await fs.open(target.targetPath, constants.O_WRONLY | constants.O_TRUNC | constants.O_NOFOLLOW);
+        try { await handle.writeFile(input.content); }
+        finally { await handle.close(); }
+      } else await fs.writeFile(target.targetPath, input.content, "utf8");
+      return WorkspaceDiffFileSchema.parse(await loadWorkspaceFileAtPath(target.repoPath, target.relativePath));
+    });
+    pendingFileWrites.set(key, write);
+    try { return await write; }
+    finally { if (pendingFileWrites.get(key) === write) pendingFileWrites.delete(key); }
   }
 
   async function workspaceImagePayload(appId: string, filePath: string | null): Promise<WorkspaceImageFile> {

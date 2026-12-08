@@ -5,6 +5,7 @@ import type {
   UpdateHostedSavedWorkRequest,
 } from "@openpond/contracts";
 import { api, type ClientConnection } from "../api";
+import { isApiAccessDenied } from "../api/api-client";
 import { connectionQueryScope } from "../lib/query-scope";
 
 const REFRESH_INTERVAL_MS = 30_000;
@@ -14,19 +15,19 @@ export function useHostedSavedWork(connection: ClientConnection | null, active: 
   const queryKey = ["hosted-saved-work", connectionQueryScope(connection), scope];
   const query = useQuery({
     queryKey,
-    queryFn: connection ? () => api.hostedSavedWork(connection) : skipToken,
+    queryFn: connection ? ({ signal }) => api.hostedSavedWork(connection, signal) : skipToken,
     enabled: active,
     staleTime: REFRESH_INTERVAL_MS,
-    refetchInterval: active ? REFRESH_INTERVAL_MS : false,
+    refetchInterval: active ? ({ state }) => isApiAccessDenied(state.error) ? false : REFRESH_INTERVAL_MS : false,
     retry: false,
   });
   const [actionError, setActionError] = useState<string | null>(null);
   const [pendingScheduleIds, setPendingScheduleIds] = useState<Set<string>>(() => new Set());
-  const data = query.error ? undefined : query.data;
+  const data = isApiAccessDenied(query.error) ? undefined : query.data;
 
   async function refresh() {
     setActionError(null);
-    if (connection) await query.refetch();
+    if (connection) await query.refetch({ cancelRefetch: false });
   }
 
   async function create(input: CreateHostedSavedWorkRequest) {
@@ -75,8 +76,10 @@ export function useHostedSavedWork(connection: ClientConnection | null, active: 
 
   async function refreshAfterMutation() {
     await queryClient.cancelQueries({ queryKey, exact: true });
-    await query.refetch();
+    await invalidate();
   }
+
+  const invalidate = () => queryClient.invalidateQueries({ queryKey, exact: true });
 
   function isPending(teamId: string, scheduleId: string) {
     return pendingScheduleIds.has(JSON.stringify([teamId, scheduleId]));
@@ -95,6 +98,8 @@ export function useHostedSavedWork(connection: ClientConnection | null, active: 
     create,
     definitions: data?.definitions ?? [],
     error: actionError ?? query.error?.message ?? null,
+    unavailable: query.isError,
+    invalidate,
     loading: query.isLoading,
     isPending,
     refresh,

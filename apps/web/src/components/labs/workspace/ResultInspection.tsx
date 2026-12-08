@@ -25,12 +25,13 @@ export function EvidenceValue({ value, empty = "Unavailable" }: { value: unknown
   return <pre>{typeof value === "string" ? value : JSON.stringify(value, null, 2)}</pre>;
 }
 
-export function Inspection({ list, title, children, close, open, tabs }: {
+export function Inspection({ list, title, children, close, open, openLabel = "Full detail", tabs }: {
   list: ReactNode;
   title?: string;
   children?: ReactNode;
   close: () => void;
   open?: () => void;
+  openLabel?: string;
   tabs?: { historyId: string; selectedId: string | null; canShowHistoryBeside: boolean };
 }) {
   const panel = useRef<HTMLDivElement>(null);
@@ -124,7 +125,7 @@ export function Inspection({ list, title, children, close, open, tabs }: {
         <div className="inspection-actions result-inspection-header">
           <strong>{title}</strong>
           {!size.compact && size.wide && (!tabs || tabs.canShowHistoryBeside) && <button type="button" aria-pressed={beside} onClick={() => setBeside(value => !value)}>Beside</button>}
-          {open && <button type="button" onClick={open}>Full detail</button>}
+          {open && <button type="button" onClick={open}>{openLabel}</button>}
           {!tabs && <button type="button" onClick={closeDetail}>Back to list</button>}
         </div>
         {children}

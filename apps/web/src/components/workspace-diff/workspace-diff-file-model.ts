@@ -2,17 +2,41 @@ import type { RuntimeEvent, WorkspaceDiffFile, WorkspaceDiffSummary } from "@ope
 import { fileContentVersion } from "../../lib/file-content-version";
 import { isWorkspaceImagePath } from "../../lib/workspace-images";
 import { api, type ClientConnection } from "../../api";
+import { sha256 } from "@openpond/harness/common";
 import type { SandboxFileEntry, SandboxGitDiff, SandboxGitStatus, SandboxRecord } from "../../lib/sandbox-types";
+import { placeholderFile } from "./workspace-diff-panel-model";
 
 export const FILE_TRUNCATED_MARKER = "\n\n[file truncated]";
 const SANDBOX_SOURCE_READBACK_SCHEMA_VERSION = "openpond.sandboxSourceReadback.v1";
+
+export type EditorWorkspaceFile = WorkspaceDiffFile & { snapshotRevision?: string };
+
+export function hasCompleteWorkspaceText(file: EditorWorkspaceFile): file is EditorWorkspaceFile & { content: string } {
+  return file.content != null && file.contentEncoding !== "base64" && !file.content.endsWith(FILE_TRUNCATED_MARKER);
+}
+
+export function detailedWorkspaceFile(current: EditorWorkspaceFile | undefined, loaded: EditorWorkspaceFile | undefined,
+  displayed: EditorWorkspaceFile | undefined, path: string): EditorWorkspaceFile {
+  // A retained checkpoint owns both its patch and its bytes. A cached live
+  // read of the same path is a different document.
+  if (current?.snapshotRevision) return current;
+  if (loaded?.snapshotRevision) return current?.content != null ? current : loaded;
+  if (current && loaded?.content != null) {
+    return { ...current, patch: current.patch || loaded.patch, content: loaded.content, contentType: loaded.contentType, contentEncoding: loaded.contentEncoding,
+      readVersion: loaded.readVersion, readStamp: loaded.readStamp };
+  }
+  const hasDetail = (file: EditorWorkspaceFile) => Boolean(file.patch || file.content != null);
+  if (current && hasDetail(current)) return current;
+  if (loaded && hasDetail(loaded)) return loaded;
+  return current ?? loaded ?? displayed ?? placeholderFile(path);
+}
 
 export async function readSandboxFile(
   connection: ClientConnection,
   sandboxId: string,
   path: string,
   runtimeEvents: RuntimeEvent[] = [],
-): Promise<WorkspaceDiffFile> {
+): Promise<EditorWorkspaceFile> {
   let result: Awaited<ReturnType<typeof api.sandboxDownloadFile>>;
   try {
     result = await api.sandboxDownloadFile(connection, sandboxId, path, { maxBytes: /\.(?:pdf|docx?|pptx)$/i.test(path) ? 20 * 1024 * 1024 : isWorkspaceImagePath(path) ? 10 * 1024 * 1024 : 256 * 1024 });
@@ -76,8 +100,8 @@ export function sandboxSourceReadbackDiffFromEvents(
   const latest = latestSandboxSourceReadbackArtifact(runtimeEvents, sandboxId);
   if (!latest) return null;
   const patchText = sourceReadbackPatchText(latest.artifact);
-  const byPath = new Map<string, WorkspaceDiffFile>();
-  for (const file of workspaceFilesFromUnifiedDiff(patchText)) byPath.set(file.path, file);
+  const byPath = new Map<string, EditorWorkspaceFile>();
+  for (const file of workspaceFilesFromUnifiedDiff(patchText)) byPath.set(file.path, { ...file, snapshotRevision: sha256(file.patch) });
   for (const entry of sourceReadbackFileEntries(latest.artifact)) {
     const file = sourceReadbackWorkspaceFile(latest.artifact, entry.path);
     if (file) byPath.set(entry.path, file);
@@ -103,7 +127,7 @@ export function sandboxSourceReadbackFileFromEvents(
   runtimeEvents: RuntimeEvent[],
   sandboxId: string | null,
   path: string,
-): WorkspaceDiffFile | null {
+): EditorWorkspaceFile | null {
   if (!sandboxId) return null;
   const latest = latestSandboxSourceReadbackArtifact(runtimeEvents, sandboxId);
   if (!latest) return null;
@@ -128,7 +152,7 @@ function latestSandboxSourceReadbackArtifact(
   return null;
 }
 
-function sourceReadbackWorkspaceFile(artifact: Record<string, unknown>, path: string): WorkspaceDiffFile | null {
+function sourceReadbackWorkspaceFile(artifact: Record<string, unknown>, path: string): EditorWorkspaceFile | null {
   const patchFile = workspaceFilesFromUnifiedDiff(sourceReadbackPatchText(artifact))
     .find((file) => file.path === path);
   const entry = sourceReadbackFileEntries(artifact).find((file) => file.path === path);
@@ -143,6 +167,7 @@ function sourceReadbackWorkspaceFile(artifact: Record<string, unknown>, path: st
     deletions: patchFile?.deletions ?? 0,
     patch: patchFile?.patch ?? "",
     content,
+    snapshotRevision: sha256(content ?? patchFile?.patch ?? ""),
   };
 }
 
@@ -207,9 +232,6 @@ export async function saveSandboxFile(
   content: string,
 ): Promise<WorkspaceDiffFile> {
   const result = await api.sandboxUploadFile(connection, sandboxId, { path, contents: content });
-  await api.preserveSandboxSource(connection, sandboxId, {
-    message: "Auto-preserve source after right sidebar save",
-  });
   return {
     path: result.file.path,
     status: "M",

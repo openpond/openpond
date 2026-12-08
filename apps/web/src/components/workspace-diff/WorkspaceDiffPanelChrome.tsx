@@ -25,6 +25,7 @@ import type { SidebarFileStatus, WorkspaceDiffFile } from "@openpond/contracts";
 import { DiffOptionsMenu } from "./WorkspaceDiffOptions";
 import { WorkspaceFileBookmarkActions } from "./WorkspaceFileBookmarkActions";
 import { workspaceFileDisplayName } from "./WorkspaceFileLocation";
+import { projectEditorFullPath, projectEditorTarget, type ProjectEditorRoot } from "./project-editor-path";
 import { useFilePathContextMenu } from "../common/FilePathContextMenu";
 import {
   nextRovingTabIndex,
@@ -41,6 +42,7 @@ export function WorkspaceDiffTabs({
   filteredFiles,
   dirtyFilePaths,
   openFiles,
+  projectRoots,
   goalDetailsAvailable,
   searchOpen,
   searchQuery,
@@ -86,6 +88,7 @@ export function WorkspaceDiffTabs({
   filteredFiles: string[];
   dirtyFilePaths: ReadonlySet<string>;
   openFiles: WorkspaceDiffFile[];
+  projectRoots?: readonly ProjectEditorRoot[];
   goalDetailsAvailable: boolean;
   searchOpen: boolean;
   searchQuery: string;
@@ -235,7 +238,12 @@ export function WorkspaceDiffTabs({
           </button>
           {onCloseFilesTab ? <button type="button" className="workspace-diff-tab-close" aria-label="Close files tab" onClick={onCloseFilesTab}><X size={12} /></button> : null}
         </div> : null,
-    ...openFiles.map((file) => (
+    ...openFiles.map((file) => {
+      const target = projectEditorTarget(file.path, projectRoots);
+      const name = workspaceFileDisplayName(target?.path ?? file.path);
+      const label = target && (projectRoots?.length ?? 0) > 1 ? `${target.label}/${name}` : name;
+      const fullPath = target ? projectEditorFullPath(target) : file.path;
+      return (
           <div
             className={`workspace-diff-tab file ${visibleTab === "file" && selectedPath === file.path ? "active" : ""}`}
             key={file.path}
@@ -245,13 +253,13 @@ export function WorkspaceDiffTabs({
               className="workspace-diff-tab-main"
               role="tab"
               aria-selected={visibleTab === "file" && selectedPath === file.path}
-              title={file.path}
-              onContextMenu={event => openFilePathMenu(event, file.path, workspaceFileDisplayName(file.path))}
+              title={fullPath}
+              onContextMenu={event => openFilePathMenu(event, fullPath, name)}
               onClick={() => onSelectFile(file.path)}
             >
               <FileText className="workspace-diff-tab-icon" size={13} />
               {dirtyFilePaths.has(file.path) && <span className="workspace-diff-tab-dirty" aria-hidden="true" />}
-              <span>{workspaceFileDisplayName(file.path)}</span>
+              <span>{label}</span>
             </button>
             {onSetFileBookmarkStatus ? (
               <WorkspaceFileBookmarkActions
@@ -263,13 +271,14 @@ export function WorkspaceDiffTabs({
             <button
               type="button"
               className="workspace-diff-tab-close"
-              title={`Close ${file.path}`}
+              title={`Close ${target ? label : file.path}`}
               onClick={(event) => onCloseFileTab(file.path, event)}
             >
               <X size={12} />
             </button>
           </div>
-    )),
+      );
+    }),
     ...sideChatTabs.map((chat) => (
           <div className="workspace-diff-tab right-chat-tab" key={chat.id}>
             <button

@@ -1,78 +1,35 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { apiFetch, type ClientConnection } from "../../api/api-client";
+import { useCallback, useMemo } from "react";
+import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
+import { apiFetch, isApiAccessDenied, type ClientConnection } from "../../api/api-client";
+import { connectionQueryScope } from "../../lib/query-scope";
 import type { AgentInventory } from "./agent-connections";
 
-const inventories = new WeakMap<ClientConnection, AgentInventory>();
-export function useAgentInventory(connection: ClientConnection | null) {
-  const [state, setState] = useState<{
-    connection: ClientConnection;
-    value: AgentInventory;
-  } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-  const generation = useRef(0);
-  const pending = useRef<AbortController | null>(null);
+const POLL_MS = 10_000;
+
+export function useAgentInventory(connection: ClientConnection | null, scope: string, enabled = true) {
+  const client = useQueryClient();
+  const connectionKey = connectionQueryScope(connection);
+  const key = useMemo(() => ["desktop-conversation-imports", connectionKey, scope], [connectionKey, scope]);
+  const query = useQuery({
+    queryKey: key,
+    enabled,
+    queryFn: connection ? ({ signal }) => apiFetch<AgentInventory>(connection, "/v1/native-history/collector", {
+      method: "POST", body: JSON.stringify({ command: "inventory" }), signal,
+    }) : skipToken,
+    staleTime: POLL_MS,
+    refetchInterval: enabled && connection ? POLL_MS : false,
+    refetchOnWindowFocus: true,
+    retry: false,
+  });
   const refresh = useCallback(async () => {
-    if (!connection || pending.current) return;
-    const controller = new AbortController();
-    pending.current = controller;
-    const ownGeneration = generation.current;
-    setLoading(true);
-    try {
-      const value = await apiFetch<AgentInventory>(
-        connection,
-        "/v1/native-history/collector",
-        {
-          method: "POST",
-          body: JSON.stringify({ command: "inventory" }),
-          signal: controller.signal,
-        },
-      );
-      if (ownGeneration !== generation.current || controller.signal.aborted)
-        return;
-      inventories.set(connection, value);
-      setState({ connection, value });
-      setError(null);
-    } catch (failure) {
-      if (ownGeneration === generation.current && !controller.signal.aborted)
-        setError(
-          failure instanceof Error
-            ? failure.message
-            : "Unable to read agent connections.",
-        );
-    } finally {
-      if (pending.current === controller) pending.current = null;
-      if (ownGeneration === generation.current) setLoading(false);
-    }
-  }, [connection]);
-  useEffect(() => {
-    generation.current++;
-    setError(null);
-    void refresh();
-    const timer = window.setInterval(() => {
-      if (!document.hidden) void refresh();
-    }, 10_000);
-    const focus = () => {
-      void refresh();
-    };
-    window.addEventListener("focus", focus);
-    return () => {
-      generation.current++;
-      pending.current?.abort();
-      pending.current = null;
-      window.clearInterval(timer);
-      window.removeEventListener("focus", focus);
-    };
-  }, [refresh]);
+    if (!connection) return;
+    await client.cancelQueries({ queryKey: key, exact: true });
+    await client.invalidateQueries({ queryKey: key, exact: true });
+  }, [client, connection, key]);
   return {
-    inventory:
-      state?.connection === connection
-        ? state.value
-        : connection
-          ? (inventories.get(connection) ?? null)
-          : null,
-    loading,
-    error,
+    inventory: isApiAccessDenied(query.error) ? null : query.data ?? null,
+    loading: query.isFetching,
+    error: query.error?.message ?? null,
     refresh,
   };
 }

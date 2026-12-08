@@ -1,6 +1,7 @@
 import { readJson, sendJson } from "../http.js";
 import type { HttpRouteContext } from "../http-route-types.js";
 import { now } from "../../utils.js";
+import { isProjectAgentSessionId } from "../../openpond/project-agent-origin.js";
 import {
   signedChatAttachmentImageUrlPayload,
   signedLocalImageUrlPayload,
@@ -13,6 +14,11 @@ export async function handleEventRoutes({ deps, request, requestUrl, response }:
     openEventSubscriber,
     token,
   } = deps;
+  if (request.method === "GET" && (requestUrl.pathname === "/v1/events" || requestUrl.pathname === "/v1/events/page")
+    && isProjectAgentSessionId(normalizedSearchString(requestUrl.searchParams.get("sessionId")))) {
+    sendJson(response, 404, { error: "Session not found." });
+    return true;
+  }
   if (request.method === "GET" && requestUrl.pathname === "/v1/events/page") {
     sendJson(response, 200, await eventPagePayload(requestUrl));
     return true;

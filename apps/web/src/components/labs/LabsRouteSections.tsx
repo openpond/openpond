@@ -3,7 +3,6 @@ import { CollectionDetailCell, CollectionDetailsHeading, CollectionDetailsToggle
 import { Fragment, useState } from "react";
 import type {
   CreateImproveRun,
-  ModelRun,
   TaskCreationSnapshot,
   TrainingStateResponse,
 } from "@openpond/contracts";
@@ -26,11 +25,11 @@ import {
 } from "../icons";
 import { workproductKey, type LabWorkproductSummary } from "./lab-workproducts";
 import { LabStatusBadge } from "./LabStatusBadge";
+import { CatalogSourceIcon, CatalogStatusDot, CatalogText } from "./CatalogIndicators";
 import { BaseModelIcon } from "./BaseModelIcon";
 import { HostedModelServeAction } from "./HostedModelServingSetup";
 import { DropdownSelect } from "../DropdownSelect";
 import type { WorkspaceApi } from "./workspace/workspace-api";
-import { benchmarkTaskEfficiency } from "./benchmark-attempt-usage";
 import {
   labLifecycleModelRuns,
   labModelJobs,
@@ -47,6 +46,7 @@ export type ModelTableRow = {
   key: string;
   local: LabWorkproductSummary | null;
   hosted: HostedModelProjectCatalog["projects"][number] | null;
+  deviceLinked?: boolean;
   updatedAt: string;
 };
 export function SuggestionsTab({
@@ -142,14 +142,8 @@ export function WorkproductsTable({
                   </td>
                 ) : null}
                 <td>
-                  <button
-                    className="labs-workproduct-link"
-                    type="button"
-                    onClick={() => onSelect(item.key)}
-                  >
-                    <strong>{item.name}</strong>
-                    <span>{item.description}</span>
-                  </button>
+                  <CatalogText compact label={item.name} onClick={event => { event.stopPropagation(); onSelect(item.key); }} />
+                  {item.description && <small className="training-muted">{item.description}</small>}
                 </td>
                 <td>
                   <LabStatusBadge
@@ -264,10 +258,9 @@ export function ModelsTable({
         <TechnicalTableHead>
           <tr>
             <th scope="col" data-row-column="name">Model</th>
-            <th scope="col" data-row-column="base-model" data-row-priority="wide">Starting model</th>
-            <th scope="col" data-row-priority="detail">Workflow</th>
-            <th scope="col" data-row-priority="detail">Adapter</th>
-            <th scope="col" data-row-column="status">Readiness</th>
+            <th scope="col" data-row-column="base-model">Base</th>
+            <th scope="col" data-row-column="method" data-row-priority="wide">Training method</th>
+            <th scope="col" data-row-column="adapter" data-row-priority="wide">Adapter format</th>
             <th scope="col" data-row-column="runs" data-row-priority="medium">Runs</th>
             <th scope="col" data-row-column="updated" data-row-priority="wide">Updated</th>
             <th scope="col" data-row-priority="detail">
@@ -287,9 +280,13 @@ export function ModelsTable({
           {rows.map((row) => {
             const item = row.local;
             const hosted = row.hosted;
-            const project = (item ? localProjects.get(item.id) : null) ?? hosted?.project;
+            const project = row.deviceLinked ? hosted?.project : (item ? localProjects.get(item.id) : null) ?? hosted?.project;
             const setup = project?.trainingSetup;
             const baseModelId = setup?.baseModel?.modelId ?? project?.defaultBaseModel?.modelId;
+            const method = setup?.method === "grpo" || setup?.method === "ppo" ? `RL (${setup.method.toUpperCase()})` :
+              setup?.method?.toUpperCase();
+            const adapter = setup?.recipe?.parameterization === "lora" ? "LoRA" :
+              setup?.recipe?.parameterization === "full" ? "Full weights" : undefined;
             const versions = item ? labModelVersions(item, runs, state) : [];
             const current = versions.find((version) => version.current) ?? null;
             const configured = Boolean((setup?.baseModel ?? project?.defaultBaseModel) && setup?.method);
@@ -314,8 +311,7 @@ export function ModelsTable({
                 hosted.localState === "remote_ahead"
               : false;
             const needsInputs = Boolean(item && hosted?.localState === "not_pulled");
-            const name = item?.name ?? hosted?.project.name;
-            const description = item?.description ?? hosted?.project.objective;
+            const name = row.deviceLinked ? hosted?.project.name : item?.name ?? hosted?.project.name;
             const isExpanded = expanded === row.key;
             const detailsExpanded = detailsKey === row.key;
             return (
@@ -325,34 +321,17 @@ export function ModelsTable({
                 onClick={() => { if (!opening) onSelect(row.key); }}
               >
                 <td data-row-column="name">
-                  <div className="labs-model-table-summary">
-                    <button type="button" disabled={opening} className="labs-workproduct-link labs-hosted-project-identity"
-                      onClick={(event) => { event.stopPropagation(); onSelect(row.key); }}>
-                      <strong>{name}</strong>
-                      {opening || description ? <span>{opening ? "Opening…" : description}</span> : null}
-                    </button>
-                    {hosted ? (
-                      <LabStatusBadge
-                        label={needsInputs ? "Local + hosted" : hostedLocalStateLabel(hosted.localState)}
-                        value={hostedLocalStateTone(hosted.localState)}
-                      />
-                    ) : (
-                      <LabStatusBadge label="Local" />
-                    )}
+                  <div className="catalog-named-cell">
+                    <CatalogSourceIcon location={item && hosted ? "combined" : hosted ? "hosted" : "local"} />
+                    <CatalogText compact label={name ?? "Model"} disabled={opening}
+                      shortLabel={opening ? "Opening…" : undefined}
+                      onClick={(event) => { event.stopPropagation(); onSelect(row.key); }} />
                   </div>
                 </td>
-                <CollectionDetailsToggle name={name ?? "Model"} expanded={detailsExpanded}
-                  onToggle={() => setDetailsKey(detailsExpanded ? null : row.key)} />
-                <CollectionDetailCell label="Starting model" column="base-model" priority="wide"><span className="labs-base-model"><BaseModelIcon modelId={baseModelId} />{baseModelId ?? "Unspecified"}</span></CollectionDetailCell>
-                <CollectionDetailCell label="Workflow">{setup?.method?.toUpperCase() ?? "Unspecified"}</CollectionDetailCell>
-                <CollectionDetailCell label="Adapter">{setup?.recipe?.parameterization === "lora" ? "LoRA" : setup?.recipe?.parameterization === "full" ? "Full weights" : "Unspecified"}</CollectionDetailCell>
-                <td data-row-column="status">
-                  <div className="labs-model-table-summary">
-                    <LabStatusBadge label={recentRun ? statusLabel(recentRunStatus) : current ? "Version ready" : configured ? "Configured" : "Draft"}
-                      value={recentRun ? recentRunStatus : current ? "ready" : "prepared"} />
-                    {recentRun?.lifecycleRun?.kind === "evaluation" ? <span>{recentModelRunLabel(recentRun.lifecycleRun, runEntries.length)}</span> : null}
-                  </div>
-                </td>
+                <td data-row-column="base-model"><span className="labs-base-model"><BaseModelIcon modelId={baseModelId} />
+                  {baseModelId ? <CatalogText compact label={baseModelId} shortLabel={baseModelId.split("/").at(-1)} /> : "—"}</span></td>
+                <CollectionDetailCell label="Training method" column="method" priority="wide">{method ?? "—"}</CollectionDetailCell>
+                <CollectionDetailCell label="Adapter format" column="adapter" priority="wide">{adapter ?? "—"}</CollectionDetailCell>
                 <CollectionDetailCell label="Runs" column="runs" priority="medium">
                   {runEntries.length ? (
                     <button className="training-text-button" type="button" aria-expanded={isExpanded}
@@ -360,7 +339,7 @@ export function ModelsTable({
                       onClick={(event) => { event.stopPropagation(); setExpanded(isExpanded ? null : row.key); }}>
                       {runEntries.length} {runEntries.length === 1 ? "run" : "runs"}
                     </button>
-                  ) : hosted ? "View Model" : "0 runs"}
+                  ) : "—"}
                 </CollectionDetailCell>
                 <CollectionDetailCell label="Updated" column="updated" priority="wide" className="labs-models-updated">{compactUpdatedAt(row.updatedAt)}</CollectionDetailCell>
                 <CollectionDetailCell label="Actions">
@@ -410,6 +389,11 @@ export function ModelsTable({
                     {item ? <><button type="button" className="training-button secondary labs-compact-button" onClick={(event) => { event.stopPropagation(); onConfigure(item.id); }}>Configure</button><ChevronRight size={15} /></> : null}
                   </div>
                 </CollectionDetailCell>
+                <CollectionDetailsToggle name={name ?? "Model"} expanded={detailsExpanded}
+                  onToggle={() => setDetailsKey(detailsExpanded ? null : row.key)}
+                  indicator={<CatalogStatusDot label={recentRun ? statusLabel(recentRunStatus) : current ? "Version ready" : configured ? "Configured" : "Draft"}
+                    value={recentRun ? recentRunStatus : current ? "ready" : "draft"}
+                    tone={recentRunStatus === "cancelled" ? "warning" : !recentRun && !current && configured ? "info" : undefined} />} />
               </tr>
               {isExpanded && item ? <tr className="labs-model-run-history">
                 <td colSpan={8}>
@@ -437,50 +421,12 @@ export function ModelsTable({
   );
 }
 
-function hostedLocalStateLabel(state: HostedModelProjectLocalState): string {
-  if (state === "not_pulled") return "Hosted";
-  if (state === "up_to_date") return "Local + hosted";
-  if (state === "remote_ahead") return "Update available";
-  if (state === "local_ahead") return "Local changes";
-  if (state === "diverged") return "Diverged";
-  return "Local conflict";
-}
-
-function hostedLocalStateTone(state: HostedModelProjectLocalState): string {
-  if (state === "up_to_date") return "ready";
-  if (state === "not_pulled" || state === "remote_ahead") return "prepared";
-  if (state === "local_ahead") return "running";
-  return "failed";
-}
-
 function hostedPullTitle(state: HostedModelProjectLocalState): string {
   if (state === "not_pulled") return "Pull this hosted project locally";
   if (state === "remote_ahead") return "Update the clean local copy from hosted";
   if (state === "up_to_date") return "This project is current locally";
   if (state === "local_ahead") return "Sync local changes before pulling";
   return "Resolve the local and hosted project conflict before pulling";
-}
-
-function recentModelRunLabel(run: ModelRun | null, runCount: number): string {
-  if (run?.kind === "evaluation") {
-    const benchmark = run.evaluation?.benchmarkId === "harness-refiner"
-      ? "Harness Refiner 08112026"
-      : "Benchmark";
-    const outcome = run.receipt?.schemaVersion === "openpond.modelEvaluationReceipt.v1"
-      ? run.receipt.attempts?.length
-        ? (() => {
-            const efficiency = benchmarkTaskEfficiency(run.receipt);
-            return `${efficiency.passedTaskCount}/${efficiency.comparedTaskCount} passed`;
-          })()
-        : titleCase(run.receipt.terminalClassification.replaceAll("_", " "))
-      : run.receipt?.schemaVersion === "openpond.modelEvaluationStopReceipt.v1"
-        ? "Inconclusive"
-      : run.evaluationProgress
-        ? `${titleCase(run.evaluationProgress.stage)} ${run.evaluationProgress.completedAttempts}/${run.evaluationProgress.totalAttempts}`
-        : statusLabel(run.status);
-    return `${benchmark} (${outcome})`;
-  }
-  return `${runCount} ${runCount === 1 ? "run" : "runs"}`;
 }
 
 function workproductTraining(item: LabWorkproductSummary) {

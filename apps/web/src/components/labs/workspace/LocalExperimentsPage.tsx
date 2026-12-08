@@ -48,9 +48,11 @@ export function LocalExperimentsPage({
   const [error, setError] = useState<string | null>(null),
     [busy, setBusy] = useState(false),
     active = useRef(false);
-  useFollowRunLogs(execution && !installationRead && (!route.passId || detail.selectedPass.data) ? {
+  useFollowRunLogs(execution && (!route.passId || detail.selectedPass.data) ? {
     api, id: execution.id, manifestHash: execution.executionHash, label: execution.configuration.request.name ?? undefined,
+    modelProjectId: execution.configuration.request.modelProjectId,
     passId: route.passId ?? undefined, executionProjectId: execution.configuration.request.project?.id ?? null,
+    deviceLocal: installationRead,
   } : null);
   useWorkspaceResourceName(execution?.configuration.request.name ?? null);
   const select = useWorkspaceActions(installationRead ? [] : [
@@ -315,6 +317,7 @@ export function LocalExperimentsPage({
                 api={api}
                 result={detail.result.data}
                 model={execution.model}
+                installationRead={installationRead}
                 selectedCaseKey={route.caseKey}
                 onSelectCase={(caseKey) => navigate({ ...route, detailTab: "tasks", caseKey })}
                 humanDataset={execution.configuration.request.taskset}

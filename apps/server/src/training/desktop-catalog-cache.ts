@@ -1,5 +1,6 @@
 import { clearCacheNamespaces, deleteCacheEntry, readCache, writeCache } from "@openpond/persistence";
 import { contentHash } from "@openpond/harness/common";
+import type { TrainingProject } from "openpond-sdk/training-projects";
 import { hostedApiAuthHeaders } from "../openpond/hosted-api-access.js";
 
 export const desktopCatalogKinds = ["models", "datasets", "releasedDatasets", "graders", "experiments", "trainingExecutions"] as const;
@@ -11,6 +12,16 @@ type Snapshot<T> = { value: T; updatedAt: string; refreshing: boolean; cached: b
 type CachedValue<T> = { authority: string; value: T };
 type CacheEntry = { kind: DesktopCatalogKind; payload: CachedValue<unknown>; updatedAt: string };
 type ColdLoad = { kind: DesktopCatalogKind; membership: Promise<string>; controller: AbortController; value: Promise<unknown> };
+type ReadOptions<T> = {
+  kind: DesktopCatalogKind;
+  access: Access;
+  projectId?: string | null;
+  projectRevision?: () => Promise<string | number | null>;
+  query: object;
+  mode: DesktopCatalogMode;
+  ttlMs?: number;
+  load(signal?: AbortSignal): Promise<T>;
+};
 const namespace = (kind: DesktopCatalogKind) => `desktop.catalog.v2.${kind}`;
 const legacyModels = "training.hosted-model-project-catalog.v1";
 const maxAge = 24 * 60 * 60_000;
@@ -47,6 +58,15 @@ function accessKey(access: Access) {
   return contentHash([access.apiBaseUrl, access.actorId, access.teamId, contentHash(access.token)]);
 }
 
+function errorStatus(error: unknown) {
+  return error && typeof error === "object" && "status" in error ? error.status : undefined;
+}
+
+function isAccessDenial(error: unknown) {
+  const status = errorStatus(error);
+  return status === 401 || status === 403 || status === 404;
+}
+
 export function createDesktopCatalogCache(input: {
   home: string;
   resolveAccess(): Promise<Access>;
@@ -57,14 +77,26 @@ export function createDesktopCatalogCache(input: {
   const pending = new Map<string, Map<string, Promise<Snapshot<unknown>>>>();
   const coldLoads = new Map<string, ColdLoad>();
   const membershipReads = new Map<string, Promise<string>>();
+  const projectReads = new Map<string, Promise<Readonly<TrainingProject>>>();
   const memory = new Map<string, CacheEntry>();
   const epochs = new Map<DesktopCatalogKind, number>();
   const denied = new Set<string>();
   const refreshFailures = new Map<string, number>();
+  const resolvedGenerations = new WeakMap<Access, number>();
   let writes = Promise.resolve();
   let authorityChanging = false;
+  let authorityGeneration = 0;
+  let revocationEpoch = 0;
   let lastIdentity: string | undefined;
   let accessRead: Promise<Access> | undefined;
+
+  function currentAuthority(generation: number) {
+    return !authorityChanging && authorityGeneration === generation;
+  }
+
+  function assertAuthority(generation: number) {
+    if (!currentAuthority(generation)) throw new DesktopCatalogAccessError();
+  }
 
   function serialize(work: () => Promise<void>): Promise<void> {
     const operation = writes.then(work);
@@ -73,7 +105,9 @@ export function createDesktopCatalogCache(input: {
   }
 
   function invalidate(kinds: readonly DesktopCatalogKind[], notify = true) {
+    const generation = authorityGeneration;
     for (const kind of kinds) epochs.set(kind, (epochs.get(kind) ?? 0) + 1);
+    projectReads.clear();
     for (const [key, entry] of memory) if (kinds.includes(entry.kind)) memory.delete(key);
     for (const [key, read] of coldLoads) {
       if (!kinds.includes(read.kind)) continue;
@@ -83,50 +117,65 @@ export function createDesktopCatalogCache(input: {
     refreshFailures.clear();
     return serialize(async () => {
       await clearCacheNamespaces(input.home, kinds.map(namespace));
-      if (notify) for (const kind of kinds) input.notify?.({ kind });
+      if (notify && currentAuthority(generation)) for (const kind of kinds) input.notify?.({ kind });
     });
   }
 
-  async function revoke(identity: string) {
-    if (denied.has(identity)) return;
+  function captureInvalidation(kinds: readonly DesktopCatalogKind[]) {
+    const generation = authorityChanging ? undefined : authorityGeneration;
+    return async () => {
+      if (generation !== undefined && currentAuthority(generation)) await invalidate(kinds);
+    };
+  }
+
+  async function revoke(identity: string, generation = authorityGeneration) {
+    if (!currentAuthority(generation) || denied.has(identity)) return;
     if (denied.size >= 256) denied.delete(denied.keys().next().value!);
     denied.add(identity);
+    revocationEpoch++;
     await invalidate(desktopCatalogKinds, false);
-    input.notify?.({ kind: "authority" });
+    if (currentAuthority(generation)) input.notify?.({ kind: "authority" });
   }
 
   async function resolveAccess() {
-    if (authorityChanging) throw new DesktopCatalogAccessError();
+    const generation = authorityGeneration;
+    assertAuthority(generation);
     const request = accessRead ??= input.resolveAccess();
-    try { return await request; }
-    catch (error) {
-      if (error && typeof error === "object" && "status" in error) {
-        if (error.status === 401 || error.status === 403) {
-          await revoke(lastIdentity ?? "anonymous");
-          throw new DesktopCatalogAccessError();
-        }
-        if (error.status === 503) throw new DesktopCatalogReadError(503);
+    try {
+      const access = { ...await request };
+      assertAuthority(generation);
+      resolvedGenerations.set(access, generation);
+      return access;
+    } catch (error) {
+      assertAuthority(generation);
+      const status = errorStatus(error);
+      if (status === 401 || status === 403) {
+        await revoke(lastIdentity ?? "anonymous", generation);
+        throw new DesktopCatalogAccessError();
       }
+      if (status === 503) throw new DesktopCatalogReadError(503);
       throw error;
     } finally { if (accessRead === request) accessRead = undefined; }
   }
 
   async function assertAccess(access: Access, verifyPersonal = true) {
-    if (authorityChanging) throw new DesktopCatalogAccessError();
+    const generation = resolvedGenerations.get(access) ?? authorityGeneration;
+    assertAuthority(generation);
     let current: boolean;
     try {
       current = access.isCurrent ? await access.isCurrent(verifyPersonal) : accessKey(await resolveAccess()) === accessKey(access);
     } catch (error) {
-      if (error && typeof error === "object" && "status" in error) {
-        if (error.status === 401 || error.status === 403) {
-          await revoke(accessKey(access));
-          throw new DesktopCatalogAccessError();
-        }
-        if (error.status === 503) throw new DesktopCatalogReadError(503);
+      assertAuthority(generation);
+      const status = errorStatus(error);
+      if (status === 401 || status === 403) {
+        await revoke(accessKey(access), generation);
+        throw new DesktopCatalogAccessError();
       }
+      if (status === 503) throw new DesktopCatalogReadError(503);
       throw error;
     }
-    if (!current || authorityChanging) throw new DesktopCatalogAccessError();
+    assertAuthority(generation);
+    if (!current) throw new DesktopCatalogAccessError();
   }
 
   function membership(access: Access, key: string) {
@@ -149,30 +198,74 @@ export function createDesktopCatalogCache(input: {
     return request;
   }
 
-  async function read<T>(opts: {
-    kind: DesktopCatalogKind;
-    access: Access;
-    projectId?: string | null;
-    projectRevision?: () => Promise<string | number | null>;
-    query: object;
-    mode: DesktopCatalogMode;
-    ttlMs?: number;
-    load(signal?: AbortSignal): Promise<T>;
-  }): Promise<Snapshot<T>> {
+  function readProject(access: Access, projectId: string, load: () => Promise<TrainingProject>) {
+    const generation = resolvedGenerations.get(access) ?? authorityGeneration;
+    assertAuthority(generation);
+    const key = contentHash([generation, accessKey(access), projectId]);
+    const existing = projectReads.get(key);
+    if (existing) return existing;
+
+    const request = load().finally(() => {
+      if (projectReads.get(key) === request) projectReads.delete(key);
+    });
+    projectReads.set(key, request);
+    return request;
+  }
+
+  async function readUncached<T>(access: Access, load: () => Promise<T>): Promise<T> {
+    const generation = resolvedGenerations.get(access) ?? authorityGeneration;
+    const revocation = revocationEpoch;
+    assertAuthority(generation);
+    let value: T;
+    try {
+      value = await load();
+    } catch (error) {
+      assertAuthority(generation);
+      if (revocationEpoch === revocation && isAccessDenial(error)) await revoke(accessKey(access), generation);
+      throw error;
+    }
+    await assertAccess(access);
+    if (revocationEpoch !== revocation) throw new DesktopCatalogAccessError();
+    return value;
+  }
+
+  async function read<T>(opts: ReadOptions<T>): Promise<Snapshot<T>> {
+    const generation = resolvedGenerations.get(opts.access) ?? authorityGeneration;
+    // A catalog mutation can supersede a read while its account still has access.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      assertAuthority(generation);
+      const epoch = epochs.get(opts.kind) ?? 0;
+      try {
+        const snapshot = await readAtEpoch(opts, generation, epoch);
+        assertAuthority(generation);
+        if ((epochs.get(opts.kind) ?? 0) === epoch) return snapshot;
+      } catch (error) {
+        assertAuthority(generation);
+        if ((epochs.get(opts.kind) ?? 0) === epoch || isAccessDenial(error)) throw error;
+      }
+    }
+    throw new DesktopCatalogReadError(503);
+  }
+
+  async function readAtEpoch<T>(opts: ReadOptions<T>, generation: number, epoch: number): Promise<Snapshot<T>> {
     const { kind, access } = opts;
+    if (!access.actorId) throw new DesktopCatalogAccessError();
     const identity = accessKey(access);
+    const revocation = revocationEpoch;
     lastIdentity = identity;
-    const epoch = epochs.get(kind) ?? 0;
-    const current = () => !authorityChanging && (epochs.get(kind) ?? 0) === epoch;
-    const fence = async (verifyPersonal: boolean) => {
-      if (!current()) throw new DesktopCatalogAccessError();
-      await assertAccess(access, verifyPersonal);
-      if (!current()) throw new DesktopCatalogAccessError();
+    const current = () => currentAuthority(generation) && (epochs.get(kind) ?? 0) === epoch;
+    const assertCurrent = () => {
+      assertAuthority(generation);
+      if (!current()) throw new DesktopCatalogReadError(503);
     };
-    if (!access.actorId || authorityChanging) throw new DesktopCatalogAccessError();
+    const fence = async (verifyPersonal: boolean) => {
+      assertCurrent();
+      await assertAccess(access, verifyPersonal);
+      assertCurrent();
+    };
     const key = contentHash([identity, opts.projectId ?? null, opts.query]);
     const workKey = `${kind}:${epoch}:${key}`;
-    const membershipCheck = membership(access, identity);
+    const membershipCheck = membership(access, `${generation}:${revocation}:${identity}`);
     const authorityCheck = Promise.all([membershipCheck, opts.projectRevision?.()]);
     void authorityCheck.catch(() => undefined);
     let stored: Awaited<ReturnType<typeof readCache<CachedValue<T>>>> = null;
@@ -180,6 +273,7 @@ export function createDesktopCatalogCache(input: {
       await writes;
       stored = await readCache<CachedValue<T>>(input.home, namespace(kind), key).catch(() => { input.warn?.(); return null; });
     }
+    assertAuthority(generation);
     const storedEntry = stored ? { kind, payload: stored.payload, updatedAt: stored.updatedAt } : undefined;
     const candidate = memory.get(workKey) ?? storedEntry;
     let coldLoad: ColdLoad | undefined;
@@ -210,8 +304,9 @@ export function createDesktopCatalogCache(input: {
       role = currentRole;
       authority = contentHash([role, projectRevision ?? null]);
     } catch (error) {
-      if (error instanceof DesktopCatalogAccessError || error instanceof DesktopCatalogReadError && [401, 403, 404].includes(error.status))
-        await revoke(identity);
+      if (revocationEpoch === revocation &&
+          (error instanceof DesktopCatalogAccessError || error instanceof DesktopCatalogReadError && isAccessDenial(error)))
+        await revoke(identity, generation);
       throw error;
     }
     const snapshotId = contentHash([kind, key, authority]);
@@ -259,9 +354,9 @@ export function createDesktopCatalogCache(input: {
           if (entry && (changed || opts.mode === "snapshot")) input.notify?.({ kind, snapshotId });
           return { value, updatedAt, refreshing: false, cached: false, snapshotId };
         } catch (error) {
-          if (current() && error && typeof error === "object" && "status" in error &&
-            (error.status === 401 || error.status === 403 || error.status === 404)) {
-            await revoke(identity);
+          if (isAccessDenial(error)) {
+            // A write can replace this snapshot while the same owner loses access.
+            if (revocationEpoch === revocation) await revoke(identity, generation);
           } else if (current() && entry && opts.mode === "snapshot") {
             if (refreshFailures.size >= maxEntries * desktopCatalogKinds.length) {
               const oldest = refreshFailures.keys().next().value;
@@ -294,8 +389,9 @@ export function createDesktopCatalogCache(input: {
   const legacyCleanup = serialize(() => clearCacheNamespaces(input.home, [
     legacyModels, ...desktopCatalogKinds.map(kind => `desktop.catalog.v1.${kind}`),
   ])).catch(() => undefined);
-  return { read, resolveAccess, assertAccess, invalidate, revoke, async beforeAuthorityChange() {
+  return { read, readProject, readUncached, resolveAccess, assertAccess, invalidate, captureInvalidation, revoke, async beforeAuthorityChange() {
     authorityChanging = true;
+    authorityGeneration++;
     accessRead = undefined;
     denied.clear();
     lastIdentity = undefined;

@@ -1,17 +1,21 @@
 import { useProjectLearningScope } from "../../../../hooks/useProjectLearningScope";
 import { useMemo, useState } from "react";
-import { useInfiniteQuery, useQueries } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueries, useQuery } from "@tanstack/react-query";
 import { verifyExperimentRunDetails } from "openpond-sdk/experiments";
 import { LocalExperimentRecordPageSchema, LocalExperimentRecordSchema } from "@openpond/contracts";
-import { TrainingExecutionPageSchema, type TrainingExecutionPage } from "openpond-sdk/training";
-import { createWorkspaceApi } from "../workspace-api";
+import type { TrainingExecutionPage } from "openpond-sdk/training";
+import { createWorkspaceApi, type WorkspaceApi } from "../workspace-api";
 import type { ClientConnection } from "../../../../api/api-client";
-import { evaluationEntry, trainingEntry, WorkspaceLogEntries, type LogPreferencesStore } from "./WorkspaceLogEntries";
-import { logSourceKey, readEvaluationDiagnostics, readTrainingLogs, workspaceLogQueryKey, type EvaluationLogSource, type LogSource } from "./workspace-log-sources";
+import { evaluationEntry, trainingEntry, WorkspaceLogEntries, type LogEntry, type LogPreferencesStore } from "./WorkspaceLogEntries";
+import { localEvaluationLogModel, logSourceKey, logSourceLabel, readEvaluationDiagnostics, readTrainingLogs, workspaceLogPollInterval, workspaceLogQueryKey, workspaceLogReadPolicy, type AgentLogSource, type EvaluationLogSource, type LogSource } from "./workspace-log-sources";
 import { isProjectEvaluation, isProjectExecution } from "../project-experiment-scope";
 import type { HostedExperimentCatalogRow } from "../experiment-collection-record";
+import { hostedEvaluationFirstPageSize, readHostedEvaluationPage } from "../experiment-catalog-queries";
+import { hostedTrainingFirstPageSize, readHostedTrainingPage } from "../training-history-catalog";
 import { readLogPreview } from "../result-reads";
 import { catalogStatus } from "../workspace-transport";
+import { readAgentLogPage } from "./agent-log-sources";
+import type { Session } from "@openpond/contracts";
 
 export type WorkspaceLogScope = {
   connection: ClientConnection;
@@ -21,6 +25,7 @@ export type WorkspaceLogScope = {
   projectId: string | null;
   modelIds?: { local: string | null; hosted: string | null };
   benchmark?: { id: string; location: "local" | "hosted" };
+  agentSessions?: readonly Session[];
   label: string;
 };
 
@@ -28,32 +33,37 @@ const batchSize = 4;
 type CatalogRun = Omit<EvaluationLogSource, "api">;
 type CatalogPage = { items: CatalogRun[]; nextCursor: string | null; snapshotId?: string };
 
-export function WorkspaceLogCatalog({ scope, tab, memory, name, open }: {
+export function WorkspaceLogCatalog({ scope, tab, memory, name, open, agentSources }: {
   scope: WorkspaceLogScope;
-  tab: "all" | "evaluation" | "training";
+  tab: "all" | "evaluation" | "training" | "agent";
   memory: LogPreferencesStore;
   name: string;
   open: (source: LogSource) => void;
+  agentSources: AgentLogSource[];
 }) {
   const project = useProjectLearningScope();
-  const [openedAt] = useState(Date.now);
   const [refreshing, setRefreshing] = useState(memory.get(name)?.refreshing ?? false);
   const [selectedPreviews, setSelectedPreviews] = useState<ReadonlySet<string>>(() => new Set());
   const { connection, accountKey, actorId, teamId, projectId, modelIds, benchmark } = scope;
   const hostedApi = useMemo(() => createWorkspaceApi(connection, { accountKey, actorId, teamId, projectId }), [connection, accountKey, actorId, teamId, projectId]);
   const localApi = useMemo(() => createWorkspaceApi(connection, { accountKey, actorId, teamId, projectId, executionLocation: "local" }), [connection, accountKey, actorId, teamId, projectId]);
+  const linkedProjectId = project.deviceTraining?.projectId ?? null;
+  const linkedApi = useMemo(() => createWorkspaceApi(connection, { accountKey, actorId, teamId, projectId: linkedProjectId }),
+    [connection, accountKey, actorId, teamId, linkedProjectId]);
   const queryKey = [...workspaceLogQueryKey(connection), "catalog", hostedApi.key, project.projectKey,
     modelIds?.local ?? null, modelIds?.hosted ?? null, benchmark?.id ?? null, benchmark?.location ?? null];
-  const freshRead = { retry: false, staleTime: 0, refetchOnMount: "always" as const, refetchOnWindowFocus: false };
-  const refetchInterval = refreshing ? 15_000 : false;
-  const evaluations = tab !== "training";
-  const training = tab !== "evaluation" && !benchmark && (!modelIds || !!modelIds.hosted);
+  const refetchInterval = refreshing ? workspaceLogPollInterval : false;
+  const evaluations = tab === "all" || tab === "evaluation";
+  const training = (tab === "all" || tab === "training") && !benchmark && (!modelIds || !!modelIds.hosted);
+  const directTraining = training && (!project.projectKey || Boolean(projectId));
+  const linkedTraining = training && Boolean(linkedProjectId && linkedProjectId !== projectId && project.deviceTraining?.jobs.length);
+  const agents = tab === "all" || tab === "agent" ? agentSources : [];
   const includeLocal = evaluations && (!modelIds || !!modelIds.local) && (!benchmark || benchmark.location === "local");
   const includeHosted = evaluations && (!modelIds || !!modelIds.hosted) && (!benchmark || benchmark.location === "hosted");
   const local = useInfiniteQuery({
     queryKey: [...queryKey, "local"],
     enabled: includeLocal,
-    ...freshRead,
+    ...workspaceLogReadPolicy,
     refetchInterval,
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page: CatalogPage, _pages, _cursor, seen) => page.nextCursor && !seen.includes(page.nextCursor) ? page.nextCursor : undefined,
@@ -63,62 +73,69 @@ export function WorkspaceLogCatalog({ scope, tab, memory, name, open }: {
         : LocalExperimentRecordPageSchema.parse(await localApi.local("list", {
           limit: batchSize, ...(projectId ? { projectId } : {}), ...(pageParam ? { afterId: pageParam } : {}),
         }, signal));
-      return { nextCursor: page.nextCursor, items: page.items.filter(run => run.teamId === teamId &&
-        (!projectId || run.configuration.request.project?.id === projectId) &&
-        (!modelIds || run.configuration.request.modelProjectId === modelIds.local) && (!benchmark || run.id === benchmark.id))
-        .map(run => ({ id: run.id, executionProjectId: run.configuration.request.project?.id ?? null,
-          manifestHash: run.executionHash, label: run.configuration.request.name ?? run.id })) };
+      return { nextCursor: page.nextCursor, items: page.items.flatMap(run => {
+        const request = run.configuration.request;
+        if (run.teamId !== teamId || projectId && request.project?.id !== projectId || benchmark && run.id !== benchmark.id) return [];
+        const { projectId: modelProjectId } = localEvaluationLogModel(run);
+        if (modelIds && modelProjectId !== modelIds.local) return [];
+        return [{ id: run.id, executionProjectId: request.project?.id ?? null, manifestHash: run.executionHash,
+          label: request.name ?? run.id, modelProjectId }];
+      }) };
+    },
+  });
+  const selectedBenchmark = useQuery({
+    queryKey: [...queryKey, "benchmark"],
+    enabled: includeHosted && Boolean(benchmark),
+    ...workspaceLogReadPolicy,
+    queryFn: async ({ signal }): Promise<CatalogRun | null> => {
+      const run = await verifyExperimentRunDetails(await hostedApi.request("experiment", { id: benchmark!.id }, signal));
+      if (run.summary.id !== benchmark!.id || run.summary.teamId !== teamId ||
+          (projectId && run.request.project?.id !== projectId) ||
+          (modelIds && run.summary.modelProjectId !== modelIds.hosted)) return null;
+      return hostedLogSource(run);
     },
   });
   const hosted = useInfiniteQuery({
     queryKey: [...queryKey, "evaluation"],
     enabled: includeHosted,
-    ...freshRead,
+    ...workspaceLogReadPolicy,
     refetchInterval,
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page: CatalogPage, _pages, _cursor, seen) => page.nextCursor && !seen.includes(page.nextCursor) ? page.nextCursor : undefined,
     queryFn: async ({ signal, pageParam }): Promise<CatalogPage> => {
-      const page = benchmark
-        ? { items: [await verifyExperimentRunDetails(await hostedApi.request("experiment", { id: benchmark.id }, signal))], nextCursor: null }
-        : await hostedApi.readCatalog<{ items: HostedExperimentCatalogRow[]; nextCursor: string | null }>("experiments", {
-          limit: batchSize, ...(pageParam ? { afterId: pageParam } : {}),
-        }, signal);
+      // Share the authorized first-page snapshot with Results. Logs owns its older cursors.
+      const page = await readHostedEvaluationPage(hostedApi, {
+        limit: pageParam ? batchSize : hostedEvaluationFirstPageSize, ...(pageParam ? { afterId: pageParam } : {}),
+      }, signal);
       return { nextCursor: page.nextCursor, snapshotId: catalogStatus(page)?.snapshotId, items: page.items.filter(run => run.summary.teamId === teamId &&
         (!projectId || run.request.project?.id === projectId) &&
-        (!modelIds || run.summary.modelProjectId === modelIds.hosted) && (!benchmark || run.summary.id === benchmark.id))
-        .map(run => ({ id: run.summary.id, executionProjectId: run.request.project?.id ?? null,
-          manifestHash: run.summary.manifestHash, label: run.request.name ?? run.summary.id })) };
+        (!modelIds || run.summary.modelProjectId === modelIds.hosted) &&
+        (!benchmark || run.summary.id === benchmark.id || run.configuration.sourceExperimentId === benchmark.id))
+        .map(hostedLogSource) };
     },
   });
-  const trained = useInfiniteQuery({
-    queryKey: [...queryKey, "training"],
-    enabled: training,
-    ...freshRead,
-    refetchInterval,
-    structuralSharing: false,
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (page: TrainingExecutionPage, _pages, _cursor, seen) => page.nextCursor && !seen.includes(page.nextCursor) ? page.nextCursor : undefined,
-    queryFn: async ({ signal, pageParam }) => {
-      const page = await hostedApi.readCatalog("trainingExecutions", {
-        limit: batchSize, ...(pageParam ? { cursor: pageParam } : {}),
-      }, signal, TrainingExecutionPageSchema.parse);
-      if (page.teamId !== teamId || page.projectId !== projectId) throw new Error("Training history returned another scope.");
-      return page;
-    },
-  });
-  const catalogs = [...(includeLocal ? [local] : []), ...(includeHosted ? [hosted] : []), ...(training ? [trained] : [])];
+  const trained = useLogTrainingCatalog(hostedApi, queryKey, directTraining, refetchInterval);
+  const linked = useLogTrainingCatalog(linkedApi, queryKey, linkedTraining, refetchInterval);
+  const catalogs = [...(includeLocal ? [local] : []), ...(includeHosted ? [hosted] : []),
+    ...(directTraining ? [trained] : []), ...(linkedTraining ? [linked] : [])];
   const evaluationSources = [{ catalog: local, api: localApi, include: includeLocal },
     { catalog: hosted, api: hostedApi, include: includeHosted }].map(({ catalog, api, include }) =>
-    include && catalog.dataUpdatedAt >= openedAt && !catalog.error ? catalog.data?.pages.flatMap(page => page.items
+    include && !catalog.error ? catalog.data?.pages.flatMap(page => page.items
       .filter(item => isProjectEvaluation(project, api.location, item))
       .map(item => ({ ...item, api }))) ?? [] : []);
-  const trainingSources: LogSource[] = training && trained.dataUpdatedAt >= openedAt && !trained.error ? (trained.data?.pages.flatMap(page => page.items) ?? [])
+  const focusedBenchmark = includeHosted && benchmark && !selectedBenchmark.error && selectedBenchmark.data &&
+    isProjectEvaluation(project, "hosted", selectedBenchmark.data) ? [{ ...selectedBenchmark.data, api: hostedApi }] : [];
+  const trainingSources: LogSource[] = [
+    { api: hostedApi, catalog: trained, include: directTraining },
+    { api: linkedApi, catalog: linked, include: linkedTraining },
+  ].flatMap(({ api, catalog, include }) => include && !catalog.error ? (catalog.data?.pages.flatMap(page => page.items) ?? [])
     .filter(run => run.job.teamId === teamId &&
-      isProjectExecution(project, projectId) &&
+      (isProjectExecution(project, api.projectId) ||
+        Boolean(api.projectId && project.deviceTrainingRunProject(run.job.id, run.job.modelProjectId) === api.projectId)) &&
       (!modelIds || run.job.modelProjectId === modelIds.hosted))
-    .map(run => ({ kind: "training", api: hostedApi, id: run.job.id, modelProjectId: run.job.modelProjectId,
-      executionProjectId: projectId, manifestHash: run.job.submissionHash, label: run.name })) : [];
-  const groups = [trainingSources, ...evaluationSources];
+    .map(run => ({ kind: "training" as const, api, id: run.job.id, modelProjectId: run.job.modelProjectId,
+      executionProjectId: api.projectId, manifestHash: run.job.submissionHash, label: run.name })) : []);
+  const groups = [trainingSources, ...evaluationSources, focusedBenchmark, agents];
   const unique = (rows: LogSource[]) => [...new Map(rows.map(source => [logSourceKey(source), source])).values()];
   const sources = unique(groups.flat());
   const initialPreviews = unique(groups.flatMap(rows => rows.slice(0, 1)));
@@ -129,23 +146,25 @@ export function WorkspaceLogCatalog({ scope, tab, memory, name, open }: {
   });
   const snapshots = useQueries({ queries: previews.map(source => ({
     queryKey: [...workspaceLogQueryKey(connection), "preview", logSourceKey(source)],
-    ...freshRead,
-    refetchInterval: refreshing && initialKeys.has(logSourceKey(source)) ? 15_000 : false as const,
-    queryFn: ({ signal }: { signal: AbortSignal }) => readLogPreview(async () => source.kind === "training"
-      ? { kind: "training" as const, entries: await readTrainingLogs(source, signal) }
-      : { kind: "evaluation" as const, entries: (await readEvaluationDiagnostics(source, signal)).events }, signal),
+    ...workspaceLogReadPolicy,
+    refetchInterval: refreshing && initialKeys.has(logSourceKey(source)) ? workspaceLogPollInterval : false as const,
+    queryFn: ({ signal }: { signal: AbortSignal }) => readLogPreview(async () => {
+      if (source.kind === "agent") return { kind: source.kind, entries: (await readAgentLogPage(source, Number.MAX_SAFE_INTEGER, signal)).events };
+      if (source.kind === "training") return { kind: source.kind, entries: await readTrainingLogs(source, signal) };
+      return { kind: "evaluation" as const, entries: (await readEvaluationDiagnostics(source, signal)).events };
+    }, signal),
   })) });
-  const entries = snapshots.flatMap((snapshot, index) => {
+  const entries = snapshots.flatMap<LogEntry>((snapshot, index) => {
     const source = previews[index];
-    if (snapshot.dataUpdatedAt < openedAt || snapshot.error || !snapshot.data || !source) return [];
+    if (snapshot.error || !snapshot.data || !source) return [];
     const { kind, entries } = snapshot.data;
-    return kind === "training" ? entries.map(entry => trainingEntry(source, entry))
+    return kind === "agent" ? entries.map(entry => ({ ...entry, source })) : kind === "training" ? entries.map(entry => trainingEntry(source, entry))
       : entries.map(event => evaluationEntry(source, event));
   });
-  const status = [...catalogs, ...snapshots];
+  const status = [...catalogs, ...(benchmark && includeHosted ? [selectedBenchmark] : []), ...snapshots];
   const failed = status.find(query => query.error)?.error;
-  const loadedPreviews = snapshots.filter(query => query.dataUpdatedAt >= openedAt && query.isSuccess).length;
-  const note = `Search and filters cover previews loaded from ${loadedPreviews} of ${sources.length} runs. Open a run for its available history.`;
+  const loadedPreviews = snapshots.filter(query => query.isSuccess).length;
+  const note = `Search and filters cover previews loaded from ${loadedPreviews} of ${sources.length} sources. Open a source for its available history.`;
   const more = catalogs.filter(query => query.hasNextPage);
   return <>
     <section className="workspace-log-runs" aria-label="Log runs">
@@ -153,11 +172,11 @@ export function WorkspaceLogCatalog({ scope, tab, memory, name, open }: {
         <thead><tr><th>Run</th><th>Source</th></tr></thead>
         <tbody>{sources.map(source => <tr key={logSourceKey(source)}>
           <td><button type="button" onClick={() => open(source)}>{source.label || source.id}</button></td>
-          <td>{source.kind === "training" ? "Training" : "Evaluation"} / {source.api.location}</td>
+          <td>{logSourceLabel(source)} / {source.api.location}</td>
         </tr>)}</tbody>
-      </table> : catalogs.some(query => query.isFetching)
+      </table> : status.some(query => query.isFetching)
         ? <p className="workspace-log-note">Loading run sources…</p>
-        : catalogs.some(query => query.error) ? null : <p className="workspace-log-note">No runs found in this scope.</p>}
+        : failed ? null : <p className="workspace-log-note">{more.length ? "No matching sources on the loaded pages." : "No sources found in this scope."}</p>}
     </section>
     {more.length || sources.length > previews.length ? <div className="workspace-log-controls">
       {more.length ? <button type="button" disabled={more.every(query => query.isFetching)} onClick={() => {
@@ -172,8 +191,35 @@ export function WorkspaceLogCatalog({ scope, tab, memory, name, open }: {
       refreshing={refreshing} toggleRefresh={status.length ? () => setRefreshing(value => !value) : undefined}
       refresh={status.length ? () => {
         if (includeHosted) hostedApi.refreshCatalog("experiments");
-        if (training) hostedApi.refreshCatalog("trainingExecutions");
+        if (directTraining) hostedApi.refreshCatalog("trainingExecutions");
+        if (linkedTraining) linkedApi.refreshCatalog("trainingExecutions");
         for (const query of status) void query.refetch();
       } : undefined} />
   </>;
+}
+
+function useLogTrainingCatalog(api: WorkspaceApi, key: readonly unknown[], enabled: boolean, interval: false | typeof workspaceLogPollInterval) {
+  return useInfiniteQuery({
+    queryKey: [...key, "training", api.key],
+    enabled,
+    ...workspaceLogReadPolicy,
+    refetchInterval: interval,
+    structuralSharing: false,
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (page: TrainingExecutionPage, _pages, _cursor, seen) => page.nextCursor && !seen.includes(page.nextCursor) ? page.nextCursor : undefined,
+    queryFn: ({ signal, pageParam }) => readHostedTrainingPage(api, {
+      limit: pageParam ? batchSize : hostedTrainingFirstPageSize, ...(pageParam ? { cursor: pageParam } : {}),
+    }, signal),
+  });
+}
+
+function hostedLogSource(run: Pick<HostedExperimentCatalogRow, "summary" | "request" | "configuration">): CatalogRun {
+  return {
+    id: run.summary.id,
+    executionProjectId: run.request.project?.id ?? null,
+    manifestHash: run.summary.manifestHash,
+    label: run.request.name ?? run.summary.id,
+    modelProjectId: run.summary.modelProjectId,
+    sourceBenchmarkId: run.configuration.sourceExperimentId,
+  };
 }

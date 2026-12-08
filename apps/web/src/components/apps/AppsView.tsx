@@ -10,11 +10,14 @@ import type {
   ConnectedAppStatusRow,
 } from "@openpond/contracts";
 import { buildConnectedAppInstallUrl } from "@openpond/contracts";
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import "../../styles/apps/apps.css";
 import type { ClientConnection } from "../../api";
 import { useConnectedAppStatus } from "../../hooks/useConnectedAppStatusRows";
+import { useErrorToast } from "../../app/AppToastContext";
 import { openPondAccountScopeKey } from "../../lib/account-scope";
+import { desktopProfileScope } from "../../lib/desktop-profile-scope";
+import { connectionQueryScope } from "../../lib/query-scope";
 import { connectedAppIconUrl, OPENPOND_ICON_URL } from "../../lib/public-assets";
 import {
   CheckCircle2,
@@ -42,12 +45,43 @@ const FEATURED_APP_IDS = new Set<ConnectedAppId>(["slack", "google", "github", "
 export function AppsView({ account, active = true, connection, defaultTeamId, onToast, payload, onPayload }: AppsViewProps) {
   const [page, setPage] = useState<"agents" | "apps">("apps");
   const tabsId = useId();
-  const [selectedApp, setSelectedApp] = useState<ConnectedAppStatusRow | null>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const retryRef = useRef<HTMLButtonElement>(null);
+  const retryFocusOwner = useRef<string | null>(null);
+  const retryRequest = useRef<{ owner: string } | null>(null);
+  const [retryingOwner, setRetryingOwner] = useState<string | null>(null);
+  const [selection, setSelection] = useState<{ id: ConnectedAppId; owner: string } | null>(null);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<AppFilter>("For agents");
-  const { rows: statusRows, teamId: statusTeamId } = useConnectedAppStatus(connection, openPondAccountScopeKey(account), active && page === "apps");
+  const accountScopeKey = openPondAccountScopeKey(account);
+  const status = useConnectedAppStatus(connection, accountScopeKey, defaultTeamId ?? null, active && page === "apps");
+  const statusRows = status.rows;
+  const canOpenDetails = !accountScopeKey || status.hasStatus;
+  const owner = JSON.stringify([connectionQueryScope(connection), accountScopeKey, defaultTeamId ?? null]);
+  const retrying = retryingOwner === owner;
+  const retryBusy = status.fetching || retrying;
+  const showRetry = Boolean(status.error) || retrying;
+  const selectedApp = active && page === "apps" && canOpenDetails && selection?.owner === owner
+    ? statusRows.find(app => app.id === selection.id) : null;
+  useLayoutEffect(() => {
+    const focusedOwner = retryFocusOwner.current;
+    if (focusedOwner === owner && active && page === "apps" && showRetry) return;
+    retryFocusOwner.current = null;
+    if (active && page === "apps" && status.hasStatus && focusedOwner === owner && document.activeElement === document.body) {
+      searchRef.current?.focus();
+    }
+  }, [active, owner, page, showRetry, status.hasStatus]);
+  useEffect(() => {
+    if (!selection || selectedApp) return;
+    setSelection(null);
+    if (active && page === "apps" && document.activeElement === document.body) {
+      (retryRef.current ?? searchRef.current)?.focus();
+    }
+  }, [active, page, selection, selectedApp]);
+  useErrorToast(status.error, { enabled: active && page === "apps", prefix: "App connections" });
   const accountBaseUrl = account?.baseUrl ?? account?.activeProfile?.baseUrl ?? null;
-  const setupTeamId = connectedAppSetupTeamId(defaultTeamId, statusTeamId);
+  const profileScope = desktopProfileScope(payload, defaultTeamId ?? payload?.preferences.defaultTeamId ?? null);
+  const setupTeamId = connectedAppSetupTeamId(defaultTeamId, status.teamId);
   const filteredApps = useMemo(
     () =>
       statusRows.filter((app) => appMatchesFilter(app, filter)).filter((app) =>
@@ -55,6 +89,18 @@ export function AppsView({ account, active = true, connection, defaultTeamId, on
       ),
     [filter, search, statusRows],
   );
+
+  function retryStatus() {
+    if (retryBusy || retryRequest.current?.owner === owner) return;
+    const request = { owner };
+    retryRequest.current = request;
+    setRetryingOwner(owner);
+    void status.refresh({ cancelRefetch: false }).finally(() => {
+      if (retryRequest.current !== request) return;
+      retryRequest.current = null;
+      setRetryingOwner(null);
+    });
+  }
 
   function openInstallUrl(app: ConnectedAppStatusRow) {
     const url = buildConnectedAppInstallUrl({
@@ -72,24 +118,30 @@ export function AppsView({ account, active = true, connection, defaultTeamId, on
       <WorkspaceTabs label="Apps pages" idPrefix={tabsId} className="apps-page-tabs" value={page} onSelect={setPage}
         tabs={[{ value: "apps", label: "Apps" }, { value: "agents", label: "Fix-it" }]} />
       <div role="tabpanel" id={`${tabsId}-${page}-panel`} aria-labelledby={`${tabsId}-${page}`}>
-      {page === "agents" ? <ConnectedAgentsView key={JSON.stringify([account?.activeProfile, defaultTeamId])} connection={connection} payload={payload} onPayload={onPayload} onToast={onToast} /> : <section className="connected-apps-view" aria-label="Apps">
+      {page === "agents" ? <ConnectedAgentsView key={JSON.stringify([connectionQueryScope(connection), profileScope])} connection={connection} payload={payload} scope={profileScope} active={active} onPayload={onPayload} onToast={onToast} /> : <section className="connected-apps-view" aria-label="Apps">
       <div className="connected-apps-toolbar" role="group" aria-label="Find apps">
         <label className="connected-apps-search">
           <Search size={15} aria-hidden="true" />
-          <input aria-label="Search apps" onChange={event => setSearch(event.target.value)}
+          <input ref={searchRef} aria-label="Search apps" onChange={event => setSearch(event.target.value)}
             placeholder="Search apps" type="search" value={search} />
         </label>
         <DropdownSelect label="App category" value={filter} compact floating topLayer
           options={APP_FILTERS.map(value => ({ value, label: value }))}
           onChange={value => setFilter(value as AppFilter)} />
+        {showRetry && <button key={owner} ref={retryRef} type="button" className="training-text-button" aria-disabled={retryBusy}
+          onFocus={() => { retryFocusOwner.current = owner; }} onBlur={() => { retryFocusOwner.current = null; }}
+          onClick={retryStatus}>Retry app status</button>}
       </div>
 
+      {!canOpenDetails && (status.fetching ? <p role="status">Loading app status…</p>
+        : !connection ? <p>Connect to OpenPond to check app status.</p> : null)}
       <div className="connected-apps-list">
         {filteredApps.map((app) => (
           <ConnectedAppRow
             app={app}
             key={app.id}
-            onSelect={() => setSelectedApp(app)}
+            available={canOpenDetails}
+            onSelect={() => setSelection({ id: app.id, owner })}
           />
         ))}
         {filteredApps.length === 0 ? <div className="connected-apps-empty">No apps match the current search.</div> : null}
@@ -98,7 +150,7 @@ export function AppsView({ account, active = true, connection, defaultTeamId, on
       {selectedApp ? (
         <ConnectedAppInstallDialog
           app={selectedApp}
-          onClose={() => setSelectedApp(null)}
+          onClose={() => setSelection(null)}
           onInstall={() => openInstallUrl(selectedApp)}
         />
       ) : null}
@@ -120,12 +172,14 @@ export function connectedAppSetupTeamId(
 export function ConnectedAppRow({
   app,
   onSelect,
+  available = true,
 }: {
   app: ConnectedAppStatusRow;
   onSelect: () => void;
+  available?: boolean;
 }) {
   return (
-    <button className="connected-app-row" onClick={onSelect} type="button">
+    <button className="connected-app-row" disabled={!available} onClick={onSelect} type="button">
       <span className="connected-app-row-main">
         <AppIcon appId={app.id} />
         <span className="connected-app-copy">
@@ -146,8 +200,10 @@ export function ConnectedAppRow({
           </span>
         </span>
       </span>
-      <span className={`connected-app-status-pill ${app.status}`}>{app.statusLabel}</span>
-      <ChevronRight size={16} />
+      {available && <>
+        <span className={`connected-app-status-pill ${app.status}`}>{app.statusLabel}</span>
+        <ChevronRight size={16} />
+      </>}
     </button>
   );
 }

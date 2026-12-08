@@ -4,7 +4,8 @@ import {
   TrainingProjectListSchema,
   type TrainingProject,
 } from "openpond-sdk/training-projects";
-import { apiFetch, type ClientConnection } from "../../api/api-client";
+import { apiFetch, isApiAccessDenied, type ClientConnection } from "../../api/api-client";
+import { connectionQueryScope } from "../../lib/query-scope";
 
 type Entry = { projects: TrainingProject[]; selected: string };
 const retained = new WeakMap<ClientConnection, Map<string, Entry>>();
@@ -12,8 +13,10 @@ export function useAgentProjects(
   connection: ClientConnection | null,
   account: AccountState | null,
   teamId: string | null,
+  scope: string,
+  active: boolean,
 ) {
-  const key = JSON.stringify([account?.activeProfile, account?.profile?.id, teamId]);
+  const key = JSON.stringify([connectionQueryScope(connection), scope, teamId]);
   const cached = connection ? retained.get(connection)?.get(key) : undefined;
   const [state, setState] = useState<{
     key: string;
@@ -27,7 +30,7 @@ export function useAgentProjects(
     ? state?.key === key && state.connection === connection ? state.value : cached
     : undefined;
   useEffect(() => {
-    if (!connection || !teamId || account?.state !== "signed_in") return;
+    if (!active || !connection || !teamId || account?.state !== "signed_in") return;
     const controller = new AbortController();
     setLoading(true);
     setError(null);
@@ -76,18 +79,18 @@ export function useAgentProjects(
     }
     void read()
       .catch((failure) => {
-        if (!controller.signal.aborted)
-          setError(
-            failure instanceof Error
-              ? failure.message
-              : "Unable to list hosted projects.",
-          );
+        if (controller.signal.aborted) return;
+        if (isApiAccessDenied(failure)) {
+          retained.get(connection)?.delete(key);
+          setState(null);
+        }
+        setError(failure instanceof Error ? failure.message : "Unable to list hosted projects.");
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [connection, key, teamId, account?.state, revision]);
+  }, [active, connection, key, teamId, account?.state, revision]);
   const select = useCallback(
     (selected: string) => {
       if (!connection) return;

@@ -34,7 +34,7 @@ export function connectClientChoices(next: ClientConnection, options: { force?: 
 
 async function hydrateClientChoices(next: ClientConnection, signal?: AbortSignal): Promise<void> {
   const requestId = ++connectionRequest;
-  const result = await apiFetch<{ clientState: State | null }>(next, "/v1/configuration", { signal });
+  const result = await apiFetch<{ clientState: State | null }>(next, "/v1/configuration?view=client-state", { signal });
   if (result.clientState?.revision === null) {
     const legacy = legacyViewChoices();
     if (Object.keys(legacy.patch).length) {

@@ -1,8 +1,11 @@
 import { ZodError } from "zod";
 import { readJson, sendJson } from "../http.js";
 import type { HttpRouteContext } from "../http-route-types.js";
+import { handleProjectAgentRoutes } from "./project-agent-routes.js";
 
-export async function handlePonderRoutes({ deps, request, requestUrl, response }: HttpRouteContext): Promise<boolean> {
+export async function handlePonderRoutes(context: HttpRouteContext): Promise<boolean> {
+  if (await handleProjectAgentRoutes(context)) return true;
+  const { deps, request, requestUrl, response } = context;
   const path = requestUrl.pathname;
   if (path === "/v1/ponder/local" || path.startsWith("/v1/ponder/local/")) {
     try {

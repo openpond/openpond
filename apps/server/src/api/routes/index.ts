@@ -23,6 +23,7 @@ import { handleSettingsRoutes } from "./settings-routes.js";
 import { handleUsageRoutes } from "./usage-routes.js";
 import { handleTeamChatRoutes } from "./team-chat-routes.js";
 import { handleTrainingRoutes } from "./training-routes.js";
+import { handleHostedTrainingLogHistoryRoute } from "./hosted-training-log-history-route.js";
 import { handleLocalExperimentRoutes } from "./local-experiment-routes.js";
 import { handleModificationRecordingRoutes } from "./modification-recording-routes.js";
 import { handleChatResourceRoutes } from "./chat-resource-routes.js";
@@ -43,6 +44,7 @@ export const AUTHENTICATED_ROUTE_TABLE: HttpRouteModule[] = [
   { id: "harness", handle: handleHarnessRoutes },
   { id: "refiner", handle: handleRefinerRoutes },
   { id: "training", handle: handleTrainingRoutes },
+  { id: "hosted-training-log-history", handle: handleHostedTrainingLogHistoryRoute },
   { id: "local-experiments", handle: handleLocalExperimentRoutes },
   { id: "modification-recordings", handle: handleModificationRecordingRoutes },
   { id: "chat-resources", handle: handleChatResourceRoutes },

@@ -19,11 +19,13 @@ export function runtimeEventStreamRequest(
   connection: RuntimeEventStreamConnection,
   signal?: AbortSignal,
   afterSequence?: number,
+  sessionId?: string,
 ): RuntimeEventStreamRequest {
   const headers = new Headers();
   headers.set("Accept", "text/event-stream");
   headers.set("Authorization", `Bearer ${connection.token}`);
   const url = new URL(`${connection.serverUrl.replace(/\/$/, "")}/v1/events`);
+  if (sessionId) url.searchParams.set("sessionId", sessionId);
   if (afterSequence !== undefined && Number.isSafeInteger(afterSequence) && afterSequence > 0) {
     url.searchParams.set("afterSequence", String(afterSequence));
   }
@@ -83,6 +85,7 @@ export function openEventStream(
   onOpen?: () => void,
   input: {
     afterSequence?: number;
+    sessionId?: string;
     fetchImpl?: typeof fetch;
     reconnectDelayMs?: (attempt: number) => number;
   } = {},
@@ -101,6 +104,7 @@ export function openEventStream(
           connection,
           controller.signal,
           lastAppliedSequence,
+          input.sessionId,
         );
         const response = await fetchImpl(request.url, request.init);
         validateRuntimeEventResponse(response);
@@ -109,6 +113,7 @@ export function openEventStream(
         await readRuntimeEventStream(
           response,
           (event) => {
+            if (input.sessionId && event.sessionId !== input.sessionId) return;
             const sequence = normalizeRuntimeEventSequence(event.sequence);
             if (sequence > 0 && sequence <= lastAppliedSequence) return;
             if (sequence > 0) lastAppliedSequence = sequence;

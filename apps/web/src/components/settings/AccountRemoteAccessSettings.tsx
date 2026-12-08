@@ -1,12 +1,13 @@
 import { ErrorToast } from "../common/ErrorToast";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
+  BootstrapPayload,
   RemoteAccessSettingsStatus,
   RemoteAccessSettingsAction,
 } from "@openpond/contracts";
-import { organizationApi } from "../../api/organization-api";
-import { normalizeOpenPondOrganization } from "../../lib/cloud-project-utils";
-import { apiFetch, type ClientConnection } from "../../api/api-client";
+import { apiFetch, isApiAccessDenied, type ClientConnection } from "../../api/api-client";
+import { useOpenPondOrganizations } from "../../hooks/useOpenPondOrganizations";
+import { openPondOrganizationCacheKey } from "../../lib/openpond-organization-memory";
 import { RemoteAccessDeviceRow } from "./RemoteAccessDeviceRow";
 
 const labels: Record<RemoteAccessSettingsStatus["state"], string> = {
@@ -40,19 +41,39 @@ function settingsError(error: unknown, fallback: string) {
 
 export function AccountRemoteAccessSettings({
   connection,
+  account,
+  workspaceId,
+  enabled,
   onError,
 }: {
   connection: ClientConnection | null;
+  account?: BootstrapPayload["account"];
+  workspaceId: string | null;
+  enabled: boolean;
   onError(message: string | null): void;
 }) {
   const [status, setStatus] = useState<RemoteAccessSettingsStatus | null>(null);
-  const [teamName, setTeamName] = useState<string | null>(null);
+  const organizations = useOpenPondOrganizations(openPondOrganizationCacheKey(account));
+  const organization = organizations.find(candidate => candidate.teamId === status?.team?.id);
+  const teamName = organization?.displayName || organization?.name || organization?.slug;
   const [busy, setBusy] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const requestVersion = useRef(0);
   const latestStatus = useRef(status);
   const mutationPending = useRef(false);
   const refreshRequest = useRef<AbortController | null>(null);
+  const actorId = account?.state === "signed_in" ? account.profile?.id : null;
+  const acceptStatus = useCallback((value: RemoteAccessSettingsStatus) => {
+    if (value.account && (value.account.id !== actorId || (value.team?.id ?? null) !== workspaceId)) {
+      latestStatus.current = null;
+      setStatus(null);
+      setLoadError("Your account settings are being updated. Try again shortly.");
+      return;
+    }
+    latestStatus.current = value;
+    setStatus(value);
+    setLoadError(null);
+  }, [actorId, workspaceId]);
   const refresh = useCallback(async () => {
     if (refreshRequest.current) return;
     const version = ++requestVersion.current;
@@ -70,12 +91,15 @@ export function AccountRemoteAccessSettings({
         "/v1/account-remote-access",
         { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]) },
       );
-      if (requestVersion.current === version) {
-        latestStatus.current = value;
-        setStatus(value);
+      if (!controller.signal.aborted && requestVersion.current === version) {
+        acceptStatus(value);
       }
     } catch (error) {
       if (!controller.signal.aborted && requestVersion.current === version) {
+        if (isApiAccessDenied(error)) {
+          latestStatus.current = null;
+          setStatus(null);
+        }
         setLoadError(error instanceof Error && error.name === "TimeoutError"
           ? "Loading your computers timed out. Retry to load their current status."
           : settingsError(error, "Unable to load your computers."));
@@ -83,15 +107,16 @@ export function AccountRemoteAccessSettings({
     } finally {
       if (refreshRequest.current === controller) refreshRequest.current = null;
     }
-  }, [connection]);
+  }, [connection, acceptStatus]);
+  useEffect(() => () => { ++requestVersion.current; }, []);
   useEffect(() => {
-    latestStatus.current = null;
-    setStatus(null);
-    setLoadError(null);
-    void refresh();
+    if (!enabled) return;
+    const initial = window.setTimeout(() => {
+      if (!mutationPending.current && !document.hidden) void refresh();
+    }, 0);
     let lastRefresh = Date.now();
     const timer = window.setInterval(() => {
-      if (mutationPending.current) return;
+      if (mutationPending.current || document.hidden) return;
       const updating = ["connecting", "reconnecting"].includes(
         latestStatus.current?.state ?? "",
       );
@@ -101,33 +126,12 @@ export function AccountRemoteAccessSettings({
       }
     }, 1_000);
     return () => {
-      ++requestVersion.current;
       refreshRequest.current?.abort();
       refreshRequest.current = null;
+      window.clearTimeout(initial);
       window.clearInterval(timer);
     };
-  }, [refresh]);
-  useEffect(() => {
-    setTeamName(null);
-    const teamId = status?.team?.id;
-    if (!connection || !status?.account || !teamId) return;
-    let active = true;
-    void organizationApi
-      .organizations(connection)
-      .then((payload) => {
-        const team = payload.organizations
-          .map(normalizeOpenPondOrganization)
-          .find((organization) => organization?.teamId === teamId);
-        if (active && team)
-          setTeamName(team.displayName || team.name || team.slug);
-      })
-      .catch(() => {
-        /* The authenticated workspace ID remains visible if its name cannot be fetched. */
-      });
-    return () => {
-      active = false;
-    };
-  }, [connection, status?.account?.id, status?.team?.id]);
+  }, [enabled, refresh]);
   async function act(
     action: RemoteAccessSettingsAction,
     body: Record<string, unknown> = {},
@@ -146,8 +150,7 @@ export function AccountRemoteAccessSettings({
         { method: "POST", body: JSON.stringify(body) },
       );
       if (requestVersion.current === version) {
-        latestStatus.current = value;
-        setStatus(value);
+        acceptStatus(value);
       }
     } catch (error) {
       if (requestVersion.current === version) {

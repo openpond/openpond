@@ -1,7 +1,9 @@
 import { ErrorToast } from "../common/ErrorToast";
 import { clientChoiceSaveIssue, retryClientChoiceSave, useHydratedClientChoice } from "../../lib/client-choice-storage";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { apiFetch, type ClientConnection } from "../../api/api-client";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { apiFetch, isApiAccessDenied, type ClientConnection } from "../../api/api-client";
+import { connectionQueryScope } from "../../lib/query-scope";
 
 type ConfigStatus = {
   path: string; text: string | null; rawRevision: string;
@@ -9,8 +11,30 @@ type ConfigStatus = {
   effective: { effectiveRevision: string; document: unknown; provenance: Record<string, { layer: string; path: string; revision: string }> } | null;
   recoverableRevisions: { revision: string; createdAt: string }[];
 };
-export function ConfigurationSettings({ connection, bannerOnly = false, onOpen, onSaved }: { connection: ClientConnection | null; bannerOnly?: boolean; onOpen?: () => void; onSaved?: () => Promise<void> }) {
-  const [status, setStatus] = useState<ConfigStatus | null>(null);
+
+const HEALTH_CHECK_INTERVAL_MS = 30_000;
+const EDITOR_CHECK_INTERVAL_MS = 3_000;
+
+type ConfigurationSettingsProps = {
+  connection: ClientConnection | null;
+  bannerOnly?: boolean;
+  onOpen?: () => void;
+  onSaved?: () => Promise<void>;
+};
+
+function configurationStatus({ path, text, rawRevision, issue, effective, recoverableRevisions }: ConfigStatus): ConfigStatus {
+  return { path, text, rawRevision, issue, effective, recoverableRevisions };
+}
+
+export function ConfigurationSettings({ connection, ...props }: ConfigurationSettingsProps) {
+  if (!connection) return null;
+  const scope = connectionQueryScope(connection);
+  return <ConnectedConfigurationSettings key={scope} {...props} connection={connection} scope={scope} />;
+}
+
+function ConnectedConfigurationSettings({
+  connection, scope, bannerOnly = false, onOpen, onSaved,
+}: Omit<ConfigurationSettingsProps, "connection"> & { connection: ClientConnection; scope: string }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [editRevision, setEditRevision] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
@@ -19,38 +43,53 @@ export function ConfigurationSettings({ connection, bannerOnly = false, onOpen, 
   const [busy, setBusy] = useState(false);
   const [saveIssue, setSaveIssue] = useState(clientChoiceSaveIssue);
   useHydratedClientChoice(() => setSaveIssue(clientChoiceSaveIssue()));
-  const loadOrder = useRef(0);
-  const load = useCallback(async (signal?: AbortSignal) => {
-    if (!connection) return;
-    const order = ++loadOrder.current;
-    const value = await apiFetch<ConfigStatus>(connection, "/v1/configuration", { signal });
-    if (!signal?.aborted && order === loadOrder.current) setStatus(value);
-  }, [connection]);
-  useEffect(() => {
-    setStatus(null); setDraft(null); setEditRevision(null); setMessage(null);
-    const controller = new AbortController();
-    const refresh = () => { void load(controller.signal).then(() => { if (!controller.signal.aborted) setRequestError(null); }).catch((error) => { if (!controller.signal.aborted) setRequestError(String(error)); }); };
-    refresh();
-    const timer = window.setInterval(refresh, 3000);
-    return () => { loadOrder.current += 1; controller.abort(); window.clearInterval(timer); };
-  }, [load]);
+  const queryClient = useQueryClient();
+  const queryKey = ["desktop-configuration", scope] as const;
+  const configuration = useQuery({
+    queryKey,
+    queryFn: async ({ signal }) => configurationStatus(await apiFetch<ConfigStatus>(connection, "/v1/configuration", { signal })),
+    staleTime: HEALTH_CHECK_INTERVAL_MS,
+    gcTime: HEALTH_CHECK_INTERVAL_MS,
+    retry: false,
+    refetchOnWindowFocus: true,
+    refetchInterval: ({ state }) => isApiAccessDenied(state.error)
+      ? false
+      : !bannerOnly && expanded ? EDITOR_CHECK_INTERVAL_MS : HEALTH_CHECK_INTERVAL_MS,
+  });
+  const status = isApiAccessDenied(configuration.error) ? null : configuration.data;
+
   async function act(action: "validate" | "replace" | "restore", revision?: string) {
-    if (!connection || !status) return;
-    setBusy(true); setMessage(null); setRequestError(null);
+    if (!status) return;
+    setBusy(true);
+    setMessage(null);
+    setRequestError(null);
     try {
-      const body = action === "restore" ? { action, revision, expectedRevision: status.rawRevision } : action === "validate" ? { action, text: draft ?? status.text ?? "schema_version = 1\n" } : { action, text: draft ?? status.text ?? "schema_version = 1\n", expectedRevision: editRevision ?? status.rawRevision };
-      await apiFetch(connection, "/v1/configuration", { method: "POST", body: JSON.stringify(body) });
-      if (action !== "validate") { setDraft(null); setEditRevision(null); await load(); await onSaved?.(); }
+      const text = draft ?? status.text ?? "schema_version = 1\n";
+      const body = action === "restore"
+        ? { action, revision, expectedRevision: status.rawRevision }
+        : action === "validate"
+          ? { action, text }
+          : { action, text, expectedRevision: editRevision ?? status.rawRevision };
+      const saved = await apiFetch<ConfigStatus>(connection, "/v1/configuration", { method: "POST", body: JSON.stringify(body) });
+      if (action !== "validate") {
+        await queryClient.cancelQueries({ queryKey, exact: true });
+        queryClient.setQueryData(queryKey, configurationStatus(saved));
+        setDraft(null);
+        setEditRevision(null);
+        await onSaved?.();
+      }
       setMessage(action === "validate" ? "Configuration is valid." : "Saved. Changes apply to the next turn.");
-    } catch (error) { setRequestError(error instanceof Error ? error.message : String(error)); }
-    finally { setBusy(false); }
+    } catch (error) {
+      setRequestError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setBusy(false);
+    }
   }
-  if (!connection) return null;
   if (bannerOnly && !status?.issue && !saveIssue) return null;
   return <section className={`account-settings configuration-settings ${bannerOnly ? "configuration-banner" : ""}`} aria-label="Configuration">
     {!bannerOnly ? <header><h1>Configuration</h1><p>Manage your settings in one TOML file. The controls below save to the same file; unset an override to inherit its default.</p></header> : null}
     {saveIssue ? <ErrorToast error={saveIssue}><button type="button" onClick={retryClientChoiceSave}>Retry saving preferences</button></ErrorToast> : null}
-    <ErrorToast error={requestError} />
+    <ErrorToast error={requestError ?? configuration.error} />
     {status?.issue ? <ErrorToast error={`${status.issue.message} (${status.issue.path}${status.issue.line ? `:${status.issue.line}:${status.issue.column ?? 1}` : ""}). ${status.issue.action}`}>
       <button type="button" onClick={() => { if (bannerOnly) onOpen?.(); else setExpanded(true); }}>Open configuration</button>
     </ErrorToast> : null}
@@ -63,7 +102,7 @@ export function ConfigurationSettings({ connection, bannerOnly = false, onOpen, 
       <div className="configuration-actions">
         <button type="button" disabled={busy || !status} onClick={() => void act("validate")}>Validate</button>
         <button type="button" disabled={busy || !status || draft !== null && status.rawRevision !== editRevision} onClick={() => void act("replace")}>Save config</button>
-        <button type="button" disabled={busy} onClick={() => { setDraft(null); setEditRevision(null); setRequestError(null); void load().catch((error) => setRequestError(String(error))); }}>Reload file</button>
+        <button type="button" disabled={busy} onClick={() => { setDraft(null); setEditRevision(null); setRequestError(null); void configuration.refetch(); }}>Reload file</button>
       </div>
       {status?.recoverableRevisions.length ? <label>Restore a verified revision <select value="" disabled={busy} onChange={(event) => { if (event.target.value) void act("restore", event.target.value); }}><option value="">Choose a revision…</option>{status.recoverableRevisions.map((entry) => <option key={entry.revision} value={entry.revision}>{new Date(entry.createdAt).toLocaleString()}, {entry.revision.slice(0, 12)}</option>)}</select></label> : null}
       {status?.effective ? <details><summary>Effective values and sources</summary><table><thead><tr><th>Setting</th><th>Source</th><th>Location</th></tr></thead><tbody>{Object.entries(status.effective.provenance).map(([key, source]) => <tr key={key}><td>{(JSON.parse(key) as string[]).join(".")}</td><td>{source.layer === "user" ? "Set here" : `Inherited from ${source.layer}`}</td><td>{source.path}</td></tr>)}</tbody></table><pre>{JSON.stringify(status.effective.document, null, 2)}</pre></details> : null}

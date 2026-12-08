@@ -1,6 +1,6 @@
 import { AutomationMessageDeliverySchema, LocalAutomationPreviewRequestSchema, SavedWorkRecurrenceSchema,
   type ChatWorkflow, type LocalAutomationMcpTool, type LocalAutomationPreview, type Session } from "@openpond/contracts";
-import { useEffect, useRef, useState, type ComponentProps, type FormEvent } from "react";
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, type ComponentProps, type FormEvent, type Ref } from "react";
 import { api, type ClientConnection } from "../../api";
 import { localAutomationDrafts } from "../../api/local-automation-drafts";
 import { useErrorToast } from "../../app/AppToastContext";
@@ -9,7 +9,7 @@ import { sessionInWorkProject } from "../../lib/project-work-attribution";
 import { CreationDialog } from "../dialogs/CreationDialog";
 import { DropdownSelect } from "../DropdownSelect";
 import { X } from "../icons";
-import { registerDesktopNavigationGuard } from "../labs/lab-primary-tab-state";
+import { desktopRouteFromLocation, registerDesktopNavigationGuard } from "../labs/lab-primary-tab-state";
 import { AutomationDraftSteps } from "./AutomationDraftSteps";
 import { checkOptions, checkPlan, deliveryOptions, initialSteps, inspectMissing, proposalSteps, publishedPlan, type DraftSteps } from "./local-automation-draft-fields";
 import { DetailField, DetailSection, ScheduleDetailPanel } from "./ScheduledWorkDetailParts";
@@ -29,24 +29,31 @@ function supportsDraft(session: Session | undefined) {
   return session?.provider === "openpond" || (session?.provider === "codex" && Boolean(session.modelRef?.modelId));
 }
 
-function useMcpTools(connection: ClientConnection, sessionId: string, name: string, onError: (error: unknown) => void) {
-  const [result, setResult] = useState<{ key: string; tools: LocalAutomationMcpTool[] }>();
-  const key = `${sessionId}/${name}`;
+function useDraftRead<T>(active: boolean, read: (signal: AbortSignal) => Promise<T>, onError: (error: unknown) => void) {
+  const [result, setResult] = useState<{ read: typeof read; data: T }>();
   useEffect(() => {
-    if (!sessionId || !name) return;
+    if (!active || result?.read === read) return;
     const controller = new AbortController();
-    void localAutomationDrafts.tools(connection, { sessionId, connection: name }, controller.signal).then(({ tools }) => {
-      if (!controller.signal.aborted) setResult({ key, tools });
+    void read(controller.signal).then(data => {
+      if (!controller.signal.aborted) setResult({ read, data });
     }).catch((error: unknown) => { if (!controller.signal.aborted) onError(error); });
     return () => controller.abort();
-  }, [connection, sessionId, name, key, onError]);
-  return result?.key === key ? result.tools : [];
+  }, [active, onError, read, result]);
+  return result?.read === read ? result.data : undefined;
+}
+
+function useMcpTools(active: boolean, connection: ClientConnection, sessionId: string, name: string, onError: (error: unknown) => void): LocalAutomationMcpTool[] {
+  const read = useCallback(async (signal: AbortSignal) =>
+    (await localAutomationDrafts.tools(connection, { sessionId, connection: name }, signal)).tools, [connection, sessionId, name]);
+  return useDraftRead(active && Boolean(sessionId && name), read, onError) ?? [];
 }
 
 type PanelProps = Omit<ComponentProps<typeof ScheduleDetailPanel>, "children" | "kind" | "label">;
 
-export function LocalAutomationEditor({ connection, initialPrompt, sourceSessionId, onCreated, workflow, ...panel }: PanelProps & {
+export function LocalAutomationEditor({ active, connection, discardGuard, initialPrompt, sourceSessionId, onCreated, workflow, ...panel }: PanelProps & {
+  active: boolean;
   connection: ClientConnection;
+  discardGuard: Ref<() => boolean>;
   initialPrompt?: string;
   sourceSessionId?: string;
   onCreated: (id: string) => Promise<void>;
@@ -55,7 +62,6 @@ export function LocalAutomationEditor({ connection, initialPrompt, sourceSession
   const { projectKey, scope } = useProjectMemberships();
   const requestId = useRef<string | null>(null);
   const previewRequest = useRef<AbortController | null>(null);
-  const [sessions, setSessions] = useState<Session[]>([]);
   const [source, setSource] = useState(workflow?.sessionId ?? sourceSessionId ?? "");
   const [name, setName] = useState(workflow?.name ?? "");
   const [prompt, setPrompt] = useState(workflow?.prompt ?? initialPrompt ?? "");
@@ -65,20 +71,29 @@ export function LocalAutomationEditor({ connection, initialPrompt, sourceSession
   const [time, setTime] = useState(workflow?.recurrence.localTime ?? "09:00");
   const [timeZone, setTimeZone] = useState(() => workflow?.recurrence.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
   const [editing, setEditing] = useState(!initialPrompt || Boolean(workflow));
-  const [connections, setConnections] = useState<string[]>([]);
   const [busy, setBusy] = useState<"preview" | "enable" | null>(null);
   const [proposing, setProposing] = useState(false);
   const [proposalSource, setProposalSource] = useState(initialPrompt ? sourceSessionId : undefined);
   const [preview, setPreview] = useState<LocalAutomationPreview>();
   const [fixture, setFixture] = useState("");
   const [error, setError] = useState<unknown>();
-  useErrorToast(error, { prefix: "Automation" });
+  useErrorToast(error, { enabled: active, prefix: "Automation" });
+  const readSessions = useCallback(async (signal: AbortSignal) => {
+    const bootstrap = await api.desktopStartup(connection, signal);
+    return bootstrap.sessions.filter(session => session.experience === "work" && !session.archived && !session.systemKind &&
+      !session.hiddenFromDefaultSidebar && session.status !== "closed" &&
+      !["sandbox", "sandbox_template", "sandbox_app"].includes(session.workspaceKind ?? ""));
+  }, [connection]);
+  const readConnections = useCallback(async (signal: AbortSignal) =>
+    (await localAutomationDrafts.connections(connection, signal)).connections, [connection]);
+  const sessions = useDraftRead(active, readSessions, setError) ?? [];
+  const connections = useDraftRead(active, readConnections, setError) ?? [];
   const eligibleSessions = sessions.filter(session => !projectKey || sessionInWorkProject(session, projectKey, scope));
   const selected = (workflow ? sessions : eligibleSessions).find((session) => session.id === source);
   const oldPlan = workflow?.executionPlan;
   const legacyPlan = oldPlan && oldPlan.workMode !== "compose" ? oldPlan : undefined;
-  const readTools = useMcpTools(connection, source, steps.check === "mcp" ? steps.checkConnection : "", setError).filter((tool) => tool.readOnly);
-  const deliveryTools = useMcpTools(connection, source, ["email", "slack"].includes(steps.delivery) ? steps.deliveryConnection : "", setError)
+  const readTools = useMcpTools(active, connection, source, steps.check === "mcp" ? steps.checkConnection : "", setError).filter((tool) => tool.readOnly);
+  const deliveryTools = useMcpTools(active, connection, source, ["email", "slack"].includes(steps.delivery) ? steps.deliveryConnection : "", setError)
     .filter((tool) => tool.messageKinds.some((kind) => kind === steps.delivery));
   const checkReady = readTools.some((tool) => tool.name === steps.checkOperation);
   const deliveryReady = deliveryTools.some((tool) => tool.name === steps.deliveryOperation);
@@ -93,26 +108,23 @@ export function LocalAutomationEditor({ connection, initialPrompt, sourceSession
   }).success) {
     missing.push(steps.delivery === "email" ? "Enter a valid recipient email address" : "Enter a valid Slack channel ID");
   }
-  const dirty = name !== (workflow?.name ?? "") || prompt !== (workflow?.prompt ?? initialPrompt ?? "") ||
+  const dirty = Boolean(fixture.trim()) || name !== (workflow?.name ?? "") || prompt !== (workflow?.prompt ?? initialPrompt ?? "") ||
     JSON.stringify(steps) !== JSON.stringify(initialSteps(workflow)) || source !== (workflow?.sessionId ?? sourceSessionId ?? "") ||
     kind !== (workflow?.recurrence.kind ?? "daily") || date !== (workflow?.recurrence.startDate ?? tomorrow()) ||
     time !== (workflow?.recurrence.localTime ?? "09:00") || timeZone !== (workflow?.recurrence.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
 
-  useEffect(() => registerDesktopNavigationGuard(() =>
-    busy !== "enable" && (!dirty || window.confirm("Discard this automation draft?"))), [busy, dirty]);
-  useEffect(() => {
-    const controller = new AbortController();
-    void api.desktopStartup(connection, controller.signal).then((bootstrap) => {
-      if (!controller.signal.aborted) setSessions(bootstrap.sessions.filter((session) =>
-        session.experience === "work" && !session.archived && !session.systemKind && !session.hiddenFromDefaultSidebar &&
-        session.status !== "closed" && !["sandbox", "sandbox_template", "sandbox_app"].includes(session.workspaceKind ?? ""),
-      ));
-    }).catch((caught: unknown) => { if (!controller.signal.aborted) setError(caught); });
-    void localAutomationDrafts.connections(connection, controller.signal).then((result) => {
-      if (!controller.signal.aborted) setConnections(result.connections);
-    }).catch((caught: unknown) => { if (!controller.signal.aborted) setError(caught); });
-    return () => controller.abort();
-  }, [connection]);
+  const confirmDiscard = useCallback(() =>
+    busy !== "enable" && (!dirty || window.confirm("Discard this automation draft?")), [busy, dirty]);
+  useImperativeHandle(discardGuard, () => confirmDiscard, [confirmDiscard]);
+  useEffect(() => registerDesktopNavigationGuard((destination, changingProject) => {
+    if (changingProject) return confirmDiscard();
+    const next = desktopRouteFromLocation(new URL(destination, window.location.origin));
+    if (next?.kind !== "models" || next.route.projectId === undefined) return true;
+    const current = desktopRouteFromLocation(window.location);
+    if (current?.kind === "models" && current.route.projectId === next.route.projectId) return true;
+    const nextProject = next.route.projectId ? `training:${next.route.projectId}` : null;
+    return nextProject === projectKey || confirmDiscard();
+  }), [confirmDiscard, projectKey]);
   useEffect(() => {
     if (!proposalSource || !initialPrompt || source !== proposalSource || !supportsDraft(selected)) return;
     const controller = new AbortController();
@@ -252,10 +264,10 @@ export function LocalAutomationEditor({ connection, initialPrompt, sourceSession
   );
   return workflow ? (
     <ScheduleDetailPanel {...panel} kind="workflow" label="Edit local automation">{form}</ScheduleDetailPanel>
-  ) : (
+  ) : active ? (
     <CreationDialog ariaLabel="New automation" className="scheduled-automation-creation" dismissDisabled={busy === "enable"} onClose={panel.onClose}>
       <button type="button" className="git-dialog-close" aria-label="Close new automation" disabled={busy === "enable"} onClick={panel.onClose}><X size={16} /></button>
       {form}
     </CreationDialog>
-  );
+  ) : null;
 }

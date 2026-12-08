@@ -40,6 +40,28 @@ function ownerKey(identity: ProjectMembershipScope) {
 
 export function createProjectMembershipAuthority(defaultTeam: () => Promise<string | null | undefined>, home: string) {
   let controller = new AbortController();
+  let organizationRead: {
+    fingerprint: string;
+    signal: AbortSignal;
+    promise: Promise<OpenPondOrganization[]>;
+  } | undefined;
+
+  async function readOrganizations(client: ReturnType<typeof createOpenPondSandboxClient>,
+    fingerprint: string, signal: AbortSignal,
+  ) {
+    // Catalog and membership often open together. Share the concurrent check,
+    // then let the next request verify workspace membership again.
+    if (organizationRead?.fingerprint === fingerprint && organizationRead.signal === signal) {
+      return organizationRead.promise;
+    }
+    const request = { fingerprint, signal, promise: client.listOrganizations() };
+    organizationRead = request;
+    try {
+      return await request.promise;
+    } finally {
+      if (organizationRead === request) organizationRead = undefined;
+    }
+  }
 
   async function readLocalAuthority() {
     const [context, config, selectedTeamId] = await Promise.all([
@@ -93,6 +115,9 @@ export function createProjectMembershipAuthority(defaultTeam: () => Promise<stri
       if ([401, 403].includes(failure.status)) revoke();
       throw failure;
     });
+    if (signal.aborted || active.context.token !== context.token || active.context.apiBaseUrl !== context.apiBaseUrl) {
+      throw membershipAuthorityChanged();
+    }
     const account = context.accountState;
     const signedIn = account.state === "signed_in";
     if (account.state === "auth_error" || signedIn && (!context.token || !account.profile?.id)) {
@@ -104,21 +129,21 @@ export function createProjectMembershipAuthority(defaultTeam: () => Promise<stri
       : null;
     let organization: OpenPondOrganization | undefined;
     if (client) {
-      const organizations = await client.listOrganizations().catch(error => {
+      const organizations = await readOrganizations(client, active.fingerprint, signal).catch(error => {
         if (signal.aborted) throw membershipAuthorityChanged();
         const failure = projectCloudError(error, "OpenPond could not verify access to this workspace.");
         if ([401, 403].includes(failure.status)) revoke();
         throw failure;
       });
-      const active = organizations.filter(organization => organization.status === "active");
+      const activeOrganizations = organizations.filter(organization => organization.status === "active");
       if (selectedTeamId) {
-        organization = active.find(item => item.teamId === selectedTeamId);
+        organization = activeOrganizations.find(item => item.teamId === selectedTeamId);
         if (!organization) {
           revoke();
           throw new ProjectMembershipError(403, "The selected OpenPond workspace is unavailable.");
         }
       } else {
-        const personal = active.filter(item => item.role === "owner" && openPondOrganizationWorkspaceKind(item) === "personal");
+        const personal = activeOrganizations.filter(item => item.role === "owner" && openPondOrganizationWorkspaceKind(item) === "personal");
         if (personal.length === 1) organization = personal[0];
       }
     }
@@ -132,8 +157,7 @@ export function createProjectMembershipAuthority(defaultTeam: () => Promise<stri
       apiBaseUrl: signedIn ? clean(account.apiBaseUrl) : null,
       teamId,
     } satisfies ProjectMembershipScope;
-    if (signal.aborted || !scopeMatches(identity, scope) || active.context.token !== context.token ||
-      active.context.apiBaseUrl !== context.apiBaseUrl) {
+    if (signal.aborted || !scopeMatches(identity, scope)) {
       throw membershipAuthorityChanged();
     }
 
