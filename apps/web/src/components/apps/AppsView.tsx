@@ -10,7 +10,7 @@ import type {
   ConnectedAppStatusRow,
 } from "@openpond/contracts";
 import { buildConnectedAppInstallUrl } from "@openpond/contracts";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import "../../styles/apps/apps.css";
 import type { ClientConnection } from "../../api";
 import { useConnectedAppStatus } from "../../hooks/useConnectedAppStatusRows";
@@ -47,6 +47,9 @@ export function AppsView({ account, active = true, connection, defaultTeamId, on
   const tabsId = useId();
   const searchRef = useRef<HTMLInputElement>(null);
   const retryRef = useRef<HTMLButtonElement>(null);
+  const retryFocusOwner = useRef<string | null>(null);
+  const retryRequest = useRef<{ owner: string } | null>(null);
+  const [retryingOwner, setRetryingOwner] = useState<string | null>(null);
   const [selection, setSelection] = useState<{ id: ConnectedAppId; owner: string } | null>(null);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<AppFilter>("For agents");
@@ -55,14 +58,24 @@ export function AppsView({ account, active = true, connection, defaultTeamId, on
   const statusRows = status.rows;
   const canOpenDetails = !accountScopeKey || status.hasStatus;
   const owner = JSON.stringify([connectionQueryScope(connection), accountScopeKey, defaultTeamId ?? null]);
+  const retrying = retryingOwner === owner;
+  const retryBusy = status.fetching || retrying;
+  const showRetry = Boolean(status.error) || retrying;
   const selectedApp = active && page === "apps" && canOpenDetails && selection?.owner === owner
     ? statusRows.find(app => app.id === selection.id) : null;
+  useLayoutEffect(() => {
+    const focusedOwner = retryFocusOwner.current;
+    if (focusedOwner === owner && active && page === "apps" && showRetry) return;
+    retryFocusOwner.current = null;
+    if (active && page === "apps" && status.hasStatus && focusedOwner === owner && document.activeElement === document.body) {
+      searchRef.current?.focus();
+    }
+  }, [active, owner, page, showRetry, status.hasStatus]);
   useEffect(() => {
     if (!selection || selectedApp) return;
     setSelection(null);
     if (active && page === "apps" && document.activeElement === document.body) {
-      const retry = retryRef.current;
-      (retry && !retry.disabled ? retry : searchRef.current)?.focus();
+      (retryRef.current ?? searchRef.current)?.focus();
     }
   }, [active, page, selection, selectedApp]);
   useErrorToast(status.error, { enabled: active && page === "apps", prefix: "App connections" });
@@ -76,6 +89,18 @@ export function AppsView({ account, active = true, connection, defaultTeamId, on
       ),
     [filter, search, statusRows],
   );
+
+  function retryStatus() {
+    if (retryBusy || retryRequest.current?.owner === owner) return;
+    const request = { owner };
+    retryRequest.current = request;
+    setRetryingOwner(owner);
+    void status.refresh({ cancelRefetch: false }).finally(() => {
+      if (retryRequest.current !== request) return;
+      retryRequest.current = null;
+      setRetryingOwner(null);
+    });
+  }
 
   function openInstallUrl(app: ConnectedAppStatusRow) {
     const url = buildConnectedAppInstallUrl({
@@ -103,8 +128,9 @@ export function AppsView({ account, active = true, connection, defaultTeamId, on
         <DropdownSelect label="App category" value={filter} compact floating topLayer
           options={APP_FILTERS.map(value => ({ value, label: value }))}
           onChange={value => setFilter(value as AppFilter)} />
-        {status.error && <button ref={retryRef} type="button" className="training-text-button" disabled={status.fetching}
-          onClick={() => void status.refresh()}>Retry app status</button>}
+        {showRetry && <button key={owner} ref={retryRef} type="button" className="training-text-button" aria-disabled={retryBusy}
+          onFocus={() => { retryFocusOwner.current = owner; }} onBlur={() => { retryFocusOwner.current = null; }}
+          onClick={retryStatus}>Retry app status</button>}
       </div>
 
       {!canOpenDetails && (status.fetching ? <p role="status">Loading app status…</p>
