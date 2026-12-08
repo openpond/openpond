@@ -183,6 +183,17 @@ def prepare(key: str, team_id: str, parameters: dict[str,Any], value: Any, query
         if expected['id']!=parameters['groupId'] or 'revision' in query and query['revision']!=expected['revision']:raise ProtocolError('acceptance_group_identity_mismatch')
         query['revision']=expected['revision']
     normalized_input=body
+    if key=='createTrainingClient.list_architecture_outputs':
+        if set(query)-{'teamId'} or query.get('teamId',team_id)!=team_id:raise ProtocolError('invalid_architecture_query')
+        query.update(teamId=team_id,kind='inventory')
+    if key=='createTrainingClient.get_architecture':
+        if set(query)-{'teamId'} or (body['section']!='overview' and 'descriptionHash' not in body):
+            raise ProtocolError('invalid_architecture_query')
+        if query.get('teamId',team_id)!=team_id:raise ProtocolError('workspace_scope_mismatch')
+        query['teamId']=team_id
+        body={**body['subject'],'section':body['section']}
+        if 'descriptionHash' in normalized_input:
+            body['descriptionHash']=normalized_input['descriptionHash']
     if operation['httpMethod']=='GET' and operation['requestSchema'] is not None:
         for name,item in body.items():
             if name in query:raise ProtocolError('duplicate_query_field')
@@ -220,6 +231,27 @@ def finish(operation: dict[str,Any], team_id: str, parameters: dict[str,Any], bo
     # GPU catalogs have a structured workload scope; its exact query verifier
     # below owns this boundary instead of the string workspace field.
     if schema!='TrainingGpuCatalogSchema':scoped(response,team_id)
+    if key=='createTrainingClient.list_architecture_outputs':
+        if (response['teamId']!=team_id or response['modelProjectId']!=parameters['modelProjectId']
+                or response['jobId']!=body.get('jobId')
+                or (body.get('jobId') is not None and any(item['subject'].get('jobId')!=body['jobId'] for item in response['items']))):
+            raise ProtocolError('architecture_inventory_mismatch')
+        return response
+    if key=='createTrainingClient.get_architecture':
+        sections={item['id'] for item in response['sections']}
+        if (response['teamId']!=team_id or response['modelProjectId']!=parameters['modelProjectId']
+                or response['subject']!=body['subject'] or response['section']!=body['section']
+                or body.get('descriptionHash',response['descriptionHash'])!=response['descriptionHash']
+                or len(sections)!=len(response['sections']) or response['section'] not in sections
+                or len(json.dumps(response,ensure_ascii=False,separators=(',',':')).encode())>131072):
+            raise ProtocolError('model_architecture_mismatch')
+        seen=set()
+        for node in response['nodes']:
+            if (node['id'] in seen or not set(node['inputs'])<=seen
+                    or ('section' in node and node['section'] not in sections)):
+                raise ProtocolError('invalid_architecture_connection')
+            seen.add(node['id'])
+        return response
     if isinstance(response,dict):
         for name in ('jobId','datasetId','runId'):
             if name in parameters and name in response and parameters[name]!=response[name]:raise ProtocolError('resource_identity_mismatch')

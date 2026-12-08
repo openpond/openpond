@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { ImmutableReleaseRefSchema } from "@openpond/harness";
+import { contentHash, ImmutableReleaseRefSchema } from "@openpond/harness";
+import { TasksetDraftStatusSchema } from "./taskset-drafts.js";
 
 const id = z.string().trim().min(1).max(500);
 
@@ -72,11 +73,42 @@ export const AuthoredDatasetSourceRefSchema = z.object({
 export const AuthoredDatasetSourcesSchema = z.object({
   entries: z.array(AuthoredDatasetSourceRefSchema.extend({
     name: z.string(), revision: z.number().int().positive(), updatedAt: z.string(),
+    taskCount: z.number().int().nonnegative().optional(), status: TasksetDraftStatusSchema.optional(),
+    graders: z.array(z.object({ id: z.string(), version: z.string(), label: z.string().optional(),
+      kind: z.string(), hash: evidenceHash }).strict()).optional(),
   })),
   incomplete: z.boolean(),
 }).strict();
 
 export type AuthoredDatasetSourceRef = z.infer<typeof AuthoredDatasetSourceRefSchema>;
+
+export const ProjectWorkspaceReferenceSchema = z.object({
+  projectKey: ProjectMembershipProjectKeySchema,
+  kind: z.enum(["dataset", "model", "grader", "benchmark", "run"]),
+  location: z.enum(["local", "hosted", "folder", "retained"]),
+  id,
+  sourceId: id.optional(),
+  revision: z.number().int().positive().optional(),
+  contentHash: evidenceHash.optional(),
+}).strict();
+export type ProjectWorkspaceReference = z.infer<typeof ProjectWorkspaceReferenceSchema>;
+
+export function authoredDatasetReferenceId({ localProjectKey, localProjectCreatedAt, folderPath, relativePath, draftId }: AuthoredDatasetSourceRef) {
+  return contentHash([localProjectKey, localProjectCreatedAt, folderPath, relativePath, draftId]);
+}
+
+const workspaceReferencePrefix = "openpond-workspace://resource/";
+export function projectWorkspaceReferenceHref(reference: ProjectWorkspaceReference) {
+  return workspaceReferencePrefix + encodeURIComponent(JSON.stringify(ProjectWorkspaceReferenceSchema.parse(reference)))
+    .replaceAll("(", "%28").replaceAll(")", "%29");
+}
+
+export function parseProjectWorkspaceReference(href: string) {
+  if (!href.startsWith(workspaceReferencePrefix) || href.length > 5_000) return null;
+  try {
+    return ProjectWorkspaceReferenceSchema.safeParse(JSON.parse(decodeURIComponent(href.slice(workspaceReferencePrefix.length)))).data ?? null;
+  } catch { return null; }
+}
 
 const LinkedDeploymentSchema = z.object({ id, role: id, release: ImmutableReleaseRefSchema.nullable() }).strict();
 

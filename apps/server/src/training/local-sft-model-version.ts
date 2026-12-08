@@ -58,7 +58,7 @@ export function createLocalSftVersionReader(store: SqliteStore, home: string, fa
     return { project, version, run, receipt };
   }
 
-  async function artifacts(source: LocalVersion, selected: Awaited<ReturnType<typeof resolve>>, signal?: AbortSignal) {
+  async function adapterFiles(source: LocalVersion, selected: Awaited<ReturnType<typeof resolve>>, signal?: AbortSignal) {
     const files = await store.listTrainingArtifacts(selected.run.id);
     const weights = files.find(file => file.id === source.artifactId && file.metadata.providerFilename === "adapter_model.safetensors");
     const config = files.find(file => file.metadata.providerFilename === "adapter_config.json" && file.metadata.provider === "local_cuda");
@@ -69,6 +69,11 @@ export function createLocalSftVersionReader(store: SqliteStore, home: string, fa
       weights.path !== path.join(directory, "adapter_model.safetensors") || config.path !== path.join(directory, "adapter_config.json"))
       fail("The stored adapter files do not match the saved Version.");
     await Promise.all([verifyFile(weights.path, weights, fail, signal), verifyFile(config.path, config, fail, signal)]);
+    return {directory, weights, config};
+  }
+
+  async function artifacts(source: LocalVersion, selected: Awaited<ReturnType<typeof resolve>>, signal?: AbortSignal) {
+    const {directory, weights, config} = await adapterFiles(source, selected, signal);
     const { base, modelDirectory, manifestFiles } = await localTrainingModelAssets(home).verify(selected.version.baseModel.modelAssetId!, signal);
     const expected = selected.version.baseModel;
     if (base.preference.modelId !== expected.modelId || base.preference.revision !== expected.revision ||
@@ -78,5 +83,5 @@ export function createLocalSftVersionReader(store: SqliteStore, home: string, fa
       baseFiles: manifestFiles, weights, config, files: { "adapter_model.safetensors": weights.sha256, "adapter_config.json": config.sha256 } };
   }
 
-  return { resolve, artifacts };
+  return { resolve, artifacts, adapterFiles };
 }

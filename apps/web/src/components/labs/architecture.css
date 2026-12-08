@@ -1,0 +1,90 @@
+.architecture-pane {
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.architecture-explorer {
+  position: static;
+  width: 100%;
+  max-width: none;
+  max-height: none;
+  box-sizing: border-box;
+  padding: 0;
+  border: 0;
+  margin: 0;
+  background: transparent;
+  color: inherit;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.architecture-explorer:modal {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  background: var(--surface-panel, Canvas);
+  padding: 1rem;
+  overflow: auto;
+}
+.architecture-explorer iframe {
+  width: 100%;
+  height: clamp(24rem, 55vh, 48rem);
+  border: 0;
+}
+.architecture-explorer:modal iframe {
+  height: 75vh;
+}
+.architecture-explorer .training-result-heading {
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.model-architecture-card .architecture-explorer:not(:modal) {
+  margin-top: 10px;
+  border: 0;
+  box-shadow: none;
+}
+.architecture-explorer iframe {
+  display: block;
+  border: 1px solid var(--border-default);
+  border-radius: 8px;
+  box-sizing: border-box;
+}
+.architecture-explorer details {
+  margin-top: 10px;
+}
+.architecture-explorer summary {
+  cursor: pointer;
+}
+
+.workspace-main-pane:has(> .architecture-pane) {
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.architecture-pane:has(> .architecture-explorer) {
+  padding: 12px 0 0;
+}
+
+.architecture-pane > :not(.architecture-explorer),
+.architecture-pane > .architecture-explorer:not(:modal) > :not(iframe) {
+  margin-inline: 12px;
+}
+
+.architecture-pane > .architecture-explorer:not(:modal) {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.architecture-pane > .architecture-explorer:not(:modal) iframe {
+  flex: 1 0 12rem;
+  height: auto;
+  border: 0;
+  border-radius: 0;
+}

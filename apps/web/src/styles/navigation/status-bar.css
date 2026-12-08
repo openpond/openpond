@@ -1,13 +1,7 @@
-/* Tint only the exposed shell. Cards, menus and native surfaces retain their
-   own theme roles. The same surface continues through the splitter gaps. */
+/* The shell surface continues through the title bar, rails and splitter gaps. */
 .app-shell.desktop-panel-shell.docked-workspace-shell {
-  --workspace-shell-base: color-mix(in srgb, var(--surface-navigation) 92%, var(--text-primary));
-  --workspace-shell-surface: color-mix(in srgb, var(--workspace-shell-base) 96%, var(--accent-info));
-  background: var(--workspace-shell-surface);
+  background: var(--surface-workspace-frame);
   grid-template-rows: 42px minmax(0, 1fr) 28px;
-}
-:root[data-theme="light"] .app-shell.desktop-panel-shell.docked-workspace-shell {
-  --workspace-shell-base: color-mix(in srgb, var(--surface-navigation) 95%, var(--text-primary));
 }
 .app-shell.desktop-panel-shell.docked-workspace-shell > .desktop-navigation-rail {
   background: transparent;

@@ -4,6 +4,7 @@ import { CatalogRefreshButton } from "./CatalogRefreshButton";
 import { useProjectLearningScope } from "../../../hooks/useProjectLearningScope";
 import { useProjectResourceLink } from "../../../hooks/useProjectResourceLink";
 import { useProjectInventoryAdmission } from "./use-project-inventory-admission";
+import { authoredDatasetCatalogKey } from "./authored-dataset-catalog";
 import { catalogAccessDenied, catalogStatus, datasetCatalogPageSize } from "./workspace-transport";
 import { useCatalogVisible } from "./catalog-visibility";
 import { ErrorToast } from "../../common/ErrorToast";
@@ -197,7 +198,7 @@ function HostedEvaluationWorkspaceContent({
   const datasetCollection = route.page === "datasets" && !route.resourceId;
   const catalogCursor = datasetCollection && route.after?.startsWith("catalog:") ? route.after.slice(8) : undefined;
   const authoredCursor = datasetCollection && !catalogCursor ? route.after?.replace(/^workspace:/, "") : undefined;
-  const datasetSort = datasetCollection ? route.sort ?? "name" : "name";
+  const datasetSort = datasetCollection ? route.sort ?? (projectKey ? "updated" : "name") : "name";
   const datasetSearch = datasetCollection ? route.query : "";
   const datasets = useInfiniteQuery({
     queryKey: ["evaluation-workspace", hostedApi?.key, "datasets", authoredCursor, datasetSearch, datasetSort, "catalogSnapshot"],
@@ -273,7 +274,7 @@ function HostedEvaluationWorkspaceContent({
     (route.page === "datasets" && !route.datasetKind && !route.resourceId.startsWith("local-profile-") || route.page === "graders" && route.sourceId)) {
     return (
       <WorkspaceResourceName.Provider value={onResourceName}>
-        <ExperimentWorkspaceFrame>
+        <ExperimentWorkspaceFrame datasetDetail={route.page === "datasets"}>
           {route.page === "graders"
             ? <LocalGraderPage api={deviceLearningApi} route={route} navigate={onNavigate} />
             : <LocalSavedDatasetPage api={deviceLearningApi} route={route} navigate={onNavigate} />}
@@ -290,7 +291,7 @@ function HostedEvaluationWorkspaceContent({
     );
   return (
     <WorkspaceResourceName.Provider value={onResourceName}>
-      <ExperimentWorkspaceFrame>
+      <ExperimentWorkspaceFrame datasetDetail={route.page === "datasets" && Boolean(route.resourceId)}>
         {needsProjects && projects.error && route.projectId ? (
           <ErrorToast error={projects.error} prefix="Projects">
             <button className="training-button secondary" onClick={() => void projects.refetch()}>
@@ -325,6 +326,7 @@ function HostedEvaluationWorkspaceContent({
                 onRefresh={() => {
                   memberships.refresh();
                   void queryClient.invalidateQueries({ queryKey: ["installation-learning-catalog"] });
+                  void queryClient.invalidateQueries({ queryKey: authoredDatasetCatalogKey(memberships.owner, projectKey), exact: true });
                   hostedApi!.refreshCatalog("datasets");
                   hostedApi!.refreshCatalog("catalogDatasets");
                   void datasets.refetch();
@@ -339,7 +341,7 @@ function HostedEvaluationWorkspaceContent({
               inventory={inventory}
               inventoryLoading={datasetCollection && (datasets.isPending || releasedDatasets.isPending)}
               inventoryError={datasets.error?.message}
-              route={{ ...route, executionLocation: "hosted" }}
+              route={{ ...route, ...(datasetCollection ? { sort: datasetSort } : {}), executionLocation: "hosted" }}
               navigate={onNavigate}
               onLocalDatasets={onLocalDatasets}
               onRefresh={() => {

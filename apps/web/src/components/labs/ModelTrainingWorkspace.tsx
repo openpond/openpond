@@ -28,7 +28,7 @@ export function ModelTrainingWorkspace({ model, connection, accountKey, onNaviga
     }), { modelProjectId: hosted!.projectId, teamId: hosted!.teamId, ...(cursor ? { cursor } : {}) }),
   });
   return <div className="labs-flat-body labs-resource-page">
-    <ModelProjectPageHeader title={model.name} description={model.objective ?? "Training and saved versions for this Model."}
+    <ModelProjectPageHeader title={model.name}
       actions={<div className="model-build-actions"><button className="training-button secondary" type="button" onClick={() => onNavigate(modelsLocation("serving", model.id, { area: "console" }))}>Inference</button><button className="training-button" type="button" disabled={startingRun} onClick={onNewRun}>New training run</button></div>} />
     <nav className="taskset-draft-tabs" aria-label="Model workspace">
       <button type="button" className="active" aria-current="page">Training</button>

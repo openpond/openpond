@@ -71,7 +71,7 @@ function HostedServingModelRow({ project, api, managing, expanded, onToggle }: {
 }) {
   const baseModelId = project.trainingSetup.baseModel?.modelId ?? project.defaultBaseModel?.modelId;
   return <tr data-collection-expanded={expanded || undefined}>
-    <td data-row-column="name"><strong>{project.name}</strong>{project.objective ? <div className="training-muted">{project.objective}</div> : null}</td>
+    <td data-row-column="name"><strong className="catalog-text">{project.name}</strong>{project.objective ? <div className="training-muted">{project.objective}</div> : null}</td>
     <CollectionDetailsToggle name={project.name} expanded={expanded} onToggle={onToggle} />
     <CollectionDetailCell label="Starting model" column="base-model" priority="medium">
       <span className="labs-base-model"><BaseModelIcon modelId={baseModelId} />{baseModelId ?? "—"}</span>

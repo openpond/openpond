@@ -14,6 +14,7 @@ import { WorkspacePanel, useWorkspaceActions, useWorkspaceResourceName, useWorks
 import { EvaluationTableState } from "./EvaluationTableState";
 import { EvaluationCard } from "./EvaluationPresentation";
 import { LocalProfileDatasetGraders, LocalProfileDatasetVersions } from "./LocalProfileDatasetEvidence";
+import { useLocalResourceDisplayName } from "./local-resource-display-name";
 
 /** Device-owned released Profile Dataset review uses the same selection state
  * and policy-only population contract; private package bytes stay in server. */
@@ -76,7 +77,9 @@ export function LocalProfileDatasetPage({
       ...(task ? [{ id: "task", label: "Task", onSelect: () => {} }] : []),
     ],
   );
-  useWorkspaceResourceName(source?.name ?? null);
+  const displayLocalName = useLocalResourceDisplayName();
+  const sourceName = source ? displayLocalName(source.name) : null;
+  useWorkspaceResourceName(sourceName);
   const release = page.data?.release;
   const tab = route.detailTab ?? "tasks";
   function inspectTask(value: DatasetPopulationPage["items"][number]) {
@@ -92,7 +95,7 @@ export function LocalProfileDatasetPage({
   return (
     <>
       <header className="evaluation-workspace-header">
-        <h1 className="sr-only">{source?.name ?? "Local Dataset"}</h1>
+        <h1 className="sr-only">{sourceName ?? "Local Dataset"}</h1>
         {release ? <DatasetExperimentButton release={release} route={route} /> : null}
       </header>
       <p>

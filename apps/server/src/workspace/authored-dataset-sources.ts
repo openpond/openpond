@@ -8,7 +8,9 @@ import { readTasksetDraftPackage } from "@openpond/taskset-sdk";
 import { ProjectMembershipError } from "./project-membership-store.js";
 
 const manifest = "taskset.json";
-const documents = [manifest, "tasks/tasks.jsonl", "graders/graders.json", "fixtures/grader-fixtures.json",
+const tasksDocument = "tasks/tasks.jsonl";
+const gradersDocument = "graders/graders.json";
+const documents = [manifest, tasksDocument, gradersDocument, "fixtures/grader-fixtures.json",
   "metrics/policy.json", "environment/contract.json", "comparisons/policy.json"];
 const maxDocumentBytes = 16 * 1024 * 1024;
 const ignoredDirectories = new Set(["node_modules", "__pycache__", "dist", "build", "coverage", "vendor"]);
@@ -86,8 +88,36 @@ export async function listAuthoredDatasets(locals: ReadonlyMap<string, LocalProj
       if (files.some(file => file.isFile() && file.name === manifest)) {
         const bytes = await readDocument(path, manifest);
         const draft = bytes && TasksetDraftSchema.safeParse(JSON.parse(new TextDecoder().decode(bytes))).data;
-        if (draft) entries.push({ ...source, draftId: draft.id,
-          name: draft.name, revision: draft.revision, updatedAt: draft.updatedAt });
+        if (draft) {
+          let taskCount: number | undefined = draft.datasetArtifact?.rowCount ?? draft.tasks.length;
+          let graders: typeof draft.graders | undefined = draft.graders;
+          if (!draft.datasetArtifact && files.some(file => file.name === "tasks")) {
+            signal.throwIfAborted();
+            try {
+              const tasks = await readDocument(path, tasksDocument);
+              if (tasks) taskCount = new TextDecoder("utf-8", { fatal: true }).decode(tasks)
+                .split("\n").filter(line => line.trim()).length;
+            } catch {
+              taskCount = undefined;
+              incomplete = true;
+            }
+          }
+          if (files.some(file => file.name === "graders")) {
+            signal.throwIfAborted();
+            try {
+              const document = await readDocument(path, gradersDocument);
+              if (document) graders = TasksetDraftSchema.shape.graders.parse(
+                JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(document)));
+            } catch {
+              graders = undefined;
+              incomplete = true;
+            }
+          }
+          entries.push({ ...source, draftId: draft.id, name: draft.name, revision: draft.revision,
+            updatedAt: draft.updatedAt, status: draft.status, ...(taskCount === undefined ? {} : { taskCount }),
+            ...(graders && { graders: graders.map(grader => ({ id: grader.id, version: grader.version,
+              label: grader.label, kind: grader.kind, hash: contentHash(grader) })) }) });
+        }
         continue;
       }
       for (const file of files) {

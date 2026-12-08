@@ -1,0 +1,37 @@
+.model-header-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.model-header-tools .training-icon-button {
+  width: 32px;
+  height: 32px;
+}
+.model-project-page-header:has(.model-header-tools) .model-project-page-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.model-project-page-header:has(.model-header-tools) .model-project-page-title-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 8px;
+}
+.model-project-page-header:has(.model-header-tools) h1 {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: none;
+}
+.model-project-page-header:has(.model-header-tools) h1 .catalog-text-compact {
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.model-location-icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--text-muted);
+}

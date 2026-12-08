@@ -7,6 +7,11 @@ import { useErrorToast } from "../app/AppToastContext";
 import { connectionQueryScope } from "../lib/query-scope";
 import type { HostedModelProjectCatalog } from "./hosted-model-project-types";
 
+export function modelCatalogWorkspaceKey(serverUrl: string | null, profileId: string, teamId: string | null,
+  apiOrigin: string | null, handle: string | null) {
+  return JSON.stringify([serverUrl, profileId, teamId, apiOrigin, handle]);
+}
+
 export function useHostedModelCatalog(connection: ClientConnection | null, profileId: string,
   scope: string | null, teamId: string | null) {
   const queries = useQueryClient();

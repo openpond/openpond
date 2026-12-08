@@ -11,18 +11,21 @@ import { ExperimentIdentity, experimentElapsed, useExperimentClock } from "./Exp
 import { ExperimentCost, HostedExperimentCost, LocalExperimentCost } from "./ExperimentCost";
 import { ExperimentFeedbackCell, ExperimentGraderResults, ExperimentPassCount, graderColumnKey } from "./ExperimentFeedbackCell";
 import { EvaluationModel, EvaluationStatus, EvaluationTime } from "./EvaluationPresentation";
+import { CatalogStatusDot } from "../CatalogIndicators";
 import { EvaluationTableState } from "./EvaluationTableState";
 import { ExperimentFailureCell } from "./ExperimentFailureCell";
 import { useEvaluationSetup } from "./EvaluationSetupState";
 import { profileDisplayName } from "./local-learning-catalog";
-import type {
-  ExperimentCollectionRecord,
-  EvaluationExperimentCollectionRecord,
+import {
+  experimentActivityAt,
+  type ExperimentCollectionRecord,
+  type EvaluationExperimentCollectionRecord,
 } from "./experiment-collection-record";
 import { modelsLocation, type ModelsRoute } from "../models-route";
 import { experimentRecordRoute } from "./experiment-record-route";
 import { useProjectLearningScope } from "../../../hooks/useProjectLearningScope";
 import { ResearchResultsFocus } from "./research-results-focus";
+import { ProjectChatAttachmentCell, ProjectChatAttachmentHeading, useProjectChatAttachment } from "../ProjectWorkspaceReference";
 
 export function ExperimentCollectionTable({
   rows,
@@ -40,6 +43,7 @@ export function ExperimentCollectionTable({
   pagination?: ReactNode;
 }) {
   const { projectKey } = useProjectLearningScope();
+  const hasChat = useProjectChatAttachment();
   const focus = useContext(ResearchResultsFocus);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const selected = rows.find(row => row.key === selectedKey);
@@ -168,6 +172,7 @@ export function ExperimentCollectionTable({
           style={{ minWidth: `${(showRunEvidence ? 1748 : 1620) + columns.length * 96}px` }}
         >
           <colgroup>
+            {hasChat && <col className="catalog-chat-attachment-column" />}
             <col className="evaluation-col-select" />
             <col className="evaluation-col-status" />
             {showRunEvidence ? <col className="evaluation-col-cost" /> : null}
@@ -189,6 +194,7 @@ export function ExperimentCollectionTable({
           </colgroup>
           <TechnicalTableHead>
             <tr>
+              <ProjectChatAttachmentHeading />
               <th data-row-column="select">
                 <span className="sr-only">Select row</span>
               </th>
@@ -202,7 +208,7 @@ export function ExperimentCollectionTable({
               <th data-row-priority="detail">Workflow</th>
               <th data-row-column="model" data-row-priority="wide">Model</th>
               <th data-row-priority="detail">Harness</th>
-              <th data-row-priority="detail">Created</th>
+              <th data-row-priority="detail">Activity</th>
               <th className="evaluation-numeric" data-row-priority="detail">Elapsed</th>
               <th data-row-priority="detail">Location</th>
               <th data-row-priority="detail">Dataset</th>
@@ -238,6 +244,9 @@ export function ExperimentCollectionTable({
                     if (event.key === "Enter" && event.target === event.currentTarget) open(row);
                   }}
                 >
+                  <ProjectChatAttachmentCell label={row.name || row.id} reference={row.kind === "evaluation" || row.kind === "training" ?
+                    { kind: row.kind === "training" ? "run" : "benchmark", location: row.location, id: row.id,
+                      sourceId: row.kind === "evaluation" ? row.sourceBenchmarkId : undefined } : undefined} />
                   <td data-row-column="select">
                     <input
                       type="checkbox"
@@ -252,7 +261,8 @@ export function ExperimentCollectionTable({
                     />
                   </td>
                   <td className="evaluation-centered" data-row-column="status">
-                    <EvaluationStatus iconOnly status={row.status} />
+                    {row.status === "running" ? <CatalogStatusDot label="Running" value="running" /> :
+                      <EvaluationStatus iconOnly status={row.status} />}
                   </td>
                   {showRunEvidence ? <td className="evaluation-numeric" data-row-column="cost">
                     {row.kind === "managed-modification" ? (
@@ -304,8 +314,8 @@ export function ExperimentCollectionTable({
                   </CollectionDetailCell>
                   <CollectionDetailCell label="Harness">{row.kind === "evaluation" && <BenchmarkHarnessVersion policy={row.request?.policy}
                     source={row.harness} policyKind={row.policyKind} runtime={row.runtime} />}</CollectionDetailCell>
-                  <CollectionDetailCell label="Created" className="evaluation-time-cell">
-                    <EvaluationTime value={row.createdAt} />
+                  <CollectionDetailCell label="Activity" className="evaluation-time-cell">
+                    <EvaluationTime value={experimentActivityAt(row)} />
                   </CollectionDetailCell>
                   <CollectionDetailCell label="Elapsed" className="evaluation-numeric">
                     {row.kind === "draft" ||
@@ -374,7 +384,7 @@ export function ExperimentCollectionTable({
               );
             })}
             <EvaluationTableState
-              columns={(showRunEvidence ? 15 : 14) + columns.length}
+              columns={(showRunEvidence ? 15 : 14) + columns.length + Number(hasChat)}
               loading={loading}
               empty={!rows.length}
             >

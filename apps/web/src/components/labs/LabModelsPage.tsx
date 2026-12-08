@@ -1,5 +1,5 @@
 import { useCollectionWindow } from "../workspace/ui/CollectionNextPage";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import type {
   CreateImproveRun,
   TrainingStateResponse,
@@ -12,6 +12,9 @@ import { CatalogRefreshButton } from "./workspace/CatalogRefreshButton";
 import { useHostedModelCatalog } from "../../hooks/useHostedModelCatalog";
 import type { ClientConnection } from "../../api";
 import { createWorkspaceApi } from "./workspace/workspace-api";
+import { useCatalogVisible } from "./workspace/catalog-visibility";
+import { hostedTrainingFirstPageSize, useTrainingHistory } from "./workspace/training-history-catalog";
+import { ResearchResultsFocus } from "./workspace/research-results-focus";
 import { DropdownSelect } from "../DropdownSelect";
 import type { useTraining } from "../../hooks/useTraining";
 import { useProjectLearningScope } from "../../hooks/useProjectLearningScope";
@@ -22,6 +25,7 @@ import {
   type ModelTableRow,
 } from "./LabsRouteSections";
 import { ModelProjectPageHeader } from "./ModelProjectPageHeader";
+import { CatalogArchiveToggle, useCatalogRowOrganization } from "./CatalogRowOrganization";
 
 
 export function LabModelsPage({
@@ -42,6 +46,7 @@ export function LabModelsPage({
   onOpened,
   onSelect,
   onOpenRun,
+  onOpenHostedRun,
   onUseModel,
   onConfigure,
 }: {
@@ -62,11 +67,14 @@ export function LabModelsPage({
   onPulled: (projectName: string) => void;
   onSelect: (key: string) => void;
   onOpenRun: (modelId: string, runKey: string) => void;
+  onOpenHostedRun: (projectId: string, runId: string) => void;
   onOpened: (id: string) => void;
   onUseModel: (modelId: string) => void;
   onConfigure: (modelId: string) => void;
 }) {
   const projectScope = useProjectLearningScope();
+  const research = useContext(ResearchResultsFocus);
+  const visibleCatalog = useCatalogVisible();
   const opening = useRef(false);
   const liveScope = useRef(hostedScope);
   liveScope.current = hostedScope;
@@ -81,6 +89,34 @@ export function LabModelsPage({
   const servingApi = useMemo(() => connection && actorId && hostedTeamId && hostedScope
     ? createWorkspaceApi(connection, { teamId: hostedTeamId, actorId, accountKey: hostedScope, projectId: null })
     : null, [connection, actorId, hostedTeamId, hostedScope]);
+  const hostedProjectId = projectScope.projectKey?.startsWith("training:")
+    ? projectScope.projectKey.slice("training:".length) : null;
+  const deviceProjectId = projectScope.deviceTraining?.projectId;
+  const statusApi = useMemo(() => connection && actorId && expectedTeamId && hostedScope && hostedProjectId
+    ? createWorkspaceApi(connection, { teamId: expectedTeamId, actorId, accountKey: hostedScope, projectId: hostedProjectId })
+    : null, [connection, actorId, expectedTeamId, hostedScope, hostedProjectId]);
+  const deviceApi = useMemo(() => connection && actorId && expectedTeamId && hostedScope && deviceProjectId && deviceProjectId !== hostedProjectId
+    ? createWorkspaceApi(connection, { teamId: expectedTeamId, actorId, accountKey: hostedScope, projectId: deviceProjectId })
+    : null, [connection, actorId, expectedTeamId, hostedScope, deviceProjectId, hostedProjectId]);
+  const historyOptions = { active: visibleCatalog && !projectScope.loading, search: "", limit: hostedTrainingFirstPageSize, results: true };
+  const trainingHistory = useTrainingHistory(statusApi, historyOptions);
+  const deviceHistory = useTrainingHistory(deviceApi, { ...historyOptions, active: historyOptions.active && Boolean(projectScope.deviceTraining?.jobs.length) });
+  const hostedRuns = new Map<string, { id: string; status: string; updatedAt: string; open: () => void }>();
+  const lastHostedActivity = new Map<string, string>();
+  for (const page of [...(trainingHistory.data?.pages ?? []), ...(deviceHistory.data?.pages ?? [])]) {
+    const executionProjectId = page.projectId;
+    for (const { job } of page.items) {
+      if (!executionProjectId || (executionProjectId !== hostedProjectId &&
+        projectScope.deviceTrainingRunProject(job.id, job.modelProjectId) !== executionProjectId)) continue;
+      if (job.updatedAt > (lastHostedActivity.get(job.modelProjectId) ?? "")) lastHostedActivity.set(job.modelProjectId, job.updatedAt);
+      const previous = hostedRuns.get(job.modelProjectId);
+      if (!previous || (job.state === "running" && previous.status !== "running") ||
+        ((job.state === "running") === (previous.status === "running") && job.updatedAt > previous.updatedAt)) {
+        hostedRuns.set(job.modelProjectId, { id: job.id, status: job.state, updatedAt: job.updatedAt,
+          open: () => onOpenHostedRun(executionProjectId, job.id) });
+      }
+    }
+  }
   const comparableRunCount = state?.modelRuns.filter(
     (run) => run.receipt?.schemaVersion === "openpond.modelEvaluationReceipt.v1",
   ).length ?? 0;
@@ -158,11 +194,25 @@ export function LabModelsPage({
           ]
             .some((value) => value?.toLowerCase().includes(normalized))
         );
-      })
-      .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
+      });
   }, [profileId, query, rows, selectedHostedRow, state?.modelProjects]);
-  const { visible, nextPage } = useCollectionWindow(filtered);
-  const emptyMessage = rows.length
+  const organization = useCatalogRowOrganization("model");
+  const focusedModelIds = research?.filterModels ? research.model?.ids : null;
+  const lastLocalActivity = new Map<string, string>();
+  for (const run of state?.modelRuns ?? []) {
+    if (run.updatedAt > (lastLocalActivity.get(run.modelId) ?? "")) lastLocalActivity.set(run.modelId, run.updatedAt);
+  }
+  const organized = filtered.filter(row => organization.includes(row.key) && (!focusedModelIds ||
+    Boolean(row.local && focusedModelIds.includes(row.local.id) || row.hosted && focusedModelIds.includes(row.hosted.project.id))))
+    .map(row => {
+      const localActivity = row.local && lastLocalActivity.get(row.local.id) || "";
+      const hostedActivity = row.hosted && lastHostedActivity.get(row.hosted.project.id) || "";
+      const activity = localActivity > hostedActivity ? localActivity : hostedActivity;
+      return activity > row.updatedAt ? { ...row, updatedAt: activity } : row;
+    }).sort((left, right) => organization.pinOrder(left.key, right.key) ||
+      right.updatedAt.localeCompare(left.updatedAt) || left.key.localeCompare(right.key));
+  const { visible, nextPage } = useCollectionWindow(organized);
+  const emptyMessage = focusedModelIds ? "The selected model is unavailable in this list." : organization.showArchived ? "No archived models match this view." : rows.length
     ? "No Models match this Profile or search."
     : projectScope.projectKey ? "No models here yet. Open the project menu and choose Manage project to link one."
       : hostedCatalog ? "No local or hosted Model Projects were found." : "No local Models yet.";
@@ -229,6 +279,7 @@ export function LabModelsPage({
           />
         ) : null}
         {comparableRunCount > 0 ? <WorkspaceActionButton label="Compare runs" icon={<GitCompare />} action={onCompare} /> : null}
+        <CatalogArchiveToggle organization={organization} />
         {selectedHostedModel ? <WorkspaceActionButton label="Open hosted Model"
           disabled={training.busyAction === `open-hosted-model-project:${selectedHostedModel.project.id}`}
           action={() => void openHostedModel(selectedHostedModel)} /> : null}
@@ -237,6 +288,7 @@ export function LabModelsPage({
             refreshing: hostedCatalog.refreshing ?? false } : undefined]} onRefresh={() => void retryHosted()} /> : null}
       </div>
       <ModelsTable
+        organization={organization}
         busyAction={training.busyAction}
         emptyMessage={emptyMessage}
         rows={visible}
@@ -245,6 +297,7 @@ export function LabModelsPage({
         runs={runs}
         state={state}
         servingApi={servingApi}
+        hostedRuns={hostedRuns}
         onPull={(item) => void pullHostedProject(item)}
         onOpenHosted={(item) => void openHostedModel(item)}
         onSyncModel={(id) => void syncModel(id)}

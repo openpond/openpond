@@ -22,6 +22,10 @@ export function readComposerEditorState(root: Node): ComposerEditorState {
         text += node.dataset.connectedMentionText ?? "";
         continue;
       }
+      if (node.matches('[data-inline-workspace-reference="true"]')) {
+        text += node.dataset.workspaceReferenceText ?? "";
+        continue;
+      }
       if (node !== root && (node.tagName === "DIV" || node.tagName === "P")) {
         let previous = node.previousSibling;
         while (previous && (

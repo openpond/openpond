@@ -1,3 +1,4 @@
+import {isDesktopLocalRequest} from "../local-human-authority.js";
 import { handleWeightSpacePublicationRoutes } from "./weight-space-publication-routes.js";
 import { handleWeightSpaceReadRoutes } from "./weight-space-routes.js";
 import { trainingRoutes as routes, dynamicTrainingRoutes as dynamic } from "./training-route-tables.js";
@@ -13,8 +14,8 @@ import { handleEngramPublicationRoutes } from "./engram-publication-routes.js";
 import { handleHostedEngramRoutes } from "./hosted-engram-routes.js";
 import { handleSteeringPublicationRoutes } from "./steering-publication-routes.js";
 import { handleHostedModificationRoutes } from "./hosted-modification-routes.js";
-import { handleLocalTrainingModelRoutes } from "./local-training-model-routes.js";
 import { handleHostedTrainingJobStopRoute } from "./hosted-training-job-stop-route.js";
+import { handleLocalTrainingModelRoutes } from "./local-training-model-routes.js";
 import { handleLocalSftReviewRoutes } from "./local-sft-review-routes.js";
 import { handleLocalAdapterPublicationRoutes } from "./local-adapter-publication-routes.js";
 import { OpenPondExperimentError } from "openpond-sdk/experiments";
@@ -360,6 +361,59 @@ export async function handleTrainingRoutes({
         requestUrl,
       ),
     );
+    return true;
+  }
+  if (requestUrl.pathname === "/v1/training/local-model-architecture" && request.method === "POST") {
+    response.setHeader("Cache-Control", "no-store");
+    if (!isDesktopLocalRequest(request)) {
+      sendJson(response,403,{error:"Open the local Desktop to inspect this version."});
+      return true;
+    }
+    const abort = new AbortController();
+    response.once("close",()=>abort.abort());
+    try {
+      const body = await readJson(request,{maxBytes:8192});
+      sendJson(response,200,await deps.trainingPayload("local_model_architecture",body,requestUrl,abort.signal));
+    } catch {
+      if (!abort.signal.aborted) sendJson(response,409,{error:"The selected local architecture could not be verified."});
+    }
+    return true;
+  }
+  const architecture = /^\/v1\/training\/saved-models\/([^/]+)\/architecture$/.exec(requestUrl.pathname);
+  if (architecture && request.method === "GET") {
+    response.setHeader("Cache-Control", "no-store");
+    const abort = new AbortController();
+    response.once("close", () => abort.abort());
+    const params = requestUrl.searchParams;
+    if (new Set(params.keys()).size !== params.size) {
+      sendJson(response, 400, { error: "Supply one value per architecture filter." });
+      return true;
+    }
+    const { teamId, ...filters } = Object.fromEntries(params);
+    const modelProjectId = decodeURIComponent(architecture[1]!);
+    try {
+      if (filters.kind === "inventory") {
+        const { kind: _kind, ...query } = filters;
+        sendJson(response, 200, await deps.trainingPayload("hosted_architecture_outputs",
+          { ...query, modelProjectId, teamId }, requestUrl, abort.signal));
+      } else {
+        const { section, descriptionHash, ...subject } = filters;
+        sendJson(response, 200, await deps.trainingPayload("hosted_model_architecture",
+          { modelProjectId, teamId, section, descriptionHash, subject }, requestUrl, abort.signal));
+      }
+    } catch (error) {
+      if (!(error instanceof OpenPondTrainingApiError)) throw error;
+      const message = error.status === 404
+        ? "Architecture inspection is unavailable for this output or server version."
+        : error.status === 409
+          ? "The graph revision or its evidence could not be verified. Reopen the overview."
+          : error.message;
+      sendJson(response, error.status, {
+        code: error.code,
+        error: message,
+        retryable: error.retryable,
+      });
+    }
     return true;
   }
   const savedVersion = /^\/v1\/training\/saved-models\/([^/]+)\/version$/.exec(requestUrl.pathname);

@@ -4,6 +4,8 @@ import {
   ProjectMembershipResourceSchema,
   ProjectMembershipOriginSchema,
   DesktopProjectFocusSchema,
+  authoredDatasetReferenceId,
+  type ProjectWorkspaceReference,
   type ProjectCheckoutAssociation,
   type ProjectMembershipList,
   type LocalProject,
@@ -32,6 +34,10 @@ import { forgetRetainedEvaluation, readRetainedEvaluationArchives, readRetainedE
 import { prepareRetainedProjectEvaluations } from "./index-retained-project-evaluations.js";
 import { listAuthoredDatasets, readAuthoredDataset } from "./authored-dataset-sources.js";
 import { readDeviceResearchLinks } from "./device-research-links.js";
+import type { RuntimeEvent } from "@openpond/contracts/runtime";
+import type { SqliteStore } from "../store/store.js";
+import type { HostedModelProjectCatalogItem } from "../training/hosted-model-project-catalog.js";
+import { event } from "../utils.js";
 
 export { ProjectMembershipError } from "./project-membership-store.js";
 
@@ -51,13 +57,44 @@ function linkedDeployments(project: TrainingProject) {
   }));
 }
 
+export function createDesktopProjectMemberships({ home, defaultTeam, store, readHostedModels, appendEvent, warn }: {
+  home: string;
+  defaultTeam(): Promise<string | null | undefined>;
+  store: Pick<SqliteStore, "getSession" | "listModelProjects">;
+  readHostedModels(): Promise<{ teamId: string; projects: HostedModelProjectCatalogItem[] }>;
+  appendEvent(runtimeEvent: RuntimeEvent): Promise<unknown>;
+  warn(message: string): void;
+}) {
+  return createProjectMemberships({
+    home, defaultTeam, getSession: id => store.getSession(id),
+    readChatModels: async scope => {
+      const [local, hosted] = await Promise.all([
+        store.listModelProjects(scope.profileId),
+        scope.teamId ? readHostedModels().catch(() => null) : null,
+      ]);
+      return [
+        ...local.map(({ id, createdAt, updatedAt }) => ({ id, createdAt, updatedAt, location: "local" as const })),
+        ...(hosted && hosted.teamId === scope.teamId ? hosted.projects : [])
+          .map(({ project: { id, createdAt, updatedAt } }) => ({ id, createdAt, updatedAt, location: "hosted" as const })),
+      ];
+    },
+    notify: () => {
+      void appendEvent(event({ name: "diagnostic", source: "server", action: "desktop.project-memberships.changed", status: "completed" }))
+        .catch(() => warn("Project membership notification failed"));
+    },
+  });
+}
+
 export function createProjectMemberships({
-  home, defaultTeam, getSession, notify,
+  home, defaultTeam, getSession, notify, readChatModels,
 }: {
   home: string;
   defaultTeam(): Promise<string | null | undefined>;
   getSession(id: string): Promise<Session | null>;
   notify(): void;
+  readChatModels?(scope: ProjectMembershipOrigin["scope"]): Promise<{
+    id: string; location: "local" | "hosted"; createdAt: string; updatedAt: string;
+  }[]>;
 }) {
   const authority = createProjectMembershipAuthority(defaultTeam, home);
   const store = createProjectMembershipStore(home);
@@ -494,6 +531,52 @@ export function createProjectMemberships({
 
     async hostedDestination(session: Session | null) {
       return resolveHostedOrigin(readSessionProjectOrigin(session));
+    },
+
+    async chatWorkspaceResources(session: Session, kind: ProjectWorkspaceReference["kind"], signal: AbortSignal) {
+      const origin = readSessionProjectOrigin(session);
+      if (!origin) throw new ProjectMembershipError(403, "Open a chat in a Project to look up its resources.");
+      const { projectKey } = origin;
+      const access = await authority.authorize(origin.scope);
+      if (projectKey.startsWith("training:")) await trainingOriginProject(access, origin);
+      else if (projectKey.startsWith("local:")) localProject(projectKey, origin.projectCreatedAt);
+      else await cloudProject(access, projectKey, origin.projectCreatedAt);
+      const readSignal = AbortSignal.any([signal, access.signal]);
+      const [catalog, attached, models] = await Promise.all([
+        list(access, projectKey),
+        kind === "dataset" || kind === "grader" ? authoredDatasetLocals(access, projectKey)
+          .then(locals => listAuthoredDatasets(locals, readSignal)) : null,
+        kind === "model" ? readChatModels?.(origin.scope) : null,
+      ]);
+      const modelTimes = new Map(models?.map(model => [`${model.location}:${model.id}`, model]));
+      const rows: { name: string; ref: ProjectWorkspaceReference; createdAt?: string; updatedAt?: string; taskCount?: number; status?: string; score?: number }[] = [];
+      if (kind === "dataset") {
+        for (const dataset of attached?.entries ?? []) {
+          rows.push({ name: dataset.name || dataset.draftId, updatedAt: dataset.updatedAt, taskCount: dataset.taskCount,
+            status: dataset.status, ref: { projectKey, kind, location: "folder", id: authoredDatasetReferenceId(dataset), revision: dataset.revision } });
+        }
+      } else if (kind === "grader") {
+        for (const dataset of attached?.entries ?? []) for (const grader of dataset.graders ?? []) {
+          rows.push({ name: grader.label || grader.id, ref: { projectKey, kind, location: "folder", id: grader.hash } });
+        }
+      } else if (kind === "run") {
+        for (const run of catalog.retainedEvaluations ?? []) rows.push({ name: run.name, updatedAt: run.retainedAt, score: run.meanScore,
+          ref: { projectKey, kind, location: "retained", id: run.id } });
+        for (const id of catalog.hostedActivity?.trainingRunIds ?? []) rows.push({ name: id,
+          ref: { projectKey, kind, location: "hosted", id } });
+      }
+      for (const { resource } of catalog.memberships) {
+        if (resource.kind !== kind) continue;
+        const times = modelTimes.get(`${resource.location}:${resource.id}`);
+        rows.push({ name: resource.label || resource.id, ref: { projectKey, kind, location: resource.location, id: resource.id },
+          createdAt: times?.createdAt, updatedAt: times?.updatedAt });
+      }
+      readSignal.throwIfAborted();
+      await access.assertCurrent();
+      return [...new Map(rows.map(row => [JSON.stringify(row.ref), row])).values()]
+        .sort((a, b) => kind === "model"
+          ? (b.createdAt ?? "").localeCompare(a.createdAt ?? "") || a.name.localeCompare(b.name)
+          : (b.updatedAt ?? "").localeCompare(a.updatedAt ?? "") || a.name.localeCompare(b.name));
     },
 
     resolveHostedOrigin,

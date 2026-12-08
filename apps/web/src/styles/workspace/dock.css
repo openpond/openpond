@@ -17,6 +17,7 @@
   height: 100%;
 }
 .workspace-dock-grid {
+  --surface-panel: var(--surface-workspace-card);
   --dv-background-color: var(--surface-navigation);
   --dv-group-view-background-color: var(--surface-panel);
   --dv-tabs-and-actions-container-background-color: var(--surface-navigation);
@@ -264,6 +265,26 @@
 .workspace-dock-header-actions .research-card-back:hover {
   color: var(--text-primary);
   background: var(--state-hover);
+}
+.workspace-dock-header-actions .research-context-clear {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding-inline: 5px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--state-hover);
+  color: var(--text-primary);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.workspace-dock-header-actions .research-context-clear[data-from-chat] {
+  color: var(--text-primary);
+  background: var(--state-chat-scope);
+}
+.workspace-dock-header-actions .research-context-clear[data-from-chat]:hover {
+  background: color-mix(in srgb, var(--accent-primary) 35%, var(--surface-raised));
 }
 .workspace-dock-host .evaluation-workspace-main:has(> .evaluation-table-scroll > .evaluation-resource-table) {
   grid-auto-rows: max-content;

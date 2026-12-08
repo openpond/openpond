@@ -1,3 +1,4 @@
+import { ArchitectureCard } from "./ArchitectureCard";
 import { useFollowRunLogs, useRunLogs } from "./workspace/logs/WorkspaceLogs";
 import { ErrorToast } from "../common/ErrorToast";
 import { TrainingRunDiagnostics } from "./workspace/logs/TrainingRunDiagnostics";
@@ -9,8 +10,8 @@ import { z } from "zod";
 import { PostTrainingSummarySchema, postTrainingActive } from "openpond-sdk/post-training";
 import { apiFetch, type ClientConnection } from "../../api/api-client";
 import { ModelProjectPageHeader } from "./ModelProjectPageHeader";
-import { TrainingRecoveryLineage } from "../training/TrainingRecoveryLineage";
 import { HostedTrainingStop } from "./HostedTrainingStop";
+import { TrainingRecoveryLineage } from "../training/TrainingRecoveryLineage";
 import "./hosted-training-run.css";
 import { useHostedTrainingRun } from "./use-hosted-training-run";
 import { TrainingRunLineage, ContinualLearningStatus } from "../training/TrainingRunLineage";
@@ -170,8 +171,8 @@ export function LabHostedTrainingRunDetail({
         { label: summary.usage ? "Charged" : "Accrued spend", value: summary.usage ? `$${summary.usage.chargedUsd}` : summary.accruedSpendUsd === null ? "—" : `$${summary.accruedSpendUsd.toFixed(6)}` },
       ] : []} />
       <nav className="evaluation-workspace-tabs" aria-label="Training sections"><button aria-selected={!diagnostics} onClick={()=>onDiagnostics?.(false)}>Overview</button><button aria-selected={diagnostics} onClick={()=>onDiagnostics?.(true)}>Diagnostics</button>{logSource && logs && <button type="button" onClick={() => logs.open(logSource)}>Open logs</button>}</nav>
-      <ErrorToast error={error ?? readError} />
       <HostedTrainingStop key={`${api.key}:${jobId}`} api={api} job={readError ? null : summary} onUpdate={setSummary} refresh={refresh} />
+      <ErrorToast error={error ?? readError} />
       {pending.current ? (
         <button type="button" disabled={busy} onClick={() => void control(pending.current!.action)}>
           Retry retained {pending.current.action} action
@@ -185,6 +186,7 @@ export function LabHostedTrainingRunDetail({
           <TrainingRecoveryLineage recovery={value.flow?.recovery} />
           {summary?.usage ? <TrainingUsageDetails usage={summary.usage} /> : null}
           {value.job.terminalReason ? <p>{value.job.terminalReason}</p> : null}
+          <ArchitectureCard summary={"Training run " + jobId} connection={connection} teamId={teamId} modelProjectId={value.job.modelProjectId} jobId={jobId} />
           <TrainingResultDetails api={api} onOpenModel={onOpenModel} connection={connection} teamId={teamId} actorId={actorId} jobId={jobId} version={summary?.version ?? value.job.version} />
           <section>
             <h3>Evals</h3>

@@ -130,7 +130,16 @@ const SandboxTemplateOpChatPermissionsSchema = z
   })
   .strict();
 
-const SandboxTemplatePermissionsSchema = z
+type SandboxTemplatePermissions<OpChatPermissions extends Record<string, unknown>> = {
+  [provider: string]: Record<string, unknown> | undefined;
+  opchat?: OpChatPermissions;
+};
+
+// Preserve the optional provider entries when the CLI bundles these declarations.
+const SandboxTemplatePermissionsSchema: z.ZodType<
+  SandboxTemplatePermissions<z.output<typeof SandboxTemplateOpChatPermissionsSchema>>,
+  SandboxTemplatePermissions<z.input<typeof SandboxTemplateOpChatPermissionsSchema>> | undefined
+> = z
   .object({
     opchat: SandboxTemplateOpChatPermissionsSchema.optional(),
   })

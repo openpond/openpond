@@ -252,8 +252,10 @@ export function Composer({
   const showIssueAction = Boolean(issueAction);
   const showIssueRetry = Boolean(issueAction?.retry);
   const [configureSlot, setConfigureSlot] = useState<HTMLSpanElement | null>(null);
-  const contextSelection = useChatContextSelection(surface === "chat" && enableResourceContext ? connection : null, taskSessionId ?? null);
-  const chatResources = useChatResourceFocus(surface === "chat" && enableResourceContext &&
+  const resourceContextEnabled = surface === "chat" && enableResourceContext &&
+    (!projectTarget.projectScopeKey || Boolean(resourceSetup || draftResourceKind));
+  const contextSelection = useChatContextSelection(resourceContextEnabled ? connection : null, taskSessionId ?? null);
+  const chatResources = useChatResourceFocus(resourceContextEnabled &&
     (Boolean(resourceSetup) || !contextSelection.selection?.model && !contextSelection.selection?.training) ? connection : null,
     taskSessionId ?? null, resourceSetup?.kind === "benchmark", Boolean(resourceSetup));
   const { resourceDrafts, onPromptChange, currentResourceContexts } = useComposerResourceDrafts(submissionScopeKey, changePrompt, chatResources, composerDraftStore);
@@ -408,8 +410,7 @@ export function Composer({
     selectedInvocationPosition,
   });
   const editingResourceSetup = !running && resourceSetup && originDraftScopeKey && composerDraftStore;
-  const showResourceContext = surface === "chat" && enableResourceContext;
-  const projectInFooter = showProjectFooter && Boolean(taskSessionId);
+  const projectInFooter = showProjectFooter && Boolean(taskSessionId) && !projectTarget.projectScopeName;
   const hasSetupBody = resourceSetup && (!resourceSetup.promptBody || resourceSetup.promptBody.some(part =>
     typeof part !== "string" || part.trim()));
   const hasComposerInput = Boolean(editingResourceSetup && hasSetupBody) || hasComposerSubmittableInput({
@@ -1588,11 +1589,11 @@ export function Composer({
   } : undefined;
   const projectContext = <ComposerProjectTargetControl busy={busy || projectTarget.busy} placement={dropdownPlacement}
     state={projectTarget} onChange={onProjectTargetChange} sessionId={taskSessionId} />;
-  const resourceBinding = showResourceContext ? <ChatResourceBinding
+  const resourceBinding = resourceContextEnabled && (!projectTarget.projectScopeKey || contextSelection.selection || contextPreview) ? <ChatResourceBinding
     key={`${attachmentAccountScope}:${submissionScopeKey}`}
     context={contextSelection} preview={contextPreview} chatName={chatTitle?.trim() || (taskSessionId ? "this conversation" : "the new conversation")}
     disabled={busy || running} /> : null;
-  const configureSavedBenchmark = showResourceContext && !resourceSetup && draftResourceKind === "benchmark"
+  const configureSavedBenchmark = resourceContextEnabled && !resourceSetup && draftResourceKind === "benchmark"
     ? <ConfigureSavedBenchmark context={contextSelection} sessionId={taskSessionId}
       disabled={busy || running} showToast={showToast} /> : null;
 
@@ -1952,7 +1953,6 @@ export function Composer({
           allowedModelRefs={allowedModelRefs}
           executionControl={executionControl}
           openPondCommandAccessMode={openPondCommandAccessMode}
-          showCommandAccess={repositoryWork}
           profileTarget={showProjectFooter ? null : profileTarget}
           onCodexPermissionModeChange={onCodexPermissionModeChange}
           onCodexReasoningEffortChange={onCodexReasoningEffortChange}

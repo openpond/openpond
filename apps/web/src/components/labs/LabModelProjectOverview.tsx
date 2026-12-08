@@ -78,18 +78,15 @@ export function LabModelProjectOverview({
     run.jobId === latestRetained.jobId && run.panelHash === latestRetained.panelHash &&
     run.scored === run.total && latestRetained.scored === latestRetained.total);
 
+  const toolbar = <div className="model-header-tools" role="group" aria-label="Model actions">{actions}</div>;
   if (showSavedModifications && connection && modelProject?.hosted && modelProject.hosted.apiOrigin === hostedApiOrigin) {
-    return <SavedTrainingModel query={savedModel} connection={connection} api={servingApi} />;
+    return <><ModelProjectPageHeader title={title ?? modelProject.name} actions={toolbar} status={status} /><SavedTrainingModel query={savedModel} connection={connection} api={servingApi} /></>;
   }
 
   return (
     <div className="labs-model-overview">
       <ModelProjectPageHeader
-        actions={actions}
-        description={
-          modelProject?.objective ??
-          "Training, evaluation, version, and serving state for this Model Project."
-        }
+        actions={toolbar}
         metrics={[
           {
             label: savedVersion ? "Base model" : "Training model",
@@ -132,7 +129,7 @@ export function LabModelProjectOverview({
                 ? `Version ${currentVersion.number}`
                 : "Base only",
             hint: savedVersion
-              ? "See More → Saved modifications"
+              ? "Open Saved modifications in the toolbar"
               : currentVersion
                 ? servingReady
                   ? "Ready to serve"

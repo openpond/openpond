@@ -19,6 +19,6 @@ export async function attachHostedTrainingToChat(
       signal:AbortSignal.timeout(15_000),redirect:"error"});
     if (!response.ok) throw new Error(`Chat attachment returned HTTP ${response.status}.`);
   } catch (error) {
-    (dependencies.warn ?? console.error)(`Hosted operation succeeded, but chat attachment failed: ${error instanceof Error ? error.message : String(error)}. Inspect the original resource to retry attachment; do not submit it again.`);
+    (dependencies.warn ?? console.error)(`Hosted operation succeeded, but chat attachment failed: ${error instanceof Error ? error.message : String(error)}. Use the original reference to inspect the result in the workspace.`);
   }
 }

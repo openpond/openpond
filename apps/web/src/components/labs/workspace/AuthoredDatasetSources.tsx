@@ -1,81 +1,95 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, RotateCw } from "lucide-react";
-import { z } from "zod";
-import { AuthoredDatasetSourcesSchema, type AuthoredDatasetSourceRef } from "@openpond/contracts";
-import { TasksetDraftSchema } from "@openpond/contracts/taskset-drafts";
-import { apiFetch, type ClientConnection } from "../../../api/api-client";
-import { useErrorToast } from "../../../app/AppToastContext";
-import { useProjectMemberships } from "../../../hooks/useProjectMemberships";
+import { CloudUpload, RotateCw } from "lucide-react";
+import type { AuthoredDatasetSourceRef } from "@openpond/contracts";
+import type { ClientConnection } from "../../../api/api-client";
+import { useAppToast, useErrorToast } from "../../../app/AppToastContext";
 import { TechnicalTableHead } from "../../common/TechnicalTableHead";
 import { WorkspaceActionButton } from "../../workspace/ui/WorkspaceFrame";
 import { CatalogText } from "../CatalogIndicators";
-import { useCatalogVisible } from "./catalog-visibility";
-import { EvaluationCard } from "./EvaluationPresentation";
+import { ResearchCardBackButton } from "../ResearchCardBack";
+import { authoredDatasetDetailQuery, authoredDatasetKey, authoredDatasetRef, authoredDatasetStatus, useAuthoredDatasetCatalog } from "./authored-dataset-catalog";
+import { DatasetTaskDialog, DatasetTaskInspector } from "./DatasetTaskInspector";
+import { DatasetTaskPreview } from "./DatasetTaskPreview";
+import { EvaluationStatus } from "./EvaluationPresentation";
 import { WorkspacePanel } from "./WorkspacePanel";
+import { useLocalResourceDisplayName } from "./local-resource-display-name";
 
-const detailSchema = z.object({ draft: TasksetDraftSchema, sourceHash: z.string().regex(/^[a-f0-9]{64}$/) }).strict();
 const tablePageSize = 40;
-const datasetKey = (source: AuthoredDatasetSourceRef) => JSON.stringify([
-  source.localProjectKey, source.localProjectCreatedAt, source.folderPath, source.relativePath, source.draftId,
-]);
-
-export function AuthoredDatasetSources({ connection, onBack }: { connection: ClientConnection; onBack(): void }) {
-  const { scope, owner, projectKey, authorityLost } = useProjectMemberships();
-  const visible = useCatalogVisible();
-  const [selected, setSelected] = useState<AuthoredDatasetSourceRef | null>(null);
+export function AuthoredDatasetSources({ connection, onBack, initialSource, expectedRevision, onUpload }: {
+  connection: ClientConnection; onBack(): void; initialSource?: AuthoredDatasetSourceRef;
+  expectedRevision?: number;
+  onUpload?: (source: AuthoredDatasetSourceRef) => Promise<void>;
+}) {
+  const [selected, setSelected] = useState<AuthoredDatasetSourceRef | null>(initialSource ?? null);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [limit, setLimit] = useState(tablePageSize);
-  const enabled = visible && Boolean(projectKey && scope && !authorityLost);
-  const key = ["authored-dataset-sources", owner, projectKey];
-  const list = useQuery({
-    queryKey: key, enabled: enabled && !selected, retry: false, staleTime: 10_000,
-    queryFn: async ({ signal }) => AuthoredDatasetSourcesSchema.parse(await apiFetch(connection, "/v1/project-memberships", {
-      method: "POST", signal, body: JSON.stringify({ action: "authored_dataset_sources", scope, projectKey }),
-    })),
-  });
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const toast = useAppToast();
+  const displayLocalName = useLocalResourceDisplayName();
+  const catalog = useAuthoredDatasetCatalog(connection, !selected);
+  const { allowed: enabled, query: list } = catalog;
   const detail = useQuery({
-    queryKey: [...key, selected && datasetKey(selected)], enabled: enabled && !!selected,
-    retry: false, staleTime: 0, gcTime: 0, refetchOnWindowFocus: "always",
-    queryFn: async ({ signal }) => detailSchema.parse(await apiFetch(connection, "/v1/project-memberships", {
-      method: "POST", signal, body: JSON.stringify({ action: "read_authored_dataset", scope, projectKey, source: selected }),
-    })),
+    ...authoredDatasetDetailQuery(connection, catalog, selected),
+    refetchOnWindowFocus: "always",
   });
   const current = enabled ? selected ? detail : list : null;
-  useErrorToast(current?.error, { prefix: "Authored datasets" });
-  const draft = enabled && !detail.error ? detail.data?.draft : undefined;
+  const changed = expectedRevision != null && detail.data?.draft && detail.data.draft.revision !== expectedRevision;
+  useErrorToast(current?.error ?? (changed ? "This dataset changed on disk. Reopen it from the Dataset list." : null), { prefix: "Authored datasets" });
+  const draft = enabled && !detail.error && !changed ? detail.data?.draft : undefined;
+  const draftName = draft ? displayLocalName(draft.name) : null;
   const task = draft?.tasks.find(task => task.id === selectedTaskId);
   const entries = enabled && !list.error ? list.data?.entries ?? [] : [];
 
   function goBack() {
-    if (!selected) return onBack();
+    if (!selected || initialSource) return onBack();
     setSelected(null);
     setSelectedTaskId(null);
     setLimit(tablePageSize);
   }
 
-  return <div className="labs-flat-body">
+  async function upload() {
+    if (!onUpload || !selected || uploading) return;
+    setUploading(true);
+    try {
+      await onUpload(selected);
+      setUploadOpen(false);
+    } catch (error) {
+      toast?.(error instanceof Error ? error.message : "Could not upload the Dataset.", "error");
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  return <div className={selected ? "authored-dataset-detail" : "labs-flat-body"}>
     <div className="workspace-collection-toolbar">
-      <WorkspaceActionButton label={selected ? "Back to authored datasets" : "Back to datasets"}
-        icon={<ArrowLeft />} action={goBack} />
-      <span>{selected ? "Authored dataset" : "Authored datasets"}</span>
+      <ResearchCardBackButton label={selected && !initialSource ? "Back to authored datasets" : "Back to datasets"} onBack={goBack} />
+      <CatalogText label={draftName || (selected ? "Authored dataset" : "Authored datasets")} />
+      {draft && onUpload ? <WorkspaceActionButton label="Upload draft to cloud" icon={<CloudUpload size={16} />}
+        action={() => setUploadOpen(true)} /> : null}
       <WorkspaceActionButton label="Refresh authored datasets" icon={<RotateCw />} disabled={!current || current.isFetching}
         action={() => void current?.refetch()} />
     </div>
     {!enabled ? <p>The authored sources are unavailable in the current Project.</p>
       : current?.isLoading ? <p role="status">Loading authored datasets…</p>
       : selected ? draft && <>
-        <div className="workspace-collection-toolbar">
-          <CatalogText label={draft.name || "Untitled dataset"} />
+        <div className="evaluation-run-summary">
+          <EvaluationStatus status={authoredDatasetStatus[draft.status]} />
           <span>Revision {draft.revision}</span>
-          <span>Read-only</span>
         </div>
-        <div className="training-table-wrap">
-          <table className="training-data-table" aria-label="Authored tasks">
-            <TechnicalTableHead><tr><th scope="col">Task</th><th scope="col">Input</th></tr></TechnicalTableHead>
-            <tbody>{draft.tasks.slice(0, limit).map(task => <tr key={task.id}>
-              <td><CatalogText label={task.id} compact onClick={() => setSelectedTaskId(task.id)} /></td>
-              <td><CatalogText label={typeof task.input.prompt === "string" ? task.input.prompt : JSON.stringify(task.input)} /></td>
+        <div className="evaluation-table-scroll evaluation-table-frame">
+          <table className="training-data-table evaluation-workspace-table evaluation-task-table" aria-label="Authored tasks">
+            <TechnicalTableHead><tr><th scope="col">Task</th><th scope="col">Input / error</th><th scope="col">Split</th></tr></TechnicalTableHead>
+            <tbody>{draft.tasks.slice(0, limit).map(task => <tr key={task.id} tabIndex={0} aria-selected={task.id === selectedTaskId}
+              onClick={() => setSelectedTaskId(task.id)} onKeyDown={event => {
+                if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
+                  event.preventDefault();
+                  setSelectedTaskId(task.id);
+                }
+              }}>
+              <DatasetTaskPreview task={task} />
+              <td>{task.split}</td>
             </tr>)}</tbody>
           </table>
         </div>
@@ -84,12 +98,11 @@ export function AuthoredDatasetSources({ connection, onBack }: { connection: Cli
           onClick={() => setLimit(count => count + tablePageSize)}>Load more tasks</button>}
       </> : <>
         {entries.length > 0 && <div className="training-table-wrap">
-          <table className="training-data-table" aria-label="Authored datasets">
+          <table className="training-data-table authored-dataset-table" aria-label="Authored datasets">
             <TechnicalTableHead><tr><th scope="col">Dataset</th><th scope="col">Revision</th><th scope="col">Source</th></tr></TechnicalTableHead>
-            <tbody>{entries.slice(0, limit).map(entry => <tr key={datasetKey(entry)}>
-              <td><CatalogText compact label={entry.name || entry.draftId} onClick={() => {
-                const { localProjectKey, localProjectCreatedAt, folderPath, relativePath, draftId } = entry;
-                setSelected({ localProjectKey, localProjectCreatedAt, folderPath, relativePath, draftId });
+            <tbody>{entries.slice(0, limit).map(entry => <tr key={authoredDatasetKey(entry)}>
+              <td><CatalogText compact label={displayLocalName(entry.name) || entry.draftId} onClick={() => {
+                setSelected(authoredDatasetRef(entry));
                 setLimit(tablePageSize);
               }} /></td>
               <td>{entry.revision}</td>
@@ -102,10 +115,16 @@ export function AuthoredDatasetSources({ connection, onBack }: { connection: Cli
         {entries.length > limit && <button type="button" className="training-text-button"
           onClick={() => setLimit(count => count + tablePageSize)}>Load more datasets</button>}
       </>}
-    {task && <WorkspacePanel action="task" label="Authored task" onRequestClose={() => setSelectedTaskId(null)}>
-      <header><h2>{task.id}</h2></header>
-      <EvaluationCard title="Input"><pre>{JSON.stringify(task.input, null, 2)}</pre></EvaluationCard>
-      <EvaluationCard title="Authored record"><pre>{JSON.stringify(task, null, 2)}</pre></EvaluationCard>
+    {task && <DatasetTaskDialog onClose={() => setSelectedTaskId(null)}>
+      <DatasetTaskInspector task={task} />
+    </DatasetTaskDialog>}
+    {uploadOpen && draft && <WorkspacePanel dialog label="Upload draft to cloud" onRequestClose={uploading ? undefined : () => setUploadOpen(false)}>
+      <header><h2>Upload draft to cloud</h2></header>
+      <p>Upload {draft.name}, including its tasks and package files, to the active cloud Project as a draft.</p>
+      <footer className="creation-dialog-actions">
+        <button type="button" className="training-button secondary" disabled={uploading} onClick={() => setUploadOpen(false)}>Cancel</button>
+        <button type="button" className="training-button" disabled={uploading} onClick={() => void upload()}>{uploading ? "Uploading…" : "Upload draft"}</button>
+      </footer>
     </WorkspacePanel>}
   </div>;
 }

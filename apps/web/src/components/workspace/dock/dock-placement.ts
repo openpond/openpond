@@ -15,6 +15,26 @@ const directions = { left: "left", right: "right", top: "above", bottom: "below"
 const edgeDirection = (direction: Edge) => directions[direction];
 export type DockSize = { width: number; height: number };
 
+export function revealWorkspaceToolsTogether(
+  ids: readonly WorkspaceToolId[],
+  reveal: (id: WorkspaceToolId) => void,
+  getGroup: (id: WorkspaceToolId) => ReturnType<DockviewApi["getGroup"]>,
+  place: (id: WorkspaceToolId, target: DockTarget) => boolean,
+) {
+  const visible = new Set<WorkspaceToolId>(["chat"]);
+  for (const id of ids) {
+    reveal(id);
+    const group = getGroup(id);
+    if (group && group.panels.some(panel => panel.id !== id && isWorkspaceTool(panel.id) && visible.has(panel.id))) {
+      // Split requested tools only when they fit. Leave unrelated tabs in place.
+      if (!place(id, { group: group.id, position: "right" }) && !group.panels.some(panel => panel.id === "chat")) {
+        place(id, { group: group.id, position: "bottom" });
+      }
+    }
+    visible.add(id);
+  }
+}
+
 export function addWorkspacePanel(
   api: DockviewApi, id: WorkspaceToolId, position?: AddPanelOptions["position"], size?: DockSize,
 ) {
@@ -27,7 +47,7 @@ export function addWorkspacePanel(
     minimumWidth: tool.width, minimumHeight: 160,
     // A tab insertion applies Dockview's size hints to the existing group.
     // Seed only the axis that gains a split; the orthogonal size stays shared.
-    initialWidth: horizontal ? size?.width || (id === "conversations" ? 320 : Math.max(tool.width, 360)) : undefined,
+    initialWidth: horizontal ? size?.width || (tool.initialWidth ?? Math.max(tool.width, 360)) : undefined,
     initialHeight: vertical ? size?.height || Math.round(Math.max(180, Math.min(
       id === "results" ? 420 : 360, api.height * (id === "results" || tool.position.includes("-") ? 0.42 : 0.32),
     ))) : undefined,
@@ -260,7 +280,7 @@ export function proposeDockPlacement(
 export function loadDockGeometry(api: DockviewApi, geometry: SerializedDockview, include: (id: WorkspaceToolId) => boolean = () => true) {
   const panels = Object.fromEntries(Object.entries(geometry.panels).flatMap(([id, panel]) =>
     isWorkspaceTool(id) && include(id) && !workspaceTool(id).launcher
-      ? [[id, { ...panel, contentComponent: "tool", tabComponent: "tool", title: workspaceTool(id).label }]] : [],
+      ? [[id, { ...panel, minimumWidth: workspaceTool(id).width, contentComponent: "tool", tabComponent: "tool", title: workspaceTool(id).label }]] : [],
   ));
   const groups = new Set<string>();
   function clean(node: GridNode): GridNode | null {

@@ -7,6 +7,16 @@
   width: 40px;
 }
 
+.dock-collection-table .dock-collection-disclosure[data-row-actions] {
+  display: table-cell;
+  width: 50px;
+  padding-inline: 3px;
+}
+
+.dock-collection-disclosure[data-row-actions] .dock-collection-disclosure-content { justify-content: flex-end; }
+
+.dock-collection-disclosure[data-row-actions] .dock-collection-detail-toggle { display: none; }
+
 :where(.labs-models-table) .dock-collection-detail-toggle {
   display: none;
 }
@@ -34,9 +44,36 @@
   overflow-wrap: anywhere;
 }
 
-.dock-collection-table:not([data-manual-columns]) [data-row-column="name"] {
-  width: var(--catalog-name-column);
-  max-width: var(--catalog-name-column);
+.dock-collection-table :is([data-row-column="name"], [data-row-column="base-model"]) .catalog-text-compact {
+  max-inline-size: 100%;
+}
+
+.workspace-dock-host :is(.dataset-collection-table, .grader-collection-table):not([data-manual-columns]) th[data-row-column="name"] {
+  width: 40%;
+}
+
+.workspace-dock-host .labs-models-table:not([data-manual-columns]) {
+  table-layout: fixed;
+}
+
+.workspace-dock-host .labs-models-table:not([data-manual-columns]) th[data-row-column="name"] {
+  width: 32%;
+}
+
+.workspace-dock-host .model-project-page-title-row > h1 {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.authored-dataset-table {
+  table-layout: fixed;
+}
+
+.authored-dataset-table th:nth-child(2) { width: 76px; }
+.authored-dataset-table th:nth-child(3) { width: min(32%, 280px); }
+
+.authored-dataset-table .catalog-text {
+  max-inline-size: 100%;
 }
 
 .workspace-dock-host .local-benchmark-drafts .training-data-table {
@@ -63,9 +100,9 @@
   }
 
   .dock-collection-table.benchmark-collection-table {
-    --collection-columns: [select] 28px [status] 28px [name] minmax(0, min(47cqw, var(--catalog-name-column)))
+    --collection-columns: [attach] var(--attach-width, 0px) [select] 28px [status] 28px [name] minmax(0, 2fr)
       [cost] var(--summary-cost, 0px) [type] var(--summary-medium) [model] var(--summary-wide)
-      [progress] var(--summary-medium) minmax(0, 1fr) [disclosure] 34px;
+      [progress] var(--summary-medium) [disclosure] 34px;
   }
 
   .dock-collection-table.benchmark-collection-table[data-run-evidence] {
@@ -73,25 +110,24 @@
   }
 
   .dock-collection-table.labs-models-table {
-    --collection-columns: [name] minmax(0, min(44cqw, var(--catalog-name-column))) [base-model] minmax(0, min(33cqw, var(--catalog-name-column)))
-      [method] var(--summary-wide) [adapter] var(--summary-wide) [runs] var(--summary-medium)
-      [updated] var(--summary-wide) minmax(0, 1fr) [disclosure] 48px;
+    --collection-columns: [attach] var(--attach-width, 0px) [name] minmax(0, 2fr) [base-model] minmax(0, 1fr)
+      [method] var(--summary-wide) [adapter] var(--summary-wide) [status] min(104px, 25cqw)
+      [updated] var(--summary-wide) [disclosure] 68px;
   }
 
 
   .dock-collection-table.dataset-collection-table {
-    --collection-columns: [name] minmax(0, min(45cqw, var(--catalog-name-column))) [tasks] 60px
-      [status] minmax(min(112px, 35cqw), 1fr)
-      [updated] var(--summary-wide) [disclosure] 34px;
+    --collection-columns: [attach] var(--attach-width, 0px) [name] minmax(0, 1fr) [tasks] min(60px, 17cqw)
+      [status] min(105px, 27cqw) [updated] var(--dataset-updated, 0px) [disclosure] 56px;
   }
 
   .dock-collection-table.grader-collection-table {
-    --collection-columns: [name] minmax(0, min(48cqw, var(--catalog-name-column))) [type] minmax(0, 1fr)
+    --collection-columns: [attach] var(--attach-width, 0px) [name] minmax(0, 2fr) [type] minmax(0, 1fr)
       [version] var(--summary-medium) [checks] var(--summary-wide) [disclosure] 34px;
   }
 
   .dock-collection-table.serving-collection-table {
-    --collection-columns: [name] minmax(0, min(48cqw, var(--catalog-name-column))) [base-model] var(--summary-medium)
+    --collection-columns: [name] minmax(0, 2fr) [base-model] var(--summary-medium)
       [updated] var(--summary-wide) [serving] 80px [disclosure] 34px;
   }
 
@@ -141,6 +177,8 @@
   }
 
   .dock-collection-table [data-row-column="select"] { --row-column: select; }
+  .dock-collection-table:has(> thead [data-row-column="attach"]) { --attach-width: 27px; }
+  .dock-collection-table [data-row-column="attach"] { --row-column: attach; }
   .dock-collection-table [data-row-column="status"] { --row-column: status; }
   .dock-collection-table [data-row-column="name"] { --row-column: name; }
   .dock-collection-table [data-row-column="cost"] { --row-column: cost; }
@@ -163,7 +201,8 @@
     grid-column: var(--row-column, disclosure);
   }
 
-  .dock-collection-table .dock-collection-disclosure {
+  .dock-collection-table .dock-collection-disclosure,
+  .dock-collection-table .dock-collection-disclosure[data-row-actions] {
     display: flex;
     justify-content: center;
     padding-inline: 2px !important;
@@ -181,6 +220,8 @@
     color: var(--text-secondary);
     cursor: pointer;
   }
+
+  .dock-collection-disclosure[data-row-actions] .dock-collection-detail-toggle { display: grid; flex: none; }
 
   .dock-collection-detail-toggle:is(:hover, [aria-expanded="true"]) {
     color: var(--text-primary);
@@ -290,6 +331,8 @@
     --summary-wide: minmax(0, 0.9fr);
     --wide-summary: block;
   }
+
+  .workspace-dock-host .dataset-collection-table { --dataset-updated: 136px; }
 
   .dock-collection-table tr[data-collection-expanded] > td[data-row-priority="wide"] {
     grid-row: 1;

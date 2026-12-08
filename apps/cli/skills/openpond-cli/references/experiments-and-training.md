@@ -1,6 +1,6 @@
 # Datasets, experiments, and training
 
-Use this guidance when the user asks to create or inspect a dataset, author a grader, run or improve an experiment, train a model, or learn from selected logs. The CLI is the execution interface. Guide the conversation and return useful inline UI through the available host; the app owns persisted resource attachment and the Training picker and resource sidebar.
+Use this guidance when the user asks to create or inspect a dataset, author a grader, run or improve an experiment, train a model, or learn from selected logs. The CLI is the execution interface. For Project chats, use the Project inventory and return inline workspace badges for exact resources.
 
 Before preparing hosted SFT or GRPO, use `training hosted-tasksets --team-id <id> --json` to list authorized Dataset metadata, or `training hosted-tasksets <taskset-id> --team-id <id> --json` to read one exact released reference. Supply its returned `release` for the validation Dataset; the catalog record ID and release ID are different identities. The selected reward binding needs a positive evaluation grader, and validation rows must use the chosen validation split and remain separate from training families. Catalog reads do not start compute.
 
@@ -8,7 +8,7 @@ Before preparing hosted SFT or GRPO, use `training hosted-tasksets --team-id <id
 
 Treat ordinary requests such as “check this dataset,” “edit these examples,” or “run this grader” as enough to begin. Resolve the referenced resource from the current conversation and attached experiment, read what you need, and do the requested work. Keep command syntax, executor names, invocation context, and internal IDs out of conversational replies unless they help diagnose an error or the user asks for them. The user does not need to tell you to load this skill or call a particular tool.
 
-Use [Compact inline resource presentation](compact-resource-tables.md) as guidance, not a required template. The composer’s Training picker and right sidebar are the persistent places to select, inspect and act on attached resources. Give a brief inline summary; use a small HTML card or table only when useful to this request. Do not automatically print every dataset, repeat the resource controls, or build an all-resources tabbed dashboard. Keep useful actions visible and secondary actions in an overflow menu. A card showing a started experiment complements its canonical chat attachment. Let the content and layout fit the work.
+Use [Compact inline resource presentation](compact-resource-tables.md) as guidance. Give a brief inline summary and link the relevant workspace cards. The composer’s Training picker remains available in explicit training setup. A card showing a started experiment complements its canonical chat attachment.
 
 - Inspect the current experiment and linked dataset when the app supplies their references. Otherwise discover existing resources before asking whether to reuse or create one. Ask only for choices that materially affect the work and cannot be inferred from the request or existing context.
 - A dataset can be authored without a model, Profile, cloud account, or executed experiment. If the app provides a draft experiment scope, keep working in it; do not launch a run merely to give the UI an experiment ID.

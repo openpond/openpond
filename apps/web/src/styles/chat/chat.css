@@ -256,6 +256,8 @@ button.user-message-attachment {
 }
 
 .assistant-message {
+  min-width: 0;
+  max-width: 100%;
   color: var(--text-primary);
   word-break: break-word;
   font-size: 14px;
@@ -665,11 +667,15 @@ button.user-message-attachment {
 
 .markdown-message {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 100%;
   gap: 12px;
 }
 
 .markdown-paragraph {
   margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
 

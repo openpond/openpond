@@ -84,7 +84,7 @@ async function layout(directory: string) {
   };
 }
 
-async function weightNames(filename: string) {
+export async function readTensorInventory(filename: string) {
   const file = await open(filename, noFollow);
   try {
     const stat = await file.stat();
@@ -110,8 +110,19 @@ async function weightNames(filename: string) {
       end = next;
     }
     if (end !== stat.size - header.length - 8) throw new LocalTrainingModelError("The checkpoint has incomplete safetensors weights.");
-    return ranges.map(item => item.name);
+    return ranges.map(({name,shape,dtype}) => ({name,shape,dtype}));
   } finally { await file.close(); }
+}
+
+async function weightNames(filename: string) {
+  return (await readTensorInventory(filename)).map(item => item.name);
+}
+
+export async function verifiedMetadata(filename: string, digest: string): Promise<unknown> {
+  const text = await readSmall(filename);
+  if (createHash("sha256").update(text).digest("hex") !== digest)
+    throw new LocalTrainingModelError("Model metadata changed.", 409);
+  return JSON.parse(text);
 }
 
 async function buildManifest(directory: string, files: z.infer<typeof fileSchema>[]) {
@@ -227,6 +238,12 @@ export function localTrainingModelAssets(storeDir: string) {
   }
   return {
     verify,
+    async architectureConfig(id: string) {
+      const { directory, record } = await read(id);
+      const config = record.manifest.files.find(file => file.name === "config.json");
+      if (!config) throw new LocalTrainingModelError("Missing model configuration.");
+      return verifiedMetadata(path.join(directory, "files", config.name), config.sha256);
+    },
     async inspect(id: string) {
       const { record } = await read(id);
       return summarize(id, record);

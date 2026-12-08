@@ -740,6 +740,9 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
     if (openedProjectOwner === workspaceOwner && selectedProjectId) workspaceSelection.selectProject(selectedProjectId);
   }, [openedProjectOwner, workspaceOwner, selectedProjectId, workspaceSelection.selectProject]);
   const membershipProject = workspaceSelection.project;
+  const composerProjectKey = selectedSessionId ? chatProjectKey : workspaceSelection.projectKey;
+  const composerProjectName = composerProjectKey && (hostedProjects.find(project => `training:${project.id}` === composerProjectKey)?.name ??
+    visibleWorkspaceProjects.find(project => project.id === composerProjectKey)?.project.name);
   const pairedSource = membershipProject?.kind === "local"
     ? hostedFolders.find(folder => folder.localProjectKey === membershipProject.id) : undefined;
   const pairedProject = hostedProjects.find(project => `training:${project.id}` === pairedSource?.projectKey);
@@ -796,7 +799,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
     }
     const [attachments, action, prompt, options] = args;
     const origin = resourceProjectOrigin.current;
-    return sendPromptFromMainComposer(attachments, action, prompt, !selectedSessionId && origin?.projectKey.startsWith("training:")
+    return sendPromptFromMainComposer(attachments, action, prompt, !selectedSessionId && origin
       ? { ...options, sessionMetadata: { ...options?.sessionMetadata, desktopProjectOrigin: origin } }
       : options);
   }, [selectedSessionId, sendPromptFromMainComposer, showToast]);
@@ -1394,6 +1397,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
   return (
     <AppToastProvider showToast={showToast}>
       <ProjectMembershipProvider connection={connection} scope={membershipScope}
+        workspaceName={organizations.find(item => item.teamId === membershipScope?.teamId && item.status === "active")?.displayName ?? null}
         projectKey={workspaceSelection.projectKey} trainingFolders={hostedFolders}
         pendingHostedProjectKey={trainingProjects.loading ? workspaceSelection.pendingHostedKey : null}
         selectionBlock={projectSelectionBlock}
@@ -1726,7 +1730,8 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
           activeWorkspaceAppId: viewWorkspaceAppId,
           activeWorkspaceId: viewWorkspaceId,
           activeWorkspaceKind: viewWorkspaceKind,
-          projectTarget,
+          projectTarget: composerProjectName && composerProjectKey ? { ...projectTarget,
+            projectScopeKey: composerProjectKey, projectScopeName: composerProjectName } : projectTarget,
           actionCatalog: selectedActionCatalog,
           workspaceTarget,
           connection,

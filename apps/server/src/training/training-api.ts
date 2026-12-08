@@ -184,6 +184,10 @@ export function createTrainingApi(deps: TrainingApiDependencies) {
       await refreshLocalSftModelLibrary(deps.store, deps.storeDir);
       return deps.store.readTrainingNavigation(string(input.profileId) ?? requestUrl?.searchParams.get("profileId") ?? "default");
     }
+    if (action === "local_model_architecture") {
+      const {localArchitecture} = await import("./local-model-architecture.js");
+      return localArchitecture(deps.store, deps.storeDir, payload, signal);
+    }
     if (action === "local_compute") return (await import("./local-training-compute.js")).inspectLocalTrainingCompute(deps.storeDir);
     if (action === "check_local_sft") {
       return (await import("./local-sft-preflight.js")).preflightLocalSft({

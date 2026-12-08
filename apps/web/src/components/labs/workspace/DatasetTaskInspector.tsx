@@ -1,7 +1,18 @@
 import type { TaskDataRecord } from "@openpond/contracts";
+import type { ReactNode } from "react";
+import { X } from "lucide-react";
+import { WorkspaceActionButton } from "../../workspace/ui/WorkspaceFrame";
 import { captureClientName } from "../../fix-it/client";
 import { readCapturedToolError } from "./captured-tool-error";
 import { EvaluationCard, EvaluationTime } from "./EvaluationPresentation";
+import { WorkspacePanel } from "./WorkspacePanel";
+
+export function DatasetTaskDialog({ onClose, children }: { onClose: () => void; children: ReactNode }) {
+  return <WorkspacePanel dialog label="Dataset task" onRequestClose={onClose}>
+    <header><h2>Task</h2><WorkspaceActionButton label="Close task" icon={<X size={16} />} action={onClose} /></header>
+    {children}
+  </WorkspacePanel>;
+}
 
 export function DatasetTaskInspector({ task }: { task: TaskDataRecord }) {
   const capture = readCapturedToolError(task.metadata.toolCapture);

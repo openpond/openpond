@@ -135,6 +135,7 @@ export const TRAINING_COMMAND_DEFINITION: CliCommandDefinition = {
     "openpond training hosted-steering-profiles --team-id <id> [--project-id <id>] [--model-project-id <id>] [--archived] [--cursor <cursor>] [--limit <1..100>] [--json]",
     "openpond training hosted-steering-profile <profile-id> --team-id <id> [--json]",
     "openpond training hosted-archive-steering-profile <input.json> --team-id <id> [--json]",
+    "openpond training hosted-architecture <input.json> --team-id <id> [--json] (modelProjectId and optional jobId list outputs, add subject and section to inspect)",
     "openpond training hosted-model-version <model-project-id> --team-id <id> [--version-hash <sha256>] [--json]",
     "openpond training hosted-save-model <input.json> --team-id <id> [--api-base-url <url>] [--json]",
     "openpond training hosted-import-adapter <review.json> --team-id <id> [--api-base-url <url>] [--yes] [--json] (preview, or upload and attach when approvedReviewHash matches the preview)",

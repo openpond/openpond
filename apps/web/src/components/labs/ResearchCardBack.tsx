@@ -1,14 +1,38 @@
 import { useContext } from "react";
 import { createPortal } from "react-dom";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, MessageCircle } from "lucide-react";
+import { useRunEvidenceTooltip } from "../training/useRunEvidenceTooltip";
 import { WorkspaceDockHeaderContext } from "../workspace/dock/workspace-dock-context";
 import { toolForModelRoute, workspaceTool } from "../workspace/dock/workspace-tools";
 import { modelsLocation, navigateModelsRoute, type ModelsRoute } from "./lab-primary-tab-state";
 import { useProjectLearningScope } from "../../hooks/useProjectLearningScope";
 import { ResultsHistoryMemory } from "./workspace/results-history-memory";
 
-export function ResearchCardBack({ route }: { route: ModelsRoute }) {
+export function ResearchCardBackButton({ label, onBack }: { label: string; onBack: () => void }) {
   const header = useContext(WorkspaceDockHeaderContext);
+  const tooltip = useRunEvidenceTooltip(label);
+  const button = <><button className="research-card-back" type="button" aria-label={label} {...tooltip.triggerProps} onClick={onBack}>
+    <ArrowLeft size={16} aria-hidden />
+    {!header && label}
+  </button>{tooltip.tooltip}</>;
+  return header ? createPortal(button, header) : button;
+}
+
+export function ResearchCardClear({ fromChat, onClear }: { fromChat: boolean; onClear: () => void }) {
+  const header = useContext(WorkspaceDockHeaderContext);
+  const label = fromChat ? "Clear context opened from chat" : "Clear research context";
+  const tooltip = useRunEvidenceTooltip(label);
+  if (!header) return null;
+  return createPortal(<>
+    <button type="button" className="research-context-clear" data-from-chat={fromChat || undefined}
+      onClick={onClear} aria-label={label} {...tooltip.triggerProps}>
+      {fromChat && <MessageCircle size={13} aria-hidden />}<span>Clear</span>
+    </button>
+    {tooltip.tooltip}
+  </>, header);
+}
+
+export function ResearchCardBack({ route }: { route: ModelsRoute }) {
   const scope = useProjectLearningScope();
   const results = useContext(ResultsHistoryMemory);
   const toolId = toolForModelRoute(route);
@@ -28,16 +52,11 @@ export function ResearchCardBack({ route }: { route: ModelsRoute }) {
   const jobId = route.page === "runs" && route.resourceId?.startsWith("hosted-run:") ? route.resourceId.slice(11) : null;
   const fromDeviceHistory = jobId && scope.deviceTrainingRunProject(jobId);
   const projectId = fromDeviceHistory && scope.projectKey?.startsWith("training:") ? scope.projectKey.slice(9) : route.projectId;
-  const button = <button className="research-card-back" type="button" aria-label={label} title={label}
-    onClick={async () => {
-      const opened = await navigateModelsRoute({ ...target, area: route.area, projectId, query: route.query,
-        after: route.after, sort: route.sort });
-      if (opened && results && target === root && toolId === "results") {
-        results.setSelection(previous => ({ ...previous, key: null }));
-      }
-    }}>
-    <ArrowLeft size={16} aria-hidden />
-    {!header && label}
-  </button>;
-  return header ? createPortal(button, header) : button;
+  return <ResearchCardBackButton label={label} onBack={async () => {
+    const opened = await navigateModelsRoute({ ...target, area: route.area, projectId, query: route.query,
+      after: route.after, sort: route.sort });
+    if (opened && results && target === root && toolId === "results") {
+      results.setSelection(previous => ({ ...previous, key: null }));
+    }
+  }} />;
 }

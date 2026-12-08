@@ -15,7 +15,7 @@ import { WorkspaceCommandMenu } from "../ui/WorkspaceFrame";
 import { useAppToast } from "../../../app/AppToastContext";
 import { consoleTools, dockPositions, isConsoleTool, isWorkspaceTool, type DockPosition, type WorkspaceToolId, workspaceTool, workspaceToolIds } from "./workspace-tools";
 import { compactLayout } from "./compact-layout";
-import { addWorkspacePanel, closeDockPanel, defaultTabGroup, dockOptions, loadDockGeometry, minDockSize, oppositeDefaultTarget, placeWorkspacePanel, proposeDockPlacement, type DockTarget } from "./dock-placement";
+import { addWorkspacePanel, closeDockPanel, defaultTabGroup, dockOptions, loadDockGeometry, minDockSize, oppositeDefaultTarget, placeWorkspacePanel, proposeDockPlacement, revealWorkspaceToolsTogether, type DockTarget } from "./dock-placement";
 import { baseArrangement, useWorkspaceLayouts, WorkspaceLayoutMenu, type WorkspaceLayout } from "./workspace-layouts";
 import type { DockRailSide } from "./layout-record";
 import "dockview-react/dist/styles/dockview.css";
@@ -716,6 +716,8 @@ export function useWorkspaceDockController({ scope, conversations, onOpenHiddenT
     announcement, destination, focused, toggleFocus, resetLayout, onNewChat, tools, hidden: tools.filter(id => !pins.current.has(id)),
     open,
     reveal: (id: WorkspaceToolId) => reveal(id, false),
+    revealTogether: (ids: readonly WorkspaceToolId[]) => revealWorkspaceToolsTogether(ids,
+      id => reveal(id, false), id => currentTool(id)?.group, (id, target) => applyPlacement(id, target, false)),
     close: remove,
     separateCard(id: WorkspaceToolId) {
       if (!splitCard(id, true)) toast?.("Make the window larger or close a card to split this group.", "info");

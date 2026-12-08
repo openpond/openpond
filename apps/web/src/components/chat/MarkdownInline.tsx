@@ -10,6 +10,8 @@ import { splitFileLocation, type FileLocationRange, type OpenFileOptions } from 
 import { publicAssetUrl } from "../../lib/public-assets";
 import { isWorkspaceImagePath, workspaceFileName } from "../../lib/workspace-images";
 import { MarkdownMath } from "./MarkdownMath";
+import { parseProjectWorkspaceReference } from "@openpond/contracts";
+import { ProjectWorkspaceBadge } from "../labs/ProjectWorkspaceReference";
 
 export type ImageLinkPreview = {
   src: string;
@@ -31,11 +33,13 @@ export function renderUserMessageLinks(content: string, onOpenBrowserLink?: Open
   let textStart = 0;
   for (let index = 0; index < content.length;) {
     const link = content[index] === "[" ? parseMarkdownLink(content, index) : matchBareLinkAt(content, index);
-    if (!link || !/^https?:\/\//i.test(link.href)) { index++; continue; }
+    const reference = link && parseProjectWorkspaceReference(link.href);
+    if (!link || (!reference && !/^https?:\/\//i.test(link.href))) { index++; continue; }
     if (index > textStart) nodes.push(content.slice(textStart, index));
-    nodes.push(<a key={index} href={link.href} target="_blank" rel="noreferrer"
+    const label = "label" in link && typeof link.label === "string" ? link.label.replace(/\\([\\[\]])/g, "$1") : link.href;
+    nodes.push(reference ? <ProjectWorkspaceBadge key={index} reference={reference} label={label} /> : <a key={index} href={link.href} target="_blank" rel="noreferrer"
       onClick={event => { if (onOpenBrowserLink) { event.preventDefault(); onOpenBrowserLink(link.href); } }}>
-      {"label" in link && typeof link.label === "string" ? link.label.replace(/\\([\\[\]])/g, "$1") : link.href}
+      {label}
     </a>);
     index = link.end;
     textStart = index;
@@ -299,6 +303,8 @@ function renderLink(label: string, href: string, context: MarkdownContext, key: 
     {label === href ? conversation.title : renderInline(label, context)}
   </a>;
   const cleanHref = cleanLinkHref(href);
+  const workspaceReference = parseProjectWorkspaceReference(cleanHref);
+  if (workspaceReference) return <ProjectWorkspaceBadge key={key} reference={workspaceReference} label={label} />;
   const image = imageLinkForHref(cleanHref, context);
   const external = /^https?:\/\//i.test(cleanHref);
   const browserHref = image?.kind === "url" ? image.src : image?.src ?? cleanHref;

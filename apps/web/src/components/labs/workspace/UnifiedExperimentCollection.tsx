@@ -27,6 +27,7 @@ import { ExperimentOverviewTable } from "./ExperimentOverviewTable";
 import {
   managedModificationExperimentRecord,
   draftExperimentRecord,
+  experimentActivityAt,
   hostedExperimentCatalogRecord,
   localExperimentRecord,
   modificationExperimentRecord,
@@ -247,7 +248,7 @@ export function UnifiedExperimentCollection({
             .map(item => trainingExperimentRecord(deviceApi, item, page.projectId))) ?? [] : []),
       ].map((row) => [row.key, row]),
     ).values(),
-  ].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.key.localeCompare(b.key));
+  ].sort((a, b) => experimentActivityAt(b).localeCompare(experimentActivityAt(a)) || a.key.localeCompare(b.key));
   const scopedRows = rows.filter(row => !isDenied(row) && isProjectExperiment(scope, row));
   const collection = benchmarksOnly
     ? scopedRows.filter(row => row.kind === "evaluation" ||

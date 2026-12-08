@@ -484,6 +484,7 @@ export function MainPane(pane: DockedMainPaneProps) {
       labCandidateReview.activate({
         runId: input.run.id,
         candidateId: input.candidate.id,
+        revision: input.candidate.git?.headCommit || undefined,
         title: input.run.objective,
         fileRootPath: input.fileRootPath,
         initialPath: input.initialPath,

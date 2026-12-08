@@ -90,7 +90,6 @@ export function ComposerPrimaryControls({
   allowedModelRefs,
   modelSelectionDisabled = false,
   openPondCommandAccessMode,
-  showCommandAccess = true,
   profileTarget,
   onCodexPermissionModeChange,
   onCodexReasoningEffortChange,
@@ -145,7 +144,6 @@ export function ComposerPrimaryControls({
   allowedModelRefs?: readonly {providerId: ChatProvider; modelId: string}[];
   modelSelectionDisabled?: boolean;
   openPondCommandAccessMode: OpenPondCommandAccessMode;
-  showCommandAccess?: boolean;
   profileTarget?: ComposerProfileTargetState | null;
   onCodexPermissionModeChange: (value: CodexPermissionMode) => void;
   onCodexReasoningEffortChange: (value: CodexReasoningEffort) => void;
@@ -392,7 +390,7 @@ export function ComposerPrimaryControls({
           disabled={busy || disabled}
         />
       ) : null}
-      {showCommandAccess && provider === "codex" ? (
+      {provider === "codex" ? (
         <DropdownSelect
           compact
           className="permission-select"
@@ -408,7 +406,7 @@ export function ComposerPrimaryControls({
           disabled={busy}
           onChange={(value) => onCodexPermissionModeChange(value as CodexPermissionMode)}
         />
-      ) : showCommandAccess && !nativeProvider ? (
+      ) : !nativeProvider ? (
         <DropdownSelect
           compact
           className="permission-select"

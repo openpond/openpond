@@ -29,7 +29,8 @@ def decode_schema_asset(raw: bytes) -> dict[str,Any]:
     def account(value,depth):
         nonlocal visits,volume
         visits+=1
-        if depth>256 or visits>2000000:raise SchemaAssetError()
+        # The bundled SDK inventory expands to 2,029,780 visits. Keep the separate byte bound.
+        if depth>256 or visits>2_100_000:raise SchemaAssetError()
         volume+=len(value.encode('utf-8','surrogatepass')) if isinstance(value,str) else 8
         if volume>32*1024*1024:raise SchemaAssetError()
     def reference(value,limit):

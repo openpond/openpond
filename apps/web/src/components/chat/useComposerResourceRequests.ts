@@ -31,7 +31,8 @@ export function useComposerResourceRequests({ surface, voiceInputChannelKey = ""
         }));
       }
       const existing = inputRef.current?.getPrompt() ?? prompt;
-      const next = [existing, request.text].filter(text => text.trim()).join("\n\n");
+      const next = request.inline ? `${existing}${existing && !/\s$/.test(existing) ? " " : ""}${request.text} `
+        : [existing, request.text].filter(text => text.trim()).join("\n\n");
       onPromptChange(next);
       requestAnimationFrame(() => inputRef.current?.focusAtPromptIndex(next.length));
     };

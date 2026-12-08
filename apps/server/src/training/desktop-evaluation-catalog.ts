@@ -74,6 +74,7 @@ function project(kind: DesktopCatalogKind, raw: unknown) {
       summary: { ...summary, error: summary.error ? { code: summary.error.code, message: "Run ended with a recorded error." } : null },
       request: { name: request.name, taskset: request.taskset, project: request.project,
         policy: { kind: policy.kind, modelId: "modelId" in policy ? policy.modelId : undefined, harness,
+          datasetSplit: policy.kind === "hosted_harness" ? policy.externalDatasetBinding?.split : undefined,
           runtime: "localRuntime" in policy ? policy.localRuntime?.providerId : undefined } },
       configuration: { maximumCostUsd: configuration.maximumCostUsd, sourceExperimentId: configuration.sourceExperimentId, graders: configuration.graders.map(grader => {
         const { mappings: _mappings, ...pin } = grader;

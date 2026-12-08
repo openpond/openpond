@@ -1,3 +1,4 @@
+import {ArchitectureCard} from "./ArchitectureCard";
 import { comparisonParentLabel, continuationConfiguration, runConfiguration } from "./model-run-configuration";
 import { Fragment, useContext, useMemo, useState } from "react";
 import { DesktopNewContext } from "../chat/DesktopNewMenu";
@@ -578,6 +579,12 @@ export function LabModelVersionDetailPage({
         }
         showHeader={false}
       /> : null}
+          {activeDetailTab === summaryTab.id && connection && selectedVersion && selectedLifecycleRun && localReceipt ? (
+            <ArchitectureCard summary={baseModelName(selectedPlan, selectedBaseModelId) + " / " + trainingMethodLabel(selectedMethod)} connection={connection} teamId={selectedLifecycleRun.profileId} modelProjectId={workproduct.id}
+              subject={{kind:"saved",versionHash:selectedVersion.lineage.bundleHash}}
+              local={{profileId:selectedLifecycleRun.profileId,projectId:workproduct.id,versionId:selectedVersion.lineage.id,
+                artifactId:selectedVersion.lineage.artifactId,bundleHash:selectedVersion.lineage.bundleHash}}/>
+          ) : null}
           {activeDetailTab === "metrics" && selectedJob ? (
           <TrainingRunMetrics
             detail={detail.detail}
