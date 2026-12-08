@@ -10,7 +10,7 @@ import { DropdownSelect } from "../DropdownSelect";
 import { ErrorToast } from "../common/ErrorToast";
 import { ModelServingDialog } from "./ModelServingDialog";
 import { useDraftNavigation } from "./useDraftNavigation";
-import { useModelServingControl } from "./useModelServingControl";
+import { offersWorkspaceServing, useModelServingControl } from "./useModelServingControl";
 import type { WorkspaceApi } from "./workspace/workspace-api";
 
 export function ModelServingControlDialog({
@@ -45,6 +45,7 @@ export function ModelServingControlDialog({
         : true,
   );
   const actual = retained?.action ?? action;
+  const workspace = actual === "activate" && offersWorkspaceServing(value);
   const acceptedReview = checkpoint?.control?.serverless?.review;
   const retainedReviewHash =
     retained && "serverlessApproval" in retained ? retained.serverlessApproval?.reviewHash : null;
@@ -100,7 +101,9 @@ export function ModelServingControlDialog({
         <p>
           {actual === "activate"
             ? serverless
-              ? "Serve this model on demand using workspace credits."
+              ? workspace
+                ? "Share this version with workspace members and serve it on demand using workspace credits."
+                : "Serve this model on demand using workspace credits."
               : "Serve this model using workspace capacity and credits."
             : "Stop new requests to this Model. Outstanding requests finish before unused capacity can retire; shared capacity may remain in use."}
         </p>
@@ -266,7 +269,7 @@ export function ModelServingControlDialog({
               : retained
                 ? "Retry request"
                 : actual === "activate"
-                  ? "Deploy to OpenPond Managed"
+                  ? workspace ? "Serve to workspace" : "Deploy to OpenPond Managed"
                   : "Stop serving"}
           </button>
         </div>

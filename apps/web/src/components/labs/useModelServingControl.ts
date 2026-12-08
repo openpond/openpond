@@ -20,8 +20,8 @@ import {
   parseAndVerifyEngramModelServingControl,
   type EngramModelServingControlReceipt,
   createServerlessServingApproval,
-  TrainingModelServingControlCommandSchema,
-  TrainingModelServingControlIntentSchema,
+  WorkspaceModelServingControlCommandSchema,
+  WorkspaceModelServingControlIntentSchema,
   SteeringModelServingControlCommandSchema,
   SteeringModelServingControlIntentSchema,
   parseAndVerifyTrainingModelServingControl,
@@ -42,7 +42,7 @@ const Intent = z.union([
   WeightSpaceModelServingControlIntentSchema,
   DecisionModelServingControlIntentSchema,
   EngramModelServingControlIntentSchema,
-  TrainingModelServingControlIntentSchema,
+  WorkspaceModelServingControlIntentSchema,
   SteeringModelServingControlIntentSchema,
 ]);
 const Command = z.union([
@@ -51,13 +51,23 @@ const Command = z.union([
   WeightSpaceModelServingControlCommandSchema,
   DecisionModelServingControlCommandSchema,
   EngramModelServingControlCommandSchema,
-  TrainingModelServingControlCommandSchema,
+  WorkspaceModelServingControlCommandSchema,
   SteeringModelServingControlCommandSchema,
 ]);
 type Attempt = {
   command: z.infer<typeof Command>;
   operation: Awaited<ReturnType<WorkspaceApi["operation"]>>;
 };
+export function offersWorkspaceServing(value: SavedModelServing | undefined) {
+  return (value?.schemaVersion === "openpond.trainingModelServing.v1" ||
+    value?.schemaVersion === "openpond.registeredAdapterServing.v1") &&
+    value.serverlessReview?.schemaVersion === "openpond.serverlessServingReview.v3";
+}
+export function hasActiveServingControl(value: SavedModelServing | undefined) {
+  const control = value?.control;
+  return control?.desiredState === "active" &&
+    (!("serverless" in control) || control.serverless?.state !== "closed");
+}
 type Receipt =
   | AlphaEditModelServingControlReceipt
   | NeuronTrainingModelServingControlReceipt
@@ -173,6 +183,7 @@ async function freshIntent(
   }
   return Intent.parse({
     schemaVersion: "openpond.trainingModelServingControlRequest.v1",
+    ...(action === "activate" && offersWorkspaceServing(value) ? { audience: "workspace" } : {}),
     ...(action === "activate" ? {serverlessApproval: await createServerlessServingApproval(
       value.serverlessReview ?? (() => { throw new Error("Refresh this Model's serverless price before activation."); })(), spendingLimit, gpuTypeId)} : {}),
     teamId: api.teamId,
@@ -280,12 +291,14 @@ export function useModelServingControl(
           if (intent.modelProjectId !== modelProjectId) continue;
           if (intent.teamId !== api.teamId)
             throw new Error("The retained serving command belongs to another workspace.");
-          const { modelProjectId: retainedModelId, ...body } = intent;
+          const { modelProjectId: retainedModelId, ...reviewed } = intent;
+          const { audience, ...body } = { audience: undefined, ...reviewed };
           found.push({
             command: Command.parse(
               row.command ?? {
                 modelProjectId: retainedModelId,
                 request: { ...body, operationId: row.id },
+                ...(audience ? { audience } : {}),
               },
             ),
             operation: api.recoverOperation(row),
@@ -337,12 +350,14 @@ export function useModelServingControl(
         );
         const operation = await api.operation(ACTION, intent);
         if (!current()) return null;
-        const { modelProjectId: selectedModelId, ...body } = intent;
+        const { modelProjectId: selectedModelId, ...reviewed } = intent;
+        const { audience, ...body } = { audience: undefined, ...reviewed };
         saved = {
           operation,
           command: Command.parse({
             modelProjectId: selectedModelId,
             request: { ...body, operationId: operation.id },
+            ...(audience ? { audience } : {}),
           }),
         };
       }
@@ -350,9 +365,10 @@ export function useModelServingControl(
       await saved.operation.retainCommand(saved.command, "dispatching");
       if (!current()) return null;
       dispatched = saved;
+      const audience = "audience" in saved.command ? saved.command.audience : undefined;
       const raw = await apiFetch(
         api.connection,
-        `/v1/training/saved-models/${encodeURIComponent(saved.command.modelProjectId)}/serving?${new URLSearchParams({ teamId: api.teamId, ...(saved.command.request.schemaVersion === "openpond.alphaEditModelServingControlRequest.v1" || saved.command.request.schemaVersion === "openpond.neuronTrainingModelServingControlRequest.v1" || saved.command.request.schemaVersion === "openpond.weightSpaceModelServingControlRequest.v1" || saved.command.request.schemaVersion === "openpond.decisionModelServingControlRequest.v1" ? { intentHash: saved.operation.intentHash, ...(api.projectId ? { projectId: api.projectId } : {}) } : {}) })}`,
+        `/v1/training/saved-models/${encodeURIComponent(saved.command.modelProjectId)}/serving?${new URLSearchParams({ teamId: api.teamId, ...(audience ? { audience } : {}), ...(saved.command.request.schemaVersion === "openpond.alphaEditModelServingControlRequest.v1" || saved.command.request.schemaVersion === "openpond.neuronTrainingModelServingControlRequest.v1" || saved.command.request.schemaVersion === "openpond.weightSpaceModelServingControlRequest.v1" || saved.command.request.schemaVersion === "openpond.decisionModelServingControlRequest.v1" ? { intentHash: saved.operation.intentHash, ...(api.projectId ? { projectId: api.projectId } : {}) } : {}) })}`,
         { method: "POST", body: JSON.stringify(saved.command.request) },
       );
       const response = await verifyReceipt(raw, saved.command, api.actorId);

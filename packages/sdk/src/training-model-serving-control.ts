@@ -29,6 +29,12 @@ export const TrainingModelServingControlRequestSchema = z.object({
 export type TrainingModelServingControlRequest = z.infer<typeof TrainingModelServingControlRequestSchema>;
 export const TrainingModelServingControlIntentSchema = TrainingModelServingControlRequestSchema.omit({ operationId: true }).extend({ modelProjectId: Id }).strict();
 export const TrainingModelServingControlCommandSchema = z.object({ modelProjectId: Id, request: TrainingModelServingControlRequestSchema }).strict();
+export const WorkspaceModelServingControlIntentSchema = TrainingModelServingControlIntentSchema.extend({
+  audience: z.literal("workspace").optional(),
+});
+export const WorkspaceModelServingControlCommandSchema = TrainingModelServingControlCommandSchema.extend({
+  audience: z.literal("workspace").optional(),
+});
 export const TrainingModelServingControlReceiptSchema = z.object({
   schemaVersion: z.literal("openpond.trainingModelServingControlReceipt.v1"), teamId: Id, modelProjectId: Id,
   actorId: Id, request: TrainingModelServingControlRequestSchema, control: TrainingModelServingControlSchema, contentHash: Hash,
@@ -69,9 +75,11 @@ export async function parseAndVerifyTrainingModelServingControl(raw: unknown, ex
 }
 
 export function createTrainingModelServingControlClient(request: (path: string, init?: RequestInit) => Promise<unknown>) {
-  return { async controlModelServing(modelProjectId: string, raw: TrainingModelServingControlRequest) {
+  return { async controlModelServing(modelProjectId: string, raw: TrainingModelServingControlRequest,
+    options?: { audience: "workspace" }) {
     const id = Id.parse(modelProjectId), body = TrainingModelServingControlRequestSchema.parse(raw);
-    return parseAndVerifyTrainingModelServingControl(await request(`/v1/training/models/${encodeURIComponent(id)}/serving`, {
+    const query = options?.audience === "workspace" ? "?audience=workspace" : "";
+    return parseAndVerifyTrainingModelServingControl(await request(`/v1/training/models/${encodeURIComponent(id)}/serving${query}`, {
       method: "POST", body: JSON.stringify(body),
     }), { modelProjectId: id, request: body });
   } };

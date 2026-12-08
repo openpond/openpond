@@ -11,6 +11,7 @@ import { connectionQueryScope } from "../../lib/query-scope";
 import { ErrorToast } from "../common/ErrorToast";
 import { LabStatusBadge } from "./LabStatusBadge";
 import { ModelServingControlDialog } from "./ModelServingControlDialog";
+import { hasActiveServingControl } from "./useModelServingControl";
 import type { WorkspaceApi } from "./workspace/workspace-api";
 
 const labels: Record<TrainingModelServing["state"], string> = {
@@ -82,11 +83,12 @@ export function SavedModelServing({
     refetchIntervalInBackground: false,
   });
   const value = query.data;
+  const managing = hasActiveServingControl(value);
   const allowed =
     value &&
     !query.error &&
-    (value.control?.desiredState === "active"
-      ? value.control.versionHash === versionHash
+    (managing
+      ? value.control?.versionHash === versionHash
       : value.schemaVersion === "openpond.steeringModelServing.v1" ||
           value.schemaVersion === "openpond.engramModelServing.v1" ||
           value.schemaVersion === "openpond.decisionModelServing.v1" ||
@@ -121,10 +123,10 @@ export function SavedModelServing({
             type="button"
             disabled={query.isFetching || !allowed}
             onClick={() =>
-              setReview(value?.control?.desiredState === "active" ? "stop" : "activate")
+              setReview(managing ? "stop" : "activate")
             }
           >
-            {value?.control?.desiredState === "active"
+            {managing
               ? "Stop serving"
               : value?.control?.phase === "stopping"
                 ? "Stopping…"
@@ -134,7 +136,7 @@ export function SavedModelServing({
             className="training-button secondary"
             type="button"
             onClick={() =>
-              setReview(value?.control?.desiredState === "active" ? "stop" : "activate")
+              setReview(managing ? "stop" : "activate")
             }
           >
             Review serving request
