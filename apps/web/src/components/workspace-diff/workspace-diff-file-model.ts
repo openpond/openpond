@@ -22,7 +22,7 @@ export function detailedWorkspaceFile(current: EditorWorkspaceFile | undefined, 
   if (current?.snapshotRevision) return current;
   if (loaded?.snapshotRevision) return current?.content != null ? current : loaded;
   if (current && loaded?.content != null) {
-    return { ...current, content: loaded.content, contentType: loaded.contentType, contentEncoding: loaded.contentEncoding,
+    return { ...current, patch: current.patch || loaded.patch, content: loaded.content, contentType: loaded.contentType, contentEncoding: loaded.contentEncoding,
       readVersion: loaded.readVersion, readStamp: loaded.readStamp };
   }
   const hasDetail = (file: EditorWorkspaceFile) => Boolean(file.patch || file.content != null);
