@@ -35,7 +35,7 @@ export function AdmittedExperimentTasks({ api, run, loadingResults, retryResults
   const projectId = run.request.project?.id ?? null;
   const matching = run.request.population.filter(item => selectedCaseKey
     ? experimentCaseKey({ caseId: item.taskId, seed: item.seed, fixtureId: item.fixtureId }) === selectedCaseKey
-    : item.receiptId === selected);
+    : !onSelectCase && item.receiptId === selected);
   const member = matching.length === 1 ? matching[0] : undefined;
   useResultsEvidenceFollow({ enabled: followEvidence && Boolean(member), taskId: member?.taskId,
     dataset: run.request.taskset, projectId, model: followedModel });
@@ -58,11 +58,10 @@ export function AdmittedExperimentTasks({ api, run, loadingResults, retryResults
   const result = inspection.error ? undefined : inspection.data;
   const rows = run.request.population.slice(page * 25, (page + 1) * 25);
   function select(receiptId: string | null) {
-    if (selectedCaseKey && onSelectCase) {
+    if (onSelectCase) {
       const next = receiptId ? run.request.population.find(item => item.receiptId === receiptId) : undefined;
       onSelectCase(next ? experimentCaseKey({ caseId: next.taskId, seed: next.seed, fixtureId: next.fixtureId }) : null);
-    }
-    setSelected(receiptId);
+    } else setSelected(receiptId);
     setTracePage(undefined);
   }
 
@@ -99,6 +98,7 @@ export function AdmittedExperimentTasks({ api, run, loadingResults, retryResults
         input={<EvidenceBlock title="Frozen policy input"><EvidenceValue value={result?.input} /></EvidenceBlock>}
         feedback={<p>No grader verdicts are retained for this attempt.</p>}
         trace={<EvidenceBlock title="Retained events">
+          <p>Case receipt <code>{member.receiptId}</code></p>
           <BenchmarkCaseConversation messages={result?.events.filter(event => event.kind === "model_message") ?? []} />
           <EvidenceValue value={result?.events.length ? result.events : null} empty="No trace events retained on this page." />
           <TracePages initial={cursor ? () => setTracePage(undefined) : undefined}

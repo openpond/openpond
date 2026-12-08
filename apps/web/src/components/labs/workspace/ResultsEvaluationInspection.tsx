@@ -1,14 +1,16 @@
 import { useContext, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { BenchmarkRunPinSchema } from "@openpond/contracts/resource-setup";
+import { experimentCaseKey } from "@openpond/evals/experiments";
 import { chatResourceRequest } from "../../../api/chat-resource-api";
 import { useProjectMemberships } from "../../../hooks/useProjectMemberships";
 import { useProjectLearningScope } from "../../../hooks/useProjectLearningScope";
-import type { ExperimentGraderPin } from "openpond-sdk/experiments";
+import type { ExperimentGraderPin, ExperimentRunDetails } from "openpond-sdk/experiments";
 import { DropdownSelect } from "../../DropdownSelect";
 import { ErrorToast } from "../../common/ErrorToast";
 import { benchmarkResultsLocation, modelsLocation, type ModelsRoute } from "../models-route";
 import { AdmittedExperimentTasks } from "./AdmittedExperimentTasks";
+import { EvaluationStatus } from "./EvaluationPresentation";
 import { ExperimentCases } from "./ExperimentCases";
 import { LocalExperimentCases } from "./LocalExperimentCases";
 import { ResultsEvaluationControls } from "./ResultsEvaluationControls";
@@ -42,6 +44,7 @@ export function ResultsEvaluationInspection(props: Props) {
     caseKey: linked ? route.caseKey : embeddedCase };
   const onSelectCase = (caseKey: string | null) => {
     if (embedded) setEmbeddedCase(caseKey);
+    else if (caseKey === exact.caseKey || (!caseKey && !exact.caseKey)) return;
     else navigate({ ...benchmarkResultsLocation(route, run.id, run.location), passId, caseKey });
   };
   const shared = { ...props, exact, onSelectPass: (id: string | null) => {
@@ -51,7 +54,8 @@ export function ResultsEvaluationInspection(props: Props) {
     }
     setPass(id);
     setEmbeddedCase(null);
-    if (linked) navigate({ ...route, passId: id, caseKey: null });
+    if (!embedded && (linked || run.location === "hosted"))
+      navigate({ ...benchmarkResultsLocation(route, run.id, run.location), passId: id, caseKey: null });
   }, onSelectCase };
   return run.location === "local" ? <LocalResults {...shared} /> : <HostedResults {...shared} />;
 }
@@ -60,7 +64,7 @@ type ExactProps = Props & { exact: ModelsRoute; onSelectPass: (id: string | null
 
 function HostedResults({ run, exact, onSelectCase, onSelectPass, onOpenGrader, onOpenRun }: ExactProps) {
   const visible = useCatalogVisible();
-  const detail = useHostedExperimentDetail(run.api, exact, { enabled: visible, passes: true });
+  const detail = useHostedExperimentDetail(run.api, exact, { enabled: visible, passes: true, manifestHash: run.manifestHash });
   const execution = detail.execution.data;
   const evidenceError = detail.selectedPass.error ?? detail.execution.error ?? detail.evidence.error;
   const error = evidenceError ?? detail.passes.error;
@@ -70,10 +74,16 @@ function HostedResults({ run, exact, onSelectCase, onSelectPass, onOpenGrader, o
     (execution.request.project?.id ?? null) === (run.executionProjectId ?? null);
   const retained = detail.evidence.data;
   const evidenceMatches = !retained || (retained.executionId === run.id && retained.passId === (exact.passId ?? null) &&
-    retained.manifest.lineage?.execution.contentHash === run.manifestHash);
-  const evidence = !denied && identityMatches && evidenceMatches ? retained : undefined;
+    retained.manifest.teamId === run.api.teamId && retained.manifest.lineage?.execution.id === run.id &&
+    retained.manifest.lineage.execution.contentHash === run.manifestHash &&
+    (retained.manifest.lineage.scoringPassId ?? null) === (exact.passId ?? null));
   const verifiedExecution = visible && !denied && !detail.execution.error && !detail.selectedPass.error &&
     identityMatches && (!exact.passId || pass?.id === exact.passId) ? execution : undefined;
+  const evidence = verifiedExecution && !detail.evidence.error && evidenceMatches ? retained : undefined;
+  const caseKey = exact.caseKey;
+  const retainedCase = caseKey && evidence?.result.cases.some(item => experimentCaseKey(item.identity) === caseKey);
+  const caseScope = caseKey && verifiedExecution && (retainedCase || !exact.passId && !evidence)
+    ? hostedCaseLogScope(verifiedExecution, caseKey) : undefined;
   const project = useProjectLearningScope();
   const { scopedModelProjects } = useProjectMemberships();
   const policy = verifiedExecution?.request.policy;
@@ -103,22 +113,26 @@ function HostedResults({ run, exact, onSelectCase, onSelectPass, onOpenGrader, o
     <ErrorToast error={error} prefix="Benchmark evidence">
       <button type="button" onClick={() => void detail.refresh()}>Retry evidence</button>
     </ErrorToast>
-    {visible && !denied && !execution && detail.execution.isPending && <p role="status">Loading Benchmark tasks…</p>}
+    {visible && !evidenceError && !execution && detail.execution.isPending &&
+      <p role="status">{exact.passId ? "Loading scoring pass…" : "Loading Benchmark tasks…"}</p>}
     {execution && !identityMatches && <ErrorToast error="The current Benchmark differs from the selected execution." />}
     {!evidenceMatches && <ErrorToast error="The retained results differ from the selected Benchmark or scoring pass." />}
-    <EvaluationLogsAction run={run} passId={pass?.id} verified={Boolean(verifiedExecution)} />
+    {verifiedExecution && pass && <p>
+      <EvaluationStatus status={pass.status} /> {pass.counts.scored} of {pass.totalCount} tasks scored
+    </p>}
+    <EvaluationLogsAction run={run} passId={pass?.id} verified={Boolean(verifiedExecution)} caseScope={caseScope} />
     <ResultsEvaluationControls run={run} passId={exact.passId} refresh={detail.refresh} onOpenRun={onOpenRun}
       source={onOpenRun && verifiedExecution ? { location: "hosted", execution: verifiedExecution, pass } : undefined}>
-    {onReviewRerun => visible && !denied && execution && identityMatches && (evidence
-      ? <ExperimentCases key={exact.passId ?? "original"} previewOnly api={run.api} execution={execution}
-          evidence={evidence} saved={execution.configuration} graders={pass?.graders ?? execution.configuration.graders}
+    {onReviewRerun => verifiedExecution && (evidence
+      ? <ExperimentCases key={exact.passId ?? "original"} previewOnly api={run.api} execution={verifiedExecution}
+          evidence={evidence} saved={verifiedExecution.configuration} graders={pass?.graders ?? verifiedExecution.configuration.graders}
           busy={false} onOpenGrader={onOpenGrader} followedModel={followedModel}
           selectedCaseKey={exact.caseKey} onSelectCase={onSelectCase} onReviewRerun={onReviewRerun} />
-      : exact.passId ? <p role="status">{detail.selectedPass.isPending || pass?.resultAvailable && detail.evidence.isPending
-          ? "Loading scoring pass…" : `No task results retained for this scoring pass${pass ? ` (${pass.status})` : ""}.`}</p>
-        : <AdmittedExperimentTasks api={run.api} run={execution}
+      : exact.passId ? evidenceMatches && !detail.evidence.error && <p role="status">{pass?.resultAvailable && detail.evidence.isPending
+          ? "Loading scoring pass results…" : "No task results retained for this scoring pass."}</p>
+        : <AdmittedExperimentTasks api={run.api} run={verifiedExecution}
             followEvidence followedModel={followedModel}
-            loadingResults={execution.summary.resultAvailable && detail.evidence.isPending}
+            loadingResults={verifiedExecution.summary.resultAvailable && detail.evidence.isPending}
             retryResults={detail.evidence.error ? () => void detail.evidence.refetch() : undefined}
             selectedCaseKey={exact.caseKey} onSelectCase={onSelectCase} onReviewRerun={onReviewRerun} />)}
     </ResultsEvaluationControls>
@@ -177,10 +191,22 @@ function LocalResults({ run, exact, onSelectCase, onSelectPass, onOpenGrader, on
   </section>;
 }
 
-function EvaluationLogsAction({ run, passId, verified, modelProjectId = run.modelProjectId }: {
+type CaseLogScope = Pick<EvaluationLogSource, "taskId" | "receiptId" | "taskIdIsUnique">;
+
+function hostedCaseLogScope(execution: ExperimentRunDetails, caseKey: string): CaseLogScope | undefined {
+  const matches = execution.request.population.filter(member =>
+    experimentCaseKey({ caseId: member.taskId, seed: member.seed, fixtureId: member.fixtureId }) === caseKey);
+  if (matches.length !== 1) return undefined;
+  const member = matches[0]!;
+  return { taskId: member.taskId, receiptId: member.receiptId,
+    taskIdIsUnique: execution.request.population.filter(item => item.taskId === member.taskId).length === 1 };
+}
+
+function EvaluationLogsAction({ run, passId, verified, caseScope, modelProjectId = run.modelProjectId }: {
   run: EvaluationExperimentCollectionRecord;
   passId?: string;
   verified: boolean;
+  caseScope?: CaseLogScope;
   modelProjectId?: string | null;
 }) {
   const logs = useRunLogs();
@@ -188,9 +214,9 @@ function EvaluationLogsAction({ run, passId, verified, modelProjectId = run.mode
     api: run.api, id: run.id, manifestHash: run.manifestHash, label: run.name, passId,
     executionProjectId: run.executionProjectId, modelProjectId, sourceBenchmarkId: run.sourceBenchmarkId,
   } : null;
-  useFollowRunLogs(source, "results");
+  useFollowRunLogs(source && { ...source, ...caseScope }, "results");
   return logs && source && <div className="inspection-actions">
-    <button type="button" onClick={() => logs.open(source)}>Open logs</button>
+    <button type="button" onClick={() => logs.open(source)}>Open run logs</button>
   </div>;
 }
 

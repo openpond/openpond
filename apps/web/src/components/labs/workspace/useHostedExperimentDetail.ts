@@ -1,5 +1,5 @@
 import { queryOptions, useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { verifyExperimentRunDetails, type ExperimentScoringPass } from "openpond-sdk/experiments";
+import { verifyExperimentRunDetails, verifyExperimentScoringPass, type ExperimentScoringPass } from "openpond-sdk/experiments";
 import type { ConnectedRecordedExecution } from "openpond-sdk/connected-evidence";
 import type { ModelsRoute } from "../models-route";
 import type { ExperimentEvidence, WorkspaceApi } from "./workspace-api";
@@ -21,24 +21,27 @@ export function hostedExperimentExecutionQuery(api: WorkspaceApi | null, executi
 }
 
 /** Resolve the selected pass's exact owner kind before requesting its source. */
-export function useHostedExperimentDetail(api: WorkspaceApi, route: ModelsRoute, options: { enabled?: boolean; passes?: boolean } = {}) {
-  const { enabled = true, passes: includePasses = false } = options;
+export function useHostedExperimentDetail(api: WorkspaceApi, route: ModelsRoute, options: { enabled?: boolean; passes?: boolean; manifestHash?: string } = {}) {
+  const { enabled = true, passes: includePasses = false, manifestHash } = options;
   const readPasses = includePasses || route.detailTab === "graders";
   const executionId = route.resourceId;
   const selectedPass = useQuery({
-    queryKey: ["evaluation-workspace", api.key, "selectedPass", executionId, route.passId, route.executionKind],
+    queryKey: ["evaluation-workspace", api.key, "selectedPass", executionId, route.passId, route.executionKind, manifestHash],
     enabled: enabled && Boolean(executionId && route.passId),
     queryFn: async ({ signal }) => {
-      const pass = await api.request<ExperimentScoringPass>("pass", { id: route.passId }, signal);
-      if (pass.request.execution.id !== executionId) throw new Error("This scoring pass belongs to another execution.");
-      if (route.executionKind && pass.request.executionKind !== route.executionKind) throw new Error("This scoring pass belongs to a different execution kind.");
+      const pass = verifyExperimentScoringPass(await api.request("pass", { id: route.passId }, signal));
+      if (pass.id !== route.passId || pass.teamId !== api.teamId || pass.request.execution.id !== executionId ||
+          (manifestHash && pass.request.execution.contentHash !== manifestHash))
+        throw new Error("This scoring pass belongs to another execution.");
+      if ((route.executionKind || manifestHash) && pass.request.executionKind !== route.executionKind)
+        throw new Error("This scoring pass belongs to a different execution kind.");
       return pass;
     },
     refetchInterval: query => query.state.data && active(query.state.data.status) ? 2_000 : false,
   });
   const recordedKind = route.executionKind === "recorded_evidence" || selectedPass.data?.request.executionKind === "recorded_evidence";
   const execution = useQuery({
-    ...hostedExperimentExecutionQuery(api, executionId, selectedPass.data?.request.execution.contentHash),
+    ...hostedExperimentExecutionQuery(api, executionId, manifestHash ?? selectedPass.data?.request.execution.contentHash),
     enabled: enabled && Boolean(executionId && !recordedKind && (!route.passId || selectedPass.isSuccess)),
     refetchInterval: query => query.state.data && active(query.state.data.summary.status) ? 2_000 : false,
   });
@@ -52,10 +55,17 @@ export function useHostedExperimentDetail(api: WorkspaceApi, route: ModelsRoute,
     },
   });
   const passes = useInfiniteQuery({
-    queryKey: ["evaluation-workspace", api.key, "scoringPassPages", executionId, recordedKind],
+    queryKey: ["evaluation-workspace", api.key, "scoringPassPages", executionId, recordedKind, manifestHash],
     enabled: enabled && Boolean(recordedKind ? recorded.data : readPasses && execution.data),
     initialPageParam: undefined as string | undefined, getNextPageParam: (page: Passes) => page.nextCursor ?? undefined,
-    queryFn: ({ signal, pageParam }) => api.request<Passes>("passes", { id: executionId, ...(recordedKind ? {executionKind:"recorded_evidence"} : {}), ...(pageParam ? { afterId: pageParam } : {}) }, signal),
+    queryFn: async ({ signal, pageParam }) => {
+      const executionKind = recordedKind ? "recorded_evidence" : undefined;
+      const page = await api.request<Passes>("passes", { id: executionId, ...(executionKind ? { executionKind } : {}), ...(pageParam ? { afterId: pageParam } : {}) }, signal);
+      if (page.items.some(pass => pass.teamId !== api.teamId || pass.request.execution.id !== executionId ||
+          pass.request.executionKind !== executionKind || (manifestHash && pass.request.execution.contentHash !== manifestHash)))
+        throw new Error("Scoring pass history belongs to another execution.");
+      return page;
+    },
     refetchInterval: query => query.state.data?.pages.some(page => page.items.some(pass => active(pass.status))) ? 2_000 : false,
   });
   const passItems = [...new Map([...(passes.data?.pages.flatMap(page => page.items) ?? []), ...(selectedPass.data ? [selectedPass.data] : [])].map(pass => [pass.id, pass])).values()];

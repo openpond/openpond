@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { contentHash } from "@openpond/harness/common";
 import { LocalExperimentRecordSchema, LocalExperimentScoringPassSchema, type LocalExperimentRecord } from "@openpond/contracts";
-import { experimentConfigurationRequest, RunExperimentSchema, type ExperimentRunDetails, type ExperimentScoringPass } from "openpond-sdk/experiments";
+import { experimentConfigurationRequest, RunExperimentSchema, verifyExperimentRunDetails, verifyExperimentScoringPass, type ExperimentRunDetails, type ExperimentScoringPass } from "openpond-sdk/experiments";
 import { ErrorToast } from "../../common/ErrorToast";
 import { AppDialog } from "../../dialogs/AppDialog";
 import { useDraftNavigation } from "../useDraftNavigation";
@@ -76,16 +76,17 @@ export function ResultsEvaluationControls({ run, source, passId, refresh, onOpen
     };
     try {
       if (source.location === "hosted") {
-        const fresh = await api.request<ExperimentRunDetails>("experiment", { id: run.id });
+        const fresh = await verifyExperimentRunDetails(await api.request("experiment", { id: run.id }));
         fence();
         if (fresh.summary.id !== run.id || fresh.summary.manifestHash !== run.manifestHash ||
+            fresh.summary.teamId !== api.teamId || (fresh.request.project?.id ?? null) !== (run.executionProjectId ?? null) ||
             fresh.configuration.configurationHash !== configurationHash)
           throw new Error("The Benchmark differs from the reviewed execution.");
         if (review.action === "stop") {
           if (review.passId) {
-            const pass = await api.request<ExperimentScoringPass>("pass", { id: review.passId });
+            const pass = verifyExperimentScoringPass(await api.request("pass", { id: review.passId }));
             fence();
-            if (pass.id !== review.passId || pass.request.execution.id !== run.id ||
+            if (pass.id !== review.passId || pass.teamId !== api.teamId || pass.request.executionKind || pass.request.execution.id !== run.id ||
                 pass.request.execution.contentHash !== run.manifestHash || !canStop(pass.status))
               throw new Error("The selected scoring pass can no longer be stopped.");
             await api.request("cancelPass", { id: pass.id });

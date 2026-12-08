@@ -20,8 +20,11 @@ import { createWorkspaceApi, type WorkspaceApi } from "./workspace-api";
 
 type ManagedRun = ManagedModificationExperimentCollectionRecord;
 
-export default function ResultsModificationInspection({ run }: { run: ManagedRun | ModificationExperimentCollectionRecord }) {
-  return run.kind === "modification" ? <RecordedResult run={run} /> : <ManagedResult run={run} />;
+export default function ResultsModificationInspection({ run, onOpenControls }: {
+  run: ManagedRun | ModificationExperimentCollectionRecord;
+  onOpenControls: () => void;
+}) {
+  return run.kind === "modification" ? <RecordedResult run={run} /> : <ManagedResult run={run} onOpenControls={onOpenControls} />;
 }
 
 function RecordedResult({ run }: { run: ModificationExperimentCollectionRecord }) {
@@ -47,7 +50,7 @@ function RecordedResult({ run }: { run: ModificationExperimentCollectionRecord }
   </section>;
 }
 
-function ManagedResult({ run }: { run: ManagedRun }) {
+function ManagedResult({ run, onOpenControls }: { run: ManagedRun; onOpenControls: () => void }) {
   const visible = useCatalogVisible();
   const { execution, id } = run;
   const api = useMemo(() => run.api.projectId === execution.projectId ? run.api : createWorkspaceApi(run.api.connection, {
@@ -60,21 +63,30 @@ function ManagedResult({ run }: { run: ManagedRun }) {
     retry: false,
     queryFn: ({ signal }) => client.data!(execution, signal),
   });
+  const verified = visible && !client.error && !evidence.error ? evidence.data : undefined;
   return <section aria-label="Modification evidence">
     <ErrorToast error={client.error ?? evidence.error}><button type="button" onClick={() => {
       if (client.error) void client.refetch();
       else void evidence.refetch();
     }}>Retry evidence</button></ErrorToast>
     {client.isLoading || evidence.isLoading ? <p role="status">Loading modification evidence…</p> : null}
-    {evidence.data && !client.error && !evidence.error ? <ManagedEvidence value={evidence.data} /> : null}
+    {verified && <>
+      <div className="inspection-actions">
+        <button type="button" onClick={onOpenControls}>
+          {verified.kind === "weight-space" ? "Review editing session controls" : "Review run controls"}
+        </button>
+      </div>
+      <ManagedEvidence value={verified} />
+    </>}
   </section>;
 }
 
 function reader(api: WorkspaceApi, origin: string) {
   return async (expected: ManagedRun["execution"], signal: AbortSignal) => {
     const { id, method } = expected;
-    function verify<T extends { method: string; projectId: string | null; plan: { contentHash: string } }>(value: T): T {
-      if (value.method !== method || value.projectId !== expected.projectId || value.plan.contentHash !== expected.plan.contentHash)
+    function verify<T extends Pick<ManagedRun["execution"], "id" | "method" | "teamId" | "ownerUserId" | "projectId" | "plan" | "revision">>(value: T): T {
+      if (value.id !== id || value.method !== method || value.teamId !== api.teamId || value.ownerUserId !== api.actorId ||
+          value.projectId !== expected.projectId || value.plan.contentHash !== expected.plan.contentHash || value.revision < expected.revision)
         throw new Error("The execution differs from the selected Results entry.");
       return value;
     }

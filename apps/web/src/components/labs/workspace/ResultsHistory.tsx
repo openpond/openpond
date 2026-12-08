@@ -344,8 +344,7 @@ export function ResultsHistory({
       <Inspection
         title={title}
         close={() => returnToHistory(true)}
-        open={selected ? () => open(selected) : undefined}
-        openLabel={selected?.kind === "managed-modification" ? "Review run controls" : undefined}
+        open={selected && selected.kind !== "managed-modification" ? () => open(selected) : undefined}
         tabs={{ historyId: `${idPrefix}-${historyTab}`, selectedId: active === historyTab ? null : `${idPrefix}-${active}`,
           canShowHistoryBeside: !scopedKey }}
         list={<>
@@ -426,7 +425,7 @@ export function ResultsHistory({
                       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
                         const next = event.key === "ArrowDown" ? event.currentTarget.nextElementSibling : event.currentTarget.previousElementSibling;
                         if (next instanceof HTMLTableRowElement && next.hasAttribute("tabindex")) next.focus();
-                      } else if (event.key === "Enter" && event.shiftKey) open(row);
+                      } else if (event.key === "Enter" && event.shiftKey && row.kind !== "managed-modification") open(row);
                       else if (event.key === "Enter" || event.key === " ") select(row);
                       else return;
                       event.preventDefault();
@@ -563,7 +562,7 @@ export function ResultsHistory({
             )}
             {(selected.kind === "managed-modification" || selected.kind === "modification") && (
               <Suspense fallback={<p role="status">Loading modification evidence…</p>}>
-                <ResultsModificationInspection key={selected.key} run={selected} />
+                <ResultsModificationInspection key={`${selected.api.key}:${selected.key}`} run={selected} onOpenControls={() => open(selected)} />
               </Suspense>
             )}
           </>

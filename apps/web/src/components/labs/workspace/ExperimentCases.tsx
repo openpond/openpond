@@ -96,11 +96,11 @@ export function ExperimentCases({
   const [tracePage, setTracePage] = useState<{ caseKey: string; cursor: string }>();
   const [preview, setPreview] = useState<string | null>(null);
   const [graderFocus, setGraderFocus] = useState("");
-  const key = selectedCaseKey ?? preview;
+  const key = previewOnly ? selectedCaseKey ?? null : selectedCaseKey ?? preview;
   const inlineCase = previewOnly ? key : selectedCaseKey ? null : preview;
   const selectPreview = (next: string | null) => {
-    if (previewOnly && selectedCaseKey) onSelectCase(next);
-    setPreview(next);
+    if (previewOnly) onSelectCase(next);
+    else setPreview(next);
   };
   const eventCursor = tracePage?.caseKey === key ? tracePage?.cursor : undefined;
   const item = key ? cases.find(row => experimentCaseKey(row.identity) === key) : undefined;
@@ -190,9 +190,13 @@ export function ExperimentCases({
     });
   }
   function inspectCase(key: string) {
+    if (previewOnly) {
+      onSelectCase(key);
+      return;
+    }
     setPreview(key);
     if (key !== selectedCaseKey) onSelectCase(key);
-    else if (!previewOnly) controls?.select({ id: "case", label: "Case", onSelect: () => {} });
+    else controls?.select({ id: "case", label: "Case", onSelect: () => {} });
   }
   const selectSidebarAction = useWorkspaceActions([
     ...(execution && !previewOnly ? [{ id: "grader", label: "Grader", onSelect: openGrading }] : []),
@@ -272,16 +276,17 @@ export function ExperimentCases({
       ) : null}
       {previewOnly && selectedCaseKey && !item && <p role="status">This case is unavailable for the selected execution and scoring pass.</p>}
       <Inspection title={inlineCase ? item?.identity.caseId : undefined}
-        close={() => selectPreview(null)} open={previewOnly && selectedCaseKey ? undefined : () => preview && inspectCase(preview)}
+        close={() => selectPreview(null)} open={previewOnly ? undefined : () => preview && inspectCase(preview)}
         list={<BenchmarkTaskTable preview={inlineCase} onPreview={selectPreview} key={evidence.manifest.id} evidence={evidence} graders={graders}
         onOpenGrader={onOpenGrader} onInspect={inspectCase} onGrader={setGraderFocus} />}>
         {item && <TaskEvidence key={key} output={item.output ?? retainedCase?.output}
-          input={<EvidenceBlock title="Frozen policy input"><EvidenceValue value={retainedCase?.input}
+          input={<EvidenceBlock title={evidence.passId ? "Original execution policy input" : "Frozen policy input"}><EvidenceValue value={retainedCase?.input}
             empty={inspection.isFetching ? "Loading retained input…" : "Policy input is unavailable."} /></EvidenceBlock>}
           feedback={<TaskVerdicts verdicts={feedback} />}
           trace={<>
             <BenchmarkCaseConversation messages={events?.filter(event => event.kind === "model_message") ?? []} />
-            <EvidenceBlock title="Retained events">
+            <EvidenceBlock title={evidence.passId ? "Original execution events" : "Retained events"}>
+              {population && <p>Case receipt <code>{population.receiptId}</code></p>}
               {events?.length ? <EvidenceValue value={events} /> : <p>{inspection.isFetching ? "Loading retained trace…" : "No events retained on this page."}</p>}
               <TracePages initial={eventCursor ? () => setTracePage(undefined) : undefined}
                 next={nextEventCursor && key ? () => setTracePage({ caseKey: key, cursor: nextEventCursor }) : undefined} />
