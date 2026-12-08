@@ -153,8 +153,9 @@ export function modelsRouteFromLocation(input: { pathname: string; search?: stri
   const caseKey = query.get("case");
   if ([projectId, passId].some(id => id !== null && (!id.trim() || id.length > 240)) || (!projectSelection && projectId) || (page !== "experiments" && passId) || ((hosted || hostedTraining && !nativeTraining) && pathModelId)) return null;
   if (passId && !resourceId) return null;
+  const pinnedDatasetTask = page === "datasets" && Boolean(resourceId && revision && contentHash) && query.get("dataset") === "release" && detailTab === "tasks";
   if (caseKey !== null && (!caseKey.trim() || caseKey.length > 8_000 || caseKey.includes("\u0000")
-    || !hasBenchmarkTasksRoute({ page, collection, resourceId, detailTab, executionKind: executionKind ? "recorded_evidence" : undefined }))) return null;
+    || !pinnedDatasetTask && !hasBenchmarkTasksRoute({ page, collection, resourceId, detailTab, executionKind: executionKind ? "recorded_evidence" : undefined }))) return null;
   const legacyModelId = query.get("model");
   if (hosted && legacyModelId !== null) return null;
   if (pathModelId && legacyModelId && pathModelId !== legacyModelId) return null;
@@ -191,7 +192,9 @@ export function modelsPath(route: ModelsRoute): string {
   if (route.page === "datasets" && route.sort) query.set("sort", route.sort);
   if (route.revision !== undefined && route.contentHash && route.resourceId && ["datasets", "graders"].includes(route.page)) { query.set("revision", String(route.revision)); query.set("hash", route.contentHash); }
   if (route.passId) query.set("pass", route.passId);
-  if (route.caseKey && hasBenchmarkTasksRoute(route)) query.set("case", route.caseKey);
+  if (route.caseKey && (hasBenchmarkTasksRoute(route) ||
+    route.page === "datasets" && route.datasetKind === "release" && route.detailTab === "tasks" &&
+    route.resourceId && route.revision && route.contentHash)) query.set("case", route.caseKey);
   if (route.page === "experiments" && route.resourceId && route.executionKind) query.set("kind",route.executionKind);
   if (route.query) query.set("q", route.query);
   if (route.after) query.set("after", route.after);

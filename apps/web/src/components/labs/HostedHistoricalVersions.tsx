@@ -5,6 +5,7 @@ import { HostedModelProjectDetailSchema } from "openpond-sdk/model-projects";
 import { parseAndVerifySavedModelVersionRead, parseAndVerifyTrainingResult } from "openpond-sdk/training";
 import { api } from "../../api";
 import { ApiRequestError, apiFetch } from "../../api/api-client";
+import { ErrorToast } from "../common/ErrorToast";
 import { useErrorToast } from "../../app/AppToastContext";
 import { useProjectLearningScope } from "../../hooks/useProjectLearningScope";
 import { connectionQueryScope } from "../../lib/query-scope";
@@ -124,5 +125,38 @@ export function HostedHistoricalVersions({ project, workspace }: { project: Mode
       <p>No saved hosted versions were found in this view.</p>}
     {reads.length > limit && <button type="button" className="training-text-button"
       disabled={results.some(result => result.isPending)} onClick={() => setLimit(previous => previous + pageSize)}>Load older versions</button>}
+  </section>;
+}
+
+export function ExactHostedModelVersion({ project, workspace, versionHash }: {
+  project: ModelProject;
+  workspace: WorkspaceApi;
+  versionHash: string;
+}) {
+  const scope = useProjectLearningScope();
+  const visible = useCatalogVisible();
+  const hosted = project.hosted;
+  const allowed = hosted?.teamId === workspace.teamId && scope.directlyAllows("model", "hosted", hosted.projectId);
+  const query = useQuery({
+    enabled: visible && allowed,
+    queryKey: ["exact-hosted-model-version", workspace.key, hosted?.projectId, versionHash],
+    retry: false,
+    gcTime: 0,
+    queryFn: async ({ signal }) => {
+      const params = new URLSearchParams({ teamId: workspace.teamId, versionHash });
+      const id = hosted!.projectId;
+      return parseAndVerifySavedModelVersionRead(await apiFetch(workspace.connection,
+        `/v1/training/saved-models/${encodeURIComponent(id)}/version?${params}`, { signal }),
+        workspace.teamId, id, versionHash);
+    },
+  });
+  if (!allowed) return null;
+  return <section aria-label="Evaluated saved Model version" className="labs-hosted-version-history">
+    <h3>Evaluated saved version</h3>
+    <ErrorToast error={query.error} prefix="Saved Model version"><button type="button"
+      onClick={() => void query.refetch()}>Retry version</button></ErrorToast>
+    {query.isLoading && <p role="status">Loading the evaluated version…</p>}
+    {!query.error && query.data?.version && <pre>{JSON.stringify(query.data.version, null, 2)}</pre>}
+    {query.isSuccess && !query.data.version && <p>This exact Model version is unavailable.</p>}
   </section>;
 }

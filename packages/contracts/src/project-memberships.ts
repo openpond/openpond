@@ -55,6 +55,12 @@ export const RetainedProjectEvaluationSchema = z.object({
 
 export type RetainedProjectEvaluation = z.infer<typeof RetainedProjectEvaluationSchema>;
 
+export const RetainedEvaluationReviewSchema = z.object({
+  reviewHash: evidenceHash,
+  runs: z.array(RetainedProjectEvaluationSchema),
+  pageCount: z.number().int().nonnegative(),
+}).strict();
+
 const LinkedDeploymentSchema = z.object({ id, role: id, release: ImmutableReleaseRefSchema.nullable() }).strict();
 
 export const DesktopProjectDeploymentsSchema = z.object({
@@ -135,6 +141,14 @@ export const DesktopProjectFocusPreferenceSchema = z.object({
   focus: DesktopProjectFocusSchema.nullable(),
 }).strict().nullable();
 
+const RetainedEvaluationSelectionSchema = z.object({
+  scope: ProjectMembershipScopeSchema,
+  projectKey: TrainingProjectKeySchema,
+  folderPath: z.string().min(1).max(4096),
+  sourcePaths: z.array(z.string().min(1).max(4096)).min(1).max(50),
+  name: id.optional(),
+}).strict();
+
 export const ProjectMembershipCommandSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("list"),
@@ -156,6 +170,10 @@ export const ProjectMembershipCommandSchema = z.discriminatedUnion("action", [
     projectKey: TrainingProjectKeySchema }).strict(),
   z.object({ action: z.literal("retained_evaluation_page"), scope: ProjectMembershipScopeSchema,
     projectKey: TrainingProjectKeySchema, runId: evidenceHash, pageHash: evidenceHash }).strict(),
+  RetainedEvaluationSelectionSchema.extend({ action: z.literal("review_retained_evaluations") }),
+  RetainedEvaluationSelectionSchema.extend({ action: z.literal("attach_retained_evaluations"), reviewHash: evidenceHash }),
+  z.object({ action: z.literal("forget_retained_evaluation"), scope: ProjectMembershipScopeSchema,
+    projectKey: TrainingProjectKeySchema, runId: evidenceHash }).strict(),
   z.object({ action: z.literal("local_folder_health") }).strict(),
   z.object({ action: z.literal("read_project_focus") }).strict(),
   z.object({ action: z.literal("save_project_focus"), scope: ProjectMembershipScopeSchema, focus: DesktopProjectFocusSchema }).strict(),

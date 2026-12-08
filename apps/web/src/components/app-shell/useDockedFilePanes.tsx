@@ -16,6 +16,7 @@ import type {
 } from "../../lib/right-sidebar-file-source";
 import type { ComposerCreateImproveRuntime } from "../chat/ComposerCreateImproveStrip";
 import { PythonFileContext, usePythonWorkspace } from "../terminal/PythonWorkspace";
+import { navigateDesktopRoute } from "../labs/lab-primary-tab-state";
 import type { TrainingSidebarSummary } from "../training/TrainingRunSidebarSummary";
 import { useProjectFileSources } from "../workspace-diff/useProjectFileSources";
 import type {
@@ -24,6 +25,7 @@ import type {
 } from "../workspace-diff/workspace-diff-panel-model";
 import { WorkspaceDockBody } from "../workspace/dock/WorkspaceDock";
 import { useWorkspaceDock } from "../workspace/dock/workspace-dock-context";
+import { toolForRoute } from "../workspace/dock/workspace-tools";
 import { WorkspaceFrame } from "../workspace/ui/WorkspaceFrame";
 import { WorkspaceTabs } from "../workspace/ui/WorkspaceTabs";
 import type { ProjectFileActions } from "./DockedWorkspacePages";
@@ -129,7 +131,14 @@ export function useDockedFilePanes({
     !showLabCandidateDiffPanel &&
     workspaceState?.repoPath === python?.root,
   );
-  const requestedProjectFolder = openDiffFileRequest?.projectFolderWorkspaceId;
+  const fileSourceChangeGuard = useRef<(() => boolean) | null>(null);
+  const [allowedRequest, allowRequest] = useState<WorkspaceDiffOpenFileRequest | null>(null);
+  const requestNeedsOwner = Boolean(openDiffFileRequest?.projectFolderWorkspaceId || openDiffFileRequest?.workingSource);
+  const fileRequest = requestNeedsOwner ? allowedRequest : openDiffFileRequest;
+  const requestedProjectFolder = fileRequest?.projectFolderWorkspaceId;
+  const workingSource = fileRequest?.workingSource;
+  const requestedChatSource = workingSource && workingSource.workspaceId === (workingSource.kind === "sandbox" ? rightSidebarSandboxId : activeWorkspaceAppId)
+    ? workingSource.kind : undefined;
   const {
     checkoutDrafts,
     checkoutLoading,
@@ -156,6 +165,7 @@ export function useDockedFilePanes({
       bootstrap?.profile.repoPath,
     ],
     requestedFolder: requestedProjectFolder,
+    requestedChatSource,
     candidateReview: showLabCandidateDiffPanel,
     hasSession: Boolean(selectedSessionId),
     filesVisible:
@@ -164,12 +174,25 @@ export function useDockedFilePanes({
     clearRequest: () => setOpenDiffFileRequest(null),
     selectChatSource: setRightSidebarSourceOverride,
   });
+  useEffect(() => {
+    if (!openDiffFileRequest || !requestNeedsOwner) {
+      allowRequest(null);
+      return;
+    }
+    const folder = projectFolders.find(option => option.value === openDiffFileRequest.projectFolderWorkspaceId);
+    const owner = openDiffFileRequest.workingSource;
+    const target = folder?.value ?? (owner && owner.workspaceId === (owner.kind === "sandbox" ? rightSidebarSandboxId : activeWorkspaceAppId) ? owner.kind : null);
+    if (!target || target !== fileSource && fileSourceChangeGuard.current?.() === false) return;
+    if (target !== fileSource) setFileSourceOverride({ owner: fileProjectOwner, value: target });
+    allowRequest(openDiffFileRequest);
+  }, [openDiffFileRequest]);
   const openedTrace = useRef<typeof traceFrame>(undefined);
   useEffect(() => {
     if (!traceFrame || !localPythonFiles || openedTrace.current === traceFrame) return;
     openedTrace.current = traceFrame;
-    setFileSourceOverride({ owner: fileProjectOwner, value: "local" });
-    setOpenDiffFileRequest({ id: Date.now(), path: traceFrame.path });
+    setOpenDiffFileRequest({ id: Date.now(), path: traceFrame.path, source: true, exactPath: true, range: { line: traceFrame.line },
+      workingSource: { kind: "local", workspaceId: activeWorkspaceAppId! } });
+    python?.reveal();
     onShowFilePreview();
   }, [traceFrame, localPythonFiles, onShowFilePreview, fileProjectOwner]);
   const fileOwner = JSON.stringify([
@@ -180,7 +203,6 @@ export function useDockedFilePanes({
   ]);
   const [explorerTarget, setExplorerTarget] = useState<HTMLDivElement | null>(null);
   const [editorTarget, setEditorTarget] = useState<HTMLDivElement | null>(null);
-  const fileSourceChangeGuard = useRef<(() => boolean) | null>(null);
   const revealEditor = () => {
     dock.setResume("editor", { section: "files" });
     dock.reveal("editor");
@@ -207,12 +229,9 @@ export function useDockedFilePanes({
       : id === "files" && !showLabCandidateDiffPanel
         ? !projectFolder && fileSource === "sandbox"
         : rightSidebarUsesSandbox;
-    const toolOwner =
-      id === "files" && !showLabCandidateDiffPanel
-        ? JSON.stringify([fileOwner, fileProjectOwner, fileSource])
-        : projectFolder
-          ? JSON.stringify([fileProjectOwner, projectFolder.value])
-          : fileOwner;
+    const toolOwner = projectFolder ? JSON.stringify([fileProjectOwner, projectFolder.value])
+      : id === "files" && !showLabCandidateDiffPanel ? JSON.stringify([fileProjectOwner, fileSource,
+        usesSandbox ? rightSidebarSandboxId : activeWorkspaceAppId]) : fileOwner;
     return (
       <WorkspaceDiffPanel
         key={toolOwner}
@@ -229,6 +248,12 @@ export function useDockedFilePanes({
                 editor: editorTarget,
                 editorVisible: editorActive && editorSection === "files",
                 owner: toolOwner,
+                returnToOrigin: (route) => {
+                  void navigateDesktopRoute(route).then((allowed) => {
+                    const tool = toolForRoute(route);
+                    if (allowed && tool) dock.reveal(tool);
+                  });
+                },
                 revealExplorer,
                 revealEditor,
                 sourceChangeGuard: fileSourceChangeGuard,
@@ -302,13 +327,14 @@ export function useDockedFilePanes({
         }
         openFileRequest={
           id !== "files" ||
-          (requestedProjectFolder && requestedProjectFolder !== projectFolder?.value)
+          (requestedProjectFolder && requestedProjectFolder !== projectFolder?.value) ||
+          (workingSource && !requestedProjectFolder && !requestedChatSource)
             ? null
-            : openDiffFileRequest?.path.startsWith("openpond-source:/")
-              ? openDiffFileRequest
+            : fileRequest?.path.startsWith("openpond-source:/")
+              ? fileRequest
               : showLabCandidateDiffPanel
                 ? labCandidateReview.openFileRequest
-                : openDiffFileRequest
+                : fileRequest
         }
         sidebarFileBookmarks={sidebarFileBookmarks}
         sidebarFileSourceSessionId={selectedSessionId}
@@ -379,13 +405,15 @@ export function useDockedFilePanes({
             ? (path) => {
                 if (showLabCandidateDiffPanel) labCandidateReview.openFile(path);
                 else {
-                  if (!projectFolder && rightSidebarSource)
-                    setFileSourceOverride({ owner: fileProjectOwner, value: rightSidebarSource });
                   setOpenDiffFileRequest({
                     id: Date.now(),
                     path,
                     source: true,
+                    exactPath: true,
                     projectFolderWorkspaceId: projectFolder?.value,
+                    workingSource: !projectFolder && rightSidebarUsesSandbox && rightSidebarSandboxId
+                      ? { kind: "sandbox", workspaceId: rightSidebarSandboxId }
+                      : !projectFolder && activeWorkspaceAppId ? { kind: "local", workspaceId: activeWorkspaceAppId } : undefined,
                   });
                 }
                 revealEditor();

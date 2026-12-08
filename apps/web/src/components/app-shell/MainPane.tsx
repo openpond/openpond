@@ -405,7 +405,8 @@ export function MainPane(pane: DockedMainPaneProps) {
     const { file, id } = sidebarFileOpenRequest;
     dock.reveal("editor");
     setOpenDiffFileRequest({ id, path: file.path,
-      projectFolderWorkspaceId: projectFolderFromWorkspaceId(file.workspaceId) ? file.workspaceId : undefined });
+      projectFolderWorkspaceId: projectFolderFromWorkspaceId(file.workspaceId) ? file.workspaceId : undefined,
+      workingSource: { kind: file.workspaceKind === "sandbox" ? "sandbox" : "local", workspaceId: file.workspaceId } });
     if (!connection || sidebarFileOpenRequest.browseOnly) return;
     let cancelled = false;
     const loadFile =

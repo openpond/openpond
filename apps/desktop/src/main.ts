@@ -581,6 +581,17 @@ function registerIpcHandlers(): void {
     if (result.canceled || !result.filePaths[0]) return { canceled: true, path: null };
     return { canceled: false, path: result.filePaths[0] };
   });
+  handleTrackedIpc("openpond:retained-evaluations:select", async (event, folderPath) => {
+    const window = BrowserWindow.fromWebContents(event.sender) ?? mainWindow;
+    const options = {
+      title: "Choose retained evaluation pages",
+      defaultPath: typeof folderPath === "string" ? folderPath : undefined,
+      properties: ["openFile", "multiSelections"],
+      filters: [{ name: "Evaluation pages", extensions: ["json"] }],
+    } satisfies Electron.OpenDialogOptions;
+    const result = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
+    return result.canceled ? [] : result.filePaths;
+  });
   handleTrackedIpc("openpond:file:reveal", async (_event, payload) => {
     const rawPath = payload && typeof payload === "object" && !Array.isArray(payload)
       ? (payload as Record<string, unknown>).path

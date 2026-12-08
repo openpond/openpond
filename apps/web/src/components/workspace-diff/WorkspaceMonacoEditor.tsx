@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { getResolvedTheme, subscribeToTheme } from "../../theme/appearance";
 import { EditorStatusSlot } from "./editor-status";
 import { PythonFileContext, usePythonWorkspace } from "../terminal/PythonWorkspace";
+import type { FileLocationRange } from "./workspace-diff-panel-model";
 import { useContext, forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { WorkspaceLspActionResponse, WorkspaceLspDiagnostic } from "@openpond/contracts";
 import * as monaco from "monaco-editor/esm/vs/editor/editor.api.js";
@@ -18,6 +19,9 @@ type MonacoFileEditorProps = {
   diagnostics?: WorkspaceLspDiagnostic[];
   filePath: string;
   modelScope?: string;
+  viewId?: string;
+  showPosition?: boolean;
+  navigation?: { id: number; range: FileLocationRange };
   onChange: (value: string) => void;
   onLspAction?: (input: WorkspaceMonacoLspActionInput) => Promise<WorkspaceLspActionResponse>;
   onSave: () => void;
@@ -58,6 +62,9 @@ function WorkspaceMonacoEditor({
   diagnostics = [],
   filePath,
   modelScope = "",
+  viewId = "primary",
+  showPosition = true,
+  navigation,
   onChange,
   onLspAction,
   onSave,
@@ -99,14 +106,19 @@ function WorkspaceMonacoEditor({
     });
     return () => action.dispose();
   }, [activeModelKey,filePath,localPython]);
-  const frame = python?.frame;
+  const revealed = useRef<number | null>(null);
   useEffect(() => {
     const editor = editorRef.current;
-    if (!editor || !activeModelKey || !localPython || !frame || frame.path !== filePath) return;
-    editor.setPosition({lineNumber:frame.line,column:1});
-    editor.revealLineInCenter(frame.line);
-    pythonRef.current?.reveal();
-  }, [activeModelKey,filePath,localPython,frame]);
+    const model = modelRef.current;
+    if (!editor || !model || !navigation || revealed.current === navigation.id) return;
+    const { range } = navigation;
+    const start = model.validatePosition({ lineNumber: range.line, column: range.column ?? 1 });
+    const end = range.endLine ? model.validatePosition({ lineNumber: range.endLine, column: range.endColumn ?? model.getLineMaxColumn(Math.min(model.getLineCount(), range.endLine)) }) : start;
+    if (range.endLine) editor.setSelection(monaco.Range.fromPositions(start, end));
+    else editor.setPosition(start);
+    editor.revealPositionInCenter(start);
+    revealed.current = navigation.id;
+  }, [activeModelKey, navigation]);
 
   useEffect(() => { editorRef.current?.updateOptions({ readOnly }); }, [readOnly, activeModelKey]);
 
@@ -152,14 +164,12 @@ function WorkspaceMonacoEditor({
       if (disposed) return;
       // Keep ownership opaque in model URIs. Two projects can have the same
       // relative path, and activating one must never reuse the other's buffer.
-      const root = documents?.root(modelScope) ?? crypto.randomUUID();
       const create = () => monaco.editor.createModel(
         latestValueRef.current, languageId,
-        monaco.Uri.from({ scheme: "file", path: "/" + root + "/" + filePath.replace(/^\/+/, "") }),
+        monaco.Uri.from({ scheme: "file", path: "/" + crypto.randomUUID() + "/" + filePath.replace(/^\/+/, "") }),
       );
-      const retained = documents?.attach(modelKey, filePath, create);
+      const retained = documents?.attach(modelKey, filePath, viewId, create);
       model = retained?.model ?? create();
-      if (model.getValue() !== latestValueRef.current) model.setValue(latestValueRef.current);
       editor = monaco.editor.create(container, {
         readOnly,
         automaticLayout: true,
@@ -193,8 +203,9 @@ function WorkspaceMonacoEditor({
       });
 
       if (retained?.view) editor.restoreViewState(retained.view);
-      changeDisposable = model.onDidChangeContent(() => {
+      changeDisposable = model.onDidChangeContent(event => {
         if (applyingExternalValueRef.current || !model) return;
+        if (documents && !documents.takesChange(modelKey, event.versionId)) return;
         onChangeRef.current(model.getValue());
       });
       editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
@@ -215,16 +226,15 @@ function WorkspaceMonacoEditor({
     return () => {
       disposed = true;
       changeDisposable?.dispose();
-      if (model) monaco.editor.setModelMarkers(model, "openpond-lsp", []);
       const view = editor?.saveViewState() ?? null;
       editor?.dispose();
-      if (documents && model) documents.detach(modelKey, view);
+      if (documents && model) documents.detach(modelKey, viewId, view);
       else model?.dispose();
       editorRef.current = null;
       modelRef.current = null;
       setActiveModelKey((current) => current === modelKey ? null : current);
     };
-  }, [documents, filePath, modelScope]);
+  }, [documents, filePath, modelScope, viewId]);
 
   useEffect(() => {
     const model = modelRef.current;
@@ -310,15 +320,19 @@ function WorkspaceMonacoEditor({
   useEffect(() => {
     const model = modelRef.current;
     if (!model || model.getValue() === value) return;
+    if (documents && activeModelKey) {
+      documents.applyValue(activeModelKey, value);
+      return;
+    }
     applyingExternalValueRef.current = true;
     model.setValue(value);
     applyingExternalValueRef.current = false;
-  }, [value]);
+  }, [activeModelKey, documents, value]);
 
   const activeEditor = activeModelKey && containerRef.current?.closest('[data-dock-tool="editor"]') ? editorRef.current : null;
   return <>
     <div className="workspace-file-editor" ref={containerRef} />
-    {statusSlot && activeEditor && createPortal(
+    {statusSlot && activeEditor && showPosition && createPortal(
       <EditorPosition key={activeModelKey!} editor={activeEditor} readOnly={Boolean(readOnly)} />, statusSlot,
     )}
   </>;

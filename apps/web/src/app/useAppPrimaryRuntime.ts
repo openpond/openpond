@@ -325,7 +325,7 @@ export function useAppPrimaryRuntime() {
     () => openPondAccountScopeKey(bootstrap?.account ?? null),
     [bootstrap?.account]
   );
-  const connectedAppRows = useConnectedAppStatusRows(connection, accountScopeKey);
+  const connectedAppRows = useConnectedAppStatusRows(connection, accountScopeKey, bootstrap?.preferences.defaultTeamId ?? null);
   const trainingProfileId = bootstrap?.profile?.activeProfile ?? "default";
   const trainingNavigation = useTrainingNavigation(bootstrap ? connection : null, trainingProfileId);
   const modelsRoute = useModelsRoute();

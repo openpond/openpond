@@ -8,6 +8,7 @@ import {
   isDocumentPath,
   isPresentationFile,
   isMarkdownPath,
+  type FileLocationRange,
 } from "./workspace-diff-panel-model";
 import type { WorkspaceMonacoEditorHandle, WorkspaceMonacoLspActionInput } from "./WorkspaceMonacoEditor";
 import { useErrorToast } from "../../app/AppToastContext";
@@ -39,6 +40,9 @@ export function FilePreview({
   loading,
   loadFullFiles,
   modelScope,
+  viewId,
+  showPosition,
+  navigation,
   monacoReadOnly = false,
   onOpenImage,
   onSelectBreadcrumbPath,
@@ -68,6 +72,9 @@ export function FilePreview({
   loading: boolean;
   loadFullFiles: boolean;
   modelScope?: string;
+  viewId?: string;
+  showPosition?: boolean;
+  navigation?: { id: number; range: FileLocationRange };
   monacoReadOnly?: boolean;
   onOpenImage?: () => void;
   onSelectBreadcrumbPath?: (path: string | null) => void;
@@ -189,6 +196,9 @@ export function FilePreview({
             diagnostics={diagnostics}
             filePath={file.path}
             modelScope={modelScope}
+            viewId={viewId}
+            showPosition={showPosition}
+            navigation={navigation}
             readOnly={!editable}
             onChange={(content) => onDraftContentChange?.(content)}
             onLspAction={onLspAction}

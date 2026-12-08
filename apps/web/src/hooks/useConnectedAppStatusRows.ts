@@ -22,12 +22,19 @@ function subscribeToComposerRequest(listener: () => void) {
 export function useConnectedAppStatus(
   connection: ClientConnection | null,
   accountScopeKey: string | null,
+  workspaceId: string | null,
   active: boolean,
 ) {
   const status = useQuery({
-    queryKey: ["connected-app-status", connectionQueryScope(connection), accountScopeKey],
+    queryKey: ["connected-app-status", connectionQueryScope(connection), accountScopeKey, workspaceId],
     queryFn: connection && accountScopeKey
-      ? ({ signal }) => api.connectedAppStatus(connection, { status: "all" }, signal)
+      ? async ({ signal }) => {
+        const result = await api.connectedAppStatus(connection, {
+          status: "all", teamId: workspaceId ?? undefined,
+        }, signal);
+        if (workspaceId && result.teamId !== workspaceId) throw new Error("Connected apps returned a different workspace.");
+        return result;
+      }
       : skipToken,
     enabled: active,
     retry: false,
@@ -42,7 +49,8 @@ export function useConnectedAppStatus(
 export function useConnectedAppStatusRows(
   connection: ClientConnection | null,
   accountScopeKey: string | null,
+  workspaceId: string | null,
 ): ConnectedAppStatusRow[] {
   const requested = useSyncExternalStore(subscribeToComposerRequest, () => composerRequested);
-  return useConnectedAppStatus(connection, accountScopeKey, requested).rows;
+  return useConnectedAppStatus(connection, accountScopeKey, workspaceId, requested).rows;
 }

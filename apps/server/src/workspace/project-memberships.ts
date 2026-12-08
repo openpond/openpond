@@ -28,7 +28,8 @@ import {
 } from "./hosted-training-projects.js";
 import { createProjectMembershipStore, projectId, ProjectMembershipError } from "./project-membership-store.js";
 import { unavailableProjectFolders } from "./project-folder-health.js";
-import { readRetainedEvaluationArchive, readRetainedEvaluationPage, retainedEvaluationArchiveKey } from "./retained-project-evaluations.js";
+import { forgetRetainedEvaluation, readRetainedEvaluationArchives, readRetainedEvaluationPage, retainedEvaluationArchiveKey } from "./retained-project-evaluations.js";
+import { prepareRetainedProjectEvaluations } from "./index-retained-project-evaluations.js";
 import { readDeviceResearchLinks } from "./device-research-links.js";
 
 export { ProjectMembershipError } from "./project-membership-store.js";
@@ -140,13 +141,14 @@ export function createProjectMemberships({
       projects.get(checkout.cloudProjectKey)?.createdAt === checkout.cloudProjectCreatedAt).map(publicCheckout);
     const checkout = projectKey ? checkouts.find(item =>
       item.localProjectKey === projectKey || item.cloudProjectKey === projectKey) : undefined;
-    const retainedArchive = training && trainingKey
-      ? readRetainedEvaluationArchive(home, retainedEvaluationArchiveKey(access.ownerKey, trainingKey), training.createdAt, attachedLocals) : null;
+    const retainedRuns = training && !training.archived && trainingKey
+      ? readRetainedEvaluationArchives(home, retainedEvaluationArchiveKey(access.ownerKey, trainingKey), training.createdAt, attachedLocals)
+        .flatMap(archive => archive.runs) : [];
     const destinationModels = new Set(trainingMemberships.filter(link => link.resource.kind === "model").map(link => link.resource.id));
     const modelLinks = [...trainingMemberships, ...(deviceResearch?.memberships ?? [])
       .filter(link => !destinationModels.has(link.resource.id))];
     const linkedModels = new Set(modelLinks.filter(link => link.resource.kind === "model").map(link => link.resource.id));
-    const retainedEvaluations = retainedArchive?.runs.map(({ model, ...run }) => {
+    const retainedEvaluations = [...new Map(retainedRuns.map(run => [run.id, run])).values()].map(({ model, ...run }) => {
       const exact = model && linkedModels.has(model.projectId) ? model : deviceResearch?.retainedModel(run);
       return exact ? { ...run, model: exact } : run;
     });
@@ -167,7 +169,7 @@ export function createProjectMemberships({
         ? [{ cloudProjectKey, localProjectKey }] : [];
     });
     return { memberships: [...memberships, ...modelLinks], checkouts, uploadedCheckouts, cloudError,
-      ...(retainedEvaluations ? { retainedEvaluations } : {}),
+      ...(retainedEvaluations.length ? { retainedEvaluations } : {}),
       ...(training && trainingKey ? { hostedActivity: {
         projectKey: trainingKey,
         trainingRunIds: training.content.resources.filter(link => link.kind === "training_run").map(link => link.resourceId),
@@ -324,15 +326,48 @@ export function createProjectMemberships({
         if (project.archived) throw new ProjectMembershipError(404, "The hosted project is unavailable.");
         return { projectKey: command.projectKey, deployments: linkedDeployments(project) };
       }
+      if (command.action === "review_retained_evaluations" || command.action === "attach_retained_evaluations") {
+        const { projectKey, folderPath } = command;
+        const project = await readTrainingProject(access, projectKey);
+        const locals = store.localProjects();
+        const candidates = new Map([...locals].filter(([, folder]) =>
+          (folder.sourceFolders ?? [folder.workspacePath]).includes(folderPath)));
+        const { folders } = await attachedFolders(access, home, store, candidates, new Map([[projectKey, project]]));
+        const localProjectKey = folders.find(folder => folder.projectKey === projectKey)?.localProjectKey;
+        if (!localProjectKey) throw new ProjectMembershipError(404, "Choose a source folder attached to this project.");
+        const sources = [...new Set(command.sourcePaths)].map(path => ({
+          path, name: command.name ?? (path.split("/").at(-1)?.replace(/\.json$/, "").slice(0, 500) || "Retained evaluation"),
+          origin: candidates.get(localProjectKey)!.name.slice(0, 500),
+        }));
+        const prepared = await prepareRetainedProjectEvaluations({ home, access, projectKey, localProjectKey, folderPath, sources });
+        if (command.action === "review_retained_evaluations") return prepared.review;
+        return mutate(access, async () => {
+          const result = await prepared.save(command.reviewHash);
+          notify();
+          return result;
+        });
+      }
+      if (command.action === "forget_retained_evaluation") {
+        return mutate(access, async () => {
+          const project = await readTrainingProject(access, command.projectKey);
+          await access.assertCurrent();
+          forgetRetainedEvaluation(home, retainedEvaluationArchiveKey(access.ownerKey, command.projectKey),
+            project.createdAt, command.runId);
+          notify();
+          return { ok: true };
+        });
+      }
       if (command.action === "retained_evaluation_page") {
         const { projectKey, runId, pageHash } = command;
         const archiveKey = retainedEvaluationArchiveKey(access.ownerKey, projectKey);
         const project = await readTrainingProject(access, projectKey);
+        if (project.archived) throw new ProjectMembershipError(404, "The hosted project is unavailable.");
         const locals = store.localProjects();
         const { folders } = await attachedFolders(access, home, store, locals, new Map([[projectKey, project]]));
         const attachedKeys = new Set(folders.map(folder => folder.localProjectKey));
-        const archive = readRetainedEvaluationArchive(home, archiveKey, project.createdAt,
-          new Map([...locals].filter(([key]) => attachedKeys.has(key))));
+        const archive = readRetainedEvaluationArchives(home, archiveKey, project.createdAt,
+          new Map([...locals].filter(([key]) => attachedKeys.has(key)))).find(item =>
+          item.runs.some(run => run.id === runId && run.pages.some(page => page.hash === pageHash)));
         const run = archive?.runs.find(item => item.id === runId);
         const page = run?.pages.find(item => item.hash === pageHash);
         if (!archive || !run || !page) throw new ProjectMembershipError(404, "The retained evaluation is unavailable in this project.");

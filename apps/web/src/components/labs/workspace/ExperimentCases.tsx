@@ -1,3 +1,4 @@
+import { useResultsEvidenceFollow } from "./results-evidence-follow";
 import { useRunLogs } from "./logs/WorkspaceLogs";
 import { EvidenceValue, Inspection } from "./ResultInspection";
 import { EvidenceBlock, TaskEvidence, TaskVerdicts, TracePages } from "./ResultTaskEvidence";
@@ -30,6 +31,7 @@ import type { ExperimentCaseInspection } from "openpond-sdk/experiments";
 import { WorkspacePanel, useWorkspaceActions, useWorkspacePanelControls } from "./WorkspacePanel";
 import { useState } from "react";
 import { type ExperimentRunDetails, type ExperimentScoringPass } from "openpond-sdk/experiments";
+import type { ModelsRoute } from "../models-route";
 import type { ExperimentEvidence, WorkspaceApi } from "./workspace-api";
 export function ExperimentCases({
   evidence,
@@ -42,7 +44,7 @@ export function ExperimentCases({
   selectedCaseKey,
   onSelectCase,
   graders = saved.graders,
-  onOpenGrader, humanContext:contextInput, projectId:projectInput,
+  onOpenGrader, humanContext:contextInput, projectId:projectInput, previewOnly = false, followedModel,
 }: {
   evidence: ExperimentEvidence;
   humanContext?:HumanInboxContext; projectId?:string; humanGraders?:{id:string;name:string}[]; humanDataset?:{id:string;revision:number;contentHash:string};
@@ -56,12 +58,14 @@ export function ExperimentCases({
   graders?: ExperimentGraderPin[];
   onOpenGrader?: (release: NonNullable<ExperimentGraderPin["release"]>) => void;
   busy: boolean;
-  onScore: (action: () => Promise<void>) => void;
-  onSelectPass: (id: string) => void;
+  onScore?: (action: () => Promise<void>) => void;
+  previewOnly?: boolean;
+  followedModel?: ModelsRoute;
+  onSelectPass?: (id: string) => void;
   selectedCaseKey?: string | null;
   onSelectCase: (caseKey: string | null) => void;
 }) {
-  const humanContext=contextInput??api.humanContext??undefined,projectId=projectInput??api.projectId??undefined;
+  const humanContext=previewOnly?undefined:contextInput??api.humanContext??undefined,projectId=projectInput??api.projectId??undefined;
   const humanChoices=useHumanGraderChoices(humanContext,projectId,saved.request.taskset),humanGraders=humanChoices.choices;
   const [humanReview,setHumanReview]=useState<HumanReviewView|null>(null),[humanError,setHumanError]=useState<string|null>(null);
   async function openHuman(id:string){if(!humanContext)return;try{setHumanReview(await humanApi.get(humanContext,id));}catch(e){setHumanError(e instanceof Error?e.message:"Review unavailable.");}}
@@ -90,6 +94,7 @@ export function ExperimentCases({
   const cases = evidence.result.cases;
   const [tracePage, setTracePage] = useState<{ caseKey: string; cursor: string }>();
   const [preview, setPreview] = useState<string | null>(null);
+  const [graderFocus, setGraderFocus] = useState("");
   const key = selectedCaseKey ?? preview;
   const eventCursor = tracePage?.caseKey === key ? tracePage?.cursor : undefined;
   const item = key ? cases.find(row => experimentCaseKey(row.identity) === key) : undefined;
@@ -99,6 +104,12 @@ export function ExperimentCases({
       member.seed === item.identity.seed &&
       member.fixtureId === item.identity.fixtureId,
   );
+  const graderPin = graders.find(grader => grader.feedbackKey === graderFocus)?.release;
+  const evaluator = evidence.manifest.evaluators.find(grader => grader.feedbackKey === graderFocus)?.release;
+  const verifiedGrader = graderPin && evaluator && graderPin.id === evaluator.id &&
+    graderPin.revision === evaluator.revision && graderPin.contentHash === evaluator.contentHash ? graderPin : undefined;
+  useResultsEvidenceFollow({ enabled: previewOnly && Boolean(item), taskId: item?.identity.caseId,
+    dataset: evidence.manifest.dataset, grader: verifiedGrader, projectId, model: followedModel });
   const inspection = useQuery({
     queryKey: [
       "evaluation-workspace",
@@ -135,7 +146,7 @@ export function ExperimentCases({
     ? cases.reduce((total, row) => total + Number(row.usage.costUsd), 0)
     : null;
   function score(useNewGrader = selectingGrader) {
-    if (!execution) return;
+    if (!execution || !onScore) return;
     onScore(async () => {
       const graders = useNewGrader
         ? newGrader
@@ -166,7 +177,7 @@ export function ExperimentCases({
       await operation.acknowledge();
       gradingGuard.allowNextNavigation();
       setSelectingGrader(false);
-      onSelectPass(pass.id);
+      onSelectPass?.(pass.id);
     });
   }
   function inspectCase(key: string) {
@@ -175,7 +186,7 @@ export function ExperimentCases({
     else onSelectCase(key);
   }
   const selectSidebarAction = useWorkspaceActions([
-    ...(execution ? [{ id: "grader", label: "Grader", onSelect: openGrading }] : []),
+    ...(execution && !previewOnly ? [{ id: "grader", label: "Grader", onSelect: openGrading }] : []),
     ...(selectedCaseKey && item ? [{ id: "case", label: "Case", onSelect: () => {} }] : []),
   ]);
   const events = inspection.data?.events;
@@ -253,8 +264,8 @@ export function ExperimentCases({
       <Inspection title={preview && !selectedCaseKey ? item?.identity.caseId : undefined}
         close={() => setPreview(null)} open={() => preview && inspectCase(preview)}
         list={<BenchmarkTaskTable preview={preview} onPreview={setPreview} key={evidence.manifest.id} evidence={evidence} graders={graders}
-        onOpenGrader={onOpenGrader} onInspect={inspectCase} />}>
-        {item && <TaskEvidence key={key} output={item.output}
+        onOpenGrader={onOpenGrader} onInspect={inspectCase} onGrader={setGraderFocus} />}>
+        {item && <TaskEvidence key={key} output={item.output ?? inspection.data?.output}
           input={<EvidenceBlock title="Frozen policy input"><EvidenceValue value={inspection.data?.input}
             empty={inspection.isFetching ? "Loading retained input…" : "Policy input is unavailable."} /></EvidenceBlock>}
           feedback={<TaskVerdicts verdicts={feedback} />}
@@ -274,8 +285,9 @@ export function ExperimentCases({
               api, id: execution.summary.id, manifestHash: execution.summary.manifestHash,
               taskId: item.identity.caseId, passId: evidence.passId ?? undefined, label: execution.summary.name,
               executionProjectId: execution.request.project?.id ?? null,
-            })}>Open logs</button>}
-            {execution && population && <ResultTaskHandoff teamId={api.teamId} projectId={saved.request.project?.id ?? null} output={item.output}
+              modelProjectId: execution.summary.modelProjectId, sourceBenchmarkId: execution.configuration.sourceExperimentId,
+            })}>Open task logs</button>}
+            {execution && population && <ResultTaskHandoff teamId={api.teamId} projectId={saved.request.project?.id ?? null} output={item.output ?? inspection.data?.output}
               reference={{
                 location: "hosted", execution: { id: execution.summary.id, manifestHash: execution.summary.manifestHash },
                 passId: evidence.passId, resultHash: evidence.result.contentHash, resultManifest: evidence.result.manifest,
@@ -286,8 +298,8 @@ export function ExperimentCases({
       </Inspection>
       <div className="evaluation-workspace-scope">
         <span>{cases.length} retained tasks{totalTokens === null ? "" : `, ${totalTokens.toLocaleString()} tokens`}{cost === null ? "" : `, $${cost.toFixed(6)} recorded spend`}</span>
-        <button type="button" className="training-button secondary" disabled={busy || !execution}
-          onClick={() => selectSidebarAction("grader")}>Rescore</button>
+        {!previewOnly && <button type="button" className="training-button secondary" disabled={busy || !execution}
+          onClick={() => selectSidebarAction("grader")}>Rescore</button>}
       </div>
       {selectedCaseKey && item ? (
         <WorkspacePanel

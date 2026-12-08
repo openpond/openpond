@@ -1,3 +1,4 @@
+import { DropdownSelect } from "../../DropdownSelect";
 import { TechnicalTableHead } from "../../common/TechnicalTableHead";
 import { ErrorToast } from "../../common/ErrorToast";
 import {useState} from "react";
@@ -86,16 +87,9 @@ export function ExperimentComparisonTables({
         </tbody>
       </table>
       {data?.metrics.length ? (
-        <label>
-          Case Grader
-          <select value={selectedKey} onChange={(event) => onFeedbackKey(event.target.value)}>
-            {data.metrics.map((metric) => (
-              <option value={metric.feedbackKey} key={metric.feedbackKey}>
-                {experimentGraderName(graders, metric.feedbackKey)}
-              </option>
-            ))}
-          </select>
-        </label>
+        <DropdownSelect label="Case grader" value={selectedKey} onChange={onFeedbackKey}
+          options={data.metrics.map(metric => ({ value: metric.feedbackKey,
+            label: experimentGraderName(graders, metric.feedbackKey) }))} />
       ) : null}
       <table className="training-data-table evaluation-workspace-table">
         <TechnicalTableHead>

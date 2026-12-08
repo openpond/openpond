@@ -82,6 +82,7 @@ contextBridge.exposeInMainWorld("openpond", {
   exportDiagnostics: () => ipcRenderer.invoke("openpond:diagnostics:export"),
   selectFolder: () => ipcRenderer.invoke("openpond:folder:select"),
   selectTasksetPackage: () => ipcRenderer.invoke("openpond:taskset-package:select"),
+  selectRetainedEvaluationPages: (folderPath: string) => ipcRenderer.invoke("openpond:retained-evaluations:select", folderPath),
   requestMicrophoneAccess: () => ipcRenderer.invoke("openpond:microphone:request"),
   logRendererError: (payload: unknown) => ipcRenderer.invoke("openpond:renderer:error", payload),
   minimizeWindow: () => ipcRenderer.invoke("openpond:window:minimize"),

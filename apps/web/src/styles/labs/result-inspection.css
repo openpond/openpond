@@ -16,7 +16,7 @@
 .results-inspection-frame,
 .results-comparison,
 .results-inspection-frame > .result-inspection,
-.results-inspection-frame .inspection-list:not([hidden]) {
+.results-inspection-frame > .result-inspection > .inspection-list:not([hidden]) {
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -27,18 +27,18 @@
 
 .results-inspection-frame[hidden] { display: none; }
 
-.results-inspection-frame .result-inspection[data-inspecting="true"][data-view="beside"] {
+.results-inspection-frame > .result-inspection[data-inspecting="true"][data-view="beside"] {
   grid-template-rows: minmax(0, 1fr);
   align-items: stretch;
 }
 
-.results-inspection-frame .inspection-detail,
-.results-inspection-frame .result-inspection[data-view="compact"] .inspection-detail {
+.results-inspection-frame > .result-inspection > .inspection-detail,
+.results-inspection-frame > .result-inspection[data-view="compact"] > .inspection-detail {
   flex: 1;
   min-height: 0;
   height: auto;
 }
-.results-inspection-frame .result-inspection[data-tabs] .inspection-detail { max-height: none; }
+.results-inspection-frame > .result-inspection[data-tabs] > .inspection-detail { max-height: none; }
 
 .results-inspection-frame .results-history-scroll,
 .results-comparison .results-history-scroll {
@@ -235,6 +235,16 @@
   white-space: nowrap;
 }
 
+.results-task-inspection {
+  min-width: 0;
+  margin-block: 8px;
+}
+
+.results-inspection-frame .inspection-detail .result-inspection > .inspection-list > .training-table-wrap {
+  max-height: max(160px, 45cqh);
+  overflow: auto;
+}
+
 .result-inspection tr[tabindex] {
   cursor: pointer;
 }
@@ -250,7 +260,7 @@
   align-items: start;
 }
 
-.result-inspection .inspection-detail {
+.result-inspection > .inspection-detail {
   box-sizing: border-box;
   padding: 8px;
   height: var(--result-detail-height);
@@ -265,15 +275,15 @@
   font: 12px/1.5 var(--font-mono);
 }
 
-.result-inspection[data-view="compact"] .inspection-detail {
+.result-inspection[data-view="compact"] > .inspection-detail {
   height: auto;
 }
 
-.result-inspection[data-view="beside"] .inspection-detail {
+.result-inspection[data-view="beside"] > .inspection-detail {
   height: max(240px, 55cqh);
 }
 
-.result-inspection[data-view="beside"] .result-inspection-divider {
+.result-inspection[data-view="beside"] > .result-inspection-divider {
   cursor: col-resize;
   width: 6px;
   height: 100%;

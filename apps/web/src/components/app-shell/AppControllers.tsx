@@ -1,3 +1,4 @@
+import { ResultsEvidenceFollow } from "../labs/workspace/results-evidence-follow";
 import { EditorStatusSlot } from "../workspace-diff/editor-status";
 import { WorkspaceStatusBar, type WorkspaceTrail } from "../navigation/WorkspaceStatusBar";
 import { PythonWorkspace } from "../terminal/PythonWorkspace";
@@ -16,6 +17,7 @@ import { isNativeTrainingResource } from "../labs/models-route";
 import {
   lazy,
   Suspense,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -77,7 +79,7 @@ export function AppShellController({
   lazyPanels,
   toast,
 }: AppShellControllerProps) {
-  const logSession = useMemo<LogWorkspaceSession>(() => ({ pin: null, preferences: new Map() }), [topBar.accountScope, layoutScope]);
+  const logSession = useMemo<LogWorkspaceSession>(() => ({ pin: null, link: null, preferences: new Map(), agentTails: new Map() }), [topBar.accountScope]);
   return <DesktopShell
       resetHome={resetHome} key={layoutScope || "loading"} className={className} style={style} sidebar={sidebar} topBar={topBar}
       mainPane={mainPane} trail={trail} layoutScope={layoutScope} workspaceHidden={workspaceHidden} logScope={logScope} logSession={logSession} settings={settings} researchRequest={researchRequest} cloudSetup={cloudSetup}
@@ -152,6 +154,28 @@ function DesktopShell({
       }
     },
   });
+
+  const [followedRoutes, setFollowedRoutes] = useState<Partial<Record<WorkspaceToolId, ModelsRoute>>>({});
+  const evidenceOwner = useRef({ dock, workspaceHidden, isFixed: sidebar.isWorkspaceToolFixed, selected });
+  evidenceOwner.current = { dock, workspaceHidden, isFixed: sidebar.isWorkspaceToolFixed, selected };
+  const followEvidence = useCallback((routes: readonly ModelsRoute[]) => {
+    const owner = evidenceOwner.current;
+    const next: Partial<Record<WorkspaceToolId, ModelsRoute>> = {};
+    for (const candidate of routes) {
+      const tool = toolForModelRoute(candidate);
+      if (!owner.workspaceHidden && owner.dock.isVisible(tool) && owner.selected !== tool &&
+          !owner.isFixed?.(candidate.page) && !(tool === "models" && owner.isFixed?.("models"))) {
+        next[tool] = candidate;
+      }
+    }
+    setFollowedRoutes(previous => Object.keys(previous).length || Object.keys(next).length ? next : previous);
+  }, []);
+  const followingModelRoutes = { ...modelRoutes };
+  for (const tool of ["datasets", "graders", "models"] as const) {
+    const candidate = followedRoutes[tool];
+    if (candidate && dock.isVisible(tool) && selected !== tool && !sidebar.isWorkspaceToolFixed?.(candidate.page) &&
+        !(tool === "models" && sidebar.isWorkspaceToolFixed?.("models"))) followingModelRoutes[tool] = candidate;
+  }
 
   const [connectionsRoute, setConnectionsRoute] = useState<{ route: DesktopRoute | null } | null>(null);
   const canOpenConnections = dock.ready && Boolean(settings.connection && settings.payload);
@@ -325,20 +349,22 @@ function DesktopShell({
         dock.reveal("beside");
       } })),
   ];
-  const exactLogRoute = modelRoute?.page === "experiments" && modelRoute.resourceId && modelRoute.collection !== "drafts"
-    ? { id: modelRoute.resourceId, location: modelRoute.executionLocation, passId: modelRoute.passId ?? undefined }
+  const evaluationId = modelRoute?.page === "experiments" && modelRoute.collection !== "drafts"
+    ? modelRoute.resourceId ?? (modelRoute.collection === "results" ? modelRoute.benchmarkId : null) : null;
+  const exactLogRoute = modelRoute && evaluationId
+    ? { id: evaluationId, location: modelRoute.executionLocation, passId: modelRoute.passId ?? undefined }
     : modelRoute?.page === "runs" && modelRoute.resourceId?.startsWith("hosted-run:")
       ? { id: modelRoute.resourceId.slice("hosted-run:".length), location: "hosted" as const }
       : modelRoute?.page === "runs" && modelRoute.resourceId && isNativeTrainingResource(modelRoute.resourceId)
         ? { id: modelRoute.resourceId } : null;
-  const logNavigationKey = JSON.stringify(modelRoute ? [modelRoute.page, modelRoute.modelId, modelRoute.resourceId,
-    modelRoute.passId, modelRoute.caseKey, modelRoute.projectId, modelRoute.executionLocation] : route);
   return (
     <WorkspaceCommandsContext.Provider value={commands}>
       <WorkspaceDockProvider value={dock}>
         <PythonWorkspace owner={JSON.stringify([mainPane.terminalScope,mainPane.activeWorkspaceAppId,mainPane.terminalCwd])}
           root={mainPane.terminalCwd} appId={mainPane.activeWorkspaceAppId}>
-        <LogSources key={topBar.accountScope} scope={logScope} session={logSession} active={!workspaceHidden} exactRoute={exactLogRoute} resultsActive={selected === "results"} navigationKey={logNavigationKey} diagnostics={<AppSettingsRoute {...settings} embedded initialSection="diagnostics" onBack={() => dock.close("logs")} />}>
+        <LogSources key={topBar.accountScope} scope={logScope && { ...logScope, agentSessions: mainPane.bootstrap?.sessions }} session={logSession}
+          active={!workspaceHidden} exactRoute={exactLogRoute} resultsActive={selected === "results"}
+          diagnostics={<AppSettingsRoute {...settings} embedded initialSection="diagnostics" onBack={() => dock.close("logs")} />}>
         <div className={`${className} desktop-panel-shell docked-workspace-shell`} style={style} hidden={workspaceHidden} inert={workspaceHidden}>
           <AppTopBar {...topBar}
             leading={<DesktopWorkspaceMenus sidebar={sidebar} topBar={topBar} />}
@@ -353,13 +379,15 @@ function DesktopShell({
             }} />
             <WorkspaceDockBody tool="conversations"><Sidebar {...sidebar} openChats={openChats} /></WorkspaceDockBody>
             <EditorStatusSlot.Provider value={editorStatus}><Suspense fallback={null}>
-              <MainPane {...workspacePane} dockedModelRoutes={modelRoutes}
+              <ResultsEvidenceFollow.Provider value={followEvidence}>
+              <MainPane {...workspacePane} dockedModelRoutes={followingModelRoutes}
                 chatHistorySessions={dock.isVisible("conversations") ? undefined : sidebar.allSessions ?? sidebar.activeSessions}
                 forgetModelRoute={(tool, stale) => {
                 if (modelRoutes[tool] !== stale) return;
                 dock.setResume(tool, {});
                 rememberRoutes(current => current[tool] === stale ? { ...current, [tool]: undefined } : current);
               }} activeDockRoute={route} workspaceHidden={workspaceHidden} onResearchSetup={openResearch} />
+              </ResultsEvidenceFollow.Provider>
             </Suspense></EditorStatusSlot.Provider>
             <WorkspaceDockBody tool="terminal">
               <Suspense fallback={null}>

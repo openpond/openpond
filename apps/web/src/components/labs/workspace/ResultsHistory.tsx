@@ -1,4 +1,4 @@
-import { useCallback, useContext, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { MoreHorizontal } from "../../icons";
 import { TechnicalTableHead } from "../../common/TechnicalTableHead";
 import { WorkspaceCommandMenu } from "../../workspace/ui/WorkspaceFrame";
@@ -11,7 +11,8 @@ import { experimentRecordRoute } from "./experiment-record-route";
 import { experimentElapsed, useExperimentClock } from "./ExperimentIdentity";
 import { ExperimentCost, HostedExperimentCost, LocalExperimentCost } from "./ExperimentCost";
 import { ExperimentGraderResults, ExperimentPassCount } from "./ExperimentFeedbackCell";
-import { useFollowRunLogs, useRunLogs, type LogSource } from "./logs/WorkspaceLogs";
+import { useFollowRunLogs, useRunLogs } from "./logs/WorkspaceLogs";
+import type { RunLogSource } from "./logs/workspace-log-sources";
 import { EvidenceValue, Inspection } from "./ResultInspection";
 import { DropdownSelect } from "../../DropdownSelect";
 import { emptyResultsComparison, emptyResultsHistorySelection, ResultsHistoryMemory, snapshotResultRun, type ResultsRunSnapshot } from "./results-history-memory";
@@ -21,12 +22,17 @@ import { createWorkspaceApi, type WorkspaceApi } from "./workspace-api";
 import { useCatalogVisible } from "./catalog-visibility";
 import { useProjectMemberships } from "../../../hooks/useProjectMemberships";
 import { ResearchResultsFocus } from "./research-results-focus";
+import { VerifiedResultsComparison } from "./VerifiedResultsComparison";
+import { ResultsTrainingInspection } from "./ResultsTrainingInspection";
+import { ResultsEvaluationInspection } from "./ResultsEvaluationInspection";
 import { RetainedEvaluationInspection } from "./RetainedEvaluationInspection";
+import { RetainedEvaluationManager } from "./RetainedEvaluationManager";
 import { CatalogSourceIcon, CatalogStatusDot, CatalogText } from "../CatalogIndicators";
 import { comparisonPanelId, retainedComparisonEntry, retainedTestSet, RetainedRunComparison, type ComparisonEntry } from "./RetainedRunComparison";
 
 const ignoreSubscription = () => () => {};
 const getEmptySelection = () => emptyResultsHistorySelection;
+const getEmptyComparison = () => emptyResultsComparison;
 const historyTab = "history";
 const compareTab = "compare";
 const liveTab = "live";
@@ -54,7 +60,13 @@ export function ResultsHistory({
   sources?: ResultsHistorySources;
 }) {
   const projectScope = useProjectLearningScope();
-  const { retainedEvaluations } = useProjectMemberships();
+  const { retainedEvaluations, sourceFolders, projectKey, owner, available } = useProjectMemberships();
+  const [manageRetained, setManageRetained] = useState<string | null>(null);
+  const registrationScope = JSON.stringify([owner, projectKey]);
+  const registrationConnection = sources?.local?.connection ?? sources?.hosted?.connection;
+  const canManageRetained = Boolean(registrationConnection && available && projectKey?.startsWith("training:") &&
+    (sourceFolders.some(folder => !folder.unavailable) || retainedEvaluations?.length));
+  useEffect(() => { setManageRetained(null); }, [registrationScope]);
   const focus = useContext(ResearchResultsFocus);
   const panelVisible = useCatalogVisible();
   const logs = useRunLogs();
@@ -62,8 +74,9 @@ export function ResultsHistory({
   const scopedKey = route.benchmarkId ? `${route.executionLocation}:${route.benchmarkId}` : null;
   const [localSelection, setLocalSelection] = useState(emptyResultsHistorySelection);
   const [localComparison, setLocalComparison] = useState(emptyResultsComparison);
-  const comparison = focus?.comparison ?? localComparison;
-  const setComparison = focus?.setComparison ?? setLocalComparison;
+  const savedComparison = useSyncExternalStore(memory?.subscribe ?? ignoreSubscription, memory?.getComparison ?? getEmptyComparison);
+  const comparison = memory ? savedComparison : localComparison;
+  const setComparison = memory?.setComparison ?? setLocalComparison;
   const savedSelection = useSyncExternalStore(memory?.subscribe ?? ignoreSubscription, memory?.getSelection ?? getEmptySelection);
   const selection = memory ? savedSelection : localSelection;
   const { key, failed, ascending, kind, follow } = selection;
@@ -110,6 +123,12 @@ export function ResultsHistory({
     coverage: row.kind === "evaluation" ? `${row.completed}/${row.total}` : undefined,
   }))];
   const pickedKeys = new Set(selectedEntries.map(row => row.key));
+  const paired = pickedKeys.size === 2 ? Array.from(pickedNative.values()) : [];
+  const pairedBaseline = paired[0]?.kind === "evaluation" ? paired[0] : null;
+  const candidateSnapshot = paired[1]?.kind === "evaluation" ? paired[1] : null;
+  const candidateApi = candidateSnapshot && sources?.[candidateSnapshot.location];
+  const pairedCandidate = candidateSnapshot && candidateApi
+    ? { ...candidateSnapshot, api: candidateApi } : undefined;
   const query = route.query.trim().toLowerCase();
   const history = [...visible, ...retainedRows.filter(({ run, name }) =>
     !scopedKey && !failed && (kind === "all" || kind === "evaluation") && matchesModel(run.model?.projectId) &&
@@ -134,7 +153,7 @@ export function ResultsHistory({
   if (follow) tabItems.push({ value: liveTab, label: "Live", closable: true });
   const requestedTab = scopedKey ?? key;
   const active = tabItems.find(tab => tab.value === requestedTab)?.value ?? historyTab;
-  const latest = visible[0];
+  const latest = visible.find(row => ["running", "queued", "admitting", "provisioning", "preparing", "stopping", "cancelling"].includes(row.status));
   const now = useExperimentClock(panelVisible && visible.some((row) => row.status === "running"));
   const snapshot = tabs.find(tab => tab.key === active);
   const baseApi = snapshot ? sources?.[snapshot.location] : undefined;
@@ -145,6 +164,10 @@ export function ResultsHistory({
   const remembered = snapshot && snapshotApi ? { ...snapshot, api: snapshotApi } : undefined;
   const selected = active === liveTab ? latest : liveRows.get(active) ?? remembered;
   const selectedRetained = retainedTabs.find(row => row.key === active);
+  const retainedRun = selectedRetained ? rows.find(row => row.kind === "training" &&
+    row.id === selectedRetained.run.jobId && canRead(row) &&
+    (!selectedRetained.run.model || row.execution.job.modelProjectId === selectedRetained.run.model.projectId)) : undefined;
+  const retainedLogs = retainedRun ? runLogSource(retainedRun) : null;
   const title = active === historyTab || active === compareTab ? undefined : selectedRetained?.name || selected?.name || selected?.id || (active === liveTab ? "Live runs" : "Benchmark run");
   const source = selected ? runLogSource(selected) : null;
   useFollowRunLogs(source, "results");
@@ -258,9 +281,16 @@ export function ResultsHistory({
       aria-label={`Select ${row.name || row.id} for comparison`} onClick={event => event.stopPropagation()}
       onChange={event => event.currentTarget.checked ? pick(row) : unpick(row.key)} /></td>;
   }
-  function returnToHistory() {
+  function returnToHistory(restoreRow = false) {
     selectTab(historyTab);
-    focusTab(historyTab);
+    if (!restoreRow || scopedKey || !active) {
+      focusTab(historyTab);
+      return;
+    }
+    requestAnimationFrame(() => {
+      const row = table.current?.querySelector<HTMLElement>(`[data-result-key="${CSS.escape(active)}"]`);
+      (row ?? document.getElementById(`${idPrefix}-${historyTab}`))?.focus({ preventScroll: true });
+    });
   }
   function open(row: ExperimentCollectionRecord) {
     navigate(experimentRecordRoute(row, route));
@@ -286,9 +316,13 @@ export function ResultsHistory({
               } },
             { id: "comparisons", label: "Comparison review",
               action: () => navigate(modelsLocation("evaluations", null, { collection: "comparisons", query: route.query })) },
+            ...(canManageRetained ? [{ id: "retained", label: "Manage retained evaluations",
+              action: () => setManageRetained(registrationScope) }] : []),
           ]} />
         </div>
       </div>
+      {manageRetained === registrationScope && canManageRetained && registrationConnection &&
+        <RetainedEvaluationManager connection={registrationConnection} onClose={() => setManageRetained(null)} />}
       {active === compareTab && <section className="results-comparison" role="tabpanel" id={`${idPrefix}-${compareTab}-panel`}
         aria-labelledby={`${idPrefix}-${compareTab}`}>
         <RetainedRunComparison runs={retainedEvaluations ?? []} panelId={selection.comparisonPanel}
@@ -296,14 +330,19 @@ export function ResultsHistory({
           onSelectPanel={value => setSelection(previous => ({ ...previous, comparisonPanel: value }))}
           onInspect={inspectComparison}
           onSelect={key => { const row = retainedByKey.get(key); if (row) pick(row); }}
-          onRemove={unpick} onAdd={returnToHistory}
+          onRemove={unpick} onAdd={() => returnToHistory()}
           onDiscover={() => setComparison(previous => ({ ...previous, mode: "discover" }))}
           onOpenSaved={() => navigate(modelsLocation("evaluations", null, { collection: "comparisons", query: route.query }))} />
+        {comparison.mode === "selected" && pairedBaseline && pairedCandidate?.kind === "evaluation" &&
+          sources?.[pairedBaseline.location] && <div className="results-history-scroll verified-results-comparison">
+            <VerifiedResultsComparison key={JSON.stringify([pairedBaseline.key, pairedCandidate.key])}
+              baseline={pairedBaseline} baselineApi={sources[pairedBaseline.location]!} candidate={pairedCandidate} />
+          </div>}
       </section>}
       <div className="results-inspection-frame" hidden={active === compareTab}>
       <Inspection
         title={title}
-        close={returnToHistory}
+        close={() => returnToHistory(true)}
         open={selected ? () => open(selected) : undefined}
         tabs={{ historyId: `${idPrefix}-${historyTab}`, selectedId: active === historyTab ? null : `${idPrefix}-${active}`,
           canShowHistoryBeside: !scopedKey }}
@@ -356,7 +395,7 @@ export function ResultsHistory({
               </TechnicalTableHead>
               <tbody>
                 {historyWindow.map((row) => row.kind === "retained" ? (
-                  <tr key={row.key} tabIndex={0} aria-selected={active === row.key}
+                  <tr key={row.key} data-result-key={row.key} tabIndex={0} aria-selected={active === row.key}
                     onClick={() => select(row)} onKeyDown={event => {
                       if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
                         event.preventDefault();
@@ -376,6 +415,7 @@ export function ResultsHistory({
                 ) : (
                   <tr
                     key={row.key}
+                    data-result-key={row.key}
                     tabIndex={0}
                     aria-selected={selected?.key === row.key}
                     onClick={() => select(row)}
@@ -432,16 +472,22 @@ export function ResultsHistory({
           </div>
         </>}
       >
-        {active !== historyTab && active !== compareTab && !selected && !selectedRetained && <p role="status">{loading ? "Loading run…" : active === liveTab ? "No matching runs." : "This run is unavailable."}</p>}
+        {active !== historyTab && active !== compareTab && !selected && !selectedRetained && <p role="status">{loading ? "Loading run…" : active === liveTab ? "No matching active runs." : "This run is unavailable."}</p>}
         {selectedRetained && <>
           <button type="button" className="training-text-button" onClick={() => compare(selectedRetained)}>Find matching tests</button>
-          <RetainedEvaluationInspection key={selectedRetained.key} run={selectedRetained.run} api={sources?.local} />
+          <RetainedEvaluationInspection key={selectedRetained.key} run={selectedRetained.run} api={sources?.local}
+            openLogs={logs && retainedLogs ? { teamId: retainedLogs.api.teamId, open: () => logs.open(retainedLogs) } : undefined} />
         </>}
         {selected && (
           <>
             {selected.kind === "evaluation" && <ExperimentGraderResults run={selected} />}
             {baseline && baseline.key !== selected.key ? (
-              <RunComparison baseline={baseline} candidate={selected} />
+              <>
+                {baseline.kind === "evaluation" && selected.kind === "evaluation" && sources?.[baseline.location] &&
+                  <VerifiedResultsComparison key={JSON.stringify([baseline.key, selected.key])} baseline={baseline}
+                    baselineApi={sources[baseline.location]!} candidate={selected} />}
+                <RunComparison baseline={baseline} candidate={selected} />
+              </>
             ) : (
               <div className="inspection-actions">
                 <button
@@ -464,9 +510,11 @@ export function ResultsHistory({
             {selected.error && <p>{selected.error}</p>}
             {selected.kind === "evaluation" && (
               <>
-                <div className="inspection-actions">
-                  <button onClick={() => open(selected)}>Tasks and scoring passes</button>
-                </div>
+                <ResultsEvaluationInspection key={selected.key} run={selected} route={route} navigate={navigate}
+                  onOpenGrader={release => navigate(modelsLocation("graders", null, {
+                    area: route.area, projectId: route.projectId, resourceId: release.id, revision: release.revision,
+                    contentHash: release.contentHash, executionLocation: "hosted",
+                  }))} />
                 <dl className="result-binding-list">
                   <dt>Completed</dt><dd>{selected.completed} of {selected.total} admitted cases</dd>
                 </dl>
@@ -506,6 +554,7 @@ export function ResultsHistory({
             {selected.kind === "training" && (
               <>
                 <ExperimentCost costUsd={selected.execution.job.accruedSpendUsd} />
+                <ResultsTrainingInspection key={selected.key} run={selected} route={route} navigate={navigate} />
               </>
             )}
           </>
@@ -534,9 +583,10 @@ function runMethod(row: ResultsRunSnapshot) {
   }
 }
 
-function runLogSource(row: ExperimentCollectionRecord): LogSource | null {
+function runLogSource(row: ExperimentCollectionRecord): RunLogSource | null {
   if (row.kind === "evaluation") return { api: row.api, id: row.id, manifestHash: row.manifestHash, label: row.name,
-    executionProjectId: row.executionProjectId };
+    executionProjectId: row.executionProjectId, modelProjectId: row.modelProjectId,
+    sourceBenchmarkId: row.sourceBenchmarkId };
   if (row.kind === "training") return {
     kind: "training", api: row.api, id: row.id, label: row.name, manifestHash: row.execution.job.submissionHash,
     modelProjectId: row.execution.job.modelProjectId, executionProjectId: row.executionProjectId,

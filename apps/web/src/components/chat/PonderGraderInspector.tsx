@@ -1,6 +1,7 @@
 import { TechnicalTableHead } from "../common/TechnicalTableHead";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { contentHash } from "@openpond/harness/common";
 import type { ChatResourceSummary, TaskResourceContext } from "@openpond/contracts";
 import type { ClientConnection } from "../../api";
 import { chatResourceRequest } from "../../api/chat-resource-api";
@@ -46,7 +47,8 @@ export function PonderGraderInspector({ connection, dataset, graders, sessionId,
       <h3>Definition</h3><MarkdownCodeBlock language="json" content={JSON.stringify(query.data.grader, null, 2)} />
       {query.data.files.map(file => <section key={file.path}><h3>{file.path}</h3>
         {!file.truncated && openSource ? <button type="button" className="training-text-button" onClick={() => openSource({
-          owner: `chat-grader/${dataset.id}/${dataset.revision}/${grader?.graderId}`, path: file.path, content: file.content,
+          kind: "local-grader", owner: JSON.stringify([dataset.id, grader?.graderId]),
+          revision: `${dataset.revision}:${contentHash(query.data.grader)}`, path: file.path, content: file.content,
         })}>Open in Editor</button> : null}
         <MarkdownCodeBlock language={file.path.endsWith(".py") ? "python" : "javascript"} content={file.content} />
         {file.truncated ? <p>Source preview truncated. Use the exact file through chat to inspect the complete verifier.</p> : null}

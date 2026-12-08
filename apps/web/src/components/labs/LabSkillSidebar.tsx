@@ -103,7 +103,7 @@ export function LabSkillSidebar({
           {openSource && source && source.path === selectedPath && !source.isBinary && source.content != null ?
             <WorkspaceActionButton label="Open skill file in Editor" icon={<Code2 />} action={() => {
               const content = source.content!;
-              openSource({ owner: `skill/${selection.scope}/${selection.packagePath}/${contentHash(content)}`,
+              openSource({ kind: "skill-package", owner: JSON.stringify([selection.scope, selection.packagePath]), revision: contentHash(content),
                 path: selectedPath, content });
             }} /> : null}
           <button

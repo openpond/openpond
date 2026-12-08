@@ -1,0 +1,69 @@
+.retained-evaluation-manager {
+  --creation-width: 560px;
+}
+
+.retained-evaluation-manager > header,
+.retained-evaluation-manager form {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.retained-evaluation-manager > header {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.retained-evaluation-manager form > * {
+  min-width: 0;
+}
+
+.retained-evaluation-manager textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  resize: vertical;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface-panel);
+  color: var(--text-primary);
+  font: inherit;
+}
+
+.retained-evaluation-help {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.retained-evaluation-manager h3 {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.retained-evaluation-manager-list {
+  max-height: 160px;
+  margin: 0;
+  padding: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.retained-evaluation-manager-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 29px;
+  padding: 0 4px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.retained-evaluation-manager-list li > :last-child {
+  flex: none;
+  white-space: nowrap;
+}

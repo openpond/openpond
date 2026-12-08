@@ -4,6 +4,7 @@ import { verifyRunDiagnostics } from "openpond-sdk/experiments";
 import { apiFetch, type ClientConnection } from "../../../../api/api-client";
 import { connectionQueryScope } from "../../../../lib/query-scope";
 import type { WorkspaceApi } from "../workspace-api";
+import { catalogAccessDenied } from "../workspace-transport";
 
 export type EvaluationLogSource = {
   kind?: "evaluation";
@@ -12,6 +13,8 @@ export type EvaluationLogSource = {
   manifestHash: string;
   label?: string;
   executionProjectId?: string | null;
+  modelProjectId?: string | null;
+  sourceBenchmarkId?: string;
   taskId?: string;
   attempt?: number;
   passId?: string;
@@ -25,26 +28,41 @@ export type TrainingLogSource = {
   label?: string;
   executionProjectId?: string | null;
 };
-export type LogSource = EvaluationLogSource | TrainingLogSource;
+export type AgentLogSource = {
+  kind: "agent";
+  api: WorkspaceApi;
+  id: string;
+  label: string;
+  projectKey: string;
+};
+export type LogSource = EvaluationLogSource | TrainingLogSource | AgentLogSource;
+export type RunLogSource = EvaluationLogSource | TrainingLogSource;
 
 export const workspaceLogReadPolicy = {
   retry: false,
   staleTime: 15_000,
   refetchOnWindowFocus: false,
 };
+export const workspaceLogPollInterval = ({ state }: { state: { error: Error | null } }) =>
+  catalogAccessDenied(state.error) ? false as const : 15_000;
+
+export function logSourceLabel(source: LogSource) {
+  return source.kind === "training" ? "Training" : source.kind === "agent" ? "Agent" : "Evaluation";
+}
 
 export function workspaceLogQueryKey(connection: ClientConnection) {
   return ["workspace-log", connectionQueryScope(connection)] as const;
 }
 
 export function logSourceKey(source: LogSource) {
+  if (source.kind === "agent") return JSON.stringify([source.kind, source.api.key, source.id]);
   return JSON.stringify([source.kind ?? "evaluation", source.api.key,
     connectionQueryScope(source.api.connection), source.id, source.manifestHash, source.executionProjectId,
     source.kind === "training" ? source.modelProjectId : null]);
 }
 
 export function logViewKey(source: LogSource) {
-  return source.kind === "training" ? logSourceKey(source) :
+  return source.kind === "training" || source.kind === "agent" ? logSourceKey(source) :
     JSON.stringify([logSourceKey(source), source.passId, source.taskId, source.attempt]);
 }
 
@@ -63,12 +81,13 @@ export async function readEvaluationDiagnostics(
   return diagnostics;
 }
 
-export function useEvaluationDiagnosticPages(source: EvaluationLogSource, enabled: boolean, refreshing: boolean) {
+export function useEvaluationDiagnosticPages(source: EvaluationLogSource, enabled: boolean, refreshing: boolean, revalidate = false) {
   return useInfiniteQuery({
     queryKey: [...workspaceLogQueryKey(source.api.connection), "evaluation", logSourceKey(source)],
     enabled,
     ...workspaceLogReadPolicy,
-    refetchInterval: enabled && refreshing ? 15_000 : false,
+    refetchOnMount: revalidate ? "always" : true,
+    refetchInterval: enabled && refreshing ? workspaceLogPollInterval : false,
     initialPageParam: {} as { afterSequence?: number; afterCallId?: string },
     queryFn: ({ pageParam, signal }) => readEvaluationDiagnostics(source, signal, pageParam),
     getNextPageParam: (page, pages) =>
@@ -88,12 +107,13 @@ export async function readTrainingLogs({ api, id, manifestHash, modelProjectId }
   return RunStageEvidenceSchema.shape.logs.parse(await apiFetch(api.connection, `${path}?${query}`, { signal }));
 }
 
-export function useTrainingLogSnapshot(source: TrainingLogSource, enabled: boolean, refreshing: boolean) {
+export function useTrainingLogSnapshot(source: TrainingLogSource, enabled: boolean, refreshing: boolean, revalidate = false) {
   return useQuery({
     queryKey: [...workspaceLogQueryKey(source.api.connection), "training", logSourceKey(source)],
     enabled,
     ...workspaceLogReadPolicy,
-    refetchInterval: enabled && refreshing ? 15_000 : false,
+    refetchOnMount: revalidate ? "always" : true,
+    refetchInterval: enabled && refreshing ? workspaceLogPollInterval : false,
     queryFn: ({ signal }) => readTrainingLogs(source, signal),
   });
 }

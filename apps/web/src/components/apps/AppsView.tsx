@@ -45,7 +45,9 @@ export function AppsView({ account, active = true, connection, defaultTeamId, on
   const [selectedApp, setSelectedApp] = useState<ConnectedAppStatusRow | null>(null);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<AppFilter>("For agents");
-  const { rows: statusRows, teamId: statusTeamId } = useConnectedAppStatus(connection, openPondAccountScopeKey(account), active && page === "apps");
+  const { rows: statusRows, teamId: statusTeamId } = useConnectedAppStatus(
+    connection, openPondAccountScopeKey(account), defaultTeamId ?? null, active && page === "apps",
+  );
   const accountBaseUrl = account?.baseUrl ?? account?.activeProfile?.baseUrl ?? null;
   const setupTeamId = connectedAppSetupTeamId(defaultTeamId, statusTeamId);
   const filteredApps = useMemo(

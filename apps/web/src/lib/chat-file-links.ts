@@ -1,3 +1,5 @@
+import { splitFileLocation } from "./file-locations";
+
 export type ChatFilePathMatch = {
   displayPath: string;
   path: string;
@@ -120,7 +122,7 @@ export function normalizeChatFilePath(
   const displayPath = trimTrailingPathPunctuation(value.trim().replace(/^['"`]+|['"`]+$/g, ""));
   if (!displayPath || /^https?:\/\//i.test(displayPath)) return null;
   const pathWithResourceRef = normalizeFileUrlPath(normalizeResourceFileRefPath(displayPath), options.href);
-  const pathWithoutLine = pathWithResourceRef.replace(/:\d+(?::\d+)?$/, "");
+  const pathWithoutLine = splitFileLocation(pathWithResourceRef).path;
   if (!isLikelyFilePath(pathWithoutLine.replace(/(\.html?)[?#].*$/i, "$1"), options.href)) return null;
   return {
     displayPath,
@@ -150,7 +152,7 @@ function normalizeFileUrlPath(path: string, href = false): string {
   }
   try {
     const url = new URL(path);
-    return decodeURIComponent(url.pathname) + (/\.html?$/i.test(url.pathname) ? url.search + url.hash : "");
+    return decodeURIComponent(url.pathname) + (/\.html?$/i.test(url.pathname) ? url.search + url.hash : /^#L\d+/.test(url.hash) ? url.hash : "");
   } catch {
     return path.replace(/^file:\/\//i, "");
   }

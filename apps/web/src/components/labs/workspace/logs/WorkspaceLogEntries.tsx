@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import type { DiagnosticEvent } from "openpond-sdk/experiments";
 import { DropdownSelect } from "../../../DropdownSelect";
 import { ErrorToast } from "../../../common/ErrorToast";
-import { logSourceKey, type LogSource } from "./workspace-log-sources";
+import { logSourceKey, logSourceLabel, type LogSource } from "./workspace-log-sources";
 
 type Severity = "Error" | "Warning" | "Info" | "Debug" | "Unspecified";
 export type LogEntry = {
@@ -38,7 +38,7 @@ export function trainingEntry(source: LogSource, entry: { id: string; at: string
 type LogPreferences = { search: string; severity: string; wrap: boolean; refreshing: boolean; scrollTop: number };
 export type LogPreferencesStore = Map<string, LogPreferences>;
 
-export function WorkspaceLogEntries({ entries, loading, error, note, refresh, more, open, name, memory, visible, refreshing, toggleRefresh }: {
+export function WorkspaceLogEntries({ entries, loading, error, note, refresh, more, open, name, memory, visible, refreshing, toggleRefresh, liveState }: {
   entries: LogEntry[];
   loading: boolean;
   error?: Error | null;
@@ -51,6 +51,7 @@ export function WorkspaceLogEntries({ entries, loading, error, note, refresh, mo
   visible: boolean;
   refreshing: boolean;
   toggleRefresh?: () => void;
+  liveState?: string;
 }) {
   const prefs = memory.get(name);
   const [search, setSearch] = useState(prefs?.search ?? "");
@@ -103,12 +104,12 @@ export function WorkspaceLogEntries({ entries, loading, error, note, refresh, mo
         <button type="button" onClick={() => void copy()} disabled={!matching.length}>Copy entries</button>
         {refresh && <button type="button" disabled={loading} onClick={refresh}>Refresh</button>}
         {toggleRefresh && <button type="button" aria-pressed={refreshing} onClick={toggleRefresh}>
-          {refreshing ? "Pause refresh" : "Auto-refresh"}
+          {liveState ? (refreshing ? "Pause live updates" : "Follow live") : (refreshing ? "Pause refresh" : "Auto-refresh")}
         </button>}
       </div>
       <p className="workspace-log-note" role="status">
         {loading && !entries.length ? `Loading logs… ${note}` : `${matching.length} of ${unique.size} loaded entries. ${note}`}
-        {refreshing && visible ? " Refreshing every 15 seconds." : ""}
+        {liveState ? ` ${liveState}.` : refreshing && visible ? " Refreshing every 15 seconds." : ""}
         {copyStatus ? ` ${copyStatus}` : ""}
       </p>
       <div className="workspace-log-entries" ref={viewport} tabIndex={0} aria-label="Log entries" onScroll={event => {
@@ -118,13 +119,20 @@ export function WorkspaceLogEntries({ entries, loading, error, note, refresh, mo
         if (current) current.scrollTop = savedScroll.current;
       }}>
         {matching.length ? <table className={wrap ? "wrap" : undefined}>
-          <thead><tr><th>Time</th><th>Source</th><th>Severity</th><th>Entry</th></tr></thead>
+          <thead><tr><th className="workspace-log-wide-column">Time</th><th>Source</th>
+            <th className="workspace-log-wide-column">Severity</th><th>Entry</th></tr></thead>
           <tbody>{matching.map(([key, entry]) => <tr key={key}>
-            <td><time dateTime={entry.at ?? undefined} title={entry.at ?? undefined}>{entry.at ? new Date(entry.at).toLocaleString() : "—"}</time></td>
+            <td className="workspace-log-wide-column"><time dateTime={entry.at ?? undefined} title={entry.at ?? undefined}>{entry.at ? new Date(entry.at).toLocaleString() : "—"}</time></td>
             <td>{open ? <button type="button" onClick={() => open(entry.source)}>{entry.source.label || entry.source.id}</button> : <span>{entry.source.label || entry.source.id}</span>}
-              <small>{entry.source.kind === "training" ? "Training" : "Evaluation"} / {entry.source.api.location}</small></td>
-            <td>{entry.severity}</td>
-            <td><code>{entry.message}</code>{entry.taskId && <small>{entry.taskId}{entry.attempt != null ? ` / Attempt ${entry.attempt}` : ""}</small>}</td>
+              <small>{logSourceLabel(entry.source)} / {entry.source.api.location}</small></td>
+            <td className="workspace-log-wide-column">{entry.severity}</td>
+            <td><code>{entry.message}</code>{entry.taskId && <small>{entry.taskId}{entry.attempt != null ? ` / Attempt ${entry.attempt}` : ""}</small>}
+              <details className="workspace-log-line-detail">
+                <summary>Entry details</summary>
+                <span>{entry.severity}</span>
+                {entry.at && <time dateTime={entry.at}>{new Date(entry.at).toLocaleString()}</time>}
+              </details>
+            </td>
           </tr>)}</tbody>
         </table> : !loading && !error && <p className="workspace-log-note">{unique.size ? "No entries match these filters." : "No entries were found in this scope."}</p>}
         {more && <button className="workspace-log-more" type="button" disabled={loading} onClick={more.action}>{more.label}</button>}

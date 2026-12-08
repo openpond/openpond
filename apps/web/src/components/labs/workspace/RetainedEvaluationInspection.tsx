@@ -1,24 +1,23 @@
-import { useId, useState } from "react";
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { RetainedProjectEvaluation } from "@openpond/contracts";
 import { parseAndVerifyTrainingEvaluationTaskPage } from "openpond-sdk/training";
 import { apiFetch } from "../../../api/api-client";
 import { useProjectMemberships } from "../../../hooks/useProjectMemberships";
 import { ErrorToast } from "../../common/ErrorToast";
-import { TechnicalTableHead } from "../../common/TechnicalTableHead";
 import { DropdownSelect } from "../../DropdownSelect";
-import { WorkspaceTabs } from "../../workspace/ui/WorkspaceTabs";
 import { useCatalogVisible } from "./catalog-visibility";
-import { EvidenceValue, inspectKey } from "./ResultInspection";
+import { TrainingTaskInspection } from "./TrainingTaskInspection";
 import type { WorkspaceApi } from "./workspace-api";
 
-export function RetainedEvaluationInspection({ run, api }: { run: RetainedProjectEvaluation; api?: WorkspaceApi }) {
+export function RetainedEvaluationInspection({ run, api, openLogs }: {
+  run: RetainedProjectEvaluation;
+  api?: WorkspaceApi;
+  openLogs?: { teamId: string; open: () => void };
+}) {
   const { scope, projectKey, owner } = useProjectMemberships();
   const visible = useCatalogVisible();
-  const idPrefix = useId();
   const [pageOffset, setPageOffset] = useState(0);
-  const [taskId, setTaskId] = useState<string | null>(null);
-  const [evidenceTab, setEvidenceTab] = useState("output");
   const page = run.pages.find(item => item.offset === pageOffset) ?? run.pages[0]!;
   const evidence = useQuery({
     queryKey: ["project-retained-evaluation", owner, projectKey, run.id, page.hash],
@@ -35,8 +34,6 @@ export function RetainedEvaluationInspection({ run, api }: { run: RetainedProjec
       return result;
     },
   });
-  const tasks = evidence.error ? [] : evidence.data?.tasks ?? [];
-  const selected = tasks.find(task => task.taskId === taskId);
   return <>
     <dl className="result-binding-list">
       <dt>Source</dt><dd>Retained locally, {run.origin}</dd>
@@ -58,33 +55,12 @@ export function RetainedEvaluationInspection({ run, api }: { run: RetainedProjec
       <button type="button" className="training-text-button" onClick={() => void evidence.refetch()}>Retry loading tasks</button>
     </ErrorToast>
     {run.pages.length > 1 && <DropdownSelect compact floating label="Task page" value={String(page.offset)}
-      onChange={value => { setTaskId(null); setPageOffset(Number(value)); }} options={run.pages.map(item => ({
+      onChange={value => setPageOffset(Number(value))} options={run.pages.map(item => ({
         value: String(item.offset), label: `Tasks from ${item.offset + 1}`,
       }))} />}
     {evidence.isLoading && <p role="status">Loading retained tasks…</p>}
-    {tasks.length > 0 && <div className="training-table-wrap">
-      <table className="training-data-table" aria-label="Retained evaluation tasks">
-        <TechnicalTableHead><tr><th>Task</th><th>Score</th></tr></TechnicalTableHead>
-        <tbody>{tasks.map(task => <tr key={task.taskId} tabIndex={0} aria-selected={selected === task}
-          onClick={() => setTaskId(task.taskId)} onKeyDown={event =>
-            inspectKey(event, () => setTaskId(task.taskId), () => setTaskId(task.taskId))}>
-          <td>{task.taskId}</td><td>{task.score.toFixed(3)}</td>
-        </tr>)}</tbody>
-      </table>
-    </div>}
-    {selected && <section className="retained-task-evidence" aria-label={`Evidence for ${selected.taskId}`}>
-      <WorkspaceTabs className="research-detail-tabs" label="Task evidence" value={evidenceTab} onSelect={setEvidenceTab} idPrefix={idPrefix}
-        tabs={[{ value: "output", label: "Output" }, { value: "input", label: "Input" }, { value: "trace", label: "Trace" }]} />
-      <div className="retained-task-value" role="tabpanel" id={`${idPrefix}-${evidenceTab}-panel`} aria-labelledby={`${idPrefix}-${evidenceTab}`}>
-        {evidenceTab === "output" ? <EvidenceValue value={selected.output} /> : evidenceTab === "input" ?
-          <EvidenceValue value={selected.input} /> : <dl className="result-binding-list">
-            <dt>Evidence kind</dt><dd>{selected.evidence.kind.replaceAll("_", " ")}</dd>
-            <dt>Evidence ID</dt><dd><code>{selected.evidence.id}</code></dd>
-            <dt>Task fingerprint</dt><dd><code>{selected.taskSha256}</code></dd>
-            <dt>Result fingerprint</dt><dd><code>{selected.resultSha256}</code></dd>
-            <dt>Output fingerprint</dt><dd><code>{selected.outputSha256}</code></dd>
-          </dl>}
-      </div>
-    </section>}
+    {evidence.data && !evidence.error && <TrainingTaskInspection key={page.hash} page={evidence.data}
+      projectId={projectKey?.startsWith("training:") && scope?.teamId === evidence.data.teamId ? projectKey.slice(9) : undefined}
+      actions={openLogs?.teamId === evidence.data.teamId ? () => <button type="button" onClick={openLogs.open}>Open run logs</button> : undefined} />}
   </>;
 }

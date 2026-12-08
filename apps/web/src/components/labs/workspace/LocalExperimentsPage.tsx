@@ -50,6 +50,7 @@ export function LocalExperimentsPage({
     active = useRef(false);
   useFollowRunLogs(execution && !installationRead && (!route.passId || detail.selectedPass.data) ? {
     api, id: execution.id, manifestHash: execution.executionHash, label: execution.configuration.request.name ?? undefined,
+    modelProjectId: execution.configuration.request.modelProjectId,
     passId: route.passId ?? undefined, executionProjectId: execution.configuration.request.project?.id ?? null,
   } : null);
   useWorkspaceResourceName(execution?.configuration.request.name ?? null);

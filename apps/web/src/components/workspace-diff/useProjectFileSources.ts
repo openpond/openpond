@@ -17,6 +17,7 @@ type Sources = {
   chat: ReturnType<typeof resolveRightSidebarFileSource>;
   scope: readonly (string | null | undefined)[];
   requestedFolder?: string | null;
+  requestedChatSource?: RightSidebarFileSource;
   candidateReview: boolean;
   hasSession: boolean;
   filesVisible: boolean;
@@ -37,7 +38,7 @@ function useFolderDiff(connection: ClientConnection | null, owner: string, folde
 }
 
 export function useProjectFileSources({
-  connection, projects, fileProject, trainingFolders = [], chat, scope, requestedFolder, candidateReview, hasSession,
+  connection, projects, fileProject, trainingFolders = [], chat, scope, requestedFolder, requestedChatSource, candidateReview, hasSession,
   filesVisible, changesVisible, clearRequest, selectChatSource,
 }: Sources) {
   const { projectKey, checkouts, checkoutDrafts, loading: checkoutLoading } = useProjectMemberships();
@@ -69,7 +70,7 @@ export function useProjectFileSources({
     ? override.value : null;
   const primary = projectFolders.find(source => fileProject?.kind === "local" && source.folder === fileProject.project.workspacePath);
   const bookmark = projectFolders.find(source => source.value === requestedFolder);
-  const fileSource = bookmark?.value ?? restored ?? primary?.value ??
+  const fileSource = bookmark?.value ?? requestedChatSource ?? restored ?? primary?.value ??
     (hasSession && !fileProject ? chat.source : projectFolders[0]?.value) ?? chat.source;
   const activeProjectFolder = candidateReview ? undefined : projectFolders.find(source => source.value === fileSource);
   const localFileProject = localFileProjects.find(project => project.id === activeProjectFolder?.projectKey) ?? localFileProjects[0];

@@ -10,7 +10,7 @@ import type { CreateImproveRun, OpenPondProfileState } from "@openpond/contracts
 import type { LabsRouteProps } from "./labs-route-types";
 import type { LabWorkproductSummary } from "./lab-workproducts";
 import { LabWorkproductDetail } from "./LabWorkproductDetail";
-import { HostedHistoricalVersions } from "./HostedHistoricalVersions";
+import { ExactHostedModelVersion, HostedHistoricalVersions } from "./HostedHistoricalVersions";
 import { MODELS_PAGE_LABELS, modelsLocation, navigateModelsRoute, type ModelsRoute } from "./lab-primary-tab-state";
 
 export function ModelsResourceDetail({ props, model, profile, runs, route, accountKey }: {
@@ -75,6 +75,9 @@ export function ModelsResourceDetail({ props, model, profile, runs, route, accou
     const page = ref?.startsWith("version:") ? "versions" : route.page === "versions" ? "versions" : "runs";
     void navigateModelsRoute(modelsLocation(page, route.modelId, { resourceId: ref, area: route.area, projectId: route.projectId }));
   };
+  const evaluatedVersionHash = route.resourceId?.startsWith("hosted-version:") ? route.resourceId.slice(15) : null;
+  if (evaluatedVersionHash && project?.hosted && servingApi) return <ExactHostedModelVersion
+    project={project} workspace={servingApi} versionHash={evaluatedVersionHash} />;
   const detail = <LabWorkproductDetail
     servingApi={servingApi}
     hostedWebBaseUrl={props.account?.baseUrl ?? null}

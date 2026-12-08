@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import { RetainedProjectEvaluationSchema, type RetainedProjectEvaluation } from "@openpond/contracts";
-import { getLocalRecord, putLocalRecord } from "@openpond/persistence";
 import {
   parseAndVerifyTrainingEvaluationTaskPage, TrainingEvaluationTaskPageSchema, type TrainingEvaluationTaskPage,
 } from "openpond-sdk/training";
@@ -8,7 +7,8 @@ import { attachedFolders, readTrainingProject } from "./hosted-training-projects
 import type { ProjectMembershipAccess } from "./project-membership-authority.js";
 import { createProjectMembershipStore, ProjectMembershipError } from "./project-membership-store.js";
 import {
-  readRetainedEvaluationFile, RetainedEvaluationArchiveSchema, retainedEvaluationArchiveKey,
+  readRetainedEvaluationFile, readRetainedEvaluationIndex, RetainedEvaluationArchiveSchema,
+  retainedEvaluationArchiveKey, writeRetainedEvaluationIndex,
 } from "./retained-project-evaluations.js";
 
 export type RetainedEvaluationSource = Pick<RetainedProjectEvaluation, "name" | "origin" | "model"> & {
@@ -16,19 +16,27 @@ export type RetainedEvaluationSource = Pick<RetainedProjectEvaluation, "name" | 
   scoring?: { fingerprint: string; direction: "higher" | "lower" };
 };
 
-type IndexedPage = { source: RetainedEvaluationSource; retainedAt: string; value: TrainingEvaluationTaskPage };
+type IndexedPage = {
+  source: RetainedEvaluationSource;
+  retainedAt: string;
+  value: Omit<TrainingEvaluationTaskPage, "tasks"> & {
+    tasks: Pick<TrainingEvaluationTaskPage["tasks"][number], "taskId" | "taskSha256" | "score">[];
+  };
+};
 
-/** Register explicitly reviewed references from an attached folder without copying or uploading evidence. */
-export async function indexRetainedProjectEvaluations(input: {
+type RetainedEvaluationInput = {
   home: string;
   access: ProjectMembershipAccess;
   projectKey: string;
   localProjectKey: string;
   folderPath: string;
   sources: readonly RetainedEvaluationSource[];
-}) {
+};
+
+export async function prepareRetainedProjectEvaluations(input: RetainedEvaluationInput) {
   const { home, access, projectKey, localProjectKey, folderPath, sources } = input;
   const project = await readTrainingProject(access, projectKey);
+  if (project.archived) throw new ProjectMembershipError(404, "The hosted project is unavailable.");
   const store = createProjectMembershipStore(home);
   const local = store.localProject(localProjectKey);
   if (!local || !(local.sourceFolders ?? [local.workspacePath]).includes(folderPath)) {
@@ -54,9 +62,14 @@ export async function indexRetainedProjectEvaluations(input: {
     if (source.model && !modelIds.has(source.model.projectId)) {
       throw new ProjectMembershipError(409, "The model associated with this evidence is unavailable in the project.");
     }
-    const archived = await readRetainedEvaluationFile(folderPath, source.path);
-    const page = TrainingEvaluationTaskPageSchema.parse(archived.value);
-    const value = await parseAndVerifyTrainingEvaluationTaskPage(page, page);
+    const { value, retainedAt } = await readRetainedEvaluationFile(folderPath, source.path).then(async archived => {
+      const page = TrainingEvaluationTaskPageSchema.parse(archived.value);
+      return { value: await parseAndVerifyTrainingEvaluationTaskPage(page, page), retainedAt: archived.retainedAt };
+    }).catch(() => {
+      throw new ProjectMembershipError(422, `Cannot verify the retained evaluation page at ${source.path}.`);
+    });
+    // A file can preserve its original workspace after being attached locally
+    // to another project. It grants no access to that workspace or its runs.
     if (Object.hasOwn(references, value.contentHash)) continue;
     references[value.contentHash] = source.path;
     const key = JSON.stringify([value.teamId, value.jobId, value.evaluation, value.kind, value.policyVersion, value.taskset,
@@ -66,7 +79,9 @@ export async function indexRetainedProjectEvaluations(input: {
     const group = alternatives.find(items => items.every(item => item.value.offset >= end ||
       item.value.offset + item.value.tasks.length <= value.offset)) ?? [];
     if (!group.length) alternatives.push(group);
-    group.push({ source, value, retainedAt: archived.retainedAt });
+    group.push({ source, retainedAt, value: { ...value, tasks: value.tasks.map(({ taskId, taskSha256, score }) => ({
+      taskId, taskSha256, score,
+    })) } });
     snapshots.set(key, alternatives);
   }
   const runs = [...snapshots.values()].flatMap(alternatives => alternatives.map(summarizeRetainedEvaluation))
@@ -74,14 +89,35 @@ export async function indexRetainedProjectEvaluations(input: {
   const archive = RetainedEvaluationArchiveSchema.parse({
     projectCreatedAt: project.createdAt, localProjectKey, localProjectCreatedAt: local.createdAt, folderPath, references, runs,
   });
-  await readTrainingProject(access, projectKey, project.createdAt);
-  await assertAttached();
-  const key = retainedEvaluationArchiveKey(access.ownerKey, projectKey);
-  const existing = getLocalRecord(home, "client_preferences", key);
-  if (JSON.stringify(existing?.value) !== JSON.stringify(archive)) {
-    putLocalRecord(home, "client_preferences", key, archive, existing?.revision ?? null);
-  }
-  return { runs: runs.length, pages: Object.keys(references).length, scored: runs.reduce((sum, run) => sum + run.scored, 0) };
+  const reviewHash = createHash("sha256").update(JSON.stringify([access.ownerKey, projectKey, archive])).digest("hex");
+  return {
+    review: { reviewHash, runs, pageCount: Object.keys(references).length },
+    async save(expectedReviewHash = reviewHash) {
+      if (expectedReviewHash !== reviewHash) {
+        throw new ProjectMembershipError(409, "The selected pages changed. Review them again before attaching.");
+      }
+      const current = await readTrainingProject(access, projectKey, project.createdAt);
+      if (current.archived) throw new ProjectMembershipError(404, "The hosted project is unavailable.");
+      await assertAttached();
+      const key = retainedEvaluationArchiveKey(access.ownerKey, projectKey);
+      const { archives, revision } = readRetainedEvaluationIndex(home, key);
+      const seen = new Set(archives.filter(item => item.projectCreatedAt === project.createdAt &&
+        item.localProjectKey === localProjectKey && item.localProjectCreatedAt === local.createdAt && item.folderPath === folderPath)
+        .flatMap(item => item.runs.map(run => run.id)));
+      const added = runs.filter(run => !seen.has(run.id));
+      if (added.length) {
+        const hashes = new Set(added.flatMap(run => run.pages.map(page => page.hash)));
+        const addedReferences = Object.fromEntries(Object.entries(references).filter(([hash]) => hashes.has(hash)));
+        writeRetainedEvaluationIndex(home, key, [...archives, { ...archive, references: addedReferences, runs: added }], revision);
+      }
+      return { runs: added.length, pages: Object.keys(references).length, scored: runs.reduce((sum, run) => sum + run.scored, 0) };
+    },
+  };
+}
+
+/** Register reviewed references without copying or uploading evidence. */
+export async function indexRetainedProjectEvaluations(input: RetainedEvaluationInput) {
+  return (await prepareRetainedProjectEvaluations(input)).save();
 }
 
 function summarizeRetainedEvaluation(group: IndexedPage[]) {

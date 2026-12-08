@@ -4,41 +4,51 @@ import type * as monaco from "monaco-editor/esm/vs/editor/editor.api.js";
 type Document = {
   path: string;
   model: monaco.editor.ITextModel;
-  view: monaco.editor.ICodeEditorViewState | null;
-  attached: boolean;
+  views: Map<string, monaco.editor.ICodeEditorViewState>;
+  attachments: number;
+  applying: boolean;
+  changeVersion?: number;
 };
 
 // The draft owner still controls content and saving. Keep Monaco's undo stack,
 // selection and scroll only for tabs that remain open in this editor.
 function createDocuments() {
   const entries = new Map<string, Document>();
-  const roots = new Map<string, string>();
   let paths = new Set<string>();
   let mounted = true;
   function prune() {
     for (const [key, entry] of entries) {
-      if (entry.attached || (mounted && paths.has(entry.path))) continue;
+      if (entry.attachments || (mounted && paths.has(entry.path))) continue;
       entry.model.dispose();
       entries.delete(key);
     }
   }
   return {
-    root(scope: string) {
-      if (!roots.has(scope)) roots.set(scope, crypto.randomUUID());
-      return roots.get(scope)!;
-    },
-    attach(key: string, path: string, create: () => monaco.editor.ITextModel) {
-      const entry = entries.get(key) ?? { path, model: create(), view: null, attached: false };
-      entry.attached = true;
+    attach(key: string, path: string, viewId: string, create: () => monaco.editor.ITextModel) {
+      const entry = entries.get(key) ?? { path, model: create(), views: new Map<string, monaco.editor.ICodeEditorViewState>(), attachments: 0, applying: false };
+      entry.attachments++;
       entries.set(key, entry);
-      return entry;
+      return { model: entry.model, view: entry.views.get(viewId) };
     },
-    detach(key: string, view: monaco.editor.ICodeEditorViewState | null) {
+    detach(key: string, viewId: string, view: monaco.editor.ICodeEditorViewState | null) {
       const entry = entries.get(key);
       if (!entry) return;
-      entry.attached = false;
-      entry.view = view;
+      entry.attachments--;
+      if (view) entry.views.set(viewId, view);
       prune();
+    },
+    takesChange(key: string, version: number) {
+      const entry = entries.get(key);
+      if (!entry || entry.applying || entry.changeVersion === version) return false;
+      entry.changeVersion = version;
+      return true;
+    },
+    applyValue(key: string, value: string) {
+      const entry = entries.get(key);
+      if (!entry || entry.model.getValue() === value) return;
+      entry.applying = true;
+      try { entry.model.setValue(value); }
+      finally { entry.applying = false; }
     },
     retain(open: readonly string[]) {
       mounted = true;

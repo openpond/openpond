@@ -6,6 +6,7 @@ import { useWorkspaceImageResource, useWorkspaceImageUrl } from "../../hooks/use
 import type { WorkspaceImageUrlResolver } from "../../hooks/useWorkspaceImageUrl";
 import { matchChatFilePathAt, normalizeChatFilePath } from "../../lib/chat-file-links";
 import { codexFileCitationAt } from "../../lib/codex-file-citations";
+import { splitFileLocation, type FileLocationRange, type OpenFileOptions } from "../../lib/file-locations";
 import { publicAssetUrl } from "../../lib/public-assets";
 import { isWorkspaceImagePath, workspaceFileName } from "../../lib/workspace-images";
 import { MarkdownMath } from "./MarkdownMath";
@@ -19,10 +20,10 @@ export type ImageLinkPreview = {
 
 export type LinkContextMenu =
   | { kind: "browser"; browserHref: string; displayHref: string; x: number; y: number }
-  | { kind: "file"; displayPath: string; path: string; x: number; y: number };
+  | { kind: "file"; displayPath: string; path: string; range?: FileLocationRange; x: number; y: number };
 
 export type OpenBrowserLink = (href: string, options?: { explicitFile?: boolean; newTab?: boolean }) => void;
-export type OpenFileLink = (path: string, options?: { source?: boolean }) => void;
+export type OpenFileLink = (path: string, options?: OpenFileOptions) => void;
 
 /** Keep user-authored whitespace and prose literal; only make web links usable. */
 export function renderUserMessageLinks(content: string, onOpenBrowserLink?: OpenBrowserLink): ReactNode[] {
@@ -102,7 +103,7 @@ export function renderInline(content: string, context: MarkdownContext): ReactNo
       const citation = codexFileCitationAt(content, index);
       if (citation) {
         flushText(index);
-        nodes.push(renderFileLink(citation.label, citation.path, citation.path, context, nodes.length));
+        nodes.push(renderFileLink(citation.label, citation.path, citation.path, context, nodes.length, citation.range));
         index = citation.end;
         textStart = index;
         continue;
@@ -406,6 +407,7 @@ function renderFileLink(
   displayPath: string,
   context: MarkdownContext,
   key: number,
+  range = splitFileLocation(displayPath).range,
 ): ReactNode {
   const image = imageLinkForFilePath(path, displayPath, context);
   if (image) {
@@ -420,7 +422,7 @@ function renderFileLink(
       />
     );
   }
-  return <MarkdownFileLink context={context} displayPath={displayPath} label={label} path={path} key={key} />;
+  return <MarkdownFileLink context={context} displayPath={displayPath} label={label} path={path} range={range} key={key} />;
 }
 
 function MarkdownFileLink({
@@ -428,11 +430,13 @@ function MarkdownFileLink({
   displayPath,
   label,
   path,
+  range,
 }: {
   context: MarkdownContext;
   displayPath: string;
   label: ReactNode;
   path: string;
+  range?: FileLocationRange;
 }) {
   return (
     <a
@@ -440,12 +444,12 @@ function MarkdownFileLink({
       className="markdown-file-link"
       onClick={(event) => {
         event.preventDefault();
-        context.onOpenFileInSidebar?.(path);
+        context.onOpenFileInSidebar?.(path, range ? { source: true, range } : undefined);
       }}
       onContextMenu={(event) => {
         event.preventDefault();
         context.onPreviewImage(null);
-        context.onOpenLinkMenu(positionFileMenu(path, displayPath, event.clientX, event.clientY));
+        context.onOpenLinkMenu(positionFileMenu(path, displayPath, event.clientX, event.clientY, range));
       }}
       title={path}
     >
@@ -880,7 +884,7 @@ function positionLinkMenu(browserHref: string, displayHref: string, clientX: num
   };
 }
 
-function positionFileMenu(path: string, displayPath: string, clientX: number, clientY: number): LinkContextMenu {
+function positionFileMenu(path: string, displayPath: string, clientX: number, clientY: number, range?: FileLocationRange): LinkContextMenu {
   const width = 220;
   const height = 72;
   const margin = 8;
@@ -888,6 +892,7 @@ function positionFileMenu(path: string, displayPath: string, clientX: number, cl
     kind: "file",
     path,
     displayPath,
+    range,
     x: Math.max(margin, Math.min(clientX, window.innerWidth - width - margin)),
     y: Math.max(margin, Math.min(clientY, window.innerHeight - height - margin)),
   };

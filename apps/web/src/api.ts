@@ -637,7 +637,8 @@ export const api = {
       afterSequence?: number;
       beforeSequence?: number | null;
       limit?: number;
-    } = {}
+    } = {},
+    signal?: AbortSignal,
   ) => {
     const params = new URLSearchParams();
     if (input.sessionId) params.set("sessionId", input.sessionId);
@@ -650,7 +651,8 @@ export const api = {
     const query = params.size ? `?${params.toString()}` : "";
     return apiFetch<RuntimeEventPagePayload>(
       connection,
-      `/v1/events/page${query}`
+      `/v1/events/page${query}`,
+      { signal },
     );
   },
   sessionFiles: (connection: ClientConnection, sessionId: string) =>

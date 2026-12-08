@@ -21,8 +21,8 @@ const terminal = new Set(["completed", "succeeded", "failed", "cancelled", "budg
 /** Core data and native graph are independent: graph latency cannot hide a run.
  * The cache is scoped to the authenticated connection and workspace. */
 export function useHostedTrainingRun(connection: ClientConnection, teamId: string, jobId: string, {
-  modelProjectId, executionProjectId, includeLogs = false,
-}: { modelProjectId?: string; executionProjectId?: string | null; includeLogs?: boolean } = {}) {
+  modelProjectId, executionProjectId, includeLogs = false, includeGraph = true,
+}: { modelProjectId?: string; executionProjectId?: string | null; includeLogs?: boolean; includeGraph?: boolean } = {}) {
   const visible = useCatalogVisible();
   const queries = useQueryClient();
   const scope = connectionQueryScope(connection);
@@ -70,7 +70,7 @@ export function useHostedTrainingRun(connection: ClientConnection, teamId: strin
   });
   const graph = useQuery({
     queryKey: [...key, "flow"],
-    enabled: visible && detailAllowed,
+    enabled: visible && detailAllowed && includeGraph,
     queryFn: async ({ signal }) => {
       const flow = RunStageEvidenceSchema.parse(await apiFetch(connection, `${path}/flow?${params}`, { signal }));
       if (flow.jobId !== jobId || flow.teamId !== teamId || expectedModelId && flow.modelProjectId !== expectedModelId)
@@ -99,7 +99,7 @@ export function useHostedTrainingRun(connection: ClientConnection, teamId: strin
     graphLoading: graph.isPending,
     error: !detailAllowed ? summary.error?.message ?? null
       : (!baseDetail && !summary.data ? summary.error?.message : null) ?? core.error?.message ?? graph.error?.message ?? null,
-    refresh: () => Promise.all([summary.refetch(), ...(detailAllowed ? [core.refetch(), graph.refetch(), ...(includeLogs ? [logs.refetch()] : [])] : [])]),
+    refresh: () => Promise.all([summary.refetch(), ...(detailAllowed ? [core.refetch(), ...(includeGraph ? [graph.refetch()] : []), ...(includeLogs ? [logs.refetch()] : [])] : [])]),
     setDetail: (detail: HostedTrainingRunDetail) => queries.setQueryData([...key, "core"], detail),
   };
 }

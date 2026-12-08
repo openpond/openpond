@@ -2,9 +2,9 @@ import {
   type WorkspaceReadOnlySource,
   type WorkspaceSourceRequest,
 } from "../workspace-diff/workspace-source-context";
-import { placeholderFile } from "../workspace-diff/workspace-diff-panel-model";
+import { placeholderFile, workspaceSnapshotPath } from "../workspace-diff/workspace-diff-panel-model";
 import { useWorkspaceDock } from "../workspace/dock/workspace-dock-context";
-import type { DesktopRoute } from "../labs/lab-primary-tab-state";
+import { desktopRouteFromLocation, type DesktopRoute } from "../labs/lab-primary-tab-state";
 import { htmlContentPreviewUrl, isHtmlFilePath } from "../../lib/html-preview";
 import { useEffect, useCallback, useRef } from "react";
 import type { ChatAttachmentSummary, WorkspaceDiffFile } from "@openpond/contracts";
@@ -33,14 +33,18 @@ export function useWorkspaceSourceRequests(
   function openWorkspaceSource(source: WorkspaceReadOnlySource) {
     pendingWorkspaceSource.current?.controller.abort();
     pendingWorkspaceSource.current = null;
-    const filename = source.path.split(/[\\/]/).filter(Boolean).at(-1) ?? "source.txt";
-    const path = `openpond-source:/${encodeURIComponent(JSON.stringify([source.owner, source.path]))}/${filename}`;
+    const path = workspaceSnapshotPath([accountTeamScopeKey, source.kind, source.owner, source.revision], source.path);
     setOpenDiffFileRequest({
       id: ++sourceRequestId.current,
       path,
       file: { ...placeholderFile(path), content: source.content },
       source: true,
+      range: source.range,
+      origin: desktopRouteFromLocation(window.location) ?? activeDockRoute,
+      documentLabel: source.path,
+      documentRevision: source.revision,
     });
+    dock.setResume("editor", { section: "files" });
     dock.reveal("editor");
   }
   const workspaceSourceScope = useRef(accountTeamScopeKey);
@@ -59,7 +63,7 @@ export function useWorkspaceSourceRequests(
     void source
       .read(pending.controller.signal)
       .then((result) => {
-        if (pendingWorkspaceSource.current !== pending || pending.scope !== workspaceSourceScope.current)
+        if (!result || pendingWorkspaceSource.current !== pending || pending.scope !== workspaceSourceScope.current)
           return;
         if (pending.matchesSelection()) {
           openWorkspaceSource(result);

@@ -37,6 +37,7 @@ export type SidebarProps = {
   modelProjects: TrainingNavigationResponse["projects"];
   resourceWorkspaceId: string | null;
   relatedWorkspaceTools?: import("../labs/workspace/workspace-relations").RelatedWorkspaceView[];
+  isWorkspaceToolFixed?: (page: import("../labs/models-route").ModelsPage) => boolean;
   workspaceToolRoute?: (page: import("../labs/models-route").ModelsPage) => import("../labs/models-route").ModelsRoute;
   onSelectModelContext: (modelId: string) => void;
   modelContextRequest?: { id: string; target: ChatContextTarget | null } | null;

@@ -1,5 +1,4 @@
-import { createContext, type Dispatch, type SetStateAction } from "react";
-import type { ResultsComparisonSelection } from "./results-history-memory";
+import { createContext } from "react";
 
 export type BenchmarkResultsFocus = {
   id: string;
@@ -15,6 +14,4 @@ export const ResearchResultsFocus = createContext<{
   reportBenchmarkName: (id: string, name: string) => void;
   clearModel: () => void;
   clearBenchmark: () => void;
-  comparison: ResultsComparisonSelection;
-  setComparison: Dispatch<SetStateAction<ResultsComparisonSelection>>;
 } | null>(null);

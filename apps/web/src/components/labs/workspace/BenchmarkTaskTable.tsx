@@ -24,12 +24,13 @@ function outputPreview(output: unknown) {
   return String(output).slice(0, 320) || "Empty output";
 }
 
-export function BenchmarkTaskTable({ evidence, graders, onOpenGrader, onInspect, preview, onPreview }: {
+export function BenchmarkTaskTable({ evidence, graders, onOpenGrader, onInspect, preview, onPreview, onGrader }: {
   evidence: ExperimentEvidence;
   graders: ExperimentGraderPin[];
   onOpenGrader?: (release: NonNullable<ExperimentGraderPin["release"]>) => void;
   preview: string | null;
   onPreview: (key: string | null) => void;
+  onGrader?: (key: string) => void;
   onInspect: (key: string) => void;
 }) {
   const [filter, setFilter] = useState("all");
@@ -78,7 +79,7 @@ export function BenchmarkTaskTable({ evidence, graders, onOpenGrader, onInspect,
   return <>
     <div className="evaluation-workspace-scope">
       <input type="search" aria-label="Search tasks" placeholder="Search tasks" value={search} onChange={event => {setSearch(event.target.value); onPreview(null);}} />
-      {evaluators.length > 1 && <DropdownSelect label="Grader" compact floating value={grader} onChange={setGrader}
+      {evaluators.length > 1 && <DropdownSelect label="Grader" compact floating value={grader} onChange={key => { setGrader(key); onGrader?.(key); }}
         options={[{value:"",label:"All graders"}, ...evaluators.map(item => ({value:item.feedbackKey,label:graderPins.get(item.feedbackKey)?.name ?? item.feedbackKey}))]} />}
       <DropdownSelect label="Filter tasks" compact floating value={filter} options={taskFilters} onChange={value => {setFilter(value); onPreview(null);}} />
       <span role="status">{visible.length} of {totalTasks} tasks</span>

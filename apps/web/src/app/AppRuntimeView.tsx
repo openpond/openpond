@@ -6,6 +6,7 @@ import { ProjectLearningEvidenceProvider } from "../hooks/ProjectLearningEvidenc
 import { useDesktopWorkspaceSelection } from "../hooks/useDesktopWorkspaceSelection";
 import { ProjectMembershipProvider, projectMembershipQueryKey, projectMembershipScope } from "../hooks/useProjectMemberships";
 import { useDesktopTrainingProjects } from "../hooks/useDesktopTrainingProjects";
+import { usePersistedWorkspaceFocus } from "../hooks/usePersistedWorkspaceFocus";
 import { canManageOpenPondOrganization } from "../lib/organization-types";
 import { rememberChatSelection } from "../lib/chat-selection-preference";
 import { useToastPresentation } from "../hooks/useToastPresentation";
@@ -770,17 +771,14 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
     composerDraftStore.setSetupPreview(previewDraftKey);
     composerDraftStore.setHostedProjectDraft(hostedChatDraftKey);
   }, [composerDraftStore, hostedChatDraftKey, previewDraftKey]);
-  const restoredOwner = useRef<string | null>(null);
-  useEffect(() => {
-    if (!startup.ready || trainingProjects.savedFocusLoading || savedProjectFocus && !workspaceSelection.focus ||
-      restoredOwner.current === workspaceOwner) return;
-    restoredOwner.current = workspaceOwner;
-    if (workspaceSelection.project && !selectedSessionId && !selectedAppId && !selectedProjectId && !currentResourceDraftPreviewStatus) {
-      setSelectedProjectId(workspaceSelection.project.id);
-    }
-  }, [startup.ready, workspaceOwner, workspaceSelection.project, workspaceSelection.focus, savedProjectFocus,
-    trainingProjects.savedFocusLoading, selectedSessionId, selectedAppId, selectedProjectId,
-    currentResourceDraftPreviewStatus, setSelectedProjectId]);
+  usePersistedWorkspaceFocus({
+    ready: startup.ready, owner: workspaceOwner, projectId: workspaceSelection.project?.id,
+    canRestore: !selectedSessionId && !selectedAppId && !selectedProjectId && !currentResourceDraftPreviewStatus,
+    restore: setSelectedProjectId, hasFocus: Boolean(workspaceSelection.focus),
+    routeOverridesSelection: workspaceSelection.routeOverridesSelection, trainingProjects,
+    destinationProjectKey: destinationFocus, destinationName, destinationOrigin: hostedOrigin,
+    preferredHomeDestination, signedIn: account?.state === "signed_in",
+  });
   preserveResourceProject.current = key => {
     if (workspaceSelection.projectKey === key) workspaceSelection.selectProject(key);
   };
@@ -789,26 +787,6 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
       ? { projectKey: membershipProject.id, projectCreatedAt: membershipProject.project.createdAt ?? null, scope: membershipScope }
       : null
     : undefined);
-  const pendingFocusSave = useRef<string | null>(null);
-  const focusSaveQueue = useRef<Promise<void>>(Promise.resolve());
-  useEffect(() => {
-    if (workspaceSelection.routeOverridesSelection || trainingProjects.savedFocusLoading ||
-      !workspaceSelection.focus && (savedProjectFocus || destinationFocus) ||
-      !trainingProjects.resolved && account?.state === "signed_in" && !trainingProjects.savedFocus) return;
-    const focus = { projectKey: destinationFocus, destination: hostedOrigin && destinationName ? { origin: hostedOrigin, name: destinationName } : null,
-      destinationExplicit: trainingProjects.catalog
-        ? destinationFocus === null && !!preferredHomeDestination && preferredHomeDestination === hostedOrigin?.projectKey
-        : savedProjectFocus?.destinationExplicit };
-    // Keep the verified destination if the catalog is briefly unavailable while reconnecting.
-    if (!trainingProjects.resolved && savedProjectFocus?.destination && savedProjectFocus.projectKey === destinationFocus && !focus.destination) return;
-    const key = JSON.stringify([workspaceOwner, focus]);
-    if (pendingFocusSave.current === key) return;
-    pendingFocusSave.current = key;
-    focusSaveQueue.current = focusSaveQueue.current.then(async () => {
-      if (pendingFocusSave.current === key) await trainingProjects.rememberFocus(focus);
-    }).catch(() => { if (pendingFocusSave.current === key) pendingFocusSave.current = null; });
-  }, [account?.state, destinationFocus, destinationName, hostedOrigin, savedProjectFocus, trainingProjects,
-    preferredHomeDestination, workspaceOwner, workspaceSelection.focus, workspaceSelection.routeOverridesSelection]);
   const submitProjectChatPrompt = useCallback((...args: Parameters<typeof sendPromptFromMainComposer>) => {
     const [attachments, action, prompt, options] = args;
     const origin = resourceProjectOrigin.current;
@@ -1467,6 +1445,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
           modelProjects: scopedModelProjects,
           modelTrainingActivityByProjectId: trainingNavigation.data?.activityByProjectId ?? {},
           resourceWorkspaceId: hostedModels?.teamId ?? null,
+          isWorkspaceToolFixed: workspaceSelection.hasFixed,
           workspaceToolRoute: workspaceSelection.routeFor,
           relatedWorkspaceTools: workspaceSelection.relatedLinks,
           onSelectModelContext: selectSidebarModelContext,

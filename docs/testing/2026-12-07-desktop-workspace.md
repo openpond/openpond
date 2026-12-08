@@ -68,6 +68,8 @@ After restarting without probes, checked all six cards in a signed-in renderer. 
 
 ## Logs
 
+The existing RFQ dev profile had no direct native run rows and 37 verified linked training jobs. Logs All rendered four scoped sources from the authorized linked page. Opening an exact Training source showed all 11 retained entries. App opened as an installation-only view, then Pinned restored search in 54 ms with no new requests. A second exact source preserved the pin and Resume following restored scoped All. The existing local runtime event and cursor stream checks passed. RFQ had no project-attributed live Agent children, and Serving provided status snapshots only.
+
 Measure from opening Logs to a selectable source and to an actual retained event separately. An empty preview proves neither absence of other runs nor a failed fetch.
 
 | Existing profile | Earlier behavior | Revised behavior |
@@ -89,9 +91,25 @@ Existing tests passed for catalog sharing and model hosting (8), plus workspace 
 
 ## Phase 6 cleanup and creation dialogs
 
+### Automated Desktop checks
+
+Routine pull requests and releases no longer run the dev renderer proof or keyboard navigation through named tools and creation menus. The Desktop pull-request job runs for packaging inputs and checks the built package. Release jobs still verify packaged startup, the renderer bridge, Content Security Policy and token isolation. UI checks below record manual observations from an existing profile.
+
 ### Connections
 
 On the existing signed-in dev profile, opened Connections from the rail with the keyboard. The dialog centered over the existing dock. Arrow keys switched tabs and Apps requests began when Apps opened. Escape dismissed nested dialogs first, then Connections, with focus returned to the launcher. Backdrop dismissal preserved the workspace. Reload and named arrangement tests removed legacy Connections cards and kept the last tab choice. Plan usage opened Providers. Settings → Providers and Apps & learning preserved the Settings surface. Direct `/apps` and a 750 × 620 viewport passed. A signed-out bootstrap fixture kept local Provider controls and showed the sign-in requirement for hosted operations.
+
+### Retained evaluations
+
+Opened the retained evaluation manager in native Desktop dev on the existing RFQ profile. An archived page in the attached folder showed five verified tasks before attachment. Closed the review without changing the index. A separate service run on the same profile attached one disposable local page, rejected a stale review after changing the fixture, read the exact page, verified idempotent retry and removed the fixture entry. The original 190 entries matched by identity after removal, and the fixture file stayed intact until test cleanup. The installed-client revocation and detached-folder checks remain in final acceptance.
+
+The archived files keep their original workspace identity. In the RFQ selection, 127 pages came from another original workspace. The local attachment controls access to these files, and the original workspace stays part of the comparison identity. Opening a local page does not authorize access to its original hosted run.
+
+The live RFQ backend returned 190 entries and the four-task page that previously failed the archive read. Replaying those authorized responses in Chromium verified ArrowDown task selection, Output, Input, Grader and Trace, Escape returning focus, and keyboard resizing from 50% to 54% in a maximized card. A separate live browser opened a linked training run and displayed its recorded rollout and optimizer summary. The existing evaluation comparison suite passed all six tests. Native cross-source comparison and typed chat review still need browser acceptance. Some source projections omit numbered attempts and private verifier answers.
+
+### Editor
+
+The RFQ profile listed 21 local verifier rows. Selecting a verifier opened its exact read-only Monaco document and retained its revision on Back. Typing and Save left the verifier unchanged. In the existing OpenPond checkout, a disposable Python file verified that split views shared a model and kept independent cursors. Moving Editor through the placement menu kept the same model URI and keyboard undo and redo. One save request wrote the expected bytes, verified by reading the file. The conflict screenshot showed both views retaining the rejected dirty buffer. The browser proof stopped before reading back the external write because its toast selector expected the message without the Save failed prefix. The fixture was removed.
 
 Used two existing signed-in development profiles in fresh browser contexts. Both opened Chat with Conversations above Automations. Changes to test layouts stayed in browser storage. No hosted creation was submitted.
 

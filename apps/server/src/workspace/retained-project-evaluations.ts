@@ -3,7 +3,7 @@ import { constants } from "node:fs";
 import { lstat, open } from "node:fs/promises";
 import { isAbsolute, join, parse } from "node:path";
 import { RetainedProjectEvaluationSchema, type LocalProject } from "@openpond/contracts";
-import { getLocalRecord } from "@openpond/persistence";
+import { getLocalRecord, putLocalRecord } from "@openpond/persistence";
 import { parseAndVerifyTrainingEvaluationTaskPage, TRAINING_API_RESPONSE_MAX_BYTES } from "openpond-sdk/training";
 import { ProjectMembershipError } from "./project-membership-store.js";
 
@@ -19,18 +19,42 @@ export const RetainedEvaluationArchiveSchema = z.object({
   runs: z.array(RetainedProjectEvaluationSchema),
 }).strict();
 
-export function readRetainedEvaluationArchive(home: string, archiveKey: string, projectCreatedAt: string,
+export type RetainedEvaluationArchive = z.infer<typeof RetainedEvaluationArchiveSchema>;
+
+export function readRetainedEvaluationIndex(home: string, archiveKey: string) {
+  const record = getLocalRecord(home, "client_preferences", archiveKey);
+  if (!record) return { revision: null, archives: [] };
+  const parsed = RetainedEvaluationArchiveSchema.array().or(RetainedEvaluationArchiveSchema).safeParse(record.value);
+  if (!parsed.success) throw new ProjectMembershipError(409, "The local evaluation archive is invalid.");
+  return { revision: record.revision, archives: Array.isArray(parsed.data) ? parsed.data : [parsed.data] };
+}
+
+export function writeRetainedEvaluationIndex(home: string, archiveKey: string, archives: RetainedEvaluationArchive[], revision: number | null) {
+  putLocalRecord(home, "client_preferences", archiveKey, archives, revision);
+}
+
+export function forgetRetainedEvaluation(home: string, archiveKey: string, projectCreatedAt: string, runId: string) {
+  const { revision, archives } = readRetainedEvaluationIndex(home, archiveKey);
+  let found = false;
+  const remaining = archives.flatMap(archive => {
+    if (archive.projectCreatedAt !== projectCreatedAt || !archive.runs.some(run => run.id === runId)) return [archive];
+    found = true;
+    const runs = archive.runs.filter(run => run.id !== runId);
+    const used = new Set(runs.flatMap(run => run.pages.map(page => page.hash)));
+    const references = Object.fromEntries(Object.entries(archive.references).filter(([hash]) => used.has(hash)));
+    return runs.length ? [{ ...archive, runs, references }] : [];
+  });
+  if (found) writeRetainedEvaluationIndex(home, archiveKey, remaining, revision);
+}
+
+export function readRetainedEvaluationArchives(home: string, archiveKey: string, projectCreatedAt: string,
   attachedLocals: Map<string, LocalProject>,
 ) {
-  const record = getLocalRecord(home, "client_preferences", archiveKey);
-  if (!record) return null;
-  const parsed = RetainedEvaluationArchiveSchema.safeParse(record.value);
-  if (!parsed.success) throw new ProjectMembershipError(409, "The local evaluation archive is invalid.");
-  const archive = parsed.data;
-  const folder = attachedLocals.get(archive.localProjectKey);
-  if (archive.projectCreatedAt !== projectCreatedAt || folder?.createdAt !== archive.localProjectCreatedAt ||
-      !(folder.sourceFolders ?? [folder.workspacePath]).includes(archive.folderPath)) return null;
-  return archive;
+  return readRetainedEvaluationIndex(home, archiveKey).archives.filter(archive => {
+    const folder = attachedLocals.get(archive.localProjectKey);
+    return archive.projectCreatedAt === projectCreatedAt && folder?.createdAt === archive.localProjectCreatedAt &&
+      (folder.sourceFolders ?? [folder.workspacePath]).includes(archive.folderPath);
+  });
 }
 
 export async function readRetainedEvaluationFile(root: string, relativePath: string) {

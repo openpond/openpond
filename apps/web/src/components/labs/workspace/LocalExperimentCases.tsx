@@ -18,6 +18,7 @@ import {humanApi,type HumanInboxContext} from "../../human-review/api";
 import type {HumanReviewView} from "@openpond/evals/human-review";
 import { ExperimentGraderLabel } from "./ExperimentGraderLabel";
 import type { ExperimentGraderPin } from "openpond-sdk/experiments";
+import { experimentElapsed } from "./ExperimentIdentity";
 import { EvaluationTableState } from "./EvaluationTableState";
 import { useEffect,useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -38,10 +39,11 @@ export function LocalExperimentCases({
   selectedCaseKey,
   onSelectCase,
   graders = [],
-  onOpenGrader, humanContext:contextInput, projectId:projectInput, humanDataset,
+  onOpenGrader, humanContext:contextInput, projectId:projectInput, humanDataset, previewOnly = false,
 }: {
   humanContext?:HumanInboxContext; projectId?:string; humanGraders?:{id:string;name:string}[]; humanDataset?:{id:string;revision:number;contentHash:string};
   api: WorkspaceApi;
+  previewOnly?: boolean;
   result: LocalExperimentResult;
   model: LocalExperimentRecord["model"];
   selectedCaseKey?: string | null;
@@ -49,7 +51,7 @@ export function LocalExperimentCases({
   graders?: ExperimentGraderPin[];
   onOpenGrader?: (release: NonNullable<ExperimentGraderPin["release"]>) => void;
 }) {
-  const humanContext=contextInput??api.humanContext??undefined,projectId=projectInput??api.projectId??undefined;
+  const humanContext=previewOnly?undefined:contextInput??api.humanContext??undefined,projectId=projectInput??api.projectId??undefined;
   const humanChoices=useHumanGraderChoices(humanContext,projectId,humanDataset),humanGraders=humanChoices.choices;
   const [humanReview,setHumanReview]=useState<HumanReviewView|null>(null),[humanError,setHumanError]=useState<string|null>(null);
   async function openHuman(id:string){if(!humanContext)return;try{setHumanReview(await humanApi.get(humanContext,id));}catch(e){setHumanError(e instanceof Error?e.message:"Review unavailable.");}}
@@ -72,11 +74,11 @@ export function LocalExperimentCases({
     if (filter === "cancelled") return row.status === "cancelled";
     return true;
   }).sort((a, b) => (descending ? -1 : 1) * a.taskId.localeCompare(b.taskId));
-  const feedback = member ? components(member).map(check => {
+  const feedback = member ? components(member).map((check, index) => {
     const pin = graders.find(grader => grader.id === check.graderId && grader.version === check.graderVersion);
     const release = pin?.release;
     return {
-      key: check.graderId, label: pin?.name ?? check.graderId,
+      key: `${check.graderId}:${index}`, label: pin?.name ?? check.graderId,
       status: check.status ?? (check.score == null ? "unavailable" : "scored"),
       value: check.score, passed: check.passed, notes: check.feedback,
       revision: check.graderVersion, fingerprint: pin?.contentHash ?? check.contentHash,
@@ -135,6 +137,7 @@ export function LocalExperimentCases({
             <col className="benchmark-count-column" />
             <col className="benchmark-status-column" />
             <col className="benchmark-grader-column" />
+            <col className="benchmark-count-column" />
           </colgroup>
           <TechnicalTableHead>
             <tr>
@@ -144,6 +147,7 @@ export function LocalExperimentCases({
               <th>Seed</th>
               <th>Status</th>
               <th>{graderFilter ? "Grader score" : "Overall score"}</th>
+              <th scope="col" className="evaluation-numeric">Duration</th>
             </tr>
           </TechnicalTableHead>
           <tbody>
@@ -161,10 +165,16 @@ export function LocalExperimentCases({
                 <td>
                   <EvaluationStatus status={row.status} />
                 </td>
-                <td>{(graderFilter ? components(row).find(check => check.graderId === graderFilter)?.score : row.grade?.score) ?? "Unscored"}</td>
+                <td>{graderFilter
+                  ? components(row).filter(check => check.graderId === graderFilter && check.score !== null)
+                    .map(check => check.score).join(", ") || "Unscored"
+                  : row.grade?.score ?? "Unscored"}</td>
+                <td className="evaluation-numeric">{row.profileNative
+                  ? experimentElapsed(row.profileNative.startedAt, row.profileNative.completedAt, 0)
+                  : "—"}</td>
               </tr>
             ))}
-            <EvaluationTableState columns={4} empty={!visible.length}>
+            <EvaluationTableState columns={5} empty={!visible.length}>
               {result.cases.length ? "No tasks match the current filters." : "No local cases retained."}
             </EvaluationTableState>
           </tbody>
@@ -188,7 +198,7 @@ export function LocalExperimentCases({
             {logs && <button type="button" onClick={() => logs.open({
               api, id: logOrigin.id, manifestHash: logOrigin.executionHash, taskId: member.taskId,
               passId: result.execution.kind === "scoring" ? result.execution.id : undefined, executionProjectId: projectInput,
-            })}>Open logs</button>}
+            })}>Open task logs</button>}
             <ResultTaskHandoff teamId={api.teamId} projectId={projectId ?? null} output={member.output}
               reference={{
                 location: "local", execution: logOrigin, scoringPass: result.execution.kind === "scoring"

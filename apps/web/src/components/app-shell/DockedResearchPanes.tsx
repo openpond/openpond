@@ -9,7 +9,6 @@ import { trainingStateProjection } from "../labs/models-route";
 import { CatalogVisibility } from "../labs/workspace/catalog-visibility";
 import { ResultChatTarget } from "../labs/workspace/ResultTaskHandoff";
 import { ResearchResultsFocus, type BenchmarkResultsFocus } from "../labs/workspace/research-results-focus";
-import { emptyResultsComparison, type ResultsComparisonSelection } from "../labs/workspace/results-history-memory";
 import type { TrainingLaunchRequest } from "../training/training-workspace-types";
 import { useWorkspaceDock } from "../workspace/dock/workspace-dock-context";
 import { workspaceTool, type WorkspaceToolId } from "../workspace/dock/workspace-tools";
@@ -100,7 +99,6 @@ export function DockedResearchPanes({
   } = pane;
   const dock = useWorkspaceDock();
   const project = useProjectLearningScope();
-  const [comparison, setComparison] = useState<ResultsComparisonSelection>(emptyResultsComparison);
   const [retainedBenchmark, selectRetainedBenchmark] = useState<BenchmarkResultsFocus | null>(null);
   const [benchmarkName, setBenchmarkName] = useState<{ id: string; name: string } | null>(null);
   const reportBenchmarkName = useCallback((id: string, name: string) => {
@@ -184,7 +182,6 @@ export function DockedResearchPanes({
   return (
     <ResearchResultsFocus.Provider value={{
       model: modelFocus, retainedBenchmark, selectRetainedBenchmark, reportBenchmarkName,
-      comparison, setComparison,
       benchmark: benchmarkClear.id === currentBenchmarkKey && benchmarkClear.cleared ? null : currentBenchmark,
       clearModel: () => setModelClear({ id: model?.id ?? null, cleared: true }),
       clearBenchmark: () => setBenchmarkClear({ id: currentBenchmarkKey, cleared: true }),

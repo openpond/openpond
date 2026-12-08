@@ -34,9 +34,15 @@ export const emptyResultsHistorySelection: ResultsHistorySelection = {
 
 function createResultsHistoryMemory() {
   let selection = emptyResultsHistorySelection;
+  let comparison = emptyResultsComparison;
   const listeners = new Set<() => void>();
   return {
     getSelection: () => selection,
+    getComparison: () => comparison,
+    setComparison(update: SetStateAction<ResultsComparisonSelection>) {
+      comparison = typeof update === "function" ? update(comparison) : update;
+      for (const listener of listeners) listener();
+    },
     setSelection(update: SetStateAction<ResultsHistorySelection>) {
       selection = typeof update === "function" ? update(selection) : update;
       for (const listener of listeners) listener();
@@ -45,6 +51,7 @@ function createResultsHistoryMemory() {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     },
+    passes: new Map<string, string>(),
     scroll: { top: 0, left: 0, rows: 0 },
     focusTab: null as string | null,
   };
