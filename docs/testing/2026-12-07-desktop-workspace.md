@@ -55,6 +55,8 @@ Timing probes on the smaller existing profile separated local access checks (5�
 
 With independent cold reads overlapping membership, a concurrent fresh probe returned 73 models, 15 benchmarks, 30 authored datasets, 30 releases and 30 graders. Membership took 2.69 s, collection reads took 7.15–11.71 s and observed requests finished in 7.85–12.39 s. The membership wait overlapped the data reads. Different upstream times prevent inferring a fixed speedup. Protected data still requires current authority before display or persistence. The desktop catalog cache now uses version 2, so older snapshots rebuild on first use. Project revision checks still precede dependent reads. Timing probes were removed.
 
+An isolated service check used disposable SQLite storage and delayed identity, membership, project and mutation responses. After switching profiles, late responses from the old profile left the current profile’s reads and on-disk snapshots intact. A same-profile write invalidated the affected rows and an overlapping read retried once. True access denial still returned 403 and cleared protected snapshots. Live workspace access was unchanged.
+
 After restarting without probes, checked all six cards in a signed-in renderer. Controls appeared in 0.34–0.70 s. These visits had mixed cache states.
 
 | Card | First visible records |
@@ -200,7 +202,11 @@ Used two existing signed-in development profiles in fresh browser contexts. Both
 
 ### Linux package smoke
 
-The GitHub build for the comparison checkpoint passed x64 Linux packaged startup, bridge token isolation, the event stream, terminal command output, native Browser input and close, and application shutdown. This automated run used its smoke setup. Existing-profile packaged workflow coverage and macOS acceptance remain open.
+The GitHub build for the comparison checkpoint passed x64 Linux packaged startup, bridge token isolation, the event stream, terminal command output, native Browser input and close, and application shutdown. This automated run used its smoke setup.
+
+The x64 Linux package assembled from `ab3c83150` used the existing signed-in profile. Projects and Connections opened as centered dialogs. Project selection left the dialog closed, Escape restored focus, and both Connections sections worked by keyboard. RFQ Logs listed 15 training sources and opened 11 exact retained entries. App diagnostics were reachable independently.
+
+The same package retained separate Home and RFQ hosted Dataset snapshots across two bundled backend processes. The first reads after restart returned their prior row identities in 183–193 ms, with background refresh. The Home training snapshot retained 15 rows and returned in 176 ms with background refresh. The direct RFQ hosted Dataset snapshot was empty. Local Dataset files and linked training executions use their own readers. These are samples from one existing account.
 
 ### Source checks and limits
 
@@ -208,4 +214,4 @@ The six existing suites covering sidebar tasks, workspace diff and commands, ter
 
 Standard TypeScript checks passed for web and server. No tsgo ran. The web build passed with browser externalization and chunk size warnings. Gzipped entry, MainPane and LabsRoute chunks changed from 66.55, 41.89 and 42.38 kB to 66.49, 43.18 and 49.59 kB respectively. Moving route ownership changed chunk contents. These measurements do not establish a total loading improvement.
 
-Packaged desktop behavior, legacy layout upgrades, successful remote writes, error recovery and full CI remain unverified.
+Source CI and the Linux package smoke passed at `ab3c83150`. Interactive macOS acceptance, the remaining installed workflow cases and real access revocation are still open.

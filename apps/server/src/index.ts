@@ -850,9 +850,10 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
   onStartupFailure(()=>schedules.stop());
   await localExperiments.recover();
   const trainingPayload: typeof readTrainingPayload = async (...args) => {
-    const response = await readTrainingPayload(...args);
     const affected = trainingCatalogInvalidation(args[0]);
-    if (affected) await catalogCache.invalidate(affected).catch(() => undefined);
+    const invalidate = affected ? catalogCache.captureInvalidation(affected) : undefined;
+    const response = await readTrainingPayload(...args);
+    await invalidate?.().catch(() => undefined);
     return response;
   };
   const chatResources = await createChatResourceRuntime({store,home:storeDir,ownerId:serverId,state:localByokRuntimeState,codexStatus:()=>refreshCodexStatus(true),imports:datasetImportService,visuals:htmlVisuals,improve:experimentImprovementPayload,append:appendRuntimeEvent,resolveInvocation:cliInvocations.resolve,teamExperiments:localExperiments,

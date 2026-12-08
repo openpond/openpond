@@ -48,6 +48,8 @@ export function createHostedEvaluationWorkspace(input: { store:Pick<SqliteStore,
   const readCatalogFetch = catalogReadFetch(input.fetch);
   return { async request(value: unknown, signal?: AbortSignal) {
     const request = Envelope.parse(value);
+    const affected = !request.catalog && evaluationCatalogInvalidation(request.operation, request.value);
+    const invalidate = affected ? input.catalogCache?.captureInvalidation(affected) : undefined;
     const scopedRead = request.catalog || request.operation === "diagnostics";
     const access = await (scopedRead && input.catalogCache ? input.catalogCache.resolveAccess() : input.resolveAccess());
     if (request.teamId !== access.teamId) {
@@ -60,8 +62,7 @@ export function createHostedEvaluationWorkspace(input: { store:Pick<SqliteStore,
         load: (project, catalogSignal) => dispatch(request, access, project, catalogSignal) });
     }
     const result = await dispatch(request, access, undefined, signal);
-    const affected = evaluationCatalogInvalidation(request.operation, request.value);
-    if (affected) await input.catalogCache?.invalidate(affected).catch(() => undefined);
+    await invalidate?.().catch(() => undefined);
     return result;
   } };
 
