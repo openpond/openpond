@@ -5,13 +5,14 @@ import { stagedDatasetImportSources } from "./dataset-import-source";
 import { hostedCliFetch } from "./common/hosted-cli-fetch";
 import { loadOpenPondAccountContext } from "@openpond/runtime";
 import { captureTasksetDraftWorkspace } from "@openpond/taskset-sdk";
-import { DatasetPopulationQuerySchema, DatasetTaskAppendRequestSchema, DatasetWorkspaceWriteSchema, FinishDatasetImportSchema, OpenPondDatasetImportClient, OpenPondDatasetPopulationClient, OpenPondDatasetWorkspaceClient, compileTasksetDraftWorkspace } from "openpond-sdk/dataset-workspaces";
+import { DatasetPopulationQuerySchema, DatasetTaskAppendRequestSchema, DatasetWorkspaceWriteSchema, FinishDatasetImportSchema, OpenPondDatasetImportClient, OpenPondDatasetPopulationClient, OpenPondDatasetWorkspaceClient, compileTasksetDraftWorkspace, type DatasetWorkspaceReceipt } from "openpond-sdk/dataset-workspaces";
 import { loadConfig } from "../config";
 import { ensureApiKey, optionString, resolveAccountOption, resolveApiBaseUrlOption, resolveBaseUrlOption, resolveBaseUrl, parseBooleanOption } from "./common";
 import { DATASET_PREPARATION_USAGE, runDatasetPreparationCommand } from "./datasets-preparation";
 import { runLocalDatasetsCommand } from "./datasets-local";
 import { isDatasetTransferAction, runDatasetTransferCommand } from "./datasets-transfer";
 import { isDatasetVersionAction, runDatasetVersionCommand } from "./datasets-versions";
+import { attachHostedTrainingToChat } from "./training-chat-attachment";
 import { readFile, stat } from "node:fs/promises";
 
 async function datasetCredential(options: Record<string, string | boolean>, baseUrl: string) {
@@ -98,6 +99,10 @@ export async function runDatasetsCommand(options: Record<string, string | boolea
     throw new Error("usage: datasets <upload|save|read|list|validate|publish> [folder|id] --team <id> --api-base-url <origin> [--input-file <path>] [--operation-id <id>] [--expected-revision <n>] [--publish] [--project <id>]");
   const apiKey = await datasetCredential(options, baseUrl);
   const client = new OpenPondDatasetWorkspaceClient({ teamId, baseUrl, fetch: hostedCliFetch, apiKey });
+  const attachPublication = async ({ datasetId, publication }: DatasetWorkspaceReceipt) => {
+    if (publication) await attachHostedTrainingToChat({ teamId, apiOrigin: new URL(baseUrl).origin,
+      projectResource: { kind: "dataset", id: datasetId, release: publication.release } });
+  };
   const operationId = optionString(options, "operationId");
   let result: unknown;
   if (action === "save") {
@@ -154,7 +159,10 @@ export async function runDatasetsCommand(options: Record<string, string | boolea
       const receipt = parseBooleanOption(options.publish) ? await client.publish(saved.datasetId, {
         operationId: `${operationId}:publish`, expectedRevision: saved.revision, workspaceHash: saved.workspace.contentHash, packageHash: compiled.contentHash,
       }) : saved;
-      if (receipt !== saved) record(receipt);
+      if (receipt !== saved) {
+        record(receipt);
+        await attachPublication(receipt);
+      }
       result = { teamId, originProjectId: receipt.originProjectId, datasetId: receipt.datasetId, revision: receipt.revision, status: receipt.workspace.draft.status,
         operationId, capturedBytes: captured.capturedBytes, sourceHash: captured.sourceHash, sourceFiles: captured.sourceFiles,
         workspaceHash: saved.workspace.contentHash, packageHash: compiled.contentHash, publication: receipt.publication };
@@ -166,7 +174,9 @@ export async function runDatasetsCommand(options: Record<string, string | boolea
         if (!operationId) throw new Error("Publish requires a stable --operation-id.");
         const workspaceHash = optionString(options, "workspaceHash"); const packageHash = optionString(options, "packageHash");
         if (!workspaceHash || !packageHash) throw new Error("Publish requires --workspace-hash and --package-hash from the retained validation receipt. Keep these pins and the operation id unchanged on retry.");
-        result = await client.publish(id, { operationId, expectedRevision, workspaceHash, packageHash });
+        const published = await client.publish(id, { operationId, expectedRevision, workspaceHash, packageHash });
+        await attachPublication(published);
+        result = published;
       }
     }
   }

@@ -70,7 +70,9 @@ export async function refreshResultsHistory<Page extends CursorPage>(
 export function useResultsHistoryQuery<Page extends CursorPage, Key extends QueryKey>(
   options: UseInfiniteQueryOptions<Page, Error, InfiniteData<Page>, Key, Cursor>,
   reader: PageReader<Page>,
-  { bounded, active, interval }: { bounded: boolean; active: boolean; interval: number },
+  { bounded, active, interval, intervalWhenIdle = false }: {
+    bounded: boolean; active: boolean; interval: number; intervalWhenIdle?: number | false;
+  },
 ) {
   const queries = useQueryClient();
   // A full authorized read establishes a new head even when its rows have not changed.
@@ -93,8 +95,9 @@ export function useResultsHistoryQuery<Page extends CursorPage, Key extends Quer
     staleTime: Infinity,
     structuralSharing: false,
     retry: false,
-    refetchInterval: bounded && active && history.data?.pages.some(page => page.items.some(reader.rowIsActive))
-      ? interval : false,
+    refetchInterval: bounded && active && history.data
+      ? (history.data.pages.some(page => page.items.some(reader.rowIsActive)) ? interval : intervalWhenIdle)
+      : false,
     queryFn: ({ signal }) => refreshResultsHistory(queries, options.queryKey, reader, signal),
   });
   useEffect(() => {

@@ -6,6 +6,7 @@ import { useProjectMemberships } from "../../../hooks/useProjectMemberships";
 import { useProjectLearningScope } from "../../../hooks/useProjectLearningScope";
 import { DropdownSelect } from "../../DropdownSelect";
 import { ErrorToast } from "../../common/ErrorToast";
+import { TechnicalTableHead } from "../../common/TechnicalTableHead";
 import { HostedTrainingStop } from "../HostedTrainingStop";
 import { useHostedTrainingRun } from "../use-hosted-training-run";
 import { modelsLocation, type ModelsRoute } from "../models-route";
@@ -16,6 +17,17 @@ import { useResultsEvidenceFollow } from "./results-evidence-follow";
 import { ResultsEvaluationInspection } from "./ResultsEvaluationInspection";
 import { isProjectExecution } from "./project-experiment-scope";
 import { matchesResultsTrainingJob, postTrainingCandidateMatches, resultsTrainingApi, resultsTrainingBenchmarkQuery, resultsTrainingResultQuery } from "./results-training-evidence";
+
+const ValidationMetadata = z.object({
+  kind: z.enum(["baseline", "candidate"]),
+  score: z.number().nullable(),
+  metrics: z.object({ taskCount: z.number().int().nonnegative().optional(), targetTaskCount: z.number().int().positive().optional() }).optional(),
+});
+const SupervisedTrainingMetadata = z.object({
+  method: z.literal("sft"),
+  optimizerSteps: z.number().int().nonnegative(),
+  distinctConsumedExamples: z.number().int().nonnegative(),
+});
 
 export function ResultsTrainingInspection({ run, route, navigate }: {
   run: TrainingExperimentCollectionRecord;
@@ -34,6 +46,11 @@ export function ResultsTrainingInspection({ run, route, navigate }: {
   });
   const verified = !details.error && matchesResultsTrainingJob(run, details.detail?.job);
   const evals = verified ? details.detail?.evals ?? null : null;
+  const validation = (verified ? details.detail?.outputs.outputs ?? [] : []).flatMap(output => {
+    if (output.kind !== "evaluation" || output.jobId !== id) return [];
+    const parsed = ValidationMetadata.safeParse(output.metadata);
+    return parsed.success ? [{ id: output.id, ...parsed.data }] : [];
+  });
   const summary = !details.error && matchesResultsTrainingJob(run, details.summary) ? details.summary : null;
   const candidate = useQuery({
     ...resultsTrainingResultQuery(run),
@@ -41,6 +58,9 @@ export function ResultsTrainingInspection({ run, route, navigate }: {
   });
   const result = verified && !candidate.error ? candidate.data : undefined;
   const version = result?.savedVersion;
+  const trainedAdapter = result?.outputs.outputs.find(output => output.kind === "adapter" &&
+    output.jobId === id && output.id === result.candidate?.artifact.id);
+  const supervised = SupervisedTrainingMetadata.safeParse(trainedAdapter?.metadata.supervisedTraining).data;
   const reference = useQuery({
     queryKey: ["results-training-chat-reference", api.key, id, job.submissionHash, version?.contentHash],
     enabled: visible && Boolean(version && api.actorId),
@@ -86,16 +106,29 @@ export function ResultsTrainingInspection({ run, route, navigate }: {
     </ErrorToast>
     <dl className="result-binding-list">
       <dt>Training progress</dt><dd>{Math.round(status.progress * 100)}%</dd>
-      <dt>Rollout groups</dt><dd>{status.rolloutProgress.groupsCompleted}/{status.rolloutProgress.groupsTarget}</dd>
-      <dt>Optimizer updates</dt><dd>{status.rolloutProgress.optimizerUpdatesApplied} applied, {status.rolloutProgress.optimizerUpdatesSkipped} skipped</dd>
-      {verified && details.detail?.outputs.receipt && <><dt>Recorded duration</dt><dd>{details.detail.outputs.receipt.durationSeconds.toLocaleString()} seconds</dd></>}
+      {supervised ? <><dt>Optimizer steps</dt><dd>{supervised.optimizerSteps.toLocaleString()}</dd>
+        <dt>Training examples</dt><dd>{supervised.distinctConsumedExamples.toLocaleString()}</dd></>
+        : execution.method === "sft" ? <><dt>Training stages</dt><dd>{status.rolloutProgress.groupsCompleted}/{status.rolloutProgress.groupsTarget}</dd></>
+        : <><dt>Rollout groups</dt><dd>{status.rolloutProgress.groupsCompleted}/{status.rolloutProgress.groupsTarget}</dd>
+          <dt>Optimizer updates</dt><dd>{status.rolloutProgress.optimizerUpdatesApplied} applied, {status.rolloutProgress.optimizerUpdatesSkipped} skipped</dd></>}
+      {verified && details.detail?.outputs.receipt && <><dt>Job wall time</dt><dd>{details.detail.outputs.receipt.durationSeconds.toLocaleString()} seconds</dd></>}
     </dl>
     {(isProjectExecution(project, run.executionProjectId) || Boolean(run.executionProjectId &&
       project.deviceTrainingRunProject(id, job.modelProjectId) === run.executionProjectId)) &&
       <HostedTrainingStop key={`${api.key}:${id}`} api={api} onUpdate={details.setSummary} refresh={details.refresh}
         job={summary} />}
     {details.loading ? <p role="status">Loading training evidence…</p> : null}
-    {!details.loading && !details.error && !evals && <p>No post-training task results retained.</p>}
+    {validation.length > 0 && <div className="training-table-wrap">
+      <table className="training-data-table" aria-label="Held-out validation">
+        <TechnicalTableHead><tr><th>Held-out validation</th><th>Scored</th><th>Score</th></tr></TechnicalTableHead>
+        <tbody>{validation.map(({ id, kind, score, metrics }) => <tr key={id}>
+          <td>{kind === "baseline" ? "Baseline" : "Candidate"}</td>
+          <td>{metrics?.taskCount === undefined ? "—" : metrics.targetTaskCount ? `${metrics.taskCount}/${metrics.targetTaskCount}` : metrics.taskCount}</td>
+          <td>{score?.toFixed(3) ?? "—"}</td>
+        </tr>)}</tbody>
+      </table>
+    </div>}
+    {verified && status.state === "succeeded" && validation.length === 0 && !evals && <p>No evaluation results retained.</p>}
     {evals && <p>Evaluation {evals.state.replaceAll("_", " ")}. {evals.completed} of {evals.total} complete.</p>}
     {(chatReference || model) && <div className="inspection-actions">
       {model && <button type="button" onClick={() => navigate(model)}>Open evaluated version</button>}

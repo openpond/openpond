@@ -17,6 +17,12 @@ Use [Compact inline resource presentation](compact-resource-tables.md) as guidan
 
 ### Carry a training request through to its result
 
+For a new Model, prefer a short name with the base model, training method, and
+source dataset date in MMDDYY, for example `Qwen3-8B LoRA 113026`. Use the
+training date when the source has no dated revision. Put the Project name,
+split counts, and other run details in metadata. Preserve names the user supplies
+and leave existing Model names as saved unless asked to rename them.
+
 For “train a model”, including a starter-card request, preparation is an intermediate
 step. Ask for missing choices, then continue the same conversation through reviewed
 data and grader setup, the quoted run, authorized Start, status, retained evaluation
@@ -43,6 +49,19 @@ Before quoting a run, inspect the installed recipe schema and live capabilities
 for row, step, sequence and runtime limits. Retain the complete source Dataset,
 but size the executable batch within those limits; do not propose a full-source
 run that its method cannot admit.
+
+For hosted SFT or GRPO, resolve validation before creating the Model or queuing
+training. Look for an existing checked evaluation release with the same held-out
+examples, expected answers, and compatible task format and grader. Verify its
+exact release and pass it as the validation input. If none matches, prepare and
+check a separate evaluation package from the held-out split. A publication
+receipt by itself does not establish that the trainer can score the examples.
+Held-out rows are for scoring and must stay out of the optimizer batch.
+
+For training from a hosted Project chat, keep the Project in the resolved run
+request through placement review and queueing. Return badges for the new Model,
+Dataset, and run as they become available. Open or filter a card only when the
+user asks to see a specific resource.
 
 Once the source, supported model, grader checks and API hourly-rate evidence
 are known, show the proposed bounded run and ask for its total budget before

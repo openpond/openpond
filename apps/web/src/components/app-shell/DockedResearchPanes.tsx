@@ -261,11 +261,13 @@ export function DockedResearchPanes({
           tool === "results" ? Boolean((modelFocus && ignored["results-model"] !== filterKey || benchmarkFocus &&
             ignored["results-benchmark"] !== filterKey) && ignored.results !== filterKey) : false;
         const canClear = direct || related || tool === "benchmarks" && Boolean(currentBenchmark);
+        const fromChat = direct || related && Boolean(activeChatModel || activeChatBenchmark);
+        const clear = () => clearCard(tool, route, direct);
         return (
           <DockedMainBody
             key={tool}
             tool={tool}
-            researchScoped={canClear}
+            clearChatScope={fromChat ? clear : undefined}
             onInspect={tool === "benchmarks" ? reportInspection : undefined}
             chrome={
               view === "labs" &&
@@ -273,8 +275,7 @@ export function DockedResearchPanes({
               activeDockRoute.route === route
             }
           >
-            {canClear && <ResearchCardClear fromChat={direct || related && Boolean(activeChatModel || activeChatBenchmark)}
-              onClear={() => clearCard(tool, route, direct)} />}
+            {canClear && <ResearchCardClear fromChat={fromChat} onClear={clear} />}
             {migratedRoute && tool === "models" ? (
               <p role="status">This workspace view is unavailable.</p>
             ) : (

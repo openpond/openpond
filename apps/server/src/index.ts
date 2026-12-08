@@ -856,7 +856,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
     return response;
   };
   const chatResources = await createChatResourceRuntime({store,home:storeDir,ownerId:serverId,state:localByokRuntimeState,codexStatus:()=>refreshCodexStatus(true),imports:datasetImportService,visuals:htmlVisuals,improve:experimentImprovementPayload,append:appendRuntimeEvent,resolveInvocation:cliInvocations.resolve,teamExperiments:localExperiments,
-    prepareProjectDraftLink: projectMemberships.prepareDraftLink,
+    prepareProjectDraftLink: projectMemberships.prepareDraftLink, prepareProjectLink: projectMemberships.prepareLink, captureProjectCatalogInvalidation: catalogCache.captureInvalidation,
     hostedProjectDestination: projectMemberships.hostedDestination,
     resolveHostedOrigin: projectMemberships.resolveHostedOrigin,
     access: reviewIdentity.access });

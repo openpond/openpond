@@ -373,10 +373,11 @@
   background: var(--surface-panel);
 }
 .docked-workspace-shell .dv-groupview .dv-tabs-and-actions-container {
+  --dock-tab-curve: 6px;
   container: dock-header / inline-size;
   background: color-mix(in srgb, var(--surface-navigation) 80%, var(--surface-panel));
   border: 0;
-  padding: 4px;
+  padding: 4px 4px 0 0;
   box-sizing: border-box;
 }
 .docked-workspace-shell .dv-groupview .dv-tab {
@@ -417,15 +418,36 @@
   font-size: var(--ui-row);
 }
 .docked-workspace-shell .dv-groupview .dv-tab.dv-active-tab {
+  position: relative;
+  z-index: 1;
+  margin-inline: var(--dock-tab-curve);
   color: var(--text-primary);
-  background: var(--state-selected);
-  border-radius: 6px;
+  background: var(--surface-panel);
+  border-radius: var(--dock-tab-curve) var(--dock-tab-curve) 0 0;
   box-shadow: none;
 }
-.docked-workspace-shell .dv-groupview .dv-tab:not(.dv-active-tab):hover { background: var(--state-hover); }
-.docked-workspace-shell .dv-groupview .dv-tab.dv-active-tab:hover {
-  background: color-mix(in srgb, var(--state-selected), var(--text-primary) 7%);
+.docked-workspace-shell .dv-groupview .dv-tab.dv-active-tab:first-child {
+  margin-inline-start: 0;
+  border-start-start-radius: 0;
 }
+.docked-workspace-shell .dv-active-tab:not(:first-child)::before,
+.docked-workspace-shell .dv-active-tab::after {
+  position: absolute;
+  inset-block-end: 0;
+  width: var(--dock-tab-curve);
+  height: var(--dock-tab-curve);
+  content: "";
+  pointer-events: none;
+}
+.docked-workspace-shell .dv-active-tab:not(:first-child)::before {
+  inset-inline-end: 100%;
+  background: radial-gradient(circle at top left, transparent calc(var(--dock-tab-curve) - 0.5px), var(--surface-panel) var(--dock-tab-curve));
+}
+.docked-workspace-shell .dv-active-tab::after {
+  inset-inline-start: 100%;
+  background: radial-gradient(circle at top right, transparent calc(var(--dock-tab-curve) - 0.5px), var(--surface-panel) var(--dock-tab-curve));
+}
+.docked-workspace-shell .dv-groupview .dv-tab:not(.dv-active-tab):hover { background: var(--state-hover); }
 .docked-workspace-shell .workspace-dock-host > .workspace-frame {
   border: 0;
   border-radius: 0;

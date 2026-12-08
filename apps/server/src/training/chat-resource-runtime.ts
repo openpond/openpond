@@ -29,7 +29,10 @@ import { chatExperimentContext, createChatExperimentScopes } from "./chat-experi
 import { localGraderSummaries } from "./local-grader-resources.js";
 import { event } from "../utils.js";
 import { listManagedSavedModelVersions } from "./managed-saved-model-discovery.js";
+import { OpenPondDatasetWorkspaceClient } from "openpond-sdk/dataset-workspaces";
+import { TasksetCatalogReleaseRefSchema } from "openpond-sdk/taskset-catalog";
 import type { TrainingProject } from "openpond-sdk/training-projects";
+import type { DesktopCatalogCache } from "./desktop-catalog-cache.js";
 
 export async function createChatResourceRuntime(deps:{store:SqliteStore;home:string;ownerId:string;state:LocalInferenceState;
   codexStatus?:()=>Promise<import("@openpond/contracts").CodexStatus>;
@@ -40,6 +43,9 @@ export async function createChatResourceRuntime(deps:{store:SqliteStore;home:str
   teamExperiments:Parameters<typeof createChatTeamExperiments>[0]["service"];
   prepareProjectDraftLink?: (session: Session | null, kind: ProjectMembershipResource["kind"]) =>
     Promise<((resource: ProjectMembershipResource) => Promise<void>) | null>;
+  prepareProjectLink?: (origin: ProjectMembershipOrigin, operationId: string) =>
+    Promise<(resource: ProjectMembershipResource) => Promise<void>>;
+  captureProjectCatalogInvalidation?: DesktopCatalogCache["captureInvalidation"];
   hostedProjectDestination?: (session: Session | null) => Promise<TrainingProject | null>;
   resolveHostedOrigin?: (origin: ProjectMembershipOrigin) => Promise<TrainingProject | null>;
   resolveInvocation:(token:string)=>Promise<{sessionId:string;turnId:string}>;
@@ -386,6 +392,48 @@ export async function createChatResourceRuntime(deps:{store:SqliteStore;home:str
       const selected = await readChatWeightSpace({kind:"weight_space_session",location:"cloud",...ref},deps.access);
       await scopes.attachWeightSpace(context.sessionId,context.turnId,{...ref,actorId:selected.weightSpace.ownerUserId,name:selected.weightSpace.name});
       return {weightSpace:selected.weightSpace};
+    }
+    if (kind === "experiment" && (input.action === "link_hosted_project_resource" || input.action === "hosted_project_destination")) {
+      if (!invocationToken || !context) throw new Error("Project operations require the originating chat invocation.");
+      const session = await deps.store.getSession(context.sessionId);
+      const origin = readSessionProjectOrigin(session);
+      const destination = input.action === "hosted_project_destination";
+      if (!origin?.projectKey.startsWith("training:")) return destination ? { projectId: null } : { linked: false };
+      const id = z.string().min(1).max(240);
+      const { apiOrigin, teamId, projectResource } = z.object({ apiOrigin: z.url(), teamId: id,
+        projectResource: z.discriminatedUnion("kind", [
+          z.object({ kind: z.literal("model"), id }).strict(),
+          z.object({ kind: z.literal("dataset"), id, release: TasksetCatalogReleaseRefSchema }).strict(),
+        ]).optional(),
+      }).strict().parse(input.payload);
+      const access = await deps.access();
+      if (teamId !== access.teamId || apiOrigin !== new URL(access.apiBaseUrl).origin || origin.scope.actorId !== access.actorId || origin.scope.teamId !== teamId)
+        throw new Error("Resource belongs to another Project account or workspace.");
+      if (destination) {
+        const project = await deps.hostedProjectDestination?.(session);
+        if (!project || project.teamId !== teamId) throw new Error("The Project destination is unavailable.");
+        return { projectId: project.id };
+      }
+      if (!projectResource || !deps.prepareProjectLink) throw new Error("A hosted resource is required for Project linking.");
+      let label: string;
+      if (projectResource.kind === "dataset") {
+        const client = new OpenPondDatasetWorkspaceClient({ baseUrl: apiOrigin, apiKey: access.token, teamId });
+        const published = await client.get(projectResource.id, AbortSignal.timeout(10_000));
+        const release = published.publication?.release;
+        if (release?.id !== projectResource.release.id || release.revision !== projectResource.release.revision ||
+          release.contentHash !== projectResource.release.contentHash) throw new Error("The published Dataset revision changed before Project linking.");
+        label = published.workspace.draft.name;
+      } else {
+        const { model } = await browser.resolve({ kind: "model", id: projectResource.id, location: "cloud", teamId, apiOrigin });
+        if (!model) throw new Error("The hosted Model is unavailable.");
+        label = model.name;
+      }
+      const operation = projectResource.kind === "dataset" ? projectResource.release.contentHash : context.turnId;
+      const link = await deps.prepareProjectLink(origin, operation);
+      const invalidate = deps.captureProjectCatalogInvalidation?.(projectResource.kind === "dataset" ? ["datasets", "releasedDatasets"] : ["models", "trainingExecutions"]);
+      await link({ kind: projectResource.kind, location: "hosted", id: projectResource.id, label });
+      await invalidate?.().catch(() => undefined);
+      return { linked: true };
     }
     if (kind === "experiment" && input.action === "attach_model") {
       if (!context) throw new Error("Model attachment requires its originating chat invocation.");
