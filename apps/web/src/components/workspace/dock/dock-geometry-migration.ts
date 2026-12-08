@@ -13,8 +13,14 @@ export function mergeTool(
     Array.isArray(node.data)
       ? node.data.some(active)
       : node.data.id === original.activeGroup && node.data.activeView === old;
-  const useOld = Boolean(original.panels[old]) && (!original.panels[owner] || active(original.grid.root));
-  const base = original.panels[owner] ? removeFromGeometry(original, useOld ? owner : old) : original;
+  const oldPanel = original.panels[old];
+  const ownerPanel = original.panels[owner];
+  const useOld = Boolean(oldPanel) && (!ownerPanel || active(original.grid.root));
+  const remembered = (id: string) => Boolean(layout.placements[id]) ||
+    Object.keys(layout.resume).some(key => key.startsWith(id + "."));
+  // Closing a tool removes its panel but keeps the state needed to reopen it.
+  const carryOldState = useOld || (!oldPanel && !ownerPanel && remembered(old) && !remembered(owner));
+  const base = ownerPanel ? removeFromGeometry(original, useOld ? owner : old) : original;
   const rename = (id: string) => (id === old ? owner : id);
   function visit(node: Node): Node {
     if (Array.isArray(node.data)) return { ...node, data: node.data.map(visit) };
@@ -31,7 +37,7 @@ export function mergeTool(
   if (useOld) panels[owner] = { ...base.panels[old], id: owner };
   delete panels[old];
   const placements = { ...layout.placements };
-  if (useOld && placements[old]) placements[owner] = placements[old];
+  if (carryOldState && placements[old]) placements[owner] = placements[old];
   delete placements[old];
   for (const [id, placement] of Object.entries(placements)) {
     const neighbor = placement.reopen?.neighbor;
@@ -40,10 +46,10 @@ export function mergeTool(
     }
   }
   const resume = Object.fromEntries(Object.entries(layout.resume).filter(([key]) =>
-    !key.startsWith(old + ".") && (!useOld || !key.startsWith(owner + "."))));
-  if (useOld) Object.assign(resume, route);
+    !key.startsWith(old + ".") && (!carryOldState || !key.startsWith(owner + "."))));
+  if (carryOldState) Object.assign(resume, route);
   const railSides = { ...layout.railSides };
-  if (useOld && railSides[old]) railSides[owner] = railSides[old];
+  if (carryOldState && railSides[old]) railSides[owner] = railSides[old];
   delete railSides[old];
   return {
     ...layout,

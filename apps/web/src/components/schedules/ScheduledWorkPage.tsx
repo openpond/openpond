@@ -294,6 +294,8 @@ export function ScheduledWorkPage({
     }
   }
 
+  const showScheduleRetry = unavailable && combinedRows.length === 0 && !profileCatalog?.workflows.length;
+
   return (
     <section
       aria-label="Automations"
@@ -310,9 +312,9 @@ export function ScheduledWorkPage({
             <DropdownSelect label="Schedule state" value={filter} compact floating topLayer
               options={[{ value: "all", label: "All states" }, { value: "active", label: "Active" }, { value: "paused", label: "Paused" }]}
               onChange={value => setFilter(value as ScheduleFilter)} />
-            <WorkspaceActionButton label="Refresh schedules"
+            <WorkspaceActionButton label={showScheduleRetry ? "Retry schedules" : "Refresh schedules"}
               disabled={manualRefreshing || !connection || loading}
-              icon={<RefreshCw className={manualRefreshing ? "scheduled-spin" : undefined} />}
+              icon={showScheduleRetry ? undefined : <RefreshCw className={manualRefreshing ? "scheduled-spin" : undefined} />}
               action={() => void refreshSchedules()} />
           </header>
 
