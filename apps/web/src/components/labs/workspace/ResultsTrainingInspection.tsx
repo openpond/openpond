@@ -23,6 +23,11 @@ const ValidationMetadata = z.object({
   score: z.number().nullable(),
   metrics: z.object({ taskCount: z.number().int().nonnegative().optional(), targetTaskCount: z.number().int().positive().optional() }).optional(),
 });
+const SupervisedTrainingMetadata = z.object({
+  method: z.literal("sft"),
+  optimizerSteps: z.number().int().nonnegative(),
+  distinctConsumedExamples: z.number().int().nonnegative(),
+});
 
 export function ResultsTrainingInspection({ run, route, navigate }: {
   run: TrainingExperimentCollectionRecord;
@@ -53,6 +58,9 @@ export function ResultsTrainingInspection({ run, route, navigate }: {
   });
   const result = verified && !candidate.error ? candidate.data : undefined;
   const version = result?.savedVersion;
+  const trainedAdapter = result?.outputs.outputs.find(output => output.kind === "adapter" &&
+    output.jobId === id && output.id === result.candidate?.artifact.id);
+  const supervised = SupervisedTrainingMetadata.safeParse(trainedAdapter?.metadata.supervisedTraining).data;
   const reference = useQuery({
     queryKey: ["results-training-chat-reference", api.key, id, job.submissionHash, version?.contentHash],
     enabled: visible && Boolean(version && api.actorId),
@@ -98,9 +106,12 @@ export function ResultsTrainingInspection({ run, route, navigate }: {
     </ErrorToast>
     <dl className="result-binding-list">
       <dt>Training progress</dt><dd>{Math.round(status.progress * 100)}%</dd>
-      <dt>Rollout groups</dt><dd>{status.rolloutProgress.groupsCompleted}/{status.rolloutProgress.groupsTarget}</dd>
-      <dt>Optimizer updates</dt><dd>{status.rolloutProgress.optimizerUpdatesApplied} applied, {status.rolloutProgress.optimizerUpdatesSkipped} skipped</dd>
-      {verified && details.detail?.outputs.receipt && <><dt>Recorded duration</dt><dd>{details.detail.outputs.receipt.durationSeconds.toLocaleString()} seconds</dd></>}
+      {supervised ? <><dt>Optimizer steps</dt><dd>{supervised.optimizerSteps.toLocaleString()}</dd>
+        <dt>Training examples</dt><dd>{supervised.distinctConsumedExamples.toLocaleString()}</dd></>
+        : execution.method === "sft" ? <><dt>Training stages</dt><dd>{status.rolloutProgress.groupsCompleted}/{status.rolloutProgress.groupsTarget}</dd></>
+        : <><dt>Rollout groups</dt><dd>{status.rolloutProgress.groupsCompleted}/{status.rolloutProgress.groupsTarget}</dd>
+          <dt>Optimizer updates</dt><dd>{status.rolloutProgress.optimizerUpdatesApplied} applied, {status.rolloutProgress.optimizerUpdatesSkipped} skipped</dd></>}
+      {verified && details.detail?.outputs.receipt && <><dt>Job wall time</dt><dd>{details.detail.outputs.receipt.durationSeconds.toLocaleString()} seconds</dd></>}
     </dl>
     {(isProjectExecution(project, run.executionProjectId) || Boolean(run.executionProjectId &&
       project.deviceTrainingRunProject(id, job.modelProjectId) === run.executionProjectId)) &&
