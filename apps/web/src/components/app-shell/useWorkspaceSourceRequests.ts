@@ -4,9 +4,11 @@ import {
 } from "../workspace-diff/workspace-source-context";
 import { placeholderFile, workspaceSnapshotPath } from "../workspace-diff/workspace-diff-panel-model";
 import { useWorkspaceDock } from "../workspace/dock/workspace-dock-context";
-import { desktopRouteFromLocation, type DesktopRoute } from "../labs/lab-primary-tab-state";
+import { desktopRouteFromLocation, useDesktopRoute, type DesktopRoute } from "../labs/lab-primary-tab-state";
 import { htmlContentPreviewUrl, isHtmlFilePath } from "../../lib/html-preview";
-import { useEffect, useCallback, useRef } from "react";
+import { connectionQueryScope } from "../../lib/query-scope";
+import { useProjectMemberships } from "../../hooks/useProjectMemberships";
+import { useEffect, useCallback, useLayoutEffect, useRef } from "react";
 import type { ChatAttachmentSummary, WorkspaceDiffFile } from "@openpond/contracts";
 import { api } from "../../api";
 import type { WorkspaceDiffOpenFileRequest, WorkspaceDocumentOrigin } from "../workspace-diff/workspace-diff-panel-model";
@@ -117,16 +119,31 @@ export function useAttachmentPreview(
   setOpenDiffFileRequest: OpenFile,
   showToast: MainPaneProps["showToast"],
 ) {
+  const route = useDesktopRoute();
+  const { owner, projectKey, authorityLost } = useProjectMemberships();
+  const scope = JSON.stringify([connectionQueryScope(connection), owner, projectKey, authorityLost]);
+  const currentScope = useRef(scope);
+  currentScope.current = scope;
+  const active = useRef<AbortController | null>(null);
+  useLayoutEffect(() => () => active.current?.abort(), [scope, route]);
+
   return useCallback(
     async (attachment: ChatAttachmentSummary) => {
-      if (!connection || (!attachment.filePreview && !attachment.imagePreview)) {
+      active.current?.abort();
+      active.current = null;
+      const reference = attachment.filePreview ?? attachment.imagePreview;
+      if (!connection || !reference) {
         showToast("File content is not available for this attachment.", "error");
         return;
       }
+      const request = new AbortController();
+      active.current = request;
+      const address = window.location.href;
+      const isCurrent = () => !request.signal.aborted && active.current === request &&
+        currentScope.current === scope && window.location.href === address;
       try {
         const displayName = attachment.name.trim().replace(/[\\/]+/g, "-") || "attachment.txt";
-        const attachmentId = attachment.id.replace(/[^a-zA-Z0-9._-]+/g, "-");
-        const path = `Attachments/${attachmentId || "file"}/${displayName}`;
+        const path = workspaceSnapshotPath([scope, "chat-attachment", reference.sessionId, reference.turnId, reference.attachmentId], displayName);
         const file: WorkspaceDiffFile = {
           path,
           status: "",
@@ -138,28 +155,33 @@ export function useAttachmentPreview(
         let imageUrl: string | undefined;
         let htmlUrl: string | undefined;
         if (attachment.filePreview) {
-          const payload = await api.chatAttachmentFile(connection, attachment.filePreview);
+          const payload = await api.chatAttachmentFile(connection, attachment.filePreview, { signal: request.signal });
+          if (!isCurrent()) return;
           file.content = payload.content;
           if (isHtmlFilePath(displayName)) {
-            htmlUrl = await htmlContentPreviewUrl(connection, displayName, payload.content);
+            htmlUrl = await htmlContentPreviewUrl(connection, displayName, payload.content, request.signal);
           }
         } else if (attachment.imagePreview) {
-          const payload = await api.signChatAttachmentImageUrl(connection, attachment.imagePreview);
+          const payload = await api.signChatAttachmentImageUrl(connection, attachment.imagePreview, { signal: request.signal });
           imageUrl = payload.url;
         }
+        if (!isCurrent()) return;
         if (htmlUrl) handleOpenBrowserLink(htmlUrl);
         else onShowFilePreview();
         setOpenDiffFileRequest({
           id: Date.now(),
           path,
+          documentLabel: displayName,
           source: Boolean(htmlUrl),
           file,
           ...(imageUrl ? { imageUrl } : {}),
         });
       } catch (error) {
-        showToast(error instanceof Error ? error.message : "Could not open this attachment.", "error");
+        if (isCurrent()) showToast(error instanceof Error ? error.message : "Could not open this attachment.", "error");
+      } finally {
+        if (active.current === request) active.current = null;
       }
     },
-    [connection, handleOpenBrowserLink, onShowFilePreview, setOpenDiffFileRequest, showToast],
+    [connection, handleOpenBrowserLink, onShowFilePreview, scope, setOpenDiffFileRequest, showToast],
   );
 }

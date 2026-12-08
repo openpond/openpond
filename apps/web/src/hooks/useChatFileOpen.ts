@@ -12,6 +12,7 @@ import { readSandboxFile } from "../components/workspace-diff/workspace-diff-fil
 import { placeholderFile, workspaceSnapshotPath } from "../components/workspace-diff/workspace-diff-panel-model";
 import type { ShowAppToast } from "../app/app-state";
 import type { WorkspaceDiffOpenFileRequest } from "../components/workspace-diff/workspace-diff-panel-model";
+import { useProjectMemberships } from "./useProjectMemberships";
 
 export function useChatFileOpen({
   conversationKey,
@@ -44,6 +45,11 @@ export function useChatFileOpen({
   const requestVersion = useRef(0);
   const scopeVersion = useRef(0);
   const connectionScope = connectionQueryScope(connection);
+  const { owner, projectKey, authorityLost } = useProjectMemberships();
+  const previewScope = JSON.stringify([connectionScope, owner, projectKey, authorityLost, conversationKey, activeWorkspaceAppId,
+    rightSidebarUsesSandbox, rightSidebarSandboxId, workspaceRootPath]);
+  const currentPreviewScope = useRef(previewScope);
+  currentPreviewScope.current = previewScope;
   useEffect(() => {
     requestVersion.current++;
     setFileResolution(null);
@@ -55,6 +61,16 @@ export function useChatFileOpen({
   }, [connectionScope, conversationKey]);
   const openResolvedFile = useCallback(
     async (path: string, options?: OpenFileOptions, exactPath = false) => {
+      const version = requestVersion.current;
+      const isCurrent = () => version === requestVersion.current && currentPreviewScope.current === previewScope;
+      async function openBrowserPreview(preview: Promise<string>, failure: string) {
+        try {
+          const url = await preview;
+          if (isCurrent()) handleOpenBrowserLink(url);
+        } catch (error) {
+          if (isCurrent()) showToast(error instanceof Error ? error.message : failure, "error");
+        }
+      }
       if (/[\\/]$/.test(path)) {
         const target = /^(?:[~/\\]|[A-Za-z]:)/.test(path) ? path : workspaceRootPath ? `${workspaceRootPath}/${path}` : path;
         void revealLocalFile(target).then((opened) => {
@@ -65,24 +81,16 @@ export function useChatFileOpen({
       const targetSandboxId = options?.local ? null : options?.sandboxId ?? (rightSidebarUsesSandbox ? rightSidebarSandboxId : null);
       const htmlWorkspaceId = targetSandboxId ?? (options?.local ? localFileWorkspaceId(path) : activeWorkspaceAppId);
       if (isHtmlFilePath(path) && !options?.source && connection && htmlWorkspaceId) {
-        void htmlPreviewUrl(connection, htmlWorkspaceId, path, targetSandboxId ? "sandbox" : "local")
-          .then((url) => handleOpenBrowserLink(url))
-          .catch((error) => showToast(error instanceof Error ? error.message : "Could not open HTML preview.", "error"));
+        void openBrowserPreview(
+          htmlPreviewUrl(connection, htmlWorkspaceId, path, targetSandboxId ? "sandbox" : "local"),
+          "Could not open HTML preview.",
+        );
         return;
       }
       const videoPath = absoluteLocalVideoPath(path, workspaceRootPath);
       if (videoPath && connection) {
-        void api
-          .signLocalVideoUrl(connection, { path: videoPath })
-          .then(({ url }) => handleOpenBrowserLink(url))
-          .catch((error) => {
-            showToast(
-              error instanceof Error
-                ? error.message
-                : "Could not open this video.",
-              "error"
-            );
-          });
+        void openBrowserPreview(api.signLocalVideoUrl(connection, { path: videoPath }).then(({ url }) => url),
+          "Could not open this video.");
         return;
       }
       // Load the document renderer alongside its bytes rather than beginning
@@ -157,6 +165,7 @@ export function useChatFileOpen({
       activeWorkspaceAppId,
       rightSidebarUsesSandbox,
       rightSidebarSandboxId,
+      previewScope,
       onShowDiffPanel,
       showToast,
       workspaceRootPath,

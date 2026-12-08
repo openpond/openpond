@@ -1649,7 +1649,8 @@ export const api = {
     ),
   signChatAttachmentImageUrl: (
     connection: ClientConnection,
-    input: NonNullable<ChatAttachmentSummary["imagePreview"]>
+    input: NonNullable<ChatAttachmentSummary["imagePreview"]>,
+    options: { signal?: AbortSignal } = {}
   ) =>
     apiFetch<{ url: string; expiresAt: number }>(
       connection,
@@ -1657,11 +1658,13 @@ export const api = {
       {
         method: "POST",
         body: JSON.stringify(input),
+        signal: options.signal,
       }
     ),
   chatAttachmentFile: (
     connection: ClientConnection,
-    input: NonNullable<ChatAttachmentSummary["filePreview"]>
+    input: NonNullable<ChatAttachmentSummary["filePreview"]>,
+    options: { signal?: AbortSignal } = {}
   ) =>
     apiFetch<{
       path: string;
@@ -1671,6 +1674,7 @@ export const api = {
     }>(connection, "/v1/assets/chat-attachment-file", {
       method: "POST",
       body: JSON.stringify(input),
+      signal: options.signal,
     }),
   workspaceLspTouch: (
     connection: ClientConnection,
