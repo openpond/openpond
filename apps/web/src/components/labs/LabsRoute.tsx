@@ -21,7 +21,6 @@ import { connectionQueryScope } from "../../lib/query-scope";
 import { buildHostedTrainingModelChatHandoff, buildTrainingModelChatHandoff } from "../../lib/training-model-chat-handoff";
 import { CreationDialog } from "../dialogs/CreationDialog";
 import { DropdownSelect } from "../DropdownSelect";
-import { WorkspaceTabs } from "../workspace/ui/WorkspaceTabs";
 import { DatasetSourcePickerDialog, type DatasetCreateSource } from "../datasets/DatasetSourcePickerDialog";
 import { HuggingFaceDatasetImportDialog } from "../datasets/HuggingFaceDatasetImportDialog";
 import { TaskIntakeForm } from "./learning/TaskIntakeForm";
@@ -466,9 +465,6 @@ export function LabsRoute(props: LabsRouteProps) {
     </> : unavailable("This resource is unavailable in the active workspace.", () => open(modelsLocation(route.page, route.modelId)));
   }
   return <LabsView>
-    {route && !route.modelId && (route.page === "models" || route.page === "serving") &&
-      <WorkspaceTabs className="workspace-integrated-tabs" label="Models views" value={route.page} tabs={[{ value: "models", label: "Models" }, { value: "serving", label: "Serving" }]}
-        onSelect={page => open(modelsLocation(page, null, { area: page === "serving" ? route.area : undefined, projectId: route.projectId }))} />}
     {hostedRefreshError ? <ErrorToast error={hostedRefreshError} /> : null}
     {route && !route.modelId && (route.page === "runs" || route.page === "evaluations") ? <ModelsRunViews route={route} /> : null}
     <ResultsHistoryMemory.Provider value={resultsMemory}>

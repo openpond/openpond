@@ -7,6 +7,7 @@ import { deleteLocalRecord, getLocalRecord, putLocalRecord } from "@openpond/per
 import { loadAuthenticatedOpenPondAccountContext, loadOpenPondAccountContext } from "@openpond/runtime";
 import { OpenPondTrainingProjectClient, OpenPondTrainingProjectError } from "openpond-sdk/training-projects";
 import { ProjectMembershipError } from "./project-membership-store.js";
+import { readHostedProjectChatOverview, type HostedProjectChatInputs } from "./project-chat-overview.js";
 
 const clean = (value: string | null | undefined) => value?.trim() || null;
 
@@ -91,7 +92,7 @@ export function createProjectMembershipAuthority(defaultTeam: () => Promise<stri
     }
     await assertCurrent();
     return { scope: identity, ownerKey: ownerKey(identity), cloud: null, training: null, workspaceKind: null, signal, assertCurrent,
-      apiBaseUrl: active.context.apiBaseUrl, teamId: identity.teamId };
+      apiBaseUrl: active.context.apiBaseUrl, teamId: identity.teamId, readChatOverview: undefined };
   }
 
   async function authorizeLocal(scope: ProjectMembershipScope) {
@@ -173,8 +174,13 @@ export function createProjectMembershipAuthority(defaultTeam: () => Promise<stri
     }
     const training = context.token && signedIn && teamId
       ? new OpenPondTrainingProjectClient({ apiKey: context.token, baseUrl: context.apiBaseUrl, teamId }) : null;
+    const chatConnection = context.token && signedIn && teamId
+      ? { apiKey: context.token, baseUrl: context.apiBaseUrl, teamId } : null;
     return { ownerKey: ownerKey(identity), cloud: client && teamId ? { client, teamId } : null, training,
-      apiBaseUrl: context.apiBaseUrl, teamId, workspaceKind: openPondOrganizationWorkspaceKind(organization), signal, assertCurrent };
+      apiBaseUrl: context.apiBaseUrl, teamId, workspaceKind: openPondOrganizationWorkspaceKind(organization), signal, assertCurrent,
+      readChatOverview: chatConnection ? (projectId: string, readSignal: AbortSignal, inputs: HostedProjectChatInputs) =>
+        readHostedProjectChatOverview(chatConnection, projectId, readSignal, inputs) : undefined,
+    };
   }
 
   return {

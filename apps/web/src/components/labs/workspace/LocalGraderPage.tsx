@@ -60,15 +60,15 @@ export function LocalGraderPage({ api, route, navigate }: { api: LocalLearningAp
     {inspection.isPending ? <p role="status">Loading definition…</p> : null}
     {inspection.error ? <ErrorToast error={inspection.error}><button className="training-text-button" onClick={() => void inspection.refetch()}>Retry definition</button></ErrorToast> : null}
     {result ? <>
-      {grader.kind === "custom_verifier" ? result.file ? <WorkspaceCodeViewer
-        title={result.file.truncated ? `${result.file.path} (partial source)` : result.file.path} source={result.file.content} /> :
-        <EvaluationCard title="Verifier source"><p>The saved revision contains the verifier definition. Its entry-point file is unavailable.</p></EvaluationCard> :
-        <WorkspaceCodeViewer title="Definition" source={JSON.stringify(result.grader, null, 2)} />}
       <EvaluationCard title="Checks"><p>{grader.checkState}</p>
         {result.fixtures.total ? <><p>{result.fixtures.items.length} of {result.fixtures.total} saved fixtures</p>
           <ul>{result.fixtures.items.map(fixture => <li key={fixture.id}>{fixture.label}{fixture.expectedPassed === undefined ? "" : fixture.expectedPassed ? " (expected pass)" : " (expected fail)"}</li>)}</ul></> :
           <p>No fixtures saved for this grader.</p>}
       </EvaluationCard>
+      {grader.kind === "custom_verifier" ? result.file ? <WorkspaceCodeViewer fillCard
+        title={result.file.truncated ? `${result.file.path} (partial source)` : result.file.path} source={result.file.content} /> :
+        <EvaluationCard title="Verifier source"><p>The saved revision contains the verifier definition. Its entry-point file is unavailable.</p></EvaluationCard> :
+        <WorkspaceCodeViewer fillCard title="Definition" source={JSON.stringify(result.grader, null, 2)} />}
     </> : null}
   </>;
 }

@@ -331,7 +331,10 @@ export function ModelsTable({
               <tr
                 data-collection-expanded={detailsExpanded || undefined}
                 aria-busy={opening || undefined}
-                onClick={() => { if (!opening) onSelect(row.key); }}
+                onClick={event => {
+                  if (opening || !(event.target instanceof Element) || event.target.closest("button, a, [role=menuitem]")) return;
+                  onSelect(row.key);
+                }}
               >
                 <ProjectChatAttachmentCell label={name ?? "Model"} reference={hosted ? { kind: "model", location: "hosted", id: hosted.project.id } :
                   item ? { kind: "model", location: "local", id: item.id } : undefined} />
@@ -351,12 +354,14 @@ export function ModelsTable({
                   <CatalogStatusDot label={statusName} value={recentRunStatus}
                     tone={recentRunStatus === "cancelled" ? "warning" : recentRunStatus === "configured" ? "info" : undefined} />
                   {useRemote || recentRun ? <button className="training-text-button" type="button"
-                    aria-expanded={useRemote ? undefined : isExpanded} aria-label={`${statusName}. ${useRemote ? "Open latest run" : "Show recent runs"} for ${name}`}
+                    aria-expanded={useRemote && !isExpanded ? undefined : isExpanded}
+                    aria-label={`${statusName}. ${isExpanded ? "Hide recent runs" : useRemote ? "Open latest run" : "Show recent runs"} for ${name}`}
                     onClick={(event) => {
                       event.stopPropagation();
-                      if (useRemote) remoteRun.open();
+                      if (isExpanded) setExpanded(null);
+                      else if (useRemote) remoteRun.open();
                       else if (recentRun && item && localStatus === "running") onOpenRun(item.id, recentRun.key);
-                      else setExpanded(isExpanded ? null : row.key);
+                      else setExpanded(row.key);
                     }}>{statusName}</button> : <span>{statusName}</span>}
                 </div></td>
                 <CollectionDetailCell label="Activity" column="updated" priority="wide" className="labs-models-updated">{compactUpdatedAt(row.updatedAt)}</CollectionDetailCell>

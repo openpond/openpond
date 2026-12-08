@@ -8,7 +8,7 @@ export function WorkspaceViewer({ className, ...props }: ComponentPropsWithoutRe
   return <div {...props} className={["workspace-viewer", className].filter(Boolean).join(" ")} />;
 }
 
-export function WorkspaceCodeViewer({ title, source }: { title: string; source: string }) {
+export function WorkspaceCodeViewer({ title, source, fillCard }: { title: string; source: string; fillCard?: boolean }) {
   const [wrap, setWrap] = useState(false);
   const [copiedSource, setCopiedSource] = useState<string | null>(null);
   const toast = useAppToast();
@@ -22,7 +22,7 @@ export function WorkspaceCodeViewer({ title, source }: { title: string; source: 
     }
   }
 
-  return <WorkspaceViewer className="workspace-code-viewer" role="region" aria-label={title}>
+  return <WorkspaceViewer className="workspace-code-viewer" role="region" aria-label={title} data-fill-card={fillCard || undefined}>
     <WorkspaceHeader title={title}>
       <WorkspaceActionButton label="Wrap lines" icon={<WrapText />} active={wrap} action={() => setWrap(current => !current)} />
       <WorkspaceActionButton label={copiedSource === source ? "Source copied" : "Copy source"}

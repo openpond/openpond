@@ -192,8 +192,9 @@ export function HostedDatasetsPage({ refreshControl, nextPage, api, inventory, r
       {!route.resourceId ? <>
         <WorkspaceCollectionSearch label="Search datasets" value={route.query} onChange={query => navigate({ ...route, query, after: null })} />
         <DropdownSelect compact floating topLayer floatingMenuWidth={176}
-          label="Sort datasets" icon={<ArrowDownWideNarrow size={14} aria-hidden />}
-          value={route.sort ?? "name"} options={[{ value: "name", label: "Name" }, { value: "updated", label: "Latest update" }, { value: "id", label: "Dataset identity" }]}
+          label="Sort datasets" triggerContent={<ArrowDownWideNarrow size={14} aria-hidden />}
+          tooltip={route.sort === "name" ? "Name" : route.sort === "id" ? "Dataset identity" : "Latest update"}
+          value={route.sort ?? "updated"} options={[{ value: "name", label: "Name" }, { value: "updated", label: "Latest update" }, { value: "id", label: "Dataset identity" }]}
           onChange={value => navigate({ ...route, sort: value as "id" | "name" | "updated", after: null })} />
         <WorkspaceActionButton label="Discover datasets" icon={<Compass />} disabled={busy} action={() => selectSidebarAction("discover")} />
         {projectKey && <WorkspaceActionButton label="Browse authored datasets" icon={<FolderOpen />} action={() => setAuthored({ projectKey })} />}

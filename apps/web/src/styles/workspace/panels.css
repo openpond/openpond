@@ -212,6 +212,23 @@
 }
 .workspace-code-viewer > pre.wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
 .workspace-code-viewer > pre:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: -2px; }
+.workspace-dock-host .evaluation-workspace-main:has(> .workspace-code-viewer[data-fill-card]) {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+.workspace-code-viewer[data-fill-card] {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 12rem;
+  min-height: 12rem;
+}
+.evaluation-workspace .workspace-code-viewer[data-fill-card] > pre {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+}
+.grader-type-icon { display: inline-flex; align-items: center; color: var(--text-muted); }
 
 .workspace-tabs {
   display: flex;

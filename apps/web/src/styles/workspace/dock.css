@@ -221,7 +221,7 @@
   grid-column: 1;
 }
 .workspace-dock-header-actions {
-  height: var(--dv-tabs-and-actions-container-height);
+  height: 100%;
   display: flex;
   align-items: center;
   gap: 2px;
@@ -236,6 +236,11 @@
   height: 28px;
   gap: 4px;
   padding-inline: 6px;
+}
+.chat-history-picker .dropdown-trigger .conversation-source-icon {
+  width: 16px;
+  height: 16px;
+  flex-basis: 16px;
 }
 .workspace-dock-scope {
   max-width: 8rem;
@@ -367,21 +372,34 @@
   border-radius: 12px;
   background: var(--surface-panel);
 }
-.docked-workspace-shell .dv-groupview .dv-tabs-and-actions-container,
-.docked-workspace-shell .dv-groupview .dv-tab {
-  background: transparent;
-}
 .docked-workspace-shell .dv-groupview .dv-tabs-and-actions-container {
   container: dock-header / inline-size;
+  background: color-mix(in srgb, var(--surface-navigation) 80%, var(--surface-panel));
   border: 0;
-  padding-inline: 4px;
+  padding: 4px;
   box-sizing: border-box;
 }
-.docked-workspace-shell .dv-groupview .dv-single-tab .dv-tab.dv-active-tab {
-  background: transparent;
+.docked-workspace-shell .dv-groupview .dv-tab {
+  margin-inline-end: 2px;
+  border-radius: 6px;
+  background: var(--surface-navigation);
 }
-.docked-workspace-shell .dv-groupview .dv-single-tab .workspace-dock-tab > svg {
-  display: none;
+.docked-workspace-shell .dv-groupview .dv-single-tab.dv-full-width-single-tab :is(.dv-scrollable, .dv-tabs-container, .dv-tab) {
+  flex-grow: 0;
+}
+.docked-workspace-shell .dv-groupview .dv-single-tab.dv-full-width-single-tab .dv-void-container {
+  flex-grow: 1;
+}
+.workspace-dock-add-tab {
+  display: flex;
+  align-items: center;
+}
+.workspace-dock-add-tab .workspace-command-trigger {
+  justify-content: center;
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0;
 }
 .conversation-actions {
   display: flex;
@@ -403,6 +421,10 @@
   background: var(--state-selected);
   border-radius: 6px;
   box-shadow: none;
+}
+.docked-workspace-shell .dv-groupview .dv-tab:not(.dv-active-tab):hover { background: var(--state-hover); }
+.docked-workspace-shell .dv-groupview .dv-tab.dv-active-tab:hover {
+  background: color-mix(in srgb, var(--state-selected), var(--text-primary) 7%);
 }
 .docked-workspace-shell .workspace-dock-host > .workspace-frame {
   border: 0;
