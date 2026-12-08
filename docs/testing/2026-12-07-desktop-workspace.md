@@ -74,7 +74,7 @@ The existing RFQ dev profile had no direct native run rows and 37 verified linke
 
 The existing dev profile opened an explicit Python interpreter, reviewed a multiline selection and used the independent Variables tool. A dock move and a nine-second hide kept the same PID and globals while the selection completed. After a forced websocket reconnect, the same session returned with a stale variable snapshot that refreshed on demand. Ctrl+C restored the ready prompt. Confirmed Restart created a new PID and cleared globals. Explicit Close ended the session.
 
-A disposable real PTY also verified shell state across reconnect, unrelated scope denial, safe variable summaries without custom representation or string contents, and exact traceback attribution at line 17. Eleven existing terminal scope tests passed. Installed runtime behavior and clicking from xterm traceback output into Editor remain in acceptance.
+A disposable real PTY also verified shell state across reconnect, unrelated scope denial, safe variable summaries without custom representation or string contents, and exact traceback attribution at line 17. Eleven existing terminal scope tests passed. A later existing-profile Chromium check opened a real local Python traceback in a 26-column Terminal. Clicking its fourth wrapped row read the exact Unicode filename through the local file route and positioned Monaco at line 9. The temporary file and shell were removed. Installed runtime acceptance remains open.
 
 Measure from opening Logs to a selectable source and to an actual retained event separately. An empty preview proves neither absence of other runs nor a failed fetch.
 

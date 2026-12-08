@@ -688,10 +688,11 @@ function WorkspaceDiffPanelInner({
 
   // The initial file request and layout hydration can run in the same commit.
   // Keep the request authoritative through effect replay until its tabs mount.
-  const openingProvidedFile = Boolean(visible && openFileRequest?.file &&
+  const openingRequestedFile = Boolean(visible && openFileRequest &&
+    (openFileRequest.file || canOpenRequestedFile) &&
     lastOpenFileRequestIdRef.current !== openFileRequest.id);
   useEffect(() => {
-    if (!viewState || openingProvidedFile) return;
+    if (!viewState || openingRequestedFile) return;
     const next = normalizeWorkspaceDiffPanelViewState(viewState, workspaceRootPath);
     if (providedFilePaths.size > 0) {
       appliedViewStateRef.current = next;
@@ -709,16 +710,16 @@ function WorkspaceDiffPanelInner({
     setActiveOverviewId(next.activeOverviewId);
     setTabOrder(next.tabOrder);
     nextOverviewId.current = Math.max(0, ...next.overviewTabs) + 1;
-  }, [viewState, workspaceRootPath, tabRequest?.tab, providedFilePaths, openingProvidedFile]);
+  }, [viewState, workspaceRootPath, tabRequest?.tab, providedFilePaths, openingRequestedFile]);
 
   useEffect(() => {
-    if (openingProvidedFile || providedFilePaths.size > 0) return;
+    if (openingRequestedFile || providedFilePaths.size > 0) return;
     if (workspaceDiffPanelViewStatesEqual(reportedViewStateRef.current, currentViewState)) return;
     const next = cloneWorkspaceDiffPanelViewState(currentViewState);
     reportedViewStateRef.current = next;
     appliedViewStateRef.current = next;
     onViewStateChange?.(next);
-  }, [currentViewState, onViewStateChange, providedFilePaths, openingProvidedFile]);
+  }, [currentViewState, onViewStateChange, providedFilePaths, openingRequestedFile]);
 
   useEffect(() => {
     if (!visible || readOnly || sandboxMode || !connection || !appId || !workspaceInitialized || diff || workspaceError) return;
