@@ -19,6 +19,7 @@ export function experimentRecordRoute(
       area: route.area,
       projectId: route.projectId,
       query: route.query,
+      after: route.after,
       resourceId: `hosted-run:${row.id}`,
       detailTab: detailTab === "tasks" ? "details" : detailTab,
     });

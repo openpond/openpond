@@ -1,6 +1,7 @@
 import { LocalExperimentRecordSchema } from "@openpond/contracts";
 import { useQuery } from "@tanstack/react-query";
-import { verifyExperimentRunDetails } from "openpond-sdk/experiments";
+import { verifyExperimentRunDetails, verifyExperimentScoringPass } from "openpond-sdk/experiments";
+import { verifyConnectedRecordedExecution } from "openpond-sdk/connected-evidence";
 import { DatasetWorkspaceReceiptSchema } from "openpond-sdk/dataset-workspaces";
 import { HostedTasksetSummarySchema } from "openpond-sdk/taskset-catalog";
 import { useProjectLearningScope } from "../../../hooks/useProjectLearningScope";
@@ -9,7 +10,7 @@ import { isNativeTrainingResource, type ModelsRoute } from "../models-route";
 import { hostedExperimentRecord, localExperimentRecord } from "./experiment-collection-record";
 import { useLocalLearningCatalog } from "./local-learning-catalog";
 import { localRequest } from "./local-workspace-api";
-import { isProjectExecution, isProjectExperiment } from "./project-experiment-scope";
+import { isProjectEvaluation, isProjectExecution, isProjectExperiment } from "./project-experiment-scope";
 import type { WorkspaceApi } from "./workspace-api";
 
 export function useProjectInventoryAdmission(api: WorkspaceApi | null, route: ModelsRoute) {
@@ -27,10 +28,13 @@ export function useProjectInventoryAdmission(api: WorkspaceApi | null, route: Mo
   const localGraders = useLocalLearningCatalog(api, needsProof && kind === "grader" && location === "local");
   const type = kind === "dataset" && location === "hosted"
     ? route.datasetKind === "release" ? "released-dataset" : "authored-dataset"
-    : kind === "benchmark" && route.collection !== "drafts" && !route.executionKind && !id?.includes(":") ? "benchmark"
+    : kind === "benchmark" && route.collection !== "drafts" && !isNativeTrainingResource(id) &&
+      !id?.startsWith("modification-recording:") ? "benchmark"
       : null;
+  const passSource = type === "benchmark" && location === "hosted" && !route.executionKind && !route.benchmarkId ? route.passId : null;
   const proof = useQuery({
-    queryKey: ["desktop-project-route-evidence", connectionQueryScope(api?.connection ?? null), api?.key, type, location, id, route.revision, route.contentHash],
+    queryKey: ["desktop-project-route-evidence", connectionQueryScope(api?.connection ?? null), api?.key, type, location, id, route.revision, route.contentHash,
+      route.executionKind, passSource],
     enabled: Boolean(type && needsProof),
     staleTime: 30_000,
     retry: false,
@@ -50,6 +54,14 @@ export function useProjectInventoryAdmission(api: WorkspaceApi | null, route: Mo
         return dataset.datasetId === id && (!route.contentHash || dataset.publication?.release.contentHash === route.contentHash)
           ? { kind: "dataset" as const, publication: dataset.publication } : null;
       }
+      const pass = passSource ? verifyExperimentScoringPass(await workspace.request("pass", { id: passSource }, signal)) : null;
+      if (pass && (pass.id !== passSource || pass.teamId !== workspace.teamId || pass.request.execution.id !== id)) return null;
+      if (route.executionKind === "recorded_evidence" || pass?.request.executionKind === "recorded_evidence") {
+        const recorded = verifyConnectedRecordedExecution(await workspace.request("recordedExecution", { id }, signal));
+        return recorded.id === id && recorded.teamId === workspace.teamId &&
+          (!pass || pass.request.execution.contentHash === recorded.manifest.contentHash)
+          ? { kind: "recorded" as const, id: recorded.id, executionProjectId: recorded.request.projectId } : null;
+      }
       const run = location === "local"
         ? localExperimentRecord(workspace, await localRequest(workspace, LocalExperimentRecordSchema, "read", { id }, signal))
         : hostedExperimentRecord(workspace, await verifyExperimentRunDetails(await workspace.request("experiment", { id }, signal)));
@@ -66,7 +78,8 @@ export function useProjectInventoryAdmission(api: WorkspaceApi | null, route: Mo
       (!route.revision || route.revision === dataset.summary.revision) &&
       scope.allows("dataset", "local", dataset.summary.id, dataset.summary.revision, dataset.summary.contentHash));
   const benchmarkIsRelated = proof.isSuccess && proof.data?.kind === "benchmark" && isProjectExperiment(scope, proof.data.run);
-  if (!requiresAdmission || managedExecution || direct || datasetIsRelated || graderIsRelated || benchmarkIsRelated) return "allowed";
+  const recordedIsRelated = proof.isSuccess && proof.data?.kind === "recorded" && isProjectEvaluation(scope, "hosted", proof.data);
+  if (!requiresAdmission || managedExecution || direct || datasetIsRelated || graderIsRelated || benchmarkIsRelated || recordedIsRelated) return "allowed";
   if (scope.loading || scope.evidencePending || proof.isLoading || localGraders.isLoading) return "loading";
   return "unavailable";
 }

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { experimentCaseKey } from "@openpond/evals/experiments";
 import type { ExperimentRunDetails, ExperimentCaseInspection } from "openpond-sdk/experiments";
 import { TechnicalTableHead } from "../../common/TechnicalTableHead";
 import { ErrorToast } from "../../common/ErrorToast";
@@ -12,22 +13,29 @@ import { useRunLogs } from "./logs/WorkspaceLogs";
 import type { WorkspaceApi } from "./workspace-api";
 
 /** The admitted population survives a missing or incomplete result. */
-export function AdmittedExperimentTasks({ api, run, loadingResults, retryResults, onReviewRerun }: {
+export function AdmittedExperimentTasks({ api, run, loadingResults, retryResults, selectedCaseKey, onSelectCase, onReviewRerun }: {
   api: WorkspaceApi;
   run: ExperimentRunDetails;
   loadingResults: boolean;
   retryResults?: () => void;
+  selectedCaseKey?: string | null;
+  onSelectCase?: (caseKey: string | null) => void;
   onReviewRerun?: (receiptId: string) => void;
 }) {
   const [selected, setSelected] = useState<string | null>(null);
-  const [page, setPage] = useState(0);
-  const [cursor, setCursor] = useState<string>();
+  const [pageIndex, setPage] = useState(0);
+  const [tracePage, setTracePage] = useState<{ receiptId: string; afterId: string }>();
   const logs = useRunLogs();
   const { id, manifestHash } = run.summary;
   const projectId = run.request.project?.id ?? null;
-  const member = run.request.population.find(item => item.receiptId === selected);
+  const matching = run.request.population.filter(item => selectedCaseKey
+    ? experimentCaseKey({ caseId: item.taskId, seed: item.seed, fixtureId: item.fixtureId }) === selectedCaseKey
+    : item.receiptId === selected);
+  const member = matching.length === 1 ? matching[0] : undefined;
+  const cursor = tracePage?.receiptId === member?.receiptId ? tracePage?.afterId : undefined;
+  const page = selectedCaseKey && member ? Math.floor(run.request.population.indexOf(member) / 25) : pageIndex;
   const inspection = useQuery({
-    queryKey: ["admitted-task", api.key, id, manifestHash, selected, cursor],
+    queryKey: ["admitted-task", api.key, id, manifestHash, member?.receiptId, cursor],
     enabled: Boolean(member),
     retry: false,
     queryFn: async ({ signal }) => {
@@ -43,18 +51,23 @@ export function AdmittedExperimentTasks({ api, run, loadingResults, retryResults
   const result = inspection.error ? undefined : inspection.data;
   const rows = run.request.population.slice(page * 25, (page + 1) * 25);
   function select(receiptId: string | null) {
+    if (selectedCaseKey && onSelectCase) {
+      const next = receiptId ? run.request.population.find(item => item.receiptId === receiptId) : undefined;
+      onSelectCase(next ? experimentCaseKey({ caseId: next.taskId, seed: next.seed, fixtureId: next.fixtureId }) : null);
+    }
     setSelected(receiptId);
-    setCursor(undefined);
+    setTracePage(undefined);
   }
 
   return <Inspection title={member?.taskId} close={() => select(null)} list={<>
+    {selectedCaseKey && !member && <p role="status">This case is unavailable for the selected execution.</p>}
     <div className="training-table-wrap">
       <table className="training-data-table evaluation-workspace-table" aria-label="Admitted Benchmark tasks">
         <TechnicalTableHead><tr>
           <th>Task</th><th>Seed</th>
           {run.configuration.graders.map(pin => <th key={pin.feedbackKey}><ExperimentGraderLabel grader={pin} /></th>)}
         </tr></TechnicalTableHead>
-        <tbody>{rows.map(item => <tr key={item.receiptId} tabIndex={0} aria-selected={selected === item.receiptId}
+        <tbody>{rows.map(item => <tr key={item.receiptId} tabIndex={0} aria-selected={member?.receiptId === item.receiptId}
           onClick={() => select(item.receiptId)}
           onKeyDown={event => inspectKey(event, () => select(item.receiptId), () => select(item.receiptId))}>
           <td>{item.taskId}</td><td>{item.seed}</td>
@@ -65,9 +78,9 @@ export function AdmittedExperimentTasks({ api, run, loadingResults, retryResults
     <p role="status">{loadingResults ? "Loading retained results…" : `${run.request.population.length} admitted tasks`}</p>
     <div className="inspection-actions">
       {retryResults && <button type="button" onClick={retryResults}>Retry results</button>}
-      <button type="button" disabled={page === 0} onClick={() => { select(null); setPage(value => value - 1); }}>Previous tasks</button>
+      <button type="button" disabled={page === 0} onClick={() => { select(null); setPage(page - 1); }}>Previous tasks</button>
       <button type="button" disabled={(page + 1) * 25 >= run.request.population.length}
-        onClick={() => { select(null); setPage(value => value + 1); }}>More tasks</button>
+        onClick={() => { select(null); setPage(page + 1); }}>More tasks</button>
     </div>
   </>}>
     {member && <>
@@ -81,8 +94,8 @@ export function AdmittedExperimentTasks({ api, run, loadingResults, retryResults
         trace={<EvidenceBlock title="Retained events">
           <BenchmarkCaseConversation messages={result?.events.filter(event => event.kind === "model_message") ?? []} />
           <EvidenceValue value={result?.events.length ? result.events : null} empty="No trace events retained on this page." />
-          <TracePages initial={cursor ? () => setCursor(undefined) : undefined}
-            next={result?.nextEventCursor ? () => setCursor(result.nextEventCursor!) : undefined} />
+          <TracePages initial={cursor ? () => setTracePage(undefined) : undefined}
+            next={result?.nextEventCursor ? () => setTracePage({ receiptId: member.receiptId, afterId: result.nextEventCursor! }) : undefined} />
         </EvidenceBlock>}
         actions={<>
           {onReviewRerun && <button type="button" onClick={() => onReviewRerun(member.receiptId)}>Rerun selected</button>}

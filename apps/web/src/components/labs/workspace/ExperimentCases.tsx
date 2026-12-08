@@ -97,6 +97,11 @@ export function ExperimentCases({
   const [preview, setPreview] = useState<string | null>(null);
   const [graderFocus, setGraderFocus] = useState("");
   const key = selectedCaseKey ?? preview;
+  const inlineCase = previewOnly ? key : selectedCaseKey ? null : preview;
+  const selectPreview = (next: string | null) => {
+    if (previewOnly && selectedCaseKey) onSelectCase(next);
+    setPreview(next);
+  };
   const eventCursor = tracePage?.caseKey === key ? tracePage?.cursor : undefined;
   const item = key ? cases.find(row => experimentCaseKey(row.identity) === key) : undefined;
   const matchingMembers = execution?.request.population.filter(
@@ -184,12 +189,12 @@ export function ExperimentCases({
   }
   function inspectCase(key: string) {
     setPreview(key);
-    if (key === selectedCaseKey) controls?.select({ id: "case", label: "Case", onSelect: () => {} });
-    else onSelectCase(key);
+    if (key !== selectedCaseKey) onSelectCase(key);
+    else if (!previewOnly) controls?.select({ id: "case", label: "Case", onSelect: () => {} });
   }
   const selectSidebarAction = useWorkspaceActions([
     ...(execution && !previewOnly ? [{ id: "grader", label: "Grader", onSelect: openGrading }] : []),
-    ...(selectedCaseKey && item ? [{ id: "case", label: "Case", onSelect: () => {} }] : []),
+    ...(!previewOnly && selectedCaseKey && item ? [{ id: "case", label: "Case", onSelect: () => {} }] : []),
   ]);
   const events = inspection.data?.events;
   const feedback = item?.feedback.map(value => {
@@ -263,9 +268,10 @@ export function ExperimentCases({
             onClick={() => score(false)}>Reapply original graders</button>
         </WorkspacePanel>
       ) : null}
-      <Inspection title={preview && !selectedCaseKey ? item?.identity.caseId : undefined}
-        close={() => setPreview(null)} open={() => preview && inspectCase(preview)}
-        list={<BenchmarkTaskTable preview={preview} onPreview={setPreview} key={evidence.manifest.id} evidence={evidence} graders={graders}
+      {previewOnly && selectedCaseKey && !item && <p role="status">This case is unavailable for the selected execution and scoring pass.</p>}
+      <Inspection title={inlineCase ? item?.identity.caseId : undefined}
+        close={() => selectPreview(null)} open={previewOnly && selectedCaseKey ? undefined : () => preview && inspectCase(preview)}
+        list={<BenchmarkTaskTable preview={inlineCase} onPreview={selectPreview} key={evidence.manifest.id} evidence={evidence} graders={graders}
         onOpenGrader={onOpenGrader} onInspect={inspectCase} onGrader={setGraderFocus} />}>
         {item && <TaskEvidence key={key} output={item.output ?? inspection.data?.output}
           input={<EvidenceBlock title="Frozen policy input"><EvidenceValue value={inspection.data?.input}
@@ -304,7 +310,7 @@ export function ExperimentCases({
         {!previewOnly && <button type="button" className="training-button secondary" disabled={busy || !execution}
           onClick={() => selectSidebarAction("grader")}>Rescore</button>}
       </div>
-      {selectedCaseKey && item ? (
+      {!previewOnly && selectedCaseKey && item ? (
         <WorkspacePanel
           action="case"
           label="Case inspector"

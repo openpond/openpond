@@ -120,7 +120,7 @@ export function ResultsTrainingInspection({ run, route, navigate }: {
         value: experiment, label: `Evaluation ${experiment.slice(-8)}`, description: experiment,
       }))]} />}
     {experimentId && experiment.isPending && <p role="status">Loading training evaluation…</p>}
-    {experiment.data && !experiment.error && <ResultsEvaluationInspection key={experiment.data.key} run={experiment.data}
+    {experiment.data && !experiment.error && <ResultsEvaluationInspection key={experiment.data.key} run={experiment.data} embedded
       route={route} navigate={navigate} onOpenGrader={release => navigate(modelsLocation("graders", null, {
         resourceId: release.id, revision: release.revision, contentHash: release.contentHash,
         projectId: route.projectId, executionLocation: "hosted",

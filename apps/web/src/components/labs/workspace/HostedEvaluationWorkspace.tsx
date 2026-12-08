@@ -243,7 +243,8 @@ function HostedEvaluationWorkspaceContent({
     return <div className="labs-table-empty" role="status">
       <p>This resource is unavailable in the selected project.</p>
       <button type="button" className="training-button secondary" onClick={() => onNavigate(modelsLocation(route.page, null, {
-        area: route.area, ...(route.benchmarkId || route.collection === "results" ? { collection: "results" } : {}),
+        area: route.area, projectId: route.projectId, query: route.query, after: route.after,
+        ...(route.benchmarkId || route.collection === "results" ? { collection: "results" } : {}),
       }))}>Back to collection</button>
     </div>;
   }

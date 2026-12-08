@@ -7,7 +7,7 @@ import { useProjectLearningScope } from "../../../hooks/useProjectLearningScope"
 import type { ExperimentGraderPin } from "openpond-sdk/experiments";
 import { DropdownSelect } from "../../DropdownSelect";
 import { ErrorToast } from "../../common/ErrorToast";
-import { modelsLocation, type ModelsRoute } from "../models-route";
+import { benchmarkResultsLocation, modelsLocation, type ModelsRoute } from "../models-route";
 import { AdmittedExperimentTasks } from "./AdmittedExperimentTasks";
 import { ExperimentCases } from "./ExperimentCases";
 import { LocalExperimentCases } from "./LocalExperimentCases";
@@ -24,28 +24,39 @@ type Props = {
   run: EvaluationExperimentCollectionRecord;
   route: ModelsRoute;
   navigate: (route: ModelsRoute) => void;
+  embedded?: boolean;
   onOpenRun?: (record: EvaluationExperimentCollectionRecord) => void;
   onOpenGrader: (release: NonNullable<ExperimentGraderPin["release"]>) => void;
 };
 
 export function ResultsEvaluationInspection(props: Props) {
-  const { run, route } = props;
+  const { run, route, navigate, embedded } = props;
   const memory = useContext(ResultsHistoryMemory);
-  const [passId, setPass] = useState(() => memory?.passes.get(run.key) ?? null);
-  const exact = { ...experimentRecordRoute(run, route), projectId: run.api.projectId, passId };
+  const [rememberedPass, setPass] = useState(() => memory?.passes.get(run.key) ?? null);
+  const [embeddedCase, setEmbeddedCase] = useState<string | null>(null);
+  const linked = route.benchmarkId === run.id && route.executionLocation === run.location;
+  const passId = linked ? route.passId : rememberedPass;
+  const exact = { ...experimentRecordRoute(run, route), projectId: run.api.projectId, passId,
+    caseKey: linked ? route.caseKey : embeddedCase };
+  const onSelectCase = (caseKey: string | null) => {
+    if (embedded) setEmbeddedCase(caseKey);
+    else navigate({ ...benchmarkResultsLocation(route, run.id, run.location), passId, caseKey });
+  };
   const shared = { ...props, exact, onSelectPass: (id: string | null) => {
     if (memory) {
       if (id) memory.passes.set(run.key, id);
       else memory.passes.delete(run.key);
     }
     setPass(id);
-  } };
+    setEmbeddedCase(null);
+    if (linked) navigate({ ...route, passId: id, caseKey: null });
+  }, onSelectCase };
   return run.location === "local" ? <LocalResults {...shared} /> : <HostedResults {...shared} />;
 }
 
-type ExactProps = Props & { exact: ModelsRoute; onSelectPass: (id: string | null) => void };
+type ExactProps = Props & { exact: ModelsRoute; onSelectPass: (id: string | null) => void; onSelectCase: (id: string | null) => void };
 
-function HostedResults({ run, exact, navigate, onSelectPass, onOpenGrader, onOpenRun }: ExactProps) {
+function HostedResults({ run, exact, onSelectCase, onSelectPass, onOpenGrader, onOpenRun }: ExactProps) {
   const visible = useCatalogVisible();
   const detail = useHostedExperimentDetail(run.api, exact, { enabled: visible, passes: true });
   const execution = detail.execution.data;
@@ -91,18 +102,18 @@ function HostedResults({ run, exact, navigate, onSelectPass, onOpenGrader, onOpe
       ? <ExperimentCases key={exact.passId ?? "original"} previewOnly api={run.api} execution={execution}
           evidence={evidence} saved={execution.configuration} graders={pass?.graders ?? execution.configuration.graders}
           busy={false} onOpenGrader={onOpenGrader} followedModel={followedModel}
-          onSelectCase={caseKey => navigate({ ...exact, caseKey })} onReviewRerun={onReviewRerun} />
+          selectedCaseKey={exact.caseKey} onSelectCase={onSelectCase} onReviewRerun={onReviewRerun} />
       : exact.passId ? <p role="status">{detail.selectedPass.isPending || pass?.resultAvailable && detail.evidence.isPending
           ? "Loading scoring pass…" : `No task results retained for this scoring pass${pass ? ` (${pass.status})` : ""}.`}</p>
         : <AdmittedExperimentTasks api={run.api} run={execution}
             loadingResults={execution.summary.resultAvailable && detail.evidence.isPending}
             retryResults={detail.evidence.error ? () => void detail.evidence.refetch() : undefined}
-            onReviewRerun={onReviewRerun} />)}
+            selectedCaseKey={exact.caseKey} onSelectCase={onSelectCase} onReviewRerun={onReviewRerun} />)}
     </ResultsEvaluationControls>
   </section>;
 }
 
-function LocalResults({ run, exact, navigate, onSelectPass, onOpenGrader, onOpenRun }: ExactProps) {
+function LocalResults({ run, exact, onSelectCase, onSelectPass, onOpenGrader, onOpenRun }: ExactProps) {
   const visible = useCatalogVisible();
   const detail = useLocalExperimentDetail(run.api, exact, { enabled: visible, comparison: false });
   const execution = detail.execution.data;
@@ -128,7 +139,7 @@ function LocalResults({ run, exact, navigate, onSelectPass, onOpenGrader, onOpen
       api={run.api} result={result} model={execution.model} humanDataset={execution.configuration.request.taskset}
       projectId={execution.configuration.request.project?.id}
       graders={exact.passId ? detail.selectedPass.data?.graders ?? [] : execution.graders}
-      onOpenGrader={onOpenGrader} onSelectCase={caseKey => navigate({ ...exact, caseKey })} onReviewRerun={onReviewRerun} />}
+      onOpenGrader={onOpenGrader} selectedCaseKey={exact.caseKey} onSelectCase={onSelectCase} onReviewRerun={onReviewRerun} />}
     </ResultsEvaluationControls>
   </section>;
 }

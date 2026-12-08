@@ -5,6 +5,21 @@ import { mergeTool, removeFromGeometry } from "./dock-geometry-migration";
 // Only the grid and registry identifiers cross the storage boundary. Dockview
 // params, titles, document contents and native handles belong to live owners.
 const id = z.string().regex(/^[a-zA-Z0-9_.:@-]{1,160}$/).refine(value => !(value in Object.prototype));
+export const savedCaseReference = z.string().max(8_000).refine(value => {
+  if (id.safeParse(value).success) return true;
+  try {
+    const parts: unknown = JSON.parse(value);
+    return Array.isArray(parts) && parts.length === 3 &&
+      [parts[0], parts[1], ...(parts[2] === null ? [] : [parts[2]])]
+        .every(part => typeof part === "string" && Boolean(part.trim()) && !part.includes("\u0000")) && JSON.stringify(parts) === value;
+  } catch { return false; }
+});
+const resumeReferences = z.record(id, z.string()).superRefine((values, ctx) => {
+  for (const [key, value] of Object.entries(values)) {
+    const schema = key.endsWith(".caseKey") ? savedCaseReference : id;
+    if (!schema.safeParse(value).success) ctx.addIssue({ code: "custom", path: [key], message: "Invalid saved tool reference" });
+  }
+});
 const ids = z.array(id).max(256).refine(values => new Set(values).size === values.length);
 const rail = z.enum(["left", "right"]);
 const retiredTools = new Set(["help", "overview", "activity", "apps", "providers", "connections", "projects"]);
@@ -78,7 +93,7 @@ const layoutSnapshot = z.object({
       index: z.number().int().nonnegative().optional(),
     }).optional(),
   })),
-  resume: z.record(id, id),
+  resume: resumeReferences,
 });
 export type WorkspaceLayout = z.output<typeof layoutSnapshot>;
 export const snapshot = layoutSnapshot.transform(layout => {

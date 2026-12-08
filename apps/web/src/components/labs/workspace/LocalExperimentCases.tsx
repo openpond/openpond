@@ -65,6 +65,11 @@ export function LocalExperimentCases({
   const [descending, setDescending] = useState(false);
   const controls = useWorkspacePanelControls();
   const member = result.cases.find(row => row.receiptId === (selectedCaseKey ?? preview));
+  const inlineCase = previewOnly ? selectedCaseKey ?? preview : selectedCaseKey ? null : preview;
+  const selectPreview = (value: string | null) => {
+    if (previewOnly && selectedCaseKey) onSelectCase(value);
+    setPreview(value);
+  };
   const after = tracePage?.caseKey === member?.receiptId ? tracePage?.cursor : undefined;
   const components = (row: LocalExperimentResult["cases"][number]) => row.grade?.grades.flatMap(grade => grade.components) ?? [];
   const visible = result.cases.filter(row => {
@@ -87,7 +92,7 @@ export function LocalExperimentCases({
     };
   }) : [];
   const logOrigin = result.execution.sourceExecution ?? { id: result.execution.id, executionHash: result.execution.executionHash };
-  useWorkspaceActions(selectedCaseKey && member ? [{ id: "case", label: "Case", onSelect: () => {} }] : []);
+  useWorkspaceActions(!previewOnly && selectedCaseKey && member ? [{ id: "case", label: "Case", onSelect: () => {} }] : []);
   const inspection = useQuery({
     queryKey: ["local-experiments", api.key, "case", result.execution.id, result.execution.executionHash, member?.receiptId, after],
     enabled: Boolean(member),
@@ -110,14 +115,15 @@ export function LocalExperimentCases({
   useEffect(()=>{setTracePage(undefined);setHumanReview(null);setHumanError(null);},[api.key,result.execution.id]);
   function inspect(id: string) {
     setPreview(id);
-    if (id === selectedCaseKey) controls?.select({ id: "case", label: "Case", onSelect: () => {} });
-    else onSelectCase(id);
+    if (id !== selectedCaseKey) onSelectCase(id);
+    else if (!previewOnly) controls?.select({ id: "case", label: "Case", onSelect: () => {} });
   }
   return (
     <>
       <p>{result.cases.length} retained local cases</p>
-      <Inspection title={preview && !selectedCaseKey ? member?.taskId : undefined}
-        close={() => setPreview(null)} open={() => preview && inspect(preview)}
+      {previewOnly && selectedCaseKey && !member && <p role="status">This case is unavailable for the selected execution and scoring pass.</p>}
+      <Inspection title={inlineCase ? member?.taskId : undefined}
+        close={() => selectPreview(null)} open={previewOnly && selectedCaseKey ? undefined : () => preview && inspect(preview)}
         list={<>
         <div className="evaluation-workspace-scope">
           <input type="search" aria-label="Search tasks" placeholder="Search tasks" value={search}
@@ -156,10 +162,10 @@ export function LocalExperimentCases({
               <tr
                 key={row.receiptId}
                 tabIndex={0}
-                aria-selected={preview === row.receiptId}
-                onClick={() => setPreview(row.receiptId)}
+                aria-selected={inlineCase === row.receiptId}
+                onClick={() => selectPreview(row.receiptId)}
                 onDoubleClick={() => inspect(row.receiptId)}
-                onKeyDown={event => inspectKey(event, () => setPreview(row.receiptId), () => inspect(row.receiptId))}
+                onKeyDown={event => inspectKey(event, () => selectPreview(row.receiptId), () => inspect(row.receiptId))}
               >
                 <td><span className="evaluation-task-name" title={row.taskId}>{row.taskId}</span></td>
                 <td>{row.seed}</td>
@@ -211,7 +217,7 @@ export function LocalExperimentCases({
               }} />
           </>} />}
       </Inspection>
-      {selectedCaseKey && member ? (
+      {!previewOnly && selectedCaseKey && member ? (
         <WorkspacePanel
           action="case"
           label="Local case inspector"

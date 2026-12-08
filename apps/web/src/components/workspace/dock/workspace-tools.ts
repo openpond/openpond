@@ -73,7 +73,7 @@ export function toolForModelRoute(route: ModelsRoute): WorkspaceToolId {
     case "tasks":
     case "tasksets": return "datasets";
     case "rewards": return "graders";
-    case "runs": return route.collection === "series" && route.modelId ? "models" : "results";
+    case "runs": return route.collection === "new" || (route.collection === "default" && route.modelId && !route.resourceId) ? "models" : "results";
     case "evaluations": return "results";
     case "versions":
     case "serving": return "models";

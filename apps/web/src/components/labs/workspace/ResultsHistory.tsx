@@ -208,7 +208,7 @@ export function ResultsHistory({
   function leaveScopedRun(value: string) {
     if (!scopedKey || value === scopedKey) return;
     if (memory) memory.focusTab = value;
-    navigate({ ...route, benchmarkId: undefined, executionLocation: undefined });
+    navigate({ ...route, benchmarkId: undefined, executionLocation: undefined, passId: undefined, caseKey: undefined });
   }
   function selectTab(value: string) {
     const matchingPanels = value === compareTab && comparison.mode === "discover" && (focus?.model || focus?.benchmark) ? new Set(retainedRows
@@ -315,7 +315,7 @@ export function ResultsHistory({
                 if (!follow) focusTab(liveTab);
               } },
             { id: "comparisons", label: "Comparison review",
-              action: () => navigate(modelsLocation("evaluations", null, { collection: "comparisons", query: route.query })) },
+              action: () => navigate(modelsLocation("evaluations", null, { area: route.area, projectId: route.projectId, collection: "comparisons", query: route.query })) },
             ...(canManageRetained ? [{ id: "retained", label: "Manage retained evaluations",
               action: () => setManageRetained(registrationScope) }] : []),
           ]} />
@@ -332,7 +332,7 @@ export function ResultsHistory({
           onSelect={key => { const row = retainedByKey.get(key); if (row) pick(row); }}
           onRemove={unpick} onAdd={() => returnToHistory()}
           onDiscover={() => setComparison(previous => ({ ...previous, mode: "discover" }))}
-          onOpenSaved={() => navigate(modelsLocation("evaluations", null, { collection: "comparisons", query: route.query }))} />
+          onOpenSaved={() => navigate(modelsLocation("evaluations", null, { area: route.area, projectId: route.projectId, collection: "comparisons", query: route.query }))} />
         {comparison.mode === "selected" && pairedBaseline && pairedCandidate?.kind === "evaluation" &&
           sources?.[pairedBaseline.location] && <div className="results-history-scroll verified-results-comparison">
             <VerifiedResultsComparison key={JSON.stringify([pairedBaseline.key, pairedCandidate.key])}

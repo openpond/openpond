@@ -123,6 +123,10 @@ The hosted evaluation Play review displayed the exact run, dataset hash and budg
 
 Hosted training Stop verified the real reviewed job, Model Project and submission fingerprint. A simulated newer job version disabled Confirm. An isolated HTTP proof rejected a mismatched actor, submission and version without sending a mutation. Main hosted training Play and Rerun still need a complete owner recipe. Candidate re-admission and full-population native harness single-case reruns remain unavailable.
 
+### Legacy Results navigation
+
+In the existing RFQ profile, an old Console case link opened the exact hosted Benchmark execution and selected case in Results. The card’s Back action kept the Project and current search in History. Browser Back restored the same case. Read-only route and saved-layout checks covered Console evaluation and comparison links, model-scoped series and entries, and saved scoring pass and case identities. Live scoring-pass and recorded-evidence destinations still need a suitable retained fixture. No hosted record changed.
+
 ### Editor
 
 The RFQ profile listed 21 local verifier rows. Selecting a verifier opened its exact read-only Monaco document and retained its revision on Back. Typing and Save left the verifier unchanged. In the existing OpenPond checkout, a disposable Python file verified that split views shared a model and kept independent cursors. Moving Editor through the placement menu kept the same model URI and keyboard undo and redo. One save request wrote the expected bytes, verified by reading the file. The conflict screenshot showed both views retaining the rejected dirty buffer. The browser proof stopped before reading back the external write because its toast selector expected the message without the Save failed prefix. The fixture was removed.

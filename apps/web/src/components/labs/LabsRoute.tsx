@@ -415,7 +415,7 @@ export function LabsRoute(props: LabsRouteProps) {
     page = <><ModelsLocalViews route={route} views={[["default", "Reusable Rewards"], ["combined", "Combined Rewards"], ["scorers", "Taskset graders"]]} />{route.collection === "scorers" ? <LabScoringPage busy={training.training.busyAction === "create-scorer"} defaultModel={training.defaultModel} onOpenTaskset={openTaskset} onCreateScorer={createScorer} onSelectedScorerIdChange={(id) => open(modelsResourceLocation(route, id))} selectedScorerId={route.resourceId} providerSettings={training.providerSettings} state={scopedState} /> : route.collection === "combined" ? <LearningCombinedRewardsPage key={workspaceKey} client={learningClient} allowsId={projectRefs ? id => projectRefs.bindings.has(id) : undefined} selectedId={route.resourceId} after={route.after} onSelect={(id) => open(modelsResourceLocation(route, id))} onPage={(after) => open({ ...route, after })} /> : <LearningRewardsPage key={workspaceKey} client={learningClient} selectedId={route.resourceId} after={route.after} onSelect={(id) => open(modelsResourceLocation(route, id))} onPage={(after) => open({ ...route, after })} />}</>;
   } else if (route.page === "evaluations") {
     page = <>
-      {route.collection === "review" ? <LearningReviewPage key={workspaceKey} client={learningClient} allowsId={projectRefs ? id => projectRefs.evidence.has(id) : undefined} selectedId={route.resourceId} after={route.after} sourceId={route.sourceId} onClearSource={() => open({ ...route, sourceId: null, resourceId: null, after: null })} onSelect={(id) => open(modelsResourceLocation(route, id))} onPage={(after) => open({ ...route, after })} onBatches={() => open(modelsLocation("tasksets", route.modelId, { collection: "batches" }))} /> : route.collection === "comparisons" ? <LabHumanReviewsPage key={`${workspaceKey}:${route.modelId ?? "all"}`} defaultModel={training.defaultModel} onOpenSeries={(id) => open(modelsLocation("runs", route.modelId, { collection: "series", resourceId: id }))} onToast={toast} onSelectedTasksetIdChange={(id) => open(modelsResourceLocation(route, id))} selectedTasksetId={route.resourceId} state={scopedState} training={training.training} /> : <LabEvaluationsPage
+      {route.collection === "review" ? <LearningReviewPage key={workspaceKey} client={learningClient} allowsId={projectRefs ? id => projectRefs.evidence.has(id) : undefined} selectedId={route.resourceId} after={route.after} sourceId={route.sourceId} onClearSource={() => open({ ...route, sourceId: null, resourceId: null, after: null })} onSelect={(id) => open(modelsResourceLocation(route, id))} onPage={(after) => open({ ...route, after })} onBatches={() => open(modelsLocation("tasksets", route.modelId, { collection: "batches" }))} /> : route.collection === "comparisons" ? <LabHumanReviewsPage key={`${workspaceKey}:${route.modelId ?? "all"}`} defaultModel={training.defaultModel} onOpenSeries={(id) => open(modelsLocation("runs", route.modelId, { area: route.area, projectId: route.projectId, collection: "series", resourceId: id }))} onToast={toast} onSelectedTasksetIdChange={(id) => open(modelsResourceLocation(route, id))} selectedTasksetId={route.resourceId} state={scopedState} training={training.training} /> : <LabEvaluationsPage
         detailTab={route.detailTab as EvaluationDetailTab | null} modelProjectId={route.modelId}
         onDetailTabChange={(tab) => open(modelsResourceLocation(route, route.resourceId, tab))} onSelectedEvaluationIdChange={(id) => open(modelsResourceLocation(route, id))}
         selectedEvaluationId={route.resourceId} state={state} training={training.training} onToast={toast}
@@ -429,9 +429,10 @@ export function LabsRoute(props: LabsRouteProps) {
     page = <>
       <LabModelComparisonsPage connection={profileView.connection} state={scopedState} training={training.training} selectedSeriesId={route.resourceId} selectedEntryId={route.detailTab}
         onSelectedSeriesIdChange={(id) => open(modelsResourceLocation(route, id))} onSelectedEntryIdChange={(id, entryId) => open(modelsResourceLocation(route, id, entryId))}
-        onOpenEvaluation={(id) => open(modelsLocation("evaluations", route.modelId, { resourceId: id }))} onOpenProject={(id) => open(modelsLocation("models", id))}
-        onOpenTaskset={openTaskset} onOpenRun={(_modelId, id) => open(modelsLocation("runs", route.modelId, { resourceId: `model-run:${id}` }))}
-        onOpenVersion={(_modelId, id) => open(modelsLocation("versions", route.modelId, { resourceId: `version:${id}` }))} onToast={toast}
+        onOpenEvaluation={id => open(modelsLocation("evaluations", route.modelId, { area: route.area, projectId: route.projectId, resourceId: id }))}
+        onOpenProject={id => open(modelsLocation("models", id, { projectId: route.projectId }))}
+        onOpenTaskset={openTaskset} onOpenRun={(modelId, id) => open(modelsLocation("runs", modelId, { area: route.area, projectId: route.projectId, resourceId: `model-run:${id}` }))}
+        onOpenVersion={(modelId, id) => open(modelsLocation("versions", modelId, { projectId: route.projectId, resourceId: `version:${id}` }))} onToast={toast}
       />
     </>;
   } else if ((route.page === "models" || route.page === "home") && !route.modelId) {
@@ -466,10 +467,10 @@ export function LabsRoute(props: LabsRouteProps) {
     {route && !route.modelId && (route.page === "models" || route.page === "serving") &&
       <WorkspaceTabs className="workspace-integrated-tabs" label="Models views" value={route.page} tabs={[{ value: "models", label: "Models" }, { value: "serving", label: "Serving" }]}
         onSelect={page => open(modelsLocation(page, null, { area: page === "serving" ? route.area : undefined, projectId: route.projectId }))} />}
-    {route && <ResearchCardBack route={route} />}
     {hostedRefreshError ? <ErrorToast error={hostedRefreshError} /> : null}
     {route && !route.modelId && (route.page === "runs" || route.page === "evaluations") ? <ModelsRunViews route={route} /> : null}
     <ResultsHistoryMemory.Provider value={resultsMemory}>
+      {route && <ResearchCardBack route={route} />}
       {page}
     </ResultsHistoryMemory.Provider>
     {active && newRun && runModel ? <ModelRunEditorPage
@@ -542,5 +543,5 @@ function ModelsLocalViews({ route, views }: { route: ModelsRoute; views: Array<[
 
 function ModelsRunViews({ route }: { route: ModelsRoute }) {
   const views = [["runs", "default", "Training"], ["evaluations", "results", "Evaluations"], ["runs", "series", "Experiments"], ["evaluations", "comparisons", "Comparison review"]] as const;
-  return <nav className="taskset-draft-tabs" aria-label="Run views">{views.map(([page, collection, label]) => <button type="button" key={label} className={route.page === page && route.collection === collection ? "active" : undefined} aria-current={route.page === page && route.collection === collection ? "page" : undefined} onClick={() => { void navigateModelsRoute(modelsLocation(page, route.modelId, { collection })); }}>{label}</button>)}</nav>;
+  return <nav className="taskset-draft-tabs" aria-label="Run views">{views.map(([page, collection, label]) => <button type="button" key={label} className={route.page === page && route.collection === collection ? "active" : undefined} aria-current={route.page === page && route.collection === collection ? "page" : undefined} onClick={() => { void navigateModelsRoute(modelsLocation(page, route.modelId, { area: route.area, projectId: route.projectId, collection })); }}>{label}</button>)}</nav>;
 }
