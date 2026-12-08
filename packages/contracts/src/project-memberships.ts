@@ -61,6 +61,23 @@ export const RetainedEvaluationReviewSchema = z.object({
   pageCount: z.number().int().nonnegative(),
 }).strict();
 
+export const AuthoredDatasetSourceRefSchema = z.object({
+  localProjectKey: LocalProjectKeySchema,
+  localProjectCreatedAt: id,
+  folderPath: z.string().min(1).max(4096),
+  relativePath: z.string().max(4096),
+  draftId: id,
+}).strict();
+
+export const AuthoredDatasetSourcesSchema = z.object({
+  entries: z.array(AuthoredDatasetSourceRefSchema.extend({
+    name: z.string(), revision: z.number().int().positive(), updatedAt: z.string(),
+  })),
+  incomplete: z.boolean(),
+}).strict();
+
+export type AuthoredDatasetSourceRef = z.infer<typeof AuthoredDatasetSourceRefSchema>;
+
 const LinkedDeploymentSchema = z.object({ id, role: id, release: ImmutableReleaseRefSchema.nullable() }).strict();
 
 export const DesktopProjectDeploymentsSchema = z.object({
@@ -174,6 +191,10 @@ export const ProjectMembershipCommandSchema = z.discriminatedUnion("action", [
   RetainedEvaluationSelectionSchema.extend({ action: z.literal("attach_retained_evaluations"), reviewHash: evidenceHash }),
   z.object({ action: z.literal("forget_retained_evaluation"), scope: ProjectMembershipScopeSchema,
     projectKey: TrainingProjectKeySchema, runId: evidenceHash }).strict(),
+  z.object({ action: z.literal("authored_dataset_sources"), scope: ProjectMembershipScopeSchema,
+    projectKey: ProjectMembershipProjectKeySchema }).strict(),
+  z.object({ action: z.literal("read_authored_dataset"), scope: ProjectMembershipScopeSchema,
+    projectKey: ProjectMembershipProjectKeySchema, source: AuthoredDatasetSourceRefSchema }).strict(),
   z.object({ action: z.literal("local_folder_health") }).strict(),
   z.object({ action: z.literal("read_project_focus") }).strict(),
   z.object({ action: z.literal("save_project_focus"), scope: ProjectMembershipScopeSchema, focus: DesktopProjectFocusSchema }).strict(),

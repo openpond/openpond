@@ -107,9 +107,21 @@ The archived files keep their original workspace identity. In the RFQ selection,
 
 The live RFQ backend returned 190 entries and the four-task page that previously failed the archive read. Replaying those authorized responses in Chromium verified ArrowDown task selection, Output, Input, Grader and Trace, Escape returning focus, and keyboard resizing from 50% to 54% in a maximized card. A separate live browser opened a linked training run and displayed its recorded rollout and optimizer summary. The existing evaluation comparison suite passed all six tests. Native cross-source comparison and typed chat review still need browser acceptance. Some source projections omit numbered attempts and private verifier answers.
 
+The hosted evaluation Play review displayed the exact run, dataset hash and budget. A selected-task Rerun displayed the admitted receipt, task and seed. Escape restored focus and retained the selected run. With active state simulated for that verified run, Stop reviewed the exact target. Dismissing each review produced zero mutation requests.
+
 ### Editor
 
 The RFQ profile listed 21 local verifier rows. Selecting a verifier opened its exact read-only Monaco document and retained its revision on Back. Typing and Save left the verifier unchanged. In the existing OpenPond checkout, a disposable Python file verified that split views shared a model and kept independent cursors. Moving Editor through the placement menu kept the same model URI and keyboard undo and redo. One save request wrote the expected bytes, verified by reading the file. The conflict screenshot showed both views retaining the rejected dirty buffer. The browser proof stopped before reading back the external write because its toast selector expected the message without the Save failed prefix. The fixture was removed.
+
+The follow-up save proof passed with an external write after renderer preflight. The server returned HTTP 409, preserved the external bytes and kept the dirty Monaco buffer. Simultaneous saves using the same starting version through the checkout and standalone aliases produced one 200 and one 409. The winning bytes matched disk. Changes opened the file and Back returned to the review. A separate renderer fixture verified line and column selection for Codex citations, Markdown anchors and a traceback frame.
+
+### Authored Dataset sources
+
+Using the existing profile and registered OpenPond checkout, the development membership service discovered a disposable authored Taskset and read its tasks in place. Editing the task document changed the returned content hash and prompt while keeping its source, draft ID and authored revision. Moving the folder made the old source unavailable. The fixture was removed. Installed refresh, offline-folder behavior and existing imported snapshots remain in acceptance.
+
+In the existing RFQ dev profile, the Datasets toolbar opened authored sources, found a disposable Taskset in the attached project folder and showed its task input. Two Back actions returned through the authored list to the main Datasets card. Both source requests returned HTTP 200. The disposable folder was removed.
+
+Connections Apps and the composer now share their status request under the authenticated account and selected workspace. The existing RFQ dev server returned HTTP 200 with the requested workspace and seven status rows. The selected workspace is sent to the endpoint explicitly.
 
 Used two existing signed-in development profiles in fresh browser contexts. Both opened Chat with Conversations above Automations. Changes to test layouts stayed in browser storage. No hosted creation was submitted.
 

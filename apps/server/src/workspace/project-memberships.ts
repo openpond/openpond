@@ -30,6 +30,7 @@ import { createProjectMembershipStore, projectId, ProjectMembershipError } from 
 import { unavailableProjectFolders } from "./project-folder-health.js";
 import { forgetRetainedEvaluation, readRetainedEvaluationArchives, readRetainedEvaluationPage, retainedEvaluationArchiveKey } from "./retained-project-evaluations.js";
 import { prepareRetainedProjectEvaluations } from "./index-retained-project-evaluations.js";
+import { listAuthoredDatasets, readAuthoredDataset } from "./authored-dataset-sources.js";
 import { readDeviceResearchLinks } from "./device-research-links.js";
 
 export { ProjectMembershipError } from "./project-membership-store.js";
@@ -106,6 +107,25 @@ export function createProjectMemberships({
     if (!Array.isArray(projects)) throw new ProjectMembershipError(503, "OpenPond could not load the cloud projects.");
     return new Map(projects.filter(project => isCurrentCloudProject(project, cloud.teamId))
       .map(project => [`cloud:${project.id}`, project]));
+  }
+
+  async function authoredDatasetLocals(access: ProjectMembershipAccess, projectKey: string): Promise<Map<string, LocalProject>> {
+    if (projectKey.startsWith("local:")) return new Map([[projectKey, localProject(projectKey)]]);
+    const locals = store.localProjects();
+    if (projectKey.startsWith("training:")) {
+      const project = await readTrainingProject(access, projectKey);
+      if (project.archived) throw new ProjectMembershipError(404, "The hosted project is unavailable.");
+      const { folders } = await attachedFolders(access, home, store, locals, new Map([[projectKey, project]]));
+      return new Map(folders.flatMap(folder => {
+        const local = locals.get(folder.localProjectKey);
+        return local ? [[folder.localProjectKey, local]] : [];
+      }));
+    }
+    const project = await cloudProject(access, projectKey);
+    const checkout = store.listCheckouts(access.ownerKey).find(checkout =>
+      checkout.cloudProjectKey === projectKey && checkout.cloudProjectCreatedAt === project.createdAt &&
+      locals.get(checkout.localProjectKey)?.createdAt === checkout.localProjectCreatedAt);
+    return checkout ? new Map([[checkout.localProjectKey, locals.get(checkout.localProjectKey)!]]) : new Map();
   }
 
   async function list(access: ProjectMembershipAccess, projectKey?: string | null): Promise<ProjectMembershipList> {
@@ -321,6 +341,14 @@ export function createProjectMemberships({
       }
       const access = await authority.authorize(command.scope);
       if (command.action === "list") return list(access, command.projectKey);
+      if (command.action === "authored_dataset_sources" || command.action === "read_authored_dataset") {
+        const locals = await authoredDatasetLocals(access, command.projectKey);
+        const result = command.action === "authored_dataset_sources"
+          ? await listAuthoredDatasets(locals, access.signal)
+          : await readAuthoredDataset(locals, command.source, access.signal);
+        await access.assertCurrent();
+        return result;
+      }
       if (command.action === "training_deployments") {
         const project = await readTrainingProject(access, command.projectKey);
         if (project.archived) throw new ProjectMembershipError(404, "The hosted project is unavailable.");

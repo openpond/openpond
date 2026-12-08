@@ -1,7 +1,7 @@
 import { TechnicalTableHead } from "../../common/TechnicalTableHead";
 import { WorkspaceCollectionSearch } from "../../workspace/dock/WorkspaceCollectionSearch";
 import { WorkspaceActionButton } from "../../workspace/ui/WorkspaceFrame";
-import { ArrowDownWideNarrow, Compass, History } from "lucide-react";
+import { ArrowDownWideNarrow, Compass, FolderOpen, History } from "lucide-react";
 import { useEvaluationSetup } from "./EvaluationSetupState";
 import { ErrorToast } from "../../common/ErrorToast";
 import { useProjectLearningScope } from "../../../hooks/useProjectLearningScope";
@@ -9,6 +9,7 @@ import { useCatalogVisible } from "./catalog-visibility";
 import { catalogAccessDenied } from "./workspace-transport";
 import { useProjectResourceLink } from "../../../hooks/useProjectResourceLink";
 import { DatasetCollectionTable } from "./DatasetCollectionTable";
+import { AuthoredDatasetSources } from "./AuthoredDatasetSources";
 import {WorkflowEvaluationDiscovery} from "./WorkflowEvaluationDiscovery";
 import { ConnectedRecordedSetup } from "./connected-evidence/ConnectedRecordedSetup";
 import { ConnectedSources } from "./connected-evidence/ConnectedSources";
@@ -52,6 +53,7 @@ export function HostedDatasetsPage({ refreshControl, nextPage, api, inventory, r
   const [visibilityOpen, setVisibilityOpen] = useState(false);
   const [discovering, setDiscovering] = useState(false);
   const [showHistory, setShowHistory] = useState(Boolean(projectKey));
+  const [authoredProject, setAuthoredProject] = useState<string | null>(null);
   const [workflowEvaluations,setWorkflowEvaluations]=useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [importPath, setImportPath] = useState<string | null>(null);
@@ -144,6 +146,9 @@ export function HostedDatasetsPage({ refreshControl, nextPage, api, inventory, r
     if (await linkProjectResource({ kind: "dataset", location: "hosted", id }))
       navigate({ ...route, resourceId: id, datasetKind: "release", detailTab: "tasks" });
   }} /> : null;
+  if (collection && projectKey && authoredProject === projectKey) {
+    return <AuthoredDatasetSources key={projectKey} connection={api.connection} onBack={() => setAuthoredProject(null)} />;
+  }
   if (route.datasetKind === "release" && route.resourceId) return <><ReleasedDatasetDetail api={api} inventory={inventory} route={route} navigate={navigate} />{discoverPanel}</>;
   const published = dataset?.workspace.draft.status === "published";
   const recordedSource = Boolean(dataset && executableRelease && dataset.workspace.draft.sourceRefs.some(source => "kind" in source && source.kind === "connected_activity"));
@@ -165,6 +170,7 @@ export function HostedDatasetsPage({ refreshControl, nextPage, api, inventory, r
           value={route.sort ?? "name"} options={[{ value: "name", label: "Name" }, { value: "updated", label: "Latest update" }, { value: "id", label: "Dataset identity" }]}
           onChange={value => navigate({ ...route, sort: value as "id" | "name" | "updated", after: null })} />
         <WorkspaceActionButton label="Discover datasets" icon={<Compass />} disabled={busy} action={() => selectSidebarAction("discover")} />
+        {projectKey && <WorkspaceActionButton label="Browse authored datasets" icon={<FolderOpen />} action={() => setAuthoredProject(projectKey)} />}
         <WorkspaceActionButton label={showHistory ? "Hide history datasets" : "Show history datasets"} icon={<History />}
           active={showHistory} action={() => setShowHistory(value => !value)} />
         {refreshControl}
