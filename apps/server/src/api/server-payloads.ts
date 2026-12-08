@@ -156,6 +156,7 @@ import {
 } from "../workspace/local-project-source-upload.js";
 import { createServerWorkspacePayloads } from "../workspace/server-workspace-payloads.js";
 import {
+  assertCurrentCloudSourceReview,
   fetchCloudProjects,
   asRecord,
   stringValue,
@@ -1293,15 +1294,8 @@ export function createServerPayloads(deps: ServerPayloadDependencies) {
     try {
       if (input.expectedReviewHash) {
         reviewed = await captureReviewedLocalProjectSource(localProject);
-        const reviewHash = localProjectSourceReviewHash(localProject.id, input.teamId, linkedProject?.projectId ?? null,
-          projectName, branch, reviewed.sourceHash);
-        if (reviewHash !== input.expectedReviewHash)
-          throw new LocalProjectSourceReviewError("The source or destination changed. Refresh the upload review.");
-        const currentProject = await findLocalProject(store, projectId);
-        const currentLink = currentProject?.linkedSandboxProject?.teamId === input.teamId ? currentProject.linkedSandboxProject : null;
-        if (!currentProject || (currentProject.repoPath ?? currentProject.workspacePath) !== reviewed.selection.rootPath ||
-            currentLink?.projectId !== linkedProject?.projectId || currentLink?.sourceRepoUrl !== linkedProject?.sourceRepoUrl)
-          throw new LocalProjectSourceReviewError("The source or destination changed. Refresh the upload review.");
+        await assertCurrentCloudSourceReview({ expectedReviewHash: input.expectedReviewHash, reviewed, linkedProject,
+          projectId: localProject.id, teamId: input.teamId, projectName, branch, reloadProject: () => findLocalProject(store, projectId) });
       }
       const internalRepoPath =
         linkedProject?.sourceRepoUrl?.trim() ||

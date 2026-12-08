@@ -10,6 +10,8 @@ import { organizationRequestPayload } from "../openpond/organizations.js";
 import { sandboxRequestPayload } from "../openpond/sandboxes.js";
 import {
   collectLocalProjectSourceUploadBundle,
+  LocalProjectSourceReviewError,
+  localProjectSourceReviewHash,
   pushLocalProjectSourceToGit,
   type ReviewedLocalProjectSource,
 } from "../workspace/local-project-source-upload.js";
@@ -258,6 +260,30 @@ type LocalProjectCloudSourceUploadResult = {
   transport: "git_head" | "snapshot" | "api_source_upload";
   syncPayload: Record<string, unknown>;
 };
+
+export async function assertCurrentCloudSourceReview(input: {
+  expectedReviewHash: string;
+  reviewed: ReviewedLocalProjectSource;
+  projectId: string;
+  teamId: string;
+  projectName: string;
+  branch: string;
+  linkedProject: LocalProject["linkedSandboxProject"];
+  reloadProject: () => Promise<LocalProject | null>;
+}): Promise<void> {
+  const { expectedReviewHash, reviewed, projectId, teamId, projectName, branch, linkedProject, reloadProject } = input;
+  const reviewHash = localProjectSourceReviewHash(projectId, teamId, linkedProject?.projectId ?? null,
+    projectName, branch, reviewed.sourceHash);
+  const staleMessage = "The source or destination changed. Refresh the upload review.";
+  if (expectedReviewHash !== reviewHash) throw new LocalProjectSourceReviewError(staleMessage);
+
+  const currentProject = await reloadProject();
+  const currentLink = currentProject?.linkedSandboxProject?.teamId === teamId ? currentProject.linkedSandboxProject : null;
+  if (!currentProject || (currentProject.repoPath ?? currentProject.workspacePath) !== reviewed.selection.rootPath ||
+    currentLink?.projectId !== linkedProject?.projectId || currentLink?.sourceRepoUrl !== linkedProject?.sourceRepoUrl) {
+    throw new LocalProjectSourceReviewError(staleMessage);
+  }
+}
 
 export async function uploadLocalProjectCloudSource(input: {
   localProject: LocalProject;
