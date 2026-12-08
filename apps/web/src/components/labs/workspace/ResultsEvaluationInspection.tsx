@@ -17,7 +17,7 @@ import { experimentRecordRoute } from "./experiment-record-route";
 import type { EvaluationExperimentCollectionRecord } from "./experiment-collection-record";
 import { ResultsHistoryMemory } from "./results-history-memory";
 import { useFollowRunLogs, useRunLogs } from "./logs/WorkspaceLogs";
-import type { EvaluationLogSource } from "./logs/workspace-log-sources";
+import { localEvaluationLogModel, type EvaluationLogSource } from "./logs/workspace-log-sources";
 import { useHostedExperimentDetail } from "./useHostedExperimentDetail";
 import { useLocalExperimentDetail } from "./useLocalExperimentDetail";
 import { catalogAccessDenied } from "./workspace-transport";
@@ -148,10 +148,8 @@ function LocalResults({ run, exact, onSelectCase, onSelectPass, onOpenGrader, on
   const items = catalogAccessDenied(detail.passes.error) ? [] : detail.passes.data?.pages.flatMap(page => page.items) ?? [];
   const project = useProjectLearningScope();
   const { scopedModelProjects } = useProjectMemberships();
-  const policy = verifiedExecution?.configuration.request.policy;
-  const adapter = policy?.kind === "hosted_chat" && policy.localRuntime?.providerId === "local-sft-adapter"
-    && policy.localRuntime.configurationHash === verifiedExecution?.model.configurationHash
-    ? policy.localRuntime : undefined;
+  const logModel = localEvaluationLogModel(verifiedExecution);
+  const adapter = logModel.adapter;
   const modelId = adapter && project.directlyAllows("model", "local", adapter.projectId) &&
     scopedModelProjects.some(model => model.id === adapter.projectId) ? adapter.projectId : undefined;
   const followedModel = useMemo(() => modelId && adapter ? modelsLocation("versions", modelId, {
@@ -167,7 +165,7 @@ function LocalResults({ run, exact, onSelectCase, onSelectPass, onOpenGrader, on
     {execution && !identityMatches && <ErrorToast error="The current Benchmark differs from the selected execution." />}
     {resultExecution && (!exact.passId || pass) && !evidenceMatches &&
       <ErrorToast error="The retained results differ from the selected Benchmark or scoring pass." />}
-    <EvaluationLogsAction run={run} passId={pass?.execution.id} verified={Boolean(verifiedExecution)} />
+    <EvaluationLogsAction run={run} passId={pass?.execution.id} verified={Boolean(verifiedExecution)} modelProjectId={logModel.projectId} />
     <ResultsEvaluationControls run={run} passId={exact.passId} refresh={detail.refresh} onOpenRun={onOpenRun}
       source={onOpenRun && verifiedExecution ? { location: "local", execution: verifiedExecution, pass } : undefined}>
     {onReviewRerun => visible && execution && result && <LocalExperimentCases key={exact.passId ?? "original"} previewOnly
@@ -179,15 +177,16 @@ function LocalResults({ run, exact, onSelectCase, onSelectPass, onOpenGrader, on
   </section>;
 }
 
-function EvaluationLogsAction({ run, passId, verified }: {
+function EvaluationLogsAction({ run, passId, verified, modelProjectId = run.modelProjectId }: {
   run: EvaluationExperimentCollectionRecord;
   passId?: string;
   verified: boolean;
+  modelProjectId?: string | null;
 }) {
   const logs = useRunLogs();
   const source: EvaluationLogSource | null = verified ? {
     api: run.api, id: run.id, manifestHash: run.manifestHash, label: run.name, passId,
-    executionProjectId: run.executionProjectId, modelProjectId: run.modelProjectId, sourceBenchmarkId: run.sourceBenchmarkId,
+    executionProjectId: run.executionProjectId, modelProjectId, sourceBenchmarkId: run.sourceBenchmarkId,
   } : null;
   useFollowRunLogs(source, "results");
   return logs && source && <div className="inspection-actions">

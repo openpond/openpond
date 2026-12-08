@@ -7,7 +7,7 @@ import type { TrainingExecutionPage } from "openpond-sdk/training";
 import { createWorkspaceApi, type WorkspaceApi } from "../workspace-api";
 import type { ClientConnection } from "../../../../api/api-client";
 import { evaluationEntry, trainingEntry, WorkspaceLogEntries, type LogEntry, type LogPreferencesStore } from "./WorkspaceLogEntries";
-import { logSourceKey, logSourceLabel, readEvaluationDiagnostics, readTrainingLogs, workspaceLogPollInterval, workspaceLogQueryKey, workspaceLogReadPolicy, type AgentLogSource, type EvaluationLogSource, type LogSource } from "./workspace-log-sources";
+import { localEvaluationLogModel, logSourceKey, logSourceLabel, readEvaluationDiagnostics, readTrainingLogs, workspaceLogPollInterval, workspaceLogQueryKey, workspaceLogReadPolicy, type AgentLogSource, type EvaluationLogSource, type LogSource } from "./workspace-log-sources";
 import { isProjectEvaluation, isProjectExecution } from "../project-experiment-scope";
 import type { HostedExperimentCatalogRow } from "../experiment-collection-record";
 import { hostedEvaluationFirstPageSize, readHostedEvaluationPage } from "../experiment-catalog-queries";
@@ -73,12 +73,14 @@ export function WorkspaceLogCatalog({ scope, tab, memory, name, open, agentSourc
         : LocalExperimentRecordPageSchema.parse(await localApi.local("list", {
           limit: batchSize, ...(projectId ? { projectId } : {}), ...(pageParam ? { afterId: pageParam } : {}),
         }, signal));
-      return { nextCursor: page.nextCursor, items: page.items.filter(run => run.teamId === teamId &&
-        (!projectId || run.configuration.request.project?.id === projectId) &&
-        (!modelIds || run.configuration.request.modelProjectId === modelIds.local) && (!benchmark || run.id === benchmark.id))
-        .map(run => ({ id: run.id, executionProjectId: run.configuration.request.project?.id ?? null,
-          manifestHash: run.executionHash, label: run.configuration.request.name ?? run.id,
-          modelProjectId: run.configuration.request.modelProjectId })) };
+      return { nextCursor: page.nextCursor, items: page.items.flatMap(run => {
+        const request = run.configuration.request;
+        if (run.teamId !== teamId || projectId && request.project?.id !== projectId || benchmark && run.id !== benchmark.id) return [];
+        const { projectId: modelProjectId } = localEvaluationLogModel(run);
+        if (modelIds && modelProjectId !== modelIds.local) return [];
+        return [{ id: run.id, executionProjectId: request.project?.id ?? null, manifestHash: run.executionHash,
+          label: request.name ?? run.id, modelProjectId }];
+      }) };
     },
   });
   const selectedBenchmark = useQuery({

@@ -1,4 +1,4 @@
-import { RunStageEvidenceSchema } from "@openpond/contracts";
+import { RunStageEvidenceSchema, type LocalExperimentRecord } from "@openpond/contracts";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { verifyRunDiagnostics } from "openpond-sdk/experiments";
 import { apiFetch, type ClientConnection } from "../../../../api/api-client";
@@ -39,6 +39,17 @@ export type AgentLogSource = {
 };
 export type LogSource = EvaluationLogSource | TrainingLogSource | AgentLogSource;
 export type RunLogSource = EvaluationLogSource | TrainingLogSource;
+
+export function localEvaluationLogModel(run: LocalExperimentRecord | undefined) {
+  const request = run?.configuration.request;
+  const runtime = request?.policy.kind === "hosted_chat" ? request.policy.localRuntime : undefined;
+  if (runtime?.providerId !== "local-sft-adapter")
+    return { projectId: run?.model.providerId === "local-sft-adapter" ? null : request?.modelProjectId ?? null };
+  if (run?.model.providerId !== runtime.providerId || !runtime.configurationHash ||
+      run.model.configurationHash !== runtime.configurationHash || run.model.modelId !== runtime.versionId ||
+      request?.modelProjectId && request.modelProjectId !== runtime.projectId) return { projectId: null };
+  return { projectId: runtime.projectId, adapter: runtime };
+}
 
 export const workspaceLogReadPolicy = {
   retry: false,
