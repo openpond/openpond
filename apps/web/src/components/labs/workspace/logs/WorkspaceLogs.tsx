@@ -153,7 +153,7 @@ export function LogSources({ children, diagnostics, scope, active, session, exac
   const matchingKind = tab === "all" || (scopedCurrent?.kind ?? "evaluation") === tab;
   const source = tab === "pinned" ? pin : tab === "run" ? run : matchingKind ? scopedCurrent : null;
   const currentName = source ? logViewKey(source) : "";
-  const missingExactRun = exactRoute && isCatalog && !source;
+  const missingExactRun = (exactRoute || scopedCurrent) && isCatalog && !source;
   const catalogName = scope ? JSON.stringify([scope.accountKey, scope.teamId, scope.projectId, project.projectKey,
     scope.modelIds, scope.benchmark, tab]) : "";
   function updatePin(source: LogSource | null) {
