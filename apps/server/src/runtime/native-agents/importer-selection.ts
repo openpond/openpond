@@ -8,7 +8,7 @@ function cachedInventory(connection: CollectorConnection, refresh: boolean) {
   const key = JSON.stringify(connection.source);
   const prior = inventories.get(key);
   if (!refresh && prior && prior.expires > Date.now()) return prior.promise;
-  const promise = nativeUploadInventory(connection.source);
+  const promise = nativeUploadInventory(connection.source, { includeStorageRevision: false });
   inventories.delete(key);
   inventories.set(key, { expires: Date.now() + 15_000, promise });
   if (inventories.size > 8) inventories.delete(inventories.keys().next().value!);

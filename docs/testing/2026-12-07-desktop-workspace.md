@@ -78,6 +78,8 @@ On the same profile, closing Results cleared its address and Logs returned to th
 
 A later installed pass at `2a3ee88d7` started with Results already open in the saved Research layout and no Results address. Rail reopening switched to a collection address and lost the inspection. The updated shell remembers the route of a Results card opened by a layout. With the existing RFQ profile on `pnpm dev`, reopening through the actual rail kept the address at `/`, restored the same training inspection and let separately open Logs All follow the exact job again. All 11 retained entries loaded. Both Results History and the explicit Full detail route survived reopening. A first rail open with no prior Results card still opened the collection address.
 
+The exact `19fd4ab09` Linux candidate repeated the saved-layout sequence with the existing RFQ profile. Results started in the saved layout at `/`. After both tools closed, the Results rail restored the same inspection at `/`. Logs reopened as a tab. Separate card made both tools visible and Logs All followed the same training job with all 11 entries.
+
 ### Terminal and Python
 
 The existing dev profile opened an explicit Python interpreter, reviewed a multiline selection and used the independent Variables tool. A dock move and a nine-second hide kept the same PID and globals while the selection completed. After a forced websocket reconnect, the same session returned with a stale variable snapshot that refreshed on demand. Ctrl+C restored the ready prompt. Confirmed Restart created a new PID and cleared globals. Explicit Close ended the session.
@@ -133,6 +135,10 @@ On the existing RFQ development profile, This project fetched deployment links i
 
 In the existing development profile, Dataset Storage showed two roots and one registered Dataset. Conversation Imports showed seven connectors. Warm reopens made zero Storage or Imports requests. Their explicit refresh actions issued both Storage reads and one Imports inventory read. Account Remote Access displayed the active account and default workspace. Direct Tailscale made zero status requests while collapsed and one when expanded. A native Electron pass opened all three Settings sections and returned to the same RFQ Research layout with the selected model and Results tab in place.
 
+The installed staging profile later timed out at six seconds on three Conversation Imports pickers during a bounded sequence. The server kept closed picker requests in the same work queue, so the sample could not attribute each delay to its provider. The picker now walks native file trees once per scan and skips OpenCode's storage revision calculation. In a disposable 312-row comparison, Codex went from 108 to 77 ms, Claude Code from 152 to 80 ms and indexed OpenCode from 5 to 1 ms. The probe compared all first and later page rows, counts, selection keys, search, date filters and an invalid selection. OpenCode's normal collector still reported the full revision and detected a change to a stored message part. All 13 existing native history and collector job tests passed.
+
+Read-only checks on retained staging sources found 38 identical Claude Code rows. The single-page comparison took 237 ms and 101 ms, so it cannot measure the improvement from removing repeated directory walks. OpenCode's two SQLite query variants produced 3,736 identical projected rows in 118 ms and 43 ms. Those times measure the SQL only. The real Codex scan exceeded the 8.5-second limit both before and after the change.
+
 One live profile refresh sample used two scoped endpoints in parallel. The longer request took 145 ms, and both transferred 5.7 KB. The full bootstrap sampled in the same profile took 760 ms and transferred 405 KB. These were individual requests from the development server.
 
 Five existing conversation sources returned their first page without a cursor. Two sources exceeded the 22-second read-only sample window. The development installation offered one active OpenPond Profile, so a browser-only fixture used the same connection and a separate profile key to exercise pagination. A delayed old page was canceled and its selection cleared, current paging completed, and a simulated 403 removed protected rows and selection. No conversation was uploaded and no access setting changed.
@@ -146,6 +152,8 @@ In native Desktop development with the existing RFQ profile, Manage Projects ope
 A separate read-only browser pass exercised direct directory and exact RFQ detail links, Recorded activity, opening its sources, New chat navigation, an unavailable project, and Back and dismissal. At 480 px, local details and nested Add folder stayed navigable, and Browse opened Files. Old current, named and previous layouts discarded their Projects card. Selecting, reselecting and reloading the RFQ project left the dialog closed.
 
 A fresh browser context on the existing signed-in profile repeated Manage Projects and RFQ selection. Manage Projects opened a dialog with no Projects tab in the dock. Escape returned focus to the picker, and selecting RFQ left the dialog closed. The starter Chat layout and explicitly applying Chat opened Agents on Scheduled. Switching to Running survived reload.
+
+On the exact `19fd4ab09` Linux candidate, Manage Projects opened one centered dialog, left the address intact and closed on Escape. The layout parser also removed the retired Projects panel, rail placement and references from the current, named and previous layouts while preserving neighboring Chat. Project reselect is covered by the earlier installed and development passes.
 
 ### Retained evaluations
 

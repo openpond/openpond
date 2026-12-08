@@ -1,7 +1,8 @@
 import { contentHash } from "@openpond/harness";
 import { z } from "zod";
 import type { NativeSession, NativeSource } from "./contracts.js";
-import { listSessions } from "./history.js";
+import { listFileSessionInventory } from "./history.js";
+import { listDatabaseSessions } from "./database.js";
 import type { CollectorConnection } from "./collector-contracts.js";
 
 export const NativeUploadSelectionSchema = z.object({
@@ -14,13 +15,15 @@ export function nativeSessionSelectionKey(session: Pick<NativeSession, "path" | 
   return contentHash(JSON.stringify([session.path, session.nativeSessionId]));
 }
 
-export async function nativeUploadInventory(source: NativeSource) {
+/** The picker can skip database revision queries. File revisions use the listing stat. */
+export async function nativeUploadInventory(source: NativeSource, input: { includeStorageRevision?: boolean } = {}) {
   if (!source.available || !source.capabilities.history) throw new Error("The selected conversation source is unavailable.");
+  if (source.acquisition !== "sqlite") return listFileSessionInventory(source);
   const items: NativeSession[] = [];
   let cursor: string | undefined;
   const seen = new Set<string>();
   do {
-    const page = await listSessions(source, { cursor, limit: 100 });
+    const page = listDatabaseSessions(source, { ...input, cursor, limit: 100 });
     items.push(...page.items);
     if (items.length > 10_000) throw new Error("Choose a source with no more than 10,000 conversations.");
     cursor = page.nextCursor ?? undefined;

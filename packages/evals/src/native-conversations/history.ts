@@ -24,6 +24,8 @@ import {
   type NativeBranchAnchor,
 } from "./contracts.js";
 
+const NATIVE_HISTORY_FILE_LIMIT = 10_000;
+
 async function selectedPath(
   source: NativeSource,
   path: string,
@@ -105,7 +107,7 @@ async function pathsBelow(source: NativeSource) {
             : /\.jsonl(?:\.zst)?$/u.test(entry.name))
       )
         paths.push(path);
-      if (paths.length > 10000)
+      if (paths.length > NATIVE_HISTORY_FILE_LIMIT)
         throw new Error(
           "Select a narrower source directory (more than 10,000 history files).",
         );
@@ -119,15 +121,16 @@ async function pathsBelow(source: NativeSource) {
 function sessionFileJson(source: NativeSource, path: string) {
   return (path || source.root).endsWith(".json");
 }
+type SessionListInput = {
+  since?: string;
+  cursor?: string;
+  parentNativeSessionId?: string;
+  claudeMetadataCache?: Map<string, NativeSession>;
+};
+
 export async function listSessions(
   source: NativeSource,
-  input: {
-    since?: string;
-    cursor?: string;
-    limit?: number;
-    parentNativeSessionId?: string;
-    claudeMetadataCache?: Map<string, NativeSession>;
-  } = {},
+  input: SessionListInput & { limit?: number } = {},
 ) {
   if (!source.available || !source.capabilities.history)
     throw new Error(source.reason ?? "Native history is unavailable.");
@@ -141,6 +144,21 @@ export async function listSessions(
     throw new Error("Invalid history page or date range.");
   if (source.acquisition === "sqlite")
     return listDatabaseSessions(source, { ...input, limit });
+  return listFileSessions(source, { ...input, limit });
+}
+
+/** The picker needs the complete inventory, so walk the bounded file tree once. */
+export async function listFileSessionInventory(source: NativeSource) {
+  if (!source.available || !source.capabilities.history || source.acquisition === "sqlite")
+    throw new Error(source.reason ?? "Native file history is unavailable.");
+  return (await listFileSessions(source, { limit: NATIVE_HISTORY_FILE_LIMIT })).items;
+}
+
+async function listFileSessions(
+  source: NativeSource,
+  input: SessionListInput & { limit: number },
+) {
+  const { limit } = input;
   const paths = await pathsBelow(source),
     candidates: NativeSession[] = [];
   for (const path of paths) {
