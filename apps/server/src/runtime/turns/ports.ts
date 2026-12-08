@@ -325,6 +325,7 @@ export type TurnDispatcherPort = {
 };
 
 export type TurnRunnerDependencies = {
+  lookupProjectWorkspaceResources?: ReturnType<typeof import("../../workspace/project-memberships.js").createProjectMemberships>["chatWorkspaceResources"];
   isRemoteAgentModel?: (providerId: string, modelId: string) => Promise<boolean>;
   enclaveChat?: (modelId: string, prompt: string, signal: AbortSignal) => Promise<import("@openpond/contracts/enclave").EnclaveReply>;
   attachmentRootDir: string;

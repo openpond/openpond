@@ -8,6 +8,7 @@ import type { ModelToolDefinition } from "../openpond/model-tool-registry.js";
 const CHAT_MODEL_TOOLS = new Set([
   "recommend_next_step",
   "openpond_show_file",
+  "openpond_workspace_resources",
   "exec_command",
   "openpond_consult",
   "openpond_consult_status",
@@ -35,6 +36,7 @@ const WORK_MODEL_TOOLS = new Set([
   "openpond_stop_agent",
   "recommend_next_step",
   "openpond_show_file",
+  "openpond_workspace_resources",
   "exec_command",
   "openpond_consult",
   "openpond_consult_status",

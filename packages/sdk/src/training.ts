@@ -1,3 +1,5 @@
+import { createModelArchitectureClient } from "./model-architecture.js";
+export * from "./model-architecture.js";
 import { createWeightSpaceModelServingClient } from "./weight-space-model-serving.js";
 export * from "./weight-space-model-serving.js";
 import { createTrainingEvidenceClient } from "./training-evidence.js";
@@ -292,6 +294,7 @@ export function createTrainingClient(input: {
     ...createTrainingResultClient(request),
     ...createTrainingModelSaveClient(request),
     ...createSteeringProfileClient(request),
+    ...createModelArchitectureClient(request),
     ...createTrainingModelServingClient(request),
     ...createTrainingModelServingControlClient(request),
     ...createSavedModelServingClient(request),

@@ -12,24 +12,22 @@ export async function readHostedTrainingPage(api: WorkspaceTransport, value: Omi
   return page;
 }
 
-export function useTrainingHistory(api: WorkspaceTransport, { active, datasetHash, search, limit, results }: {
+export function useTrainingHistory(api: WorkspaceTransport | null, { active, datasetHash, search, limit, results }: {
   active: boolean;
   datasetHash?: string;
   search: string;
   limit: number;
   results: boolean;
 }) {
-  const readPage = (cursor: string | undefined, signal: AbortSignal) => readHostedTrainingPage(api, {
-    limit,
-    ...(datasetHash ? { datasetHash } : {}),
-    ...(search ? { search } : {}),
-    ...(cursor ? { cursor } : {}),
-  }, signal);
+  const readPage = (cursor: string | undefined, signal: AbortSignal) => {
+    if (!api) throw new Error("No training workspace selected.");
+    return readHostedTrainingPage(api, { limit, datasetHash, search: search || undefined, cursor }, signal);
+  };
   const rowIsActive = ({ job }: Awaited<ReturnType<typeof readPage>>["items"][number]) =>
     !["succeeded", "failed", "cancelled", "budget_exhausted"].includes(job.state);
   return useResultsHistoryQuery({
-    queryKey: ["unified-experiments", api.key, "training", datasetHash, search, limit, ...(results ? [resultsHistoryKeyPart] : [])],
-    enabled: active,
+    queryKey: ["unified-experiments", api?.key, "training", datasetHash, search, limit, ...(results ? [resultsHistoryKeyPart] : [])],
+    enabled: active && Boolean(api),
     staleTime: 5_000,
     retry: (attempt, error) => attempt < 2 && !catalogAccessDenied(error),
     structuralSharing: false,
@@ -40,5 +38,5 @@ export function useTrainingHistory(api: WorkspaceTransport, { active, datasetHas
         ? 5_000
         : false,
     queryFn: ({ signal, pageParam }) => readPage(pageParam, signal),
-  }, { readPage, rowId: row => row.job.id, rowIsActive }, { bounded: results, active, interval: 5_000 });
+  }, { readPage, rowId: row => row.job.id, rowIsActive }, { bounded: results, active: active && Boolean(api), interval: 5_000 });
 }

@@ -138,7 +138,7 @@ import { createCodexStatusService } from "./codex-status-service.js";
 import { createSessionFileIndex } from "./workspace/session-file-index.js";
 import { createNativeHistoryWorkspace } from "./runtime/native-agents/history-workspace.js";
 import { createSessionStore } from "./store/session-store.js";
-import { createProjectMemberships } from "./workspace/project-memberships.js";
+import { createDesktopProjectMemberships } from "./workspace/project-memberships.js";
 import { createSessionResourceDraft, renameResourceDraft } from "./training/session-resource-draft.js";
 import { createSessionTitleService } from "./session-title-service.js";
 import { createOpenPondHttpSurface, listenOpenPondHttpServer } from "./api/server-http.js";
@@ -546,12 +546,10 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
   const reviewIdentity = createCurrentWorkspaceIdentity({
     defaultTeam: async () => (await loadAppPreferences()).defaultTeamId,
   });
-  const projectMemberships = createProjectMemberships({
-    home: storeDir,
+  const projectMemberships = createDesktopProjectMemberships({
+    home: storeDir, store, appendEvent: appendRuntimeEvent, warn: message => logger.warn(message),
     defaultTeam: async () => (await loadAppPreferences()).defaultTeamId,
-    getSession: id => store.getSession(id),
-    notify: () => { void appendRuntimeEvent(event({ name: "diagnostic", source: "server",
-      action: "desktop.project-memberships.changed", status: "completed" })).catch(() => logger.warn("Project membership notification failed")); },
+    readHostedModels: () => modelProjectHosting.listProjects({ latest: true }),
   });
   let candidateWorkspaceTool: ReturnType<typeof createCoordinatedEvaluationRuntime>["executeCandidateWorkspaceTool"] | undefined;
   const {
@@ -936,6 +934,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
     admit: (input): Promise<import("@openpond/contracts").TaskInput> => turnRunner.admitUserLocalMessage(input),
   });
   const turnRunner = createTurnRunner({
+    lookupProjectWorkspaceResources: projectMemberships.chatWorkspaceResources,
     localPonderHosted:hostedPonder,
     requireProjectAgentTurn: projectAgents.requireTurn,
     isRemoteAgentModel: async (providerId, modelId) => providerId === "custom-openai-compatible" && modelId.startsWith("url:") &&

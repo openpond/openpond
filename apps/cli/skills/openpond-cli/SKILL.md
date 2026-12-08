@@ -30,6 +30,15 @@ belong to another account; its `connection_context` is not the Desktop CLI's
 identity. Never copy its team into a Desktop command. Discover other resources
 only when the selection is empty or the user asks to change it.
 
+When `openpond_workspace_resources` is available, use it to find Desktop
+Project datasets, models, graders, benchmarks, and retained runs. This also
+finds authored datasets in the Project's attached local folders. Use the
+returned Markdown links inline for specific resources and use the exact ID
+with `open: true` when the user asks to see the resource in its card. A
+workspace badge in the user's message is an exact reference. Treat it as the
+target for inspection or discussion, and obtain the required authorization
+before changing, publishing, or deleting that resource.
+
 ## Standalone setup
 
 For a terminal outside the app, first check whether the running desktop already

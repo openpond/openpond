@@ -18,6 +18,6 @@ export function ChatHistoryPicker({ sessions, selected, onSelect }: {
   const current = options.find(option => option.value === selected);
   return createPortal(<DropdownSelect className="chat-history-picker" compact compactText floating topLayer searchable
     label="Switch conversation" searchPlaceholder="Search conversations" tooltip={current?.label ?? "Conversations"}
-    floatingMenuWidth={325} value={selected ?? ""} options={options} onChange={onSelect}
+    floatingMenuWidth={420} value={selected ?? ""} options={options} onChange={onSelect}
     triggerContent={<><MessagesSquare size={14} aria-hidden /><ChevronDown size={12} aria-hidden /></>} />, header);
 }

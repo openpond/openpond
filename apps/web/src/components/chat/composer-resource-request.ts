@@ -5,6 +5,7 @@ export const COMPOSER_RESOURCE_REQUEST = "openpond-composer-resource-request";
 export type ComposerResourceRequest = {
   sessionId: string | null;
   text: string;
+  inline?: boolean;
   contexts: TaskResourceContext[];
   resourceSetup?: ResourceSetupDraft;
 };

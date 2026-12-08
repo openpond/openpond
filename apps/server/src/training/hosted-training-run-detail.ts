@@ -1,3 +1,4 @@
+import {createModelArchitectureClient, type ModelArchitectureRequest,type ArchitectureInventoryRequest} from "openpond-sdk/training";
 import { WeightSpaceModelServingControlRequestSchema, parseAndVerifyWeightSpaceModelServingControl } from "openpond-sdk/training";
 import { HOSTED_MODEL_SERVING_STATUS_PATH, HostedModelServingStatusSchema } from "openpond-sdk/model-projects";
 import { z } from "zod";
@@ -304,6 +305,14 @@ export function createHostedTrainingRunDetail(input: {
         ),
         { modelProjectId: id, request: body, actorId: input.actorId },
       );
+    },
+    async architectureOutputs(inputQuery:ArchitectureInventoryRequest) {
+      if(inputQuery.teamId!==input.teamId)throw new Error("Reopen the original workspace.");
+      return createModelArchitectureClient((path,init)=>request(path,init,131072)).listArchitectureOutputs(inputQuery);
+    },
+    async architecture(inputQuery: ModelArchitectureRequest) {
+      if (inputQuery.teamId !== input.teamId) throw new Error("Reopen the original workspace.");
+      return createModelArchitectureClient((path, init) => request(path, init, 131072)).getArchitecture(inputQuery);
     },
     async savedVersion(modelProjectId: string, versionHash?: string, preferActiveServing = false) {
       const id = Id.parse(modelProjectId);

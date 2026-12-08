@@ -6,7 +6,7 @@ import { WorkspaceTabs } from "../../workspace/ui/WorkspaceTabs";
 import { useCollectionWindow } from "../../workspace/ui/CollectionNextPage";
 import { modelsLocation, type ModelsRoute } from "../models-route";
 import { EvaluationStatus, EvaluationTime } from "./EvaluationPresentation";
-import type { ExperimentCollectionRecord } from "./experiment-collection-record";
+import { experimentActivityAt, type ExperimentCollectionRecord } from "./experiment-collection-record";
 import { experimentRecordRoute } from "./experiment-record-route";
 import { experimentElapsed, useExperimentClock } from "./ExperimentIdentity";
 import { ExperimentCost, HostedExperimentCost, LocalExperimentCost } from "./ExperimentCost";
@@ -25,10 +25,13 @@ import { ResearchResultsFocus } from "./research-results-focus";
 import { VerifiedResultsComparison, type ComparableResultsSnapshot } from "./VerifiedResultsComparison";
 import { ResultsTrainingInspection } from "./ResultsTrainingInspection";
 import { ResultsEvaluationInspection } from "./ResultsEvaluationInspection";
+import { ResultRunOverview } from "./ResultRunOverview";
+import { ProjectChatAttachmentCell, ProjectChatAttachmentHeading, ProjectWorkspaceSelection } from "../ProjectWorkspaceReference";
 import { RetainedEvaluationInspection } from "./RetainedEvaluationInspection";
 import { RetainedEvaluationManager } from "./RetainedEvaluationManager";
 import { CatalogSourceIcon, CatalogStatusDot, CatalogText } from "../CatalogIndicators";
-import { comparisonPanelId, retainedComparisonEntry, retainedTestSet, RetainedRunComparison, type ComparisonEntry } from "./RetainedRunComparison";
+import { comparisonPanelId, retainedComparisonEntry, RetainedRunComparison, type ComparisonEntry } from "./RetainedRunComparison";
+import { useLocalResourceDisplayName } from "./local-resource-display-name";
 
 const ResultsModificationInspection = lazy(() => import("./ResultsModificationInspection"));
 const ignoreSubscription = () => () => {};
@@ -37,6 +40,7 @@ const getEmptyComparison = () => emptyResultsComparison;
 const historyTab = "history";
 const compareTab = "compare";
 const liveTab = "live";
+const splitLabels = { train: "Train", validation: "Validation", test: "Test", frozen_eval: "Held-out" };
 
 export type ResultsHistorySources = {
   local?: WorkspaceApi;
@@ -62,13 +66,16 @@ export function ResultsHistory({
 }) {
   const projectScope = useProjectLearningScope();
   const { retainedEvaluations, sourceFolders, projectKey, owner, available } = useProjectMemberships();
+  const displayLocalName = useLocalResourceDisplayName();
   const [manageRetained, setManageRetained] = useState<string | null>(null);
   const registrationScope = JSON.stringify([owner, projectKey]);
   const registrationConnection = sources?.local?.connection ?? sources?.hosted?.connection;
   const canManageRetained = Boolean(registrationConnection && available && projectKey?.startsWith("training:") &&
     (sourceFolders.some(folder => !folder.unavailable) || retainedEvaluations?.length));
   useEffect(() => { setManageRetained(null); }, [registrationScope]);
-  const focus = useContext(ResearchResultsFocus);
+  const researchFocus = useContext(ResearchResultsFocus);
+  const focus = researchFocus?.filterResults ? { model: researchFocus.resultsModel, benchmark: researchFocus.resultsBenchmark,
+    clearModel: researchFocus.clearModel, clearBenchmark: researchFocus.clearBenchmark } : null;
   const panelVisible = useCatalogVisible();
   const logs = useRunLogs();
   const memory = useContext(ResultsHistoryMemory);
@@ -109,16 +116,23 @@ export function ResultsHistory({
   );
   const retainedRows = (retainedEvaluations ?? []).map(run => ({
     kind: "retained" as const, key: `retained:${run.id}`, id: run.id, run,
-    name: `${run.name} (${run.kind})`, createdAt: run.retainedAt,
+    name: `${displayLocalName(run.name)} (${run.kind})`, createdAt: run.retainedAt,
   }));
   const retainedByKey = new Map(retainedRows.map(row => [row.key, row]));
+  const workspaceSelection = useContext(ProjectWorkspaceSelection);
+  const handledWorkspaceReference = useRef<typeof workspaceSelection>(null);
   const pickedNative = new Map(comparison.native.filter(canRead).map(row => [row.key, liveRows.get(row.key) ?? row]));
   const selectedEntries: ComparisonEntry[] = [...comparison.retained.flatMap(key => {
     const row = retainedByKey.get(key);
-    return row ? [retainedComparisonEntry(row.run)] : [];
+    return row ? [retainedComparisonEntry(row.run, displayLocalName(row.run.name))] : [];
   }), ...Array.from(pickedNative.values(), row => ({
     key: row.key, name: row.name || row.id,
     model: projectScope.hostedModelName(configurationId(row)) ?? row.modelId,
+    split: row.kind === "evaluation" && row.datasetSplit ? splitLabels[row.datasetSplit] : undefined,
+    location: row.location,
+    reference: row.kind === "evaluation" || row.kind === "training" ?
+      { kind: row.kind === "training" ? "run" as const : "benchmark" as const, location: row.location, id: row.id,
+        sourceId: row.kind === "evaluation" ? row.sourceBenchmarkId : undefined } : undefined,
     ...nativeTestSet(row),
     role: runMethod(row),
     coverage: row.kind === "evaluation" ? `${row.completed}/${row.total}` : undefined,
@@ -134,10 +148,10 @@ export function ResultsHistory({
   const history = [...visible, ...retainedRows.filter(({ run, name }) =>
     !scopedKey && !failed && (kind === "all" || kind === "evaluation") && matchesModel(run.model?.projectId) &&
     (!focus?.benchmark || focus.benchmark.location === "retained" && run.panelHash === focus.benchmark.id) &&
-    (!query || `${name} ${run.jobId} ${run.origin} ${run.tasksetId} ${run.model?.name ?? ""}`.toLowerCase().includes(query))
-  )].sort((a, b) => (ascending ? 1 : -1) * a.createdAt.localeCompare(b.createdAt) || a.key.localeCompare(b.key));
+    (!query || `${name} ${run.name} ${run.jobId} ${run.origin} ${run.tasksetId} ${run.model?.name ?? ""}`.toLowerCase().includes(query))
+  )].sort((a, b) => (ascending ? 1 : -1) * experimentActivityAt(a).localeCompare(experimentActivityAt(b)) || a.key.localeCompare(b.key));
   const { visible: historyWindow, nextPage: moreFromMemory } = useCollectionWindow(history, memory?.scroll.rows);
-  const historyEntry = { value: historyTab, label: "History", pinned: true };
+  const historyEntry = { value: historyTab, label: "Evals", pinned: true };
   const tabRows = tabs.map(tab => liveRows.get(tab.key) ?? tab);
   const nameCounts = new Map<string, number>();
   for (const row of tabRows) nameCounts.set(row.name, (nameCounts.get(row.name) ?? 0) + 1);
@@ -145,16 +159,17 @@ export function ResultsHistory({
     const label = (nameCounts.get(row.name) ?? 0) > 1 ? `${row.id.slice(-6)} ${row.name}` : row.name || row.id;
     return { value: row.key, label, title: `${row.name || row.id} (${row.id})`, closable: true };
   })];
-  tabItems.splice(1, 0, { value: compareTab, label: "Compare" });
+  tabItems.splice(1, 0, { value: compareTab, label: selectedEntries.length ? `Compare (${selectedEntries.length})` : "Compare" });
   const retainedTabs = retainedRows.filter(row => selection.retainedTabs.includes(row.key));
   for (const row of retainedTabs) tabItems.push({ value: row.key, label: row.name, title: row.run.jobId, closable: true });
   if (scopedKey && scopedKey !== deniedKey && !tabItems.some(tab => tab.value === scopedKey)) {
     tabItems.push({ value: scopedKey, label: scopedRow?.name || "Benchmark run", closable: true });
   }
-  if (follow) tabItems.push({ value: liveTab, label: "Live", closable: true });
+  const latest = visible.find(row => row.status === "running") ?? visible.find(row =>
+    ["queued", "starting", "admitting", "provisioning", "preparing", "stopping", "cancelling", "reconciling"].includes(row.status));
+  if (latest || follow) tabItems.splice(2, 0, { value: liveTab, label: "Live", closable: follow && !latest });
   const requestedTab = scopedKey ?? key;
   const active = tabItems.find(tab => tab.value === requestedTab)?.value ?? historyTab;
-  const latest = visible.find(row => ["running", "queued", "admitting", "provisioning", "preparing", "stopping", "cancelling"].includes(row.status));
   const now = useExperimentClock(panelVisible && visible.some((row) => row.status === "running"));
   const snapshot = tabs.find(tab => tab.key === active);
   const baseApi = snapshot ? sources?.[snapshot.location] : undefined;
@@ -165,6 +180,15 @@ export function ResultsHistory({
   const remembered = snapshot && snapshotApi ? { ...snapshot, api: snapshotApi } : undefined;
   const selected = active === liveTab ? latest : liveRows.get(active) ?? remembered;
   const selectedRetained = retainedTabs.find(row => row.key === active);
+  useEffect(() => {
+    const reference = workspaceSelection?.reference;
+    if (!reference || workspaceSelection === handledWorkspaceReference.current || reference.kind !== "run" || reference.location !== "retained") return;
+    const selectedKey = `retained:${reference.id}`;
+    if (!retainedEvaluations?.some(run => run.id === reference.id)) return;
+    handledWorkspaceReference.current = workspaceSelection;
+    setSelection(previous => ({ ...previous, key: selectedKey,
+      retainedTabs: previous.retainedTabs.includes(selectedKey) ? previous.retainedTabs : [...previous.retainedTabs, selectedKey] }));
+  }, [workspaceSelection, retainedEvaluations, setSelection]);
   const retainedRun = selectedRetained ? rows.find(row => row.kind === "training" &&
     row.id === selectedRetained.run.jobId && canRead(row) &&
     (!selectedRetained.run.model || row.execution.job.modelProjectId === selectedRetained.run.model.projectId)) : undefined;
@@ -348,14 +372,6 @@ export function ResultsHistory({
         tabs={{ historyId: `${idPrefix}-${historyTab}`, selectedId: active === historyTab ? null : `${idPrefix}-${active}`,
           canShowHistoryBeside: !scopedKey }}
         list={<>
-          {selectedEntries.length > 0 && <div className="inspection-actions results-scope-filters" aria-label="Run selection">
-            <button type="button" onClick={() => {
-              setComparison(previous => ({ ...previous, mode: "selected" }));
-              selectTab(compareTab);
-              focusTab(compareTab);
-            }}>Compare ({selectedEntries.length})</button>
-            <button type="button" onClick={() => setComparison(emptyResultsComparison)}>Clear selection</button>
-          </div>}
           {focus && (focus.model || focus.benchmark) && <div className="inspection-actions results-scope-filters" aria-label="Selected resources">
             {focus.model && <button type="button" title={focus.model.name} onClick={focus.clearModel}
               aria-label={`Clear model filter: ${focus.model.name}`}>{focus.model.name} ×</button>}
@@ -378,18 +394,18 @@ export function ResultsHistory({
             <table className="training-data-table results-history-table" aria-label="Run results">
               <TechnicalTableHead>
                 <tr>
+                  <ProjectChatAttachmentHeading />
                   <th className="results-run-selection"><span className="sr-only">Select run</span></th>
                   <th className="results-run-name">Run</th>
                   <th>Status</th>
                   <th className="results-model-name">Model</th>
-                  <th>Test set</th>
-                  <th>Source</th>
+                  <th>Split</th>
                   <th>Progress</th>
                   <th>Score / passed</th>
                   <th>Elapsed</th>
                   <th aria-sort={ascending ? "ascending" : "descending"}>
-                    <button onClick={() => setSelection(previous => ({ ...previous, ascending: !previous.ascending }))}>
-                      Date {ascending ? "↑" : "↓"}
+                    <button className="results-date-sort" type="button" onClick={() => setSelection(previous => ({ ...previous, ascending: !previous.ascending }))}>
+                      Activity {ascending ? "↑" : "↓"}
                     </button>
                   </th>
                 </tr>
@@ -403,14 +419,16 @@ export function ResultsHistory({
                         select(row);
                       }
                     }}>
+                    <ProjectChatAttachmentCell label={row.name} reference={{ kind: "run", location: "retained", id: row.id }} />
                     {checkRun(row)}
-                    <td className="results-run-name"><CatalogText compact label={row.name} /></td>
+                    <td className="results-run-name"><div className="catalog-named-cell"><CatalogSourceIcon location="retained" />
+                      <CatalogText compact label={row.name} /></div></td>
                     <td><CatalogStatusDot label="Retained evaluation" tone="info" /></td>
                     <td className="results-model-name">{row.run.model ? <CatalogText compact label={row.run.kind === "baseline" ? `Comparator for ${row.run.model.name}` : row.run.model.name}
                       shortLabel={row.run.model.name} /> : "—"}</td>
-                    <td><CatalogText label={`${row.run.tasksetId}, revision ${row.run.tasksetRevision}`} shortLabel={retainedTestSet(row.run)}
-                      onClick={event => { event.stopPropagation(); compare(row); }} /></td>
-                    <td><CatalogSourceIcon location="retained" /></td><td>{row.run.scored}/{row.run.total}</td><td>{row.run.meanScore.toFixed(3)}</td><td>—</td>
+                    <td><button type="button" className="results-split-pill" title="Compare runs on the same held-out set"
+                      onClick={event => { event.stopPropagation(); compare(row); }}>Held-out</button></td>
+                    <td>{row.run.scored}/{row.run.total}</td><td title="Mean score on a 0–1 scale">{row.run.meanScore.toFixed(3)} / 1</td><td>—</td>
                     <td title="Date the evidence was retained"><EvaluationTime value={row.createdAt} /></td>
                   </tr>
                 ) : (
@@ -431,26 +449,30 @@ export function ResultsHistory({
                       event.preventDefault();
                     }}
                   >
+                    <ProjectChatAttachmentCell label={row.name || row.id} reference={row.kind === "evaluation" || row.kind === "training" ?
+                      { kind: row.kind === "training" ? "run" : "benchmark", location: row.location, id: row.id,
+                        sourceId: row.kind === "evaluation" ? row.sourceBenchmarkId : undefined } : undefined} />
                     {checkRun(row)}
-                    <td className="results-run-name"><CatalogText compact label={row.name || row.id} /></td>
+                    <td className="results-run-name"><div className="catalog-named-cell">
+                      <CatalogSourceIcon location={row.location} label={`${row.location === "local" ? "Local" : "Hosted"} ${runMethod(row)}`} />
+                      <CatalogText compact label={row.name || row.id} /></div></td>
                     <td>
                       <CatalogStatusDot label={row.status.replaceAll("_", " ")} value={row.status}
                         tone={row.status === "cancelled" ? "warning" : row.status === "completed" ? "positive" : undefined} />
                     </td>
                     <td className="results-model-name"><CatalogText compact label={projectScope.hostedModelName(configurationId(row)) ?? row.modelId} /></td>
-                    <td>{row.kind === "evaluation" ? <CatalogText label={nativeTestSet(row).testDetails ?? nativeTestSet(row).testSet}
-                      shortLabel={nativeTestSet(row).testSet} /> : "—"}</td>
-                    <td><CatalogSourceIcon location={row.location} label={`${row.location === "local" ? "Local" : "Hosted"} ${runMethod(row)}`} /></td>
+                    <td>{row.kind === "evaluation" && row.datasetSplit ?
+                      <span className="results-split-pill">{splitLabels[row.datasetSplit]}</span> : "—"}</td>
                     <td>{row.kind === "evaluation" ? `${row.completed}/${row.total}` :
                       row.kind === "training" ? `${Math.round(row.execution.job.progress * 100)}%` : "—"}</td>
-                    <td>{row.kind === "evaluation" ? <ExperimentPassCount run={row} /> : "—"}</td>
+                    <td>{row.kind === "evaluation" ? <ExperimentPassCount run={row} label /> : "—"}</td>
                     <td>
                       {row.startedAt && (row.completedAt || row.status === "running")
                         ? experimentElapsed(row.startedAt, row.completedAt, now)
                         : "—"}
                     </td>
                     <td>
-                      <EvaluationTime value={row.createdAt} />
+                      <EvaluationTime value={experimentActivityAt(row)} />
                     </td>
                   </tr>
                 ))}
@@ -474,43 +496,40 @@ export function ResultsHistory({
         </>}
       >
         {active !== historyTab && active !== compareTab && !selected && !selectedRetained && <p role="status">{loading ? "Loading run…" : active === liveTab ? "No matching active runs." : "This run is unavailable."}</p>}
-        {selectedRetained && <>
-          <button type="button" className="training-text-button" onClick={() => compare(selectedRetained)}>Find matching tests</button>
+        {selectedRetained &&
           <RetainedEvaluationInspection key={selectedRetained.key} run={selectedRetained.run} api={sources?.local}
-            openLogs={logs && retainedLogs ? { teamId: retainedLogs.api.teamId, open: () => logs.open(retainedLogs) } : undefined} />
-        </>}
+            compare={() => compare(selectedRetained)}
+            openLogs={logs && retainedLogs ? { teamId: retainedLogs.api.teamId, open: () => logs.open(retainedLogs) } : undefined} />}
         {selected && (
           <>
-            {selected.kind === "evaluation" && <ExperimentGraderResults run={selected} />}
-            {baseline && baseline.key !== selected.key ? (
+            <ResultRunOverview fields={[
+              { label: "Status", value: <EvaluationStatus status={selected.status} /> },
+              { label: "Method", value: runMethod(selected) },
+              { label: "Model", value: <CatalogText label={projectScope.hostedModelName(configurationId(selected)) ?? selected.modelId} /> },
+              { label: "Source", value: selected.location === "local" ? "Local" : "Hosted" },
+              ...(selected.kind === "evaluation" ? [{ label: "Completed", value: `${selected.completed} / ${selected.total}` }] : []),
+              ...(selected.kind === "training" ? [{ label: "Progress", value: `${Math.round(selected.execution.job.progress * 100)}%` }] : []),
+            ]} actions={<>
+              {logs && source && <button type="button" className="training-text-button" onClick={() => logs.open(source)}>Open logs</button>}
+              {(!baseline || baseline.key === selected.key) && <WorkspaceCommandMenu label="Run detail actions" icon={<MoreHorizontal size={16} />} actions={[
+                { id: "baseline", label: "Use as comparison baseline", action: () => {
+                  setSelection(previous => ({ ...previous, baseline: snapshotResultRun(selected) }));
+                  returnToHistory();
+                } },
+              ]} />}
+            </>} />
+            {baseline && baseline.key !== selected.key && (
               <>
                 {comparableRun(baseline) && comparableRun(selected) && sources?.[baseline.location] &&
                   <VerifiedResultsComparison key={JSON.stringify([baseline.key, selected.key])} baseline={baseline}
                     baselineApi={sources[baseline.location]!} candidate={selected} />}
                 <RunComparison baseline={baseline} candidate={selected} />
               </>
-            ) : (
-              <div className="inspection-actions">
-                <button
-                  onClick={() => {
-                    setSelection(previous => ({ ...previous, baseline: snapshotResultRun(selected) }));
-                    returnToHistory();
-                  }}
-                >
-                  Use as comparison baseline
-                </button>
-              </div>
             )}
-            <dl className="result-binding-list">
-              <dt>Outcome</dt><dd><EvaluationStatus status={selected.status} /></dd>
-              <dt>Method</dt><dd>{runMethod(selected)}</dd>
-              <dt>Model</dt><dd>{projectScope.hostedModelName(configurationId(selected)) ?? selected.modelId}</dd>
-              <dt>Source</dt><dd>{selected.location === "local" ? "Local" : "Hosted"}</dd>
-            </dl>
-            {logs && source && <div className="inspection-actions"><button type="button" onClick={() => logs.open(source)}>Open logs</button></div>}
             {selected.error && <p>{selected.error}</p>}
             {selected.kind === "evaluation" && (
               <>
+                <ExperimentGraderResults run={selected} />
                 <ResultsEvaluationInspection key={`${selected.api.key}:${selected.key}`} run={selected} route={route} navigate={navigate}
                   onOpenRun={isProjectExecution(projectScope, selected.executionProjectId)
                     ? record => { select(record); leaveScopedRun(record.key); } : undefined}
@@ -518,19 +537,13 @@ export function ResultsHistory({
                     area: route.area, projectId: route.projectId, resourceId: release.id, revision: release.revision,
                     contentHash: release.contentHash, executionLocation: "hosted",
                   }))} />
-                <dl className="result-binding-list">
-                  <dt>Completed</dt><dd>{selected.completed} of {selected.total} admitted cases</dd>
-                </dl>
-                <div>
-                  Recorded cost{" "}
-                  {selected.raw.location === "hosted" ? (
-                    <HostedExperimentCost api={selected.api} run={selected.raw.value} />
-                  ) : (
-                    <LocalExperimentCost api={selected.api} run={selected.raw.value} />
-                  )}
-                </div>
-                <p>Configured spending limit USD {selected.maximumCostUsd}</p>
               </>
+            )}
+            {selected.kind === "training" && <ResultsTrainingInspection key={selected.key} run={selected} route={route} navigate={navigate} />}
+            {(selected.kind === "managed-modification" || selected.kind === "modification") && (
+              <Suspense fallback={<p role="status">Loading modification evidence…</p>}>
+                <ResultsModificationInspection key={`${selected.api.key}:${selected.key}`} run={selected} onOpenControls={() => open(selected)} />
+              </Suspense>
             )}
             <details className="results-provenance">
               <summary>Provenance</summary>
@@ -553,18 +566,14 @@ export function ResultsHistory({
                   {grader.release && <><dt>Published revision</dt><dd>{grader.release.revision}</dd>
                     <dt>Release fingerprint</dt><dd><code>{grader.release.contentHash}</code></dd></>}
               </dl>)}
+              {selected.kind === "evaluation" && <dl className="result-binding-list">
+                <dt>Recorded cost</dt><dd>{selected.raw.location === "hosted" ?
+                  <HostedExperimentCost api={selected.api} run={selected.raw.value} /> :
+                  <LocalExperimentCost api={selected.api} run={selected.raw.value} />}</dd>
+                <dt>Spending limit</dt><dd>USD {selected.maximumCostUsd}</dd>
+              </dl>}
+              {selected.kind === "training" && <ExperimentCost costUsd={selected.execution.job.accruedSpendUsd} />}
             </details>
-            {selected.kind === "training" && (
-              <>
-                <ExperimentCost costUsd={selected.execution.job.accruedSpendUsd} />
-                <ResultsTrainingInspection key={selected.key} run={selected} route={route} navigate={navigate} />
-              </>
-            )}
-            {(selected.kind === "managed-modification" || selected.kind === "modification") && (
-              <Suspense fallback={<p role="status">Loading modification evidence…</p>}>
-                <ResultsModificationInspection key={`${selected.api.key}:${selected.key}`} run={selected} onOpenControls={() => open(selected)} />
-              </Suspense>
-            )}
           </>
         )}
       </Inspection>

@@ -11,6 +11,7 @@ type Tool = {
   Icon: LucideIcon;
   position: DockPosition;
   width: number;
+  initialWidth?: number;
   section: number;
   route?: DesktopRoute;
   launcher?: boolean;
@@ -25,13 +26,13 @@ const models = (page: ModelsPage): DesktopRoute => ({
 
 export const workspaceTools = {
   chat: { label: "Chat", Icon: MessageCircle, position: "center", width: 320, section: 0 },
-  conversations: { label: "Conversations", Icon: MessagesSquare, position: "left", width: 240, section: 0 },
+  conversations: { label: "Conversations", Icon: MessagesSquare, position: "left", width: 240, initialWidth: 320, section: 0 },
   files: { label: "Files", Icon: Folder, position: "right", width: 360, section: 0 },
   editor: { label: "Editor", Icon: Code2, position: "center", width: 460, section: 0, shortcut: false },
   browser: { label: "Browser", Icon: Globe2, position: "right", width: 360, section: 0 },
   models: { label: "Models", Icon: Layers3, position: "bottom-left", width: 320, section: 1,
     route: { kind: "models", route: modelsLocation("models") } },
-  architecture: { label: "Architecture", Icon: Network, position: "right", width: 500, section: 1,
+  architecture: { label: "Architecture", Icon: Network, position: "right", width: 280, initialWidth: 500, section: 1,
     route: { kind: "models", route: modelsLocation("models", null, { detailTab: "architecture" }) } },
   benchmarks: { label: "Benchmarks", Icon: FlaskConical, position: "bottom-left", width: 320, section: 1, route: models("experiments") },
   datasets: { label: "Datasets", Icon: Database, position: "top-right", width: 320, section: 1, route: models("datasets") },

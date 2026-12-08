@@ -2,9 +2,10 @@ import { HostedModelLearning } from "./learning/HostedModelLearning";
 import { ConversationServingOwner } from "./learning/ConversationServingOwner";
 import { LabContinualLearningSeries } from "./LabContinualLearningSeries";
 import { ModelToolLearning } from "./ModelToolLearning";
-import { WorkspaceCommandMenu } from "../workspace/ui/WorkspaceFrame";
-import { ChevronDown } from "lucide-react";
+import { DesktopNewContext } from "../chat/DesktopNewMenu";
+import { Plus, FlaskConical, RefreshCw, History, Repeat, MessagesSquare, SlidersHorizontal, Cloud, Monitor, Network, ChartLine } from "lucide-react";
 import {
+  useContext,
   lazy,
   Suspense,
   useEffect,
@@ -256,21 +257,21 @@ export function LabWorkproductDetail({
           (project) => project.id === workproduct.id,
         ) ?? null
       : null;
+  const createResource = useContext(DesktopNewContext);
   const projectScope = useProjectLearningScope();
   const scopedTraining = useMemo(() => projectScopedTrainingState(training.payload, projectScope), [training.payload, projectScope]);
   const hostedModel = modelProject?.hosted && modelProject.hosted.apiOrigin === hostedApiOrigin ? modelProject : null;
   const toolLearningUrl = hostedModel?.hosted && hostedWebBaseUrl
     ? new URL(`/console/models/${encodeURIComponent(hostedModel.hosted.projectId)}`, hostedWebBaseUrl).href : null;
   const hasSeries = Boolean(modelProject && scopedTraining?.comparisonSeries.some(series => series.modelProjectId === modelProject.id));
-  const moreModelViews = [
-    ...(hostedModel ? [{ id: "continual-learning", label: "Continual learning" },
-      { id: "conversation-serving", label: "Conversation serving" },
-      { id: "saved-modifications", label: "Saved modifications" }] : []),
-    ...(toolLearningUrl ? [{ id: "tool-learning", label: "Tool learning" }] : []),
-    ...(hasSeries ? [{ id: "continual-series", label: "Continual series" }] : []),
+  const modelViews = [
+    ...(hostedModel ? [{ id: "continual-learning", label: "Continual learning", Icon: Repeat },
+      { id: "conversation-serving", label: "Conversation serving", Icon: MessagesSquare },
+      { id: "saved-modifications", label: "Saved modifications", Icon: SlidersHorizontal }] : []),
+    ...(hasSeries ? [{ id: "continual-series", label: "Continual series", Icon: ChartLine }] : []),
   ];
   const modelView = modelDetailTab === "learning" ? "continual-learning" : modelDetailTab;
-  const extraModelView = moreModelViews.some(({ id }) => id === modelView);
+  const extraModelView = modelView === "tool-learning" || modelViews.some(({ id }) => id === modelView);
   const modelVersions = useMemo(
     () =>
       workproduct.kind === "model"
@@ -632,10 +633,16 @@ export function LabWorkproductDetail({
                 title={projectScope.deviceModelName(modelProject?.hosted?.projectId)}
                 actions={modelProject ? (
                   <>
-                  <button type="button" className="training-button" disabled={readOnlyModel || experimentOpen}
-                    onClick={() => onNewModelRun(null)}>New experiment</button>
+                  {createResource && <button type="button" className="training-button" onClick={() => createResource.create("model")}>
+                    <Plus size={15} aria-hidden /> New model
+                  </button>}
+                  <button type="button" className="training-icon-button" title="New experiment" aria-label="New experiment"
+                    disabled={readOnlyModel || experimentOpen} onClick={() => onNewModelRun(null)}><FlaskConical size={17} aria-hidden /></button>
                   <button
-                    className="training-button secondary"
+                    className="training-icon-button"
+                    title={training.busyAction === "sync-model-project" ? "Syncing…" : modelProject.hosted ? "Sync project" : "Connect to hosted Team"}
+                    aria-label={modelProject.hosted ? "Sync project" : "Connect to hosted Team"}
+                    aria-busy={training.busyAction === "sync-model-project"}
                     disabled={
                       readOnlyModel ||
                       training.busyAction === "sync-model-project"
@@ -653,27 +660,21 @@ export function LabWorkproductDetail({
                       }
                     }}
                   >
-                    {training.busyAction === "sync-model-project"
-                      ? "Syncing…"
-                      : modelProject.hosted
-                        ? "Sync project"
-                        : "Connect to hosted Team"}
+                    <RefreshCw size={17} aria-hidden />
                   </button>
-                  {(modelVersions.length > 0 || hostedModel || moreModelViews.length > 0) && <WorkspaceCommandMenu label="More" icon={<ChevronDown size={14} />} showLabel
-                    actions={[
-                      ...(modelVersions.length || hostedModel ? [{ id: "versions", label: "Versions", action: onOpenVersions }] : []),
-                      ...moreModelViews.map(view => ({ ...view, action: () => onModelDetailTabChange(view.id) })),
-                    ]} />}
+                  {(modelVersions.length > 0 || hostedModel) && <button type="button" className="training-icon-button" title="Versions" aria-label="Versions" onClick={onOpenVersions}><History size={17} aria-hidden /></button>}
+                  {(hostedModel || modelVersions.some(version => version.localRun)) && <button type="button" className="training-icon-button" title="Architecture" aria-label="Architecture" onClick={() => onModelDetailTabChange("architecture")}><Network size={17} aria-hidden /></button>}
+                  {modelViews.map(({id,label,Icon}) => <button key={id} type="button" className="training-icon-button" title={label} aria-label={label}
+                    onClick={() => onModelDetailTabChange(id)}><Icon size={17} aria-hidden /></button>)}
                   </>
                 ) : undefined}
                 modelProject={modelProject}
                 modelRuns={modelOverviewRuns(modelRunEntries(modelJobs, modelVersions, modelLifecycleRuns))}
                 onOpenRun={setSelectedModelEntryKey}
                 status={modelProject ? (
-                    <LabStatusBadge
-                      label={modelProject.hosted ? "Hosted" : "Local"}
-                      value={modelProject.hosted ? "available" : "not_run"}
-                    />
+                    <span className="model-location-icon" role="img" aria-label={modelProject.hosted ? "Hosted" : "Local"} title={modelProject.hosted ? "Hosted" : "Local"}>
+                      {modelProject.hosted ? <Cloud size={16} aria-hidden /> : <Monitor size={16} aria-hidden />}
+                    </span>
                 ) : undefined}
                 versions={modelVersions}
               />

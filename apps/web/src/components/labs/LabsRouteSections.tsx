@@ -26,6 +26,8 @@ import {
 import { workproductKey, type LabWorkproductSummary } from "./lab-workproducts";
 import { LabStatusBadge } from "./LabStatusBadge";
 import { CatalogSourceIcon, CatalogStatusDot, CatalogText } from "./CatalogIndicators";
+import { CatalogRowMenu, CatalogRowPin, type CatalogRowOrganization } from "./CatalogRowOrganization";
+import { ProjectChatAttachmentCell, ProjectChatAttachmentHeading, useProjectChatAttachment } from "./ProjectWorkspaceReference";
 import { BaseModelIcon } from "./BaseModelIcon";
 import { HostedModelServeAction } from "./HostedModelServingSetup";
 import { DropdownSelect } from "../DropdownSelect";
@@ -218,12 +220,14 @@ export function WorkproductsTable({
 
 export function ModelsTable({
   rows,
+  organization,
   nextPage,
   loading,
   busyAction,
   runs,
   state,
   servingApi,
+  hostedRuns,
   emptyMessage = "No Models yet.",
   onPull,
   onOpenHosted,
@@ -234,12 +238,14 @@ export function ModelsTable({
   onConfigure,
 }: {
   rows: ModelTableRow[];
+  organization: CatalogRowOrganization;
   nextPage: React.ReactNode;
   loading: boolean;
   busyAction: string | null;
   runs: CreateImproveRun[];
   state: TrainingStateResponse | null;
   servingApi: WorkspaceApi | null;
+  hostedRuns: ReadonlyMap<string, { status: string; updatedAt: string; open: () => void }>;
   emptyMessage?: string;
   onPull: (item: HostedModelProjectCatalog["projects"][number]) => void;
   onOpenHosted: (item: HostedModelProjectCatalog["projects"][number]) => void;
@@ -251,27 +257,29 @@ export function ModelsTable({
 }) {
   const [expanded, setExpanded] = useState<string | null>(null);
   const [detailsKey, setDetailsKey] = useState<string | null>(null);
+  const hasChat = useProjectChatAttachment();
   const localProjects = new Map(state?.modelProjects.map(project => [project.id, project]));
   return (
     <div className="training-table-wrap dock-collection-frame">
       <table className="training-data-table labs-models-table dock-collection-table" role="table">
         <TechnicalTableHead>
           <tr>
+            <ProjectChatAttachmentHeading />
             <th scope="col" data-row-column="name">Model</th>
             <th scope="col" data-row-column="base-model">Base</th>
             <th scope="col" data-row-column="method" data-row-priority="wide">Training method</th>
             <th scope="col" data-row-column="adapter" data-row-priority="wide">Adapter format</th>
-            <th scope="col" data-row-column="runs" data-row-priority="medium">Runs</th>
-            <th scope="col" data-row-column="updated" data-row-priority="wide">Updated</th>
+            <th scope="col" data-row-column="status">Status</th>
+            <th scope="col" data-row-column="updated" data-row-priority="wide" aria-sort="descending">Activity</th>
             <th scope="col" data-row-priority="detail">
               <span className="sr-only">Actions</span>
             </th>
-            <CollectionDetailsHeading />
+            <CollectionDetailsHeading actions />
           </tr>
         </TechnicalTableHead>
         <tbody>
           {!rows.length ? <tr>
-            <td colSpan={8}>
+            <td colSpan={8 + Number(hasChat)}>
               <div className="labs-table-empty">
                 {loading ? <span role="status">Loading Models…</span> : emptyMessage}
               </div>
@@ -297,11 +305,15 @@ export function ModelsTable({
                   labLifecycleModelRuns(item, state),
                 )
               : [];
-            const recentRun = runEntries[0] ?? null;
-            const recentRunStatus =
-              recentRun?.lifecycleRun?.status ??
-              recentRun?.job?.status ??
-              "not_run";
+            const runStatus = (run: typeof runEntries[number]) => run.lifecycleRun?.status ?? run.job?.status ?? "not_run";
+            const recentRun = runEntries.find(run => runStatus(run) === "running") ?? runEntries[0];
+            const localStatus = recentRun ? runStatus(recentRun) : null;
+            const remoteRun = hosted && hostedRuns.get(hosted.project.id);
+            const localUpdated = recentRun?.lifecycleRun?.updatedAt ?? recentRun?.job?.updatedAt ?? "";
+            const useRemote = remoteRun && (remoteRun.status === "running" ||
+              (localStatus !== "running" && remoteRun.updatedAt >= localUpdated));
+            const recentRunStatus = (useRemote ? remoteRun.status : localStatus) ?? (current ? "ready" : configured ? "configured" : "draft");
+            const statusName = recentRunStatus === "ready" ? "Version ready" : statusLabel(recentRunStatus);
             const pulling = hosted
               ? busyAction === `pull-hosted-model-project:${hosted.project.id}`
               : false;
@@ -318,30 +330,36 @@ export function ModelsTable({
               <Fragment key={row.key}>
               <tr
                 data-collection-expanded={detailsExpanded || undefined}
+                aria-busy={opening || undefined}
                 onClick={() => { if (!opening) onSelect(row.key); }}
               >
+                <ProjectChatAttachmentCell label={name ?? "Model"} reference={hosted ? { kind: "model", location: "hosted", id: hosted.project.id } :
+                  item ? { kind: "model", location: "local", id: item.id } : undefined} />
                 <td data-row-column="name">
                   <div className="catalog-named-cell">
                     <CatalogSourceIcon location={item && hosted ? "combined" : hosted ? "hosted" : "local"} />
                     <CatalogText compact label={name ?? "Model"} disabled={opening}
-                      shortLabel={opening ? "Opening…" : undefined}
                       onClick={(event) => { event.stopPropagation(); onSelect(row.key); }} />
+                    <CatalogRowPin pinned={organization.state(row.key) === "pinned"} />
                   </div>
                 </td>
                 <td data-row-column="base-model"><span className="labs-base-model"><BaseModelIcon modelId={baseModelId} />
                   {baseModelId ? <CatalogText compact label={baseModelId} shortLabel={baseModelId.split("/").at(-1)} /> : "—"}</span></td>
                 <CollectionDetailCell label="Training method" column="method" priority="wide">{method ?? "—"}</CollectionDetailCell>
                 <CollectionDetailCell label="Adapter format" column="adapter" priority="wide">{adapter ?? "—"}</CollectionDetailCell>
-                <CollectionDetailCell label="Runs" column="runs" priority="medium">
-                  {runEntries.length ? (
-                    <button className="training-text-button" type="button" aria-expanded={isExpanded}
-                      aria-label={`Show recent runs for ${name}`}
-                      onClick={(event) => { event.stopPropagation(); setExpanded(isExpanded ? null : row.key); }}>
-                      {runEntries.length} {runEntries.length === 1 ? "run" : "runs"}
-                    </button>
-                  ) : "—"}
-                </CollectionDetailCell>
-                <CollectionDetailCell label="Updated" column="updated" priority="wide" className="labs-models-updated">{compactUpdatedAt(row.updatedAt)}</CollectionDetailCell>
+                <td data-row-column="status"><div className="model-row-status">
+                  <CatalogStatusDot label={statusName} value={recentRunStatus}
+                    tone={recentRunStatus === "cancelled" ? "warning" : recentRunStatus === "configured" ? "info" : undefined} />
+                  {useRemote || recentRun ? <button className="training-text-button" type="button"
+                    aria-expanded={useRemote ? undefined : isExpanded} aria-label={`${statusName}. ${useRemote ? "Open latest run" : "Show recent runs"} for ${name}`}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      if (useRemote) remoteRun.open();
+                      else if (recentRun && item && localStatus === "running") onOpenRun(item.id, recentRun.key);
+                      else setExpanded(isExpanded ? null : row.key);
+                    }}>{statusName}</button> : <span>{statusName}</span>}
+                </div></td>
+                <CollectionDetailCell label="Activity" column="updated" priority="wide" className="labs-models-updated">{compactUpdatedAt(row.updatedAt)}</CollectionDetailCell>
                 <CollectionDetailCell label="Actions">
                   <div className="labs-workproduct-actions">
                     {servingApi && hosted && hosted.project.teamId === servingApi.teamId ? <HostedModelServeAction
@@ -390,13 +408,11 @@ export function ModelsTable({
                   </div>
                 </CollectionDetailCell>
                 <CollectionDetailsToggle name={name ?? "Model"} expanded={detailsExpanded}
-                  onToggle={() => setDetailsKey(detailsExpanded ? null : row.key)}
-                  indicator={<CatalogStatusDot label={recentRun ? statusLabel(recentRunStatus) : current ? "Version ready" : configured ? "Configured" : "Draft"}
-                    value={recentRun ? recentRunStatus : current ? "ready" : "draft"}
-                    tone={recentRunStatus === "cancelled" ? "warning" : !recentRun && !current && configured ? "info" : undefined} />} />
+                  actions={<CatalogRowMenu id={row.key} name={name ?? "Model"} organization={organization} />}
+                  onToggle={() => setDetailsKey(detailsExpanded ? null : row.key)} />
               </tr>
               {isExpanded && item ? <tr className="labs-model-run-history">
-                <td colSpan={8}>
+                <td colSpan={8 + Number(hasChat)}>
                   <ul aria-label={`Recent runs for ${name}`}>
                     {runEntries.slice(0, 5).map(({ key, lifecycleRun, job }) => {
                       const status = lifecycleRun?.status ?? job?.status ?? "not_run";

@@ -79,10 +79,10 @@ export function useLocalLearningCatalog(api: LocalLearningApi | null, enabled = 
 }
 
 
-export function useProjectLocalProfiles(api: WorkspaceApi) {
+export function useProjectLocalProfiles(api: WorkspaceApi, enabled = true) {
   const visible = useCatalogVisible();
   return useQuery({ queryKey: ["local-project-profile-associations", api.key],
-    enabled: visible && Boolean(api.projectId),
+    enabled: visible && enabled && Boolean(api.projectId),
     queryFn: async ({ signal }) => {
       const profiles = new Set<string>();
       let afterId: string | undefined;

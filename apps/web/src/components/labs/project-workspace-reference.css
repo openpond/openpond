@@ -1,0 +1,65 @@
+.chat-workspace-badge {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: baseline;
+  gap: 4px;
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  border-radius: 4px;
+  padding: 0 5px;
+  background: var(--surface-raised);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: .9em;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+button.chat-workspace-badge { cursor: pointer; }
+button.chat-workspace-badge:hover { background: var(--state-hover); }
+.chat-workspace-badge svg { flex: none; color: var(--accent-primary); }
+.chat-workspace-badge > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+.catalog-add-chat {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  inline-size: 20px;
+  block-size: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.catalog-add-chat:is(:hover, :focus-visible) { color: var(--text-primary); background: var(--state-hover); }
+
+.training-data-table :is(th, td).catalog-chat-attachment {
+  box-sizing: border-box;
+  inline-size: 27px;
+  min-inline-size: 27px;
+  padding-inline: 3px;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.catalog-chat-attachment-icon {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 20px;
+  block-size: 20px;
+  border-radius: 4px;
+  vertical-align: middle;
+}
+
+[data-research-scoped] .catalog-chat-attachment-icon {
+  color: var(--text-primary);
+  background: var(--state-chat-scope);
+}
+
+.catalog-chat-attachment-column { width: 27px; }

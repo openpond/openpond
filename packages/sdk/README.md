@@ -431,3 +431,27 @@ bytes, recover its receipt with `operationResult`, or retry the identical reques
 ## Add OpenPond to a product
 
 Configure named personalized Model handles with `models` and your API key, then call `client.models.support.generate({ prompt })` or iterate `stream({ prompt })`. See [product integration](PRODUCT_INTEGRATION.md) for TypeScript, Python, React/backend and optional Vercel AI SDK 7 examples. Inference never activates serving or automatically captures tasks.
+
+## Inspect a hosted model
+
+Use the authenticated training client to choose a saved version, registered adapter or retained checkpoint. Pass an optional `jobId` to narrow the inventory to one run. Follow `nextCursor` until it is null when looking for older outputs.
+
+```ts
+const page = await training.listArchitectureOutputs({ teamId, modelProjectId });
+const selected = page.items.find(item =>
+  item.subject.kind === "saved" && item.subject.versionHash === versionHash
+);
+if (selected) {
+  const target = { teamId, modelProjectId, subject: selected.subject };
+  const overview = await training.getArchitecture({ ...target, section: "overview" });
+  const layer = overview.sections.find(item => item.id === "layer-0");
+  if (layer) {
+    const graph = await training.getArchitecture({
+      ...target, section: layer.id, descriptionHash: overview.descriptionHash,
+    });
+    console.log(graph.coverage, graph.notes, graph.nodes);
+  }
+}
+```
+
+The response contains structure and metadata only. Check coverage and notes before interpreting omitted modules. If the description changes, reopen the overview. Two checkpoints can have identical topology and different learned parameters. Desktop converts the selected section into a Netron display file locally.

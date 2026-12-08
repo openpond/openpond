@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useState, type ComponentProps } from "react";
+import { lazy, Suspense, useCallback, useContext, useState, type ComponentProps } from "react";
 import type { Session } from "@openpond/contracts";
 import { useProjectLearningScope } from "../../hooks/useProjectLearningScope";
 import { useTraining } from "../../hooks/useTraining";
@@ -6,15 +6,24 @@ import { useLabAgentAuthoring } from "../../hooks/useLabAgentAuthoring";
 import type { normalizePreferences } from "../../lib/app-models";
 import type { DesktopRoute, ModelsRoute } from "../labs/lab-primary-tab-state";
 import { trainingStateProjection } from "../labs/models-route";
+import { navigateModelsRoute } from "../labs/lab-primary-tab-state";
+import { ResearchCardClear } from "../labs/ResearchCardBack";
+import { ReportWorkspaceInspection, type WorkspaceInspection } from "../labs/workspace/workspace-relations";
+import { useProjectMemberships } from "../../hooks/useProjectMemberships";
+import { useLearningClient, useLearningResource } from "../labs/learning/useLearningResources";
 import { CatalogVisibility } from "../labs/workspace/catalog-visibility";
 import { ResultChatTarget } from "../labs/workspace/ResultTaskHandoff";
+import { DismissProjectWorkspaceSelection, ProjectWorkspaceChatTarget, ProjectWorkspaceSelection } from "../labs/ProjectWorkspaceReference";
+import { useOpenProjectWorkspaceReference } from "../labs/use-open-project-workspace-reference";
 import { ResearchResultsFocus, type BenchmarkResultsFocus } from "../labs/workspace/research-results-focus";
 import type { TrainingLaunchRequest } from "../training/training-workspace-types";
 import { useWorkspaceDock } from "../workspace/dock/workspace-dock-context";
-import { workspaceTool, type WorkspaceToolId } from "../workspace/dock/workspace-tools";
+import { toolForModelRoute, workspaceTool, type WorkspaceToolId } from "../workspace/dock/workspace-tools";
 import { DockedMainBody } from "./DockedMainBody";
 import { LabsRoute } from "./MainPaneLazyViews";
 import type { MainPaneProps } from "./main-pane-types";
+
+const ArchitecturePane = lazy(() => import("../labs/ArchitecturePane"));
 
 type LabRouteProps = ComponentProps<typeof LabsRoute>;
 type CandidateReview = Pick<
@@ -99,6 +108,15 @@ export function DockedResearchPanes({
   } = pane;
   const dock = useWorkspaceDock();
   const project = useProjectLearningScope();
+  const memberships = useProjectMemberships();
+  const reportWorkspaceInspection = useContext(ReportWorkspaceInspection);
+  const [inspection, setInspection] = useState<{ key: string; value: WorkspaceInspection } | null>(null);
+  const inspectionKey = JSON.stringify([memberships.owner, project.projectKey]);
+  const reportInspection = useCallback((value: WorkspaceInspection) => {
+    setInspection(current => current?.key === inspectionKey && JSON.stringify(current.value) === JSON.stringify(value)
+      ? current : { key: inspectionKey, value });
+    reportWorkspaceInspection?.(value);
+  }, [inspectionKey, reportWorkspaceInspection]);
   const [retainedBenchmark, selectRetainedBenchmark] = useState<BenchmarkResultsFocus | null>(null);
   const [benchmarkName, setBenchmarkName] = useState<{ id: string; name: string } | null>(null);
   const reportBenchmarkName = useCallback((id: string, name: string) => {
@@ -107,6 +125,7 @@ export function DockedResearchPanes({
   const labRoutes = (
     [
       "models",
+      "architecture",
       "benchmarks",
       "datasets",
       "graders",
@@ -129,10 +148,11 @@ export function DockedResearchPanes({
     projection: trainingProjections.includes("full") ? "full" : "models",
     enabled: trainingProjections.some(Boolean),
   });
+  const { chatTarget, clearSelection, selection, modelScope } = useOpenProjectWorkspaceReference(pane, liveSessionId, selectedNativeSession, dockedTraining);
   const [trainingLaunchRequest, setTrainingLaunchRequest] = useState<TrainingLaunchRequest | null>(
     null,
   );
-  const modelId = dock.isOpen("models") ? dockedModelRoutes.models?.modelId : null;
+  const modelId = modelScope?.modelId ?? (dock.isOpen("models") ? dockedModelRoutes.models?.modelId : null);
   const selectedModel = dockedTraining.payload?.modelProjects.find(model => model.id === modelId);
   const hostedModel = selectedModel?.hosted;
   const verifiedHostedId = hostedModel?.teamId === resourceWorkspaceId &&
@@ -145,13 +165,46 @@ export function DockedResearchPanes({
     id: benchmarkId, name: benchmarkName?.id === benchmarkId ? benchmarkName.name : benchmarkId,
     location: benchmarkRoute?.executionLocation ?? "hosted",
   } : dock.isOpen("benchmarks") ? retainedBenchmark : null;
-  const currentBenchmarkKey = currentBenchmark ? JSON.stringify([currentBenchmark.location, currentBenchmark.id]) : null;
-  const [modelClear, setModelClear] = useState<{ id: string | null; cleared: boolean }>({ id: null, cleared: false });
-  const [benchmarkClear, setBenchmarkClear] = useState<{ id: string | null; cleared: boolean }>({ id: null, cleared: false });
-  if (modelClear.id !== (model?.id ?? null)) setModelClear({ id: model?.id ?? null, cleared: false });
-  if (benchmarkClear.id !== currentBenchmarkKey) setBenchmarkClear({ id: currentBenchmarkKey, cleared: false });
-  const modelFocus = model && !(modelClear.id === model.id && modelClear.cleared)
+  const modelFocus = model
     ? { ids: verifiedHostedId ? [model.id, verifiedHostedId] : [model.id], name: project.deviceModelName(verifiedHostedId) ?? model.name } : null;
+  const benchmarkFocus = modelScope ? null : currentBenchmark;
+  const verifiedBenchmark = benchmarkFocus && inspection?.key === inspectionKey &&
+    inspection.value.route.resourceId === benchmarkFocus.id &&
+    (inspection.value.route.executionLocation ?? "hosted") === benchmarkFocus.location ? inspection.value : null;
+  const benchmarkLinks = verifiedBenchmark?.benchmark?.links ?? verifiedBenchmark?.links ?? [];
+  const benchmarkDataset = benchmarkLinks.find(link => link.route.page === "datasets")?.dataset;
+  const retainedInputs = benchmarkFocus?.location === "retained" ? memberships.retainedEvaluations?.find(run => run.panelHash === benchmarkFocus.id) : null;
+  const modelSetup = modelFocus && model?.trainingSetup;
+  const modelDatasets = modelSetup ? [modelSetup.tasksetRef, modelSetup.evaluationTasksetRef].flatMap(pin => pin ? [pin] : []) : [];
+  const bindingRef = modelSetup ? modelSetup.rewardBindingRef : null;
+  const learningClient = useLearningClient(!workspaceHidden && dock.isVisible("graders") && project.projectKey ? connection : null,
+    bootstrap?.profile.activeProfile ?? "default");
+  const { resource: binding } = useLearningResource(learningClient, "binding", bindingRef?.id ?? null, bindingRef?.revision);
+  const modelGraders = binding && bindingRef && binding.id === bindingRef.id &&
+    binding.revision === bindingRef.revision && binding.contentHash === bindingRef.contentHash
+    ? binding.sources.map(source => source.reward) : [];
+  const datasetPins = benchmarkDataset ? [benchmarkDataset] : retainedInputs ? [{ id: retainedInputs.tasksetId,
+    revision: retainedInputs.tasksetRevision, contentHash: retainedInputs.tasksetHash }] : modelDatasets;
+  const graderPins = verifiedBenchmark ? benchmarkLinks.flatMap(({ route }) => route.page === "graders" && route.resourceId && route.revision && route.contentHash
+    ? [{ id: route.resourceId, revision: route.revision, contentHash: route.contentHash }] : []) : modelGraders;
+  const selectedTool = selection ? toolForModelRoute(selection.route) : null;
+  const activeChatModel = Boolean(modelScope || selection?.reference.kind === "model" && modelFocus?.ids.includes(selection.reference.id));
+  const activeChatBenchmark = selection?.reference.kind === "benchmark" && selection.reference.id === benchmarkFocus?.id;
+  const [ignored, setIgnored] = useState<Partial<Record<WorkspaceToolId | "results-model" | "results-benchmark", string>>>({});
+  const filterKey = JSON.stringify([inspectionKey, modelScope?.request, modelFocus?.ids, benchmarkFocus?.id]);
+  const filterModels = Boolean(modelScope && modelFocus && ignored.models !== filterKey);
+  const filterDatasets = datasetPins.length > 0 && ignored.datasets !== filterKey;
+  const filterGraders = Boolean(datasetPins.length || graderPins.length) && ignored.graders !== filterKey;
+  const clearModel = () => setIgnored(current => ({ ...current, "results-model": filterKey }));
+  const clearBenchmark = () => setIgnored(current => ({ ...current, "results-benchmark": filterKey }));
+  function clearCard(tool: WorkspaceToolId, route: ModelsRoute, direct: boolean) {
+    setIgnored(current => ({ ...current, [tool]: filterKey }));
+    if (tool === "benchmarks") selectRetainedBenchmark(null);
+    if (!direct && tool !== "models" && tool !== "benchmarks") return;
+    if (direct) clearSelection();
+    const root = workspaceTool(tool).route;
+    if (root?.kind === "models") void navigateModelsRoute({ ...root.route, area: route.area, projectId: route.projectId, query: route.query });
+  }
   const { createAgentFromLab, improveAgentFromLab } = useLabAgentAuthoring({
     activeModel,
     activeProvider,
@@ -182,23 +235,46 @@ export function DockedResearchPanes({
   return (
     <ResearchResultsFocus.Provider value={{
       model: modelFocus, retainedBenchmark, selectRetainedBenchmark, reportBenchmarkName,
-      benchmark: benchmarkClear.id === currentBenchmarkKey && benchmarkClear.cleared ? null : currentBenchmark,
-      clearModel: () => setModelClear({ id: model?.id ?? null, cleared: true }),
-      clearBenchmark: () => setBenchmarkClear({ id: currentBenchmarkKey, cleared: true }),
+      benchmark: benchmarkFocus, clearModel, clearBenchmark, datasetPins, graderPins, filterDatasets, filterGraders, filterModels,
+      filterResults: ignored.results !== filterKey,
+      resultsModel: ignored["results-model"] !== filterKey ? modelFocus : null,
+      resultsBenchmark: ignored["results-benchmark"] !== filterKey ? benchmarkFocus : null,
     }}>
+    <DismissProjectWorkspaceSelection.Provider value={clearSelection}>
+    <ProjectWorkspaceSelection.Provider value={selection}>
+    <ProjectWorkspaceChatTarget.Provider value={chatTarget}>
     <ResultChatTarget.Provider value={resultChatTarget}>
       {labRoutes.map(([tool, route]) => {
         if (!route || !dock.visited(tool)) return null;
+        if (tool === "architecture") return <DockedMainBody key={tool} tool={tool} chrome={false}>
+          {dock.isOpen(tool) && connection && <Suspense fallback={<p role="status">Opening architecture…</p>}>
+            <ArchitecturePane connection={connection} route={route} state={dockedTraining.payload}
+              profileId={bootstrap?.profile.activeProfile ?? "default"}
+              account={bootstrap?.account ?? null}
+              teamId={resourceWorkspaceId} origin={bootstrap?.account?.apiBaseUrl} />
+          </Suspense>}
+        </DockedMainBody>;
+        const selectedRoute = selection?.route;
+        const direct = Boolean(selectedTool === tool && selection && selectedRoute?.modelId === route.modelId &&
+          selectedRoute?.resourceId === route.resourceId && selectedRoute?.benchmarkId === route.benchmarkId);
+        const related = tool === "models" ? filterModels : tool === "datasets" ? filterDatasets : tool === "graders" ? filterGraders :
+          tool === "results" ? Boolean((modelFocus && ignored["results-model"] !== filterKey || benchmarkFocus &&
+            ignored["results-benchmark"] !== filterKey) && ignored.results !== filterKey) : false;
+        const canClear = direct || related || tool === "benchmarks" && Boolean(currentBenchmark);
         return (
           <DockedMainBody
             key={tool}
             tool={tool}
+            researchScoped={canClear}
+            onInspect={tool === "benchmarks" ? reportInspection : undefined}
             chrome={
               view === "labs" &&
               activeDockRoute?.kind === "models" &&
               activeDockRoute.route === route
             }
           >
+            {canClear && <ResearchCardClear fromChat={direct || related && Boolean(activeChatModel || activeChatBenchmark)}
+              onClear={() => clearCard(tool, route, direct)} />}
             {migratedRoute && tool === "models" ? (
               <p role="status">This workspace view is unavailable.</p>
             ) : (
@@ -310,6 +386,9 @@ export function DockedResearchPanes({
         );
       })}
     </ResultChatTarget.Provider>
+    </ProjectWorkspaceChatTarget.Provider>
+    </ProjectWorkspaceSelection.Provider>
+    </DismissProjectWorkspaceSelection.Provider>
     </ResearchResultsFocus.Provider>
   );
 }

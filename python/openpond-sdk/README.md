@@ -620,3 +620,21 @@ with an unknown outcome, retain `ModelRequestError.client_request_id` and call
 when the canonical ID is known. `cancel_request(request_id)` requests Stop for that
 exact operation. Await these methods on `AsyncClient`. Recovery enforces current
 access and the Model identity; answers have finite retention.
+
+## Inspect model architecture
+
+With an authenticated client scoped to the workspace, choose an exact output from the inventory. Pass `{"jobId": job_id}` to inspect a single run. Follow `nextCursor` using the `cursor` input for additional pages.
+
+```python
+page = client.training.list_architecture_outputs(model_project_id, {})
+for item in page["items"]:
+    subject = item["subject"]
+    if subject.get("versionHash") != version_hash:
+        continue
+    overview = client.training.get_architecture(
+        model_project_id, {"subject": subject, "section": "overview"}
+    )
+    print(overview["coverage"], overview["notes"], overview["sections"])
+```
+
+For a layer, supply its section ID and the overview's `descriptionHash` with the same subject. Responses contain structural metadata and omit weight values. Partial coverage identifies known omissions. The async client exposes the same reads.

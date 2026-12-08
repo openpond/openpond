@@ -7,6 +7,7 @@ import { useProjectMemberships } from "../../../hooks/useProjectMemberships";
 import { CreationDialog } from "../../dialogs/CreationDialog";
 import { DropdownSelect } from "../../DropdownSelect";
 import { CatalogText } from "../CatalogIndicators";
+import { useLocalResourceDisplayName } from "./local-resource-display-name";
 import "../../../styles/labs/retained-evaluation-manager.css";
 
 type Review = ReturnType<typeof RetainedEvaluationReviewSchema.parse>;
@@ -17,6 +18,7 @@ export function RetainedEvaluationManager({ connection, onClose }: {
   onClose(): void;
 }) {
   const { scope, projectKey, sourceFolders, retainedEvaluations, refresh } = useProjectMemberships();
+  const displayLocalName = useLocalResourceDisplayName();
   const folders = sourceFolders.filter(folder => !folder.unavailable);
   const [folderPath, setFolderPath] = useState(folders[0]?.path ?? "");
   const [pathsText, setPathsText] = useState("");
@@ -111,8 +113,8 @@ export function RetainedEvaluationManager({ connection, onClose }: {
           <h3>Attached evaluations</h3>
           <ul className="retained-evaluation-manager-list">
             {retainedEvaluations.map(run => <li key={run.id}>
-              <CatalogText label={run.name} />
-              <button type="button" className="training-text-button" disabled={busy} aria-label={`Remove ${run.name}`}
+              <CatalogText label={displayLocalName(run.name)} />
+              <button type="button" className="training-text-button" disabled={busy} aria-label={`Remove ${displayLocalName(run.name)}`}
                 onClick={() => { setForget(run); setStep("forget"); }}>Remove</button>
             </li>)}
           </ul>
@@ -121,10 +123,10 @@ export function RetainedEvaluationManager({ connection, onClose }: {
       {step === "review" && review && <>
         <p>{review.pageCount} verified {review.pageCount === 1 ? "page" : "pages"}. The source files stay in the selected folder.</p>
         <ul className="retained-evaluation-manager-list">
-          {review.runs.map(run => <li key={run.id}><CatalogText label={run.name} /><span>{run.scored}/{run.total} tasks</span></li>)}
+          {review.runs.map(run => <li key={run.id}><CatalogText label={displayLocalName(run.name)} /><span>{run.scored}/{run.total} tasks</span></li>)}
         </ul>
       </>}
-      {step === "forget" && forget && <p>Remove <strong>{forget.name}</strong> from this project’s Results? The source files stay in place.</p>}
+      {step === "forget" && forget && <p>Remove <strong>{displayLocalName(forget.name)}</strong> from this project’s Results? The source files stay in place.</p>}
       <footer>
         <button type="button" disabled={busy} onClick={step === "select" ? onClose : () => setStep("select")}>
           {step === "select" ? "Cancel" : "Back"}

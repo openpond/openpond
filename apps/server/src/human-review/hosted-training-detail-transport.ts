@@ -1,3 +1,4 @@
+import {ModelArchitectureRequestSchema,ArchitectureInventoryRequestSchema} from "openpond-sdk/training";
 import {
   AlphaEditModelServingControlRequestSchema,
   DecisionModelServingControlRequestSchema,
@@ -39,6 +40,18 @@ export function createHostedTrainingDetailTransport(deps: {
   }
 
   return async (action, payload, requestUrl, signal) => {
+    if (action === "hosted_model_architecture" || action === "hosted_architecture_outputs") {
+      const query = action === "hosted_model_architecture" ? ModelArchitectureRequestSchema.parse(payload) : ArchitectureInventoryRequestSchema.parse(payload);
+      const access = await deps.catalogAccess?.();
+      if (!access || query.teamId !== access.teamId) throw new DesktopCatalogAccessError();
+      const detail = createHostedTrainingRunDetail({
+        ...access, access, signal,
+        currentIdentity: async () => await access.isCurrent(false) ? { ...access, apiOrigin: access.apiBaseUrl } : null,
+      });
+      const graph = "subject" in query ? await detail.architecture(query) : await detail.architectureOutputs(query);
+      if (!await access.isCurrent(true)) throw new DesktopCatalogAccessError();
+      return graph;
+    }
     if (action === "hosted_training_logs" && deps.catalogAccess) {
       const body = z.object({
         teamId: z.string().min(1),

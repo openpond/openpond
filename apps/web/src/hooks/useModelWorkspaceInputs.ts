@@ -1,6 +1,7 @@
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { ChatContextSelectionSchema, ChatResourceSummarySchema, type ChatContextTarget } from "@openpond/contracts";
 import { z } from "zod";
+import { TasksetCatalogReleaseRefSchema } from "openpond-sdk/taskset-catalog";
 import type { ClientConnection } from "../api";
 import { chatResourceRequest } from "../api/chat-resource-api";
 import { modelsLocation } from "../components/labs/models-route";
@@ -12,6 +13,7 @@ const InputSources = z.object({
     role: z.string(),
     name: z.string(),
     dataset: ChatResourceSummarySchema.optional(),
+    release: TasksetCatalogReleaseRefSchema.optional(),
   })),
 });
 
@@ -42,7 +44,7 @@ export function modelWorkspaceInputsQuery({
         const resolved = ChatContextSelectionSchema.safeParse(result?.selection).data;
         return { input, graders: resolved?.dataset?.contentHash === dataset.contentHash ? resolved.graders ?? [] : [] };
       }));
-      return modelInputViews(inputs, teamId, actorId);
+      return modelInputViews(inputs, teamId, actorId, target);
     },
   });
 }
@@ -50,8 +52,15 @@ export function modelWorkspaceInputsQuery({
 function modelInputViews(inputs: {
   input: z.infer<typeof InputSources>["sources"][number];
   graders: NonNullable<z.infer<typeof ChatContextSelectionSchema>["graders"]>;
-}[], teamId: string | null | undefined, actorId: string | null | undefined): RelatedWorkspaceView[] {
+}[], teamId: string | null | undefined, actorId: string | null | undefined, target?: ChatContextTarget | null): RelatedWorkspaceView[] {
   return inputs.flatMap(({ input, graders }) => {
+    const role = input.role === "training" ? "Training" : input.role === "evaluation" ? "Evaluation" : input.role;
+    if (input.release && target?.location === "cloud" && target.teamId === teamId && actorId) {
+      const dataset: WorkspaceDatasetIdentity = { ...input.release, location: "hosted" };
+      return [{ label: `${role} dataset (r${dataset.revision})`, dataset,
+        route: modelsLocation("datasets", null, { area: "console", resourceId: dataset.id,
+          revision: dataset.revision, contentHash: dataset.contentHash, executionLocation: "hosted", detailTab: "tasks", datasetKind: "release" }) }];
+    }
     const source = input.dataset;
     if (!source?.contentHash || (source.location === "cloud"
       ? !actorId || source.owner?.teamId !== teamId || source.owner?.actorId !== actorId
@@ -60,7 +69,6 @@ function modelInputViews(inputs: {
       id: source.id, revision: source.revision, contentHash: source.contentHash,
       location: source.location === "cloud" ? "hosted" : "local",
     };
-    const role = input.role === "training" ? "Training" : input.role === "evaluation" ? "Evaluation" : input.role;
     return [{
       label: `${role} dataset – ${source.name} (r${source.revision})`,
       dataset,

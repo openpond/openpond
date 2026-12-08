@@ -7,6 +7,8 @@ import { WorkspaceCollectionSearch } from "../../workspace/dock/WorkspaceCollect
 import { ArrowDownWideNarrow, Code2, ListFilter, Plus } from "lucide-react";
 import { useAppToast } from "../../../app/AppToastContext";
 import { useProjectLearningScope } from "../../../hooks/useProjectLearningScope";
+import { useProjectMemberships } from "../../../hooks/useProjectMemberships";
+import { authoredDatasetCatalogKey } from "./authored-dataset-catalog";
 import { useProjectResourceLink } from "../../../hooks/useProjectResourceLink";
 import { WorkspaceActionButton } from "../../workspace/ui/WorkspaceFrame";
 import { WorkspaceSourceContext } from "../../workspace-diff/workspace-source-context";
@@ -37,6 +39,7 @@ export function HostedGradersPage({ api, inventory, route, navigate }: {
   api: WorkspaceApi; inventory?: Inventory | null; route: ModelsRoute; navigate: (route: ModelsRoute) => void;
 }) {
   const scope = useProjectLearningScope();
+  const { owner } = useProjectMemberships();
   const visible = useCatalogVisible();
   const linkProjectResource = useProjectResourceLink();
   const client = useWorkspaceLearningClient(api);
@@ -99,7 +102,7 @@ export function HostedGradersPage({ api, inventory, route, navigate }: {
   const [usageAfter, setUsageAfter] = useState<string | undefined>();
   const [section, setSection] = useState<"projects" | "datasets" | "runs">("datasets");
   const [kind, setKind] = useState("");
-  const [sort, setSort] = useState("name");
+  const [sort, setSort] = useState("recent");
   const catalogView = !route.resourceId;
   const tab = route.detailTab ?? "overview";
   const graderModels = useQuery({ queryKey: ["evaluation-workspace", api.key, "graderModels"], enabled: Boolean(editing || resuming), queryFn: ({ signal }) => api.request<{ models: GraderModelChoice[] }>("graderModels", undefined, signal) });
@@ -110,7 +113,7 @@ export function HostedGradersPage({ api, inventory, route, navigate }: {
     staleTime: 15_000,
     initialPageParam: route.after ?? undefined,
     queryFn: ({ signal, pageParam }) => api.readCatalog<HostedGraderCatalog>(
-      "graderCatalog", { search: route.query, kind, sort, ...(pageParam ? { after: pageParam } : {}) }, signal),
+      "graderCatalog", { search: route.query, kind, sort: sort === "recent" ? "name" : sort, ...(pageParam ? { after: pageParam } : {}) }, signal),
     getNextPageParam: (page, _pages, _cursor, seen) =>
       page.nextCursor && !seen.includes(page.nextCursor) ? page.nextCursor : undefined,
   });
@@ -153,9 +156,11 @@ export function HostedGradersPage({ api, inventory, route, navigate }: {
           ]} />
         <DropdownSelect compact floating topLayer floatingMenuWidth={160} label="Sort graders" icon={<ArrowDownWideNarrow size={14} aria-hidden />}
           value={sort} onChange={value => { setSort(value); navigate({ ...route, after: null }); }}
-          options={["name", "type", "version", "projects", "datasets", "runs"].map(value => ({ value, label: value[0]!.toUpperCase() + value.slice(1) }))} />
+          options={[{ value: "recent", label: "Recent activity" }, ...["name", "type", "version", "projects", "datasets", "runs"]
+            .map(value => ({ value, label: value[0]!.toUpperCase() + value.slice(1) }))]} />
         <CatalogRefreshButton label="graders" snapshots={[catalogStatus(catalog.data?.pages[0])]}
           fetching={catalog.isFetching} error={catalog.isError} onRefresh={() => {
+            void queries.invalidateQueries({ queryKey: authoredDatasetCatalogKey(owner, scope.projectKey), exact: true });
             api.refreshCatalog("graderCatalog");
             void catalog.refetch();
           }} />

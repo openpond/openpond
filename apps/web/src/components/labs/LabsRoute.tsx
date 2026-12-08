@@ -1,3 +1,4 @@
+import { modelCatalogWorkspaceKey } from "../../hooks/useHostedModelCatalog";
 import { ResearchCardBack } from "./ResearchCardBack";
 import { ErrorToast } from "../common/ErrorToast";
 import { HostedEvaluationWorkspace } from "./workspace/HostedEvaluationWorkspace";
@@ -133,7 +134,7 @@ export function LabsRoute(props: LabsRouteProps) {
   const [startingRun, setStartingRun] = useState(false);
   const [runSetupError, setRunSetupError] = useState<unknown>(null);
   useErrorToast(runSetupError);
-  const workspaceKey = JSON.stringify([profileView.connection?.serverUrl ?? null, profileId, training.workspaceTeamId ?? null, props.account?.apiBaseUrl ?? null, props.account?.activeProfile?.handle ?? null]);
+  const workspaceKey = modelCatalogWorkspaceKey(profileView.connection?.serverUrl ?? null, profileId, training.workspaceTeamId ?? null, props.account?.apiBaseUrl ?? null, props.account?.activeProfile?.handle ?? null);
   const modelCatalogScope = JSON.stringify([workspaceKey, props.account?.profile?.id ?? null]);
   const resultsScope = JSON.stringify([workspaceKey, connectionQueryScope(profileView.connection), props.account?.profile?.id, route?.projectId ?? null, projectScope.projectKey]);
   const resultsMemory = useMemo(() => resultsHistoryMemory(resultsScope), [resultsScope]);
@@ -442,6 +443,7 @@ export function LabsRoute(props: LabsRouteProps) {
       onCompare={() => open(modelsLocation("runs", null, { collection: "series" }))} onPulled={name => toast(`${name} pulled.`, "success")}
       onOpened={(id) => open(modelsLocation("models", id, { query: route.query, projectId: route.projectId }))}
       onOpenRun={(id, runKey) => open(modelsLocation("runs", id, { area: "console", resourceId: runKey }))}
+      onOpenHostedRun={(projectId, id) => open(modelsLocation("runs", null, { area: route.area, projectId, resourceId: `hosted-run:${id}` }))}
       onSelect={(key) => { const model = models.find((model) => model.key === key); if (model) open(modelsLocation("models", model.id, { query: route.query, projectId: route.projectId })); }} onUseModel={useModel} onConfigure={(id) => { props.onResearchSetup?.(); setStarterPreview(null); setEditingModelId(id); setModelCreateOpen(true); }}
     />;
   } else if ((route.page === "runs" || (route.page === "versions" && !route.modelId)) && (!route.resourceId || newRun)) {

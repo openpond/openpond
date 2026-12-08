@@ -103,6 +103,6 @@ export function TechnicalTableHead(props: ComponentPropsWithoutRef<"thead">) {
   });
   return <thead {...props} ref={head} data-technical-head="">
     {props.children}
-    {cells.map((cell, index) => <ColumnGrip key={index} cell={cell} />)}
+    {cells.map((cell, index) => cell.hasAttribute("data-fixed-column") ? null : <ColumnGrip key={index} cell={cell} />)}
   </thead>;
 }

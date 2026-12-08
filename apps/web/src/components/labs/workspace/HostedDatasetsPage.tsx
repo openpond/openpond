@@ -1,3 +1,4 @@
+import { authoredDatasetReferenceId, type AuthoredDatasetSourceRef } from "@openpond/contracts";
 import { TechnicalTableHead } from "../../common/TechnicalTableHead";
 import { WorkspaceCollectionSearch } from "../../workspace/dock/WorkspaceCollectionSearch";
 import { WorkspaceActionButton } from "../../workspace/ui/WorkspaceFrame";
@@ -9,6 +10,10 @@ import { useCatalogVisible } from "./catalog-visibility";
 import { catalogAccessDenied } from "./workspace-transport";
 import { useProjectResourceLink } from "../../../hooks/useProjectResourceLink";
 import { DatasetCollectionTable } from "./DatasetCollectionTable";
+import { CatalogArchiveToggle, useCatalogRowOrganization } from "../CatalogRowOrganization";
+import { DismissProjectWorkspaceSelection, ProjectWorkspaceSelection } from "../ProjectWorkspaceReference";
+import { authoredDatasetRef, useAuthoredDatasetCatalog } from "./authored-dataset-catalog";
+import { useAppToast } from "../../../app/AppToastContext";
 import { AuthoredDatasetSources } from "./AuthoredDatasetSources";
 import {WorkflowEvaluationDiscovery} from "./WorkflowEvaluationDiscovery";
 import { ConnectedRecordedSetup } from "./connected-evidence/ConnectedRecordedSetup";
@@ -16,7 +21,7 @@ import { ConnectedSources } from "./connected-evidence/ConnectedSources";
 import { useDatasetVisibilityMenu } from "./useDatasetVisibilityMenu";
 import { EvaluationTableState } from "./EvaluationTableState";
 import { EvaluationStatus } from "./EvaluationPresentation";
-import { DatasetTaskInspector } from "./DatasetTaskInspector";
+import { DatasetTaskDialog, DatasetTaskInspector } from "./DatasetTaskInspector";
 import { DatasetTaskPreview } from "./DatasetTaskPreview";
 import { useWorkspaceActions, useWorkspacePanelControls } from "./WorkspacePanel";
 import { DatasetVisibility } from "./DatasetVisibility";
@@ -31,7 +36,7 @@ import { HostedDatasetEditor } from "./HostedDatasetEditor";
 import { WorkspacePanel } from "./WorkspacePanel";
 import { WorkspaceActionMenu, type WorkspaceMenuAction } from "./WorkspaceActionMenu";
 import { DropdownSelect } from "../../DropdownSelect";
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { DatasetWorkspaceListSchema, type DatasetWorkspaceReceipt } from "openpond-sdk/dataset-workspaces";
 import { draftPublishIssues } from "openpond-sdk/taskset-drafts";
@@ -45,6 +50,7 @@ export function HostedDatasetsPage({ refreshControl, nextPage, api, inventory, r
 }) {
   const { projectKey } = useProjectLearningScope();
   const visible = useCatalogVisible();
+  const organization = useCatalogRowOrganization("dataset");
   const linkProjectResource = useProjectResourceLink();
   const controls = useWorkspacePanelControls();
   const [editing, setEditing] = useState(false);
@@ -53,7 +59,22 @@ export function HostedDatasetsPage({ refreshControl, nextPage, api, inventory, r
   const [visibilityOpen, setVisibilityOpen] = useState(false);
   const [discovering, setDiscovering] = useState(false);
   const [showHistory, setShowHistory] = useState(Boolean(projectKey));
-  const [authoredProject, setAuthoredProject] = useState<string | null>(null);
+  const requested = useContext(ProjectWorkspaceSelection);
+  const dismissSelection = useContext(DismissProjectWorkspaceSelection);
+  const [authored, setAuthored] = useState<{ projectKey: string; source?: AuthoredDatasetSourceRef; revision?: number; request?: typeof requested } | null>(null);
+  const handled = useRef<typeof requested>(null);
+  const toast = useAppToast();
+  const reference = requested?.reference;
+  const wantsFolder = Boolean(projectKey && reference?.kind === "dataset" && reference.location === "folder" && handled.current !== requested);
+  const folderLookup = useAuthoredDatasetCatalog(api.connection, wantsFolder);
+  useEffect(() => {
+    if (!wantsFolder || !projectKey || !folderLookup.query.isSuccess || folderLookup.query.isFetching) return;
+    handled.current = requested;
+    const entry = folderLookup.query.data?.entries.find(dataset => authoredDatasetReferenceId(dataset) === reference?.id &&
+      (!reference.revision || dataset.revision === reference.revision));
+    if (entry) setAuthored({ projectKey, source: authoredDatasetRef(entry), revision: reference?.revision, request: requested });
+    else toast?.("This dataset revision is unavailable in the attached folders.", "info");
+  }, [wantsFolder, projectKey, requested, folderLookup.query.data, folderLookup.query.isSuccess, folderLookup.query.isFetching, reference, toast]);
   const [workflowEvaluations,setWorkflowEvaluations]=useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [importPath, setImportPath] = useState<string | null>(null);
@@ -98,12 +119,19 @@ export function HostedDatasetsPage({ refreshControl, nextPage, api, inventory, r
     try {
       const folder = window.openpond?.selectFolder ? await window.openpond.selectFolder() : { canceled: false, path: importPath?.trim() };
       if (folder.canceled || !folder.path) return;
-      const operation = await api.operation("uploadFolder", { path: folder.path });
-      const value = await api.request<DatasetWorkspaceReceipt>("uploadFolder", { directory: folder.path, operationId: operation.id });
-      await operation.acknowledge(); setImportOpen(false); onRefresh();
-      if (await linkProjectResource({ kind: "dataset", location: "hosted", id: value.datasetId }))
-        navigate({ ...route, resourceId: value.datasetId, detailTab: "tasks" });
+      await uploadFolder(folder.path);
+      setImportOpen(false);
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); } finally { setBusy(false); }
+  }
+  async function uploadFolder(path: string) {
+    const operation = await api.operation("uploadFolder", { path });
+    const value = await api.request<DatasetWorkspaceReceipt>("uploadFolder", { directory: path, operationId: operation.id });
+    await operation.acknowledge();
+    onRefresh();
+    if (await linkProjectResource({ kind: "dataset", location: "hosted", id: value.datasetId })) {
+      setAuthored(null);
+      navigate({ ...route, resourceId: value.datasetId, detailTab: "tasks", after: null });
+    }
   }
   async function beginVersion() {
     if (!selected.data || busy) return; setBusy(true); setError(null);
@@ -129,15 +157,11 @@ export function HostedDatasetsPage({ refreshControl, nextPage, api, inventory, r
       await operation.acknowledge(); await selected.refetch(); onRefresh();
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); } finally { setBusy(false); }
   }
-  function inspectTask(id: string) {
-    setTaskId(id);
-    controls?.select({ id: "task", label: "Task", onSelect: () => {} });
-  }
+  const inspectTask = setTaskId;
   const selectSidebarAction = useWorkspaceActions([
     { id: "workflow-evaluations",label:"Existing Workflow evaluations",onSelect:()=>setWorkflowEvaluations(true) },
     { id: "discover", label: "Discover", onSelect: () => setDiscovering(true) },
     { id: "connected-sources", label: "Recorded activity and imports", onSelect: () => setConnectedSources(true) },
-    ...(task ? [{ id: "task", label: "Task", onSelect: () => {} }] : []),
     ...(visibilityOpen && dataset?.publication ? [{ id: "visibility", label: "Visibility", onSelect: () => {} }] : []),
   ]);
   useWorkspaceResourceName(dataset?.workspace.draft.name ?? (datasetReadError ? "Unavailable dataset" : null));
@@ -146,8 +170,10 @@ export function HostedDatasetsPage({ refreshControl, nextPage, api, inventory, r
     if (await linkProjectResource({ kind: "dataset", location: "hosted", id }))
       navigate({ ...route, resourceId: id, datasetKind: "release", detailTab: "tasks" });
   }} /> : null;
-  if (collection && projectKey && authoredProject === projectKey) {
-    return <AuthoredDatasetSources key={projectKey} connection={api.connection} onBack={() => setAuthoredProject(null)} />;
+  if (collection && projectKey && authored?.projectKey === projectKey && (!authored.request || authored.request === requested)) {
+    return <AuthoredDatasetSources key={projectKey} connection={api.connection} initialSource={authored.source} expectedRevision={authored.revision}
+      onBack={() => { if (authored.request) dismissSelection?.(); setAuthored(null); }} onUpload={api.projectId ? source =>
+        uploadFolder(source.relativePath ? `${source.folderPath}/${source.relativePath}` : source.folderPath) : undefined} />;
   }
   if (route.datasetKind === "release" && route.resourceId) return <><ReleasedDatasetDetail api={api} inventory={inventory} route={route} navigate={navigate} />{discoverPanel}</>;
   const published = dataset?.workspace.draft.status === "published";
@@ -170,9 +196,10 @@ export function HostedDatasetsPage({ refreshControl, nextPage, api, inventory, r
           value={route.sort ?? "name"} options={[{ value: "name", label: "Name" }, { value: "updated", label: "Latest update" }, { value: "id", label: "Dataset identity" }]}
           onChange={value => navigate({ ...route, sort: value as "id" | "name" | "updated", after: null })} />
         <WorkspaceActionButton label="Discover datasets" icon={<Compass />} disabled={busy} action={() => selectSidebarAction("discover")} />
-        {projectKey && <WorkspaceActionButton label="Browse authored datasets" icon={<FolderOpen />} action={() => setAuthoredProject(projectKey)} />}
+        {projectKey && <WorkspaceActionButton label="Browse authored datasets" icon={<FolderOpen />} action={() => setAuthored({ projectKey })} />}
         <WorkspaceActionButton label={showHistory ? "Hide history datasets" : "Show history datasets"} icon={<History />}
           active={showHistory} action={() => setShowHistory(value => !value)} />
+        <CatalogArchiveToggle organization={organization} />
         {refreshControl}
       </> : null}
       {executableRelease ? <DatasetExperimentButton release={executableRelease} route={route} /> : null}
@@ -189,7 +216,8 @@ export function HostedDatasetsPage({ refreshControl, nextPage, api, inventory, r
       <div hidden={tab !== "graders"}><DatasetGraders key={`${dataset.datasetId}:${dataset.revision}`} api={api} dataset={dataset} readOnly={Boolean(versionRevision) || dataset.workspace.draft.status !== "draft"} onSaved={() => { void selected.refetch(); onRefresh(); }} /></div>
     </> : collection ? <>{releaseError ? <ErrorToast error={releaseError} prefix="Released datasets">
       <button className="training-text-button" onClick={onRetryReleases}>Retry</button>
-    </ErrorToast> : null}<DatasetCollectionTable nextPage={nextPage} api={api} inventory={liveInventory} route={route} navigate={navigate} loading={inventoryLoading ?? !inventory} showHistory={showHistory}
+    </ErrorToast> : null}<DatasetCollectionTable nextPage={nextPage} api={api} inventory={liveInventory} route={route} navigate={navigate} loading={inventoryLoading ?? !inventory} showHistory={showHistory} organization={organization}
+      onOpenAuthored={source => { if (projectKey) setAuthored({ projectKey, source }); }}
       error={inventoryError} retry={() => { if (readsHead) void head.refetch(); onRefresh(); }} />{route.after ? <button type="button" onClick={() => navigate({ ...route, after: null })}>First dataset page</button> : null}</> : !datasetReadError ? <p role="status">Loading dataset…</p> : null}
     {visibilityOpen && dataset?.publication ? <DatasetVisibility api={api} dataset={dataset} onClose={() => setVisibilityOpen(false)} /> : null}
     {discoverPanel}
@@ -201,6 +229,6 @@ export function HostedDatasetsPage({ refreshControl, nextPage, api, inventory, r
     {recordedScoring && dataset && executableRelease ? <ConnectedRecordedSetup api={api} dataset={dataset} caseIds={dataset.workspace.draft.tasks.filter(task => taskSelection.selected(executableRelease, task.id)).map(task => task.id)} onClose={() => setRecordedScoring(false)} onStarted={async (execution, pass) => { setRecordedScoring(false); onRefresh(); if (await linkProjectResource({ kind: "benchmark", location: "hosted", id: execution.id })) navigate({ ...route, page: "experiments", resourceId: execution.id, projectId: execution.request.projectId, passId: pass.id, detailTab: "cases", datasetKind: undefined, revision: undefined, contentHash: undefined }); }} /> : null}
     {connectedSources && api.humanContext ? <ConnectedSources key={api.key + JSON.stringify(route.reviewSource ?? null)} initialSelection={route.reviewSource} api={api} ownerUserId={api.humanContext.actorId} projects={inventory?.projects.projects.filter(project => !project.archived && project.ownerScope === "personal" && project.creatorUserId === api.humanContext!.actorId).map(project => ({ id: project.id, name: project.content.name })) ?? []} onClose={() => { setConnectedSources(false); if(route.reviewSource) navigate({ ...route, reviewSource: undefined }); }} onDataset={(id, projectId) => { setConnectedSources(false); onRefresh(); navigate({ ...route, reviewSource: undefined, projectId, resourceId: id, detailTab: "tasks", datasetKind: undefined }); }} /> : null}
     {editing ? <HostedDatasetEditor api={api} existing={dataset ?? null} onClose={closeEditor} onSaved={closeEditor} /> : null}
-    {task ? <WorkspacePanel action="task" label="Task inspector" onRequestClose={() => setTaskId(null)}><header><h2>{task.id}</h2></header><DatasetTaskInspector task={task} /></WorkspacePanel> : null}
+    {task ? <DatasetTaskDialog onClose={() => setTaskId(null)}><DatasetTaskInspector task={task} /></DatasetTaskDialog> : null}
   </>;
 }

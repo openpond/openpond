@@ -26,6 +26,13 @@
   height: 28px;
 }
 
+.chat-history-picker .dropdown-menu .dropdown-option-label {
+  max-inline-size: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .workspace-project-picker .dropdown-menu button > span > .dropdown-option-label {
   flex: 1 1 auto;
   max-inline-size: none;

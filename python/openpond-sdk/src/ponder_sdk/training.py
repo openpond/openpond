@@ -228,6 +228,14 @@ class Training(Resource):
         """GET /v1/training/models/{modelProjectId}/version. Read/reconcile; no mutation."""
         return cast('models.SavedModelVersionRead', self._execute('createTrainingClient.model_version', {'modelProjectId': model_project_id}, input, query, expected))
 
+    def list_architecture_outputs(self, model_project_id: str, input: inputs.ArchitectureInventoryQuery | None = None, *, query: dict[str, JsonValue] | None = None, expected: models.ModelProjectImmutableRef | None = None) -> models.ArchitectureInventory:
+        """GET /v1/training/models/{modelProjectId}/architecture. Read/reconcile; no mutation."""
+        return cast('models.ArchitectureInventory', self._execute('createTrainingClient.list_architecture_outputs', {'modelProjectId': model_project_id}, input, query, expected))
+
+    def get_architecture(self, model_project_id: str, input: inputs.ModelArchitectureQuery | None = None, *, query: dict[str, JsonValue] | None = None, expected: models.ModelProjectImmutableRef | None = None) -> models.ModelArchitecture:
+        """GET /v1/training/models/{modelProjectId}/architecture. Read/reconcile; no mutation."""
+        return cast('models.ModelArchitecture', self._execute('createTrainingClient.get_architecture', {'modelProjectId': model_project_id}, input, query, expected))
+
     def saved_model_serving(self, model_project_id: str, input: inputs.SavedModelServingQuery | None = None, *, query: dict[str, JsonValue] | None = None, expected: models.ModelProjectImmutableRef | None = None) -> models.SavedModelServing:
         """GET /v1/training/models/{modelProjectId}/serving. Read/reconcile; no mutation."""
         return cast('models.SavedModelServing', self._execute('createTrainingClient.saved_model_serving', {'modelProjectId': model_project_id}, input, query, expected))
@@ -460,6 +468,42 @@ class Training(Resource):
         """GET /v1/training/weight-space-sessions/{sessionId}/commands. Read/reconcile; no mutation."""
         return cast('models.WeightSpaceCommandPage', self._execute('createTrainingClient.list_weight_space_commands', {'sessionId': session_id}, input, query, expected))
 
+    def resolve_experiment(self, input: inputs.TrainingExperimentSetupRequest, *, query: dict[str, JsonValue] | None = None, expected: models.ModelProjectImmutableRef | None = None) -> models.TrainingPreparationRequest:
+        """POST /v1/training/preparations/operations/resolve-experiment. Explicit operation; never automatically replayed."""
+        return cast('models.TrainingPreparationRequest', self._execute('createTrainingClient.resolve_experiment', {}, input, query, expected))
+
+    def review_placement(self, input: inputs.TrainingPreparationRequest, *, query: dict[str, JsonValue] | None = None, expected: models.ModelProjectImmutableRef | None = None) -> models.TrainingPlacementReview:
+        """POST /v1/training/preparations/operations/review. Explicit operation; never automatically replayed."""
+        return cast('models.TrainingPlacementReview', self._execute('createTrainingClient.review_placement', {}, input, query, expected))
+
+    def queue_run(self, input: inputs.TrainingOperationRequest, *, query: dict[str, JsonValue] | None = None, expected: models.ModelProjectImmutableRef | None = None) -> models.TrainingOperationStatus:
+        """POST /v1/training/preparations/operations. Explicit operation; never automatically replayed."""
+        return cast('models.TrainingOperationStatus', self._execute('createTrainingClient.queue_run', {}, input, query, expected))
+
+    def get_operation(self, id: str, *, query: dict[str, JsonValue] | None = None, expected: models.ModelProjectImmutableRef | None = None) -> models.TrainingOperationStatus:
+        """GET /v1/training/preparations/operations/{id}. Read/reconcile; no mutation."""
+        return cast('models.TrainingOperationStatus', self._execute('createTrainingClient.get_operation', {'id': id}, None, query, expected))
+
+    def find_operation(self, operation_id: str, *, query: dict[str, JsonValue] | None = None, expected: models.ModelProjectImmutableRef | None = None) -> models.TrainingOperationStatus:
+        """GET /v1/training/preparations/operations/by-operation/{operationId}. Read/reconcile; no mutation."""
+        return cast('models.TrainingOperationStatus', self._execute('createTrainingClient.find_operation', {'operationId': operation_id}, None, query, expected))
+
+    def list_operations(self, input: inputs.TrainingOperationListQuery | None = None, *, query: dict[str, JsonValue] | None = None, expected: models.ModelProjectImmutableRef | None = None) -> models.TrainingOperationPage:
+        """GET /v1/training/preparations/operations. Read/reconcile; no mutation."""
+        return cast('models.TrainingOperationPage', self._execute('createTrainingClient.list_operations', {}, input, query, expected))
+
+    def stop_operation(self, id: str, input: inputs.TrainingOperationControl, *, query: dict[str, JsonValue] | None = None, expected: models.ModelProjectImmutableRef | None = None) -> models.TrainingOperationStatus:
+        """POST /v1/training/preparations/operations/{id}/stop. Explicit operation; never automatically replayed."""
+        return cast('models.TrainingOperationStatus', self._execute('createTrainingClient.stop_operation', {'id': id}, input, query, expected))
+
+    def review_operation_placement(self, id: str, *, query: dict[str, JsonValue] | None = None, expected: models.ModelProjectImmutableRef | None = None) -> models.TrainingPlacementReview:
+        """GET /v1/training/preparations/operations/{id}/review. Read/reconcile; no mutation."""
+        return cast('models.TrainingPlacementReview', self._execute('createTrainingClient.review_operation_placement', {'id': id}, None, query, expected))
+
+    def approve_operation_review(self, id: str, input: inputs.TrainingOperationReviewControl, *, query: dict[str, JsonValue] | None = None, expected: models.ModelProjectImmutableRef | None = None) -> models.TrainingOperationStatus:
+        """POST /v1/training/preparations/operations/{id}/review. Explicit operation; never automatically replayed."""
+        return cast('models.TrainingOperationStatus', self._execute('createTrainingClient.approve_operation_review', {'id': id}, input, query, expected))
+
 class AsyncTraining(AsyncResource):
     async def capabilities(self, *, query: dict[str, JsonValue] | None = None, expected: models.ModelProjectImmutableRef | None = None) -> models.TrainingCapabilities:
         """GET /v1/training/capabilities. Read/reconcile; no mutation."""
@@ -680,6 +724,14 @@ class AsyncTraining(AsyncResource):
     async def model_version(self, model_project_id: str, input: inputs.SteeringProfileReadQuery | None = None, *, query: dict[str, JsonValue] | None = None, expected: models.ModelProjectImmutableRef | None = None) -> models.SavedModelVersionRead:
         """GET /v1/training/models/{modelProjectId}/version. Read/reconcile; no mutation."""
         return cast('models.SavedModelVersionRead', await self._execute('createTrainingClient.model_version', {'modelProjectId': model_project_id}, input, query, expected))
+
+    async def list_architecture_outputs(self, model_project_id: str, input: inputs.ArchitectureInventoryQuery | None = None, *, query: dict[str, JsonValue] | None = None, expected: models.ModelProjectImmutableRef | None = None) -> models.ArchitectureInventory:
+        """GET /v1/training/models/{modelProjectId}/architecture. Read/reconcile; no mutation."""
+        return cast('models.ArchitectureInventory', await self._execute('createTrainingClient.list_architecture_outputs', {'modelProjectId': model_project_id}, input, query, expected))
+
+    async def get_architecture(self, model_project_id: str, input: inputs.ModelArchitectureQuery | None = None, *, query: dict[str, JsonValue] | None = None, expected: models.ModelProjectImmutableRef | None = None) -> models.ModelArchitecture:
+        """GET /v1/training/models/{modelProjectId}/architecture. Read/reconcile; no mutation."""
+        return cast('models.ModelArchitecture', await self._execute('createTrainingClient.get_architecture', {'modelProjectId': model_project_id}, input, query, expected))
 
     async def saved_model_serving(self, model_project_id: str, input: inputs.SavedModelServingQuery | None = None, *, query: dict[str, JsonValue] | None = None, expected: models.ModelProjectImmutableRef | None = None) -> models.SavedModelServing:
         """GET /v1/training/models/{modelProjectId}/serving. Read/reconcile; no mutation."""
@@ -912,3 +964,39 @@ class AsyncTraining(AsyncResource):
     async def list_weight_space_commands(self, session_id: str, input: inputs.WeightSpaceCommandListQuery | None = None, *, query: dict[str, JsonValue] | None = None, expected: WeightOperationExpectation | None = None) -> models.WeightSpaceCommandPage:
         """GET /v1/training/weight-space-sessions/{sessionId}/commands. Read/reconcile; no mutation."""
         return cast('models.WeightSpaceCommandPage', await self._execute('createTrainingClient.list_weight_space_commands', {'sessionId': session_id}, input, query, expected))
+
+    async def resolve_experiment(self, input: inputs.TrainingExperimentSetupRequest, *, query: dict[str, JsonValue] | None = None, expected: models.ModelProjectImmutableRef | None = None) -> models.TrainingPreparationRequest:
+        """POST /v1/training/preparations/operations/resolve-experiment. Explicit operation; never automatically replayed."""
+        return cast('models.TrainingPreparationRequest', await self._execute('createTrainingClient.resolve_experiment', {}, input, query, expected))
+
+    async def review_placement(self, input: inputs.TrainingPreparationRequest, *, query: dict[str, JsonValue] | None = None, expected: models.ModelProjectImmutableRef | None = None) -> models.TrainingPlacementReview:
+        """POST /v1/training/preparations/operations/review. Explicit operation; never automatically replayed."""
+        return cast('models.TrainingPlacementReview', await self._execute('createTrainingClient.review_placement', {}, input, query, expected))
+
+    async def queue_run(self, input: inputs.TrainingOperationRequest, *, query: dict[str, JsonValue] | None = None, expected: models.ModelProjectImmutableRef | None = None) -> models.TrainingOperationStatus:
+        """POST /v1/training/preparations/operations. Explicit operation; never automatically replayed."""
+        return cast('models.TrainingOperationStatus', await self._execute('createTrainingClient.queue_run', {}, input, query, expected))
+
+    async def get_operation(self, id: str, *, query: dict[str, JsonValue] | None = None, expected: models.ModelProjectImmutableRef | None = None) -> models.TrainingOperationStatus:
+        """GET /v1/training/preparations/operations/{id}. Read/reconcile; no mutation."""
+        return cast('models.TrainingOperationStatus', await self._execute('createTrainingClient.get_operation', {'id': id}, None, query, expected))
+
+    async def find_operation(self, operation_id: str, *, query: dict[str, JsonValue] | None = None, expected: models.ModelProjectImmutableRef | None = None) -> models.TrainingOperationStatus:
+        """GET /v1/training/preparations/operations/by-operation/{operationId}. Read/reconcile; no mutation."""
+        return cast('models.TrainingOperationStatus', await self._execute('createTrainingClient.find_operation', {'operationId': operation_id}, None, query, expected))
+
+    async def list_operations(self, input: inputs.TrainingOperationListQuery | None = None, *, query: dict[str, JsonValue] | None = None, expected: models.ModelProjectImmutableRef | None = None) -> models.TrainingOperationPage:
+        """GET /v1/training/preparations/operations. Read/reconcile; no mutation."""
+        return cast('models.TrainingOperationPage', await self._execute('createTrainingClient.list_operations', {}, input, query, expected))
+
+    async def stop_operation(self, id: str, input: inputs.TrainingOperationControl, *, query: dict[str, JsonValue] | None = None, expected: models.ModelProjectImmutableRef | None = None) -> models.TrainingOperationStatus:
+        """POST /v1/training/preparations/operations/{id}/stop. Explicit operation; never automatically replayed."""
+        return cast('models.TrainingOperationStatus', await self._execute('createTrainingClient.stop_operation', {'id': id}, input, query, expected))
+
+    async def review_operation_placement(self, id: str, *, query: dict[str, JsonValue] | None = None, expected: models.ModelProjectImmutableRef | None = None) -> models.TrainingPlacementReview:
+        """GET /v1/training/preparations/operations/{id}/review. Read/reconcile; no mutation."""
+        return cast('models.TrainingPlacementReview', await self._execute('createTrainingClient.review_operation_placement', {'id': id}, None, query, expected))
+
+    async def approve_operation_review(self, id: str, input: inputs.TrainingOperationReviewControl, *, query: dict[str, JsonValue] | None = None, expected: models.ModelProjectImmutableRef | None = None) -> models.TrainingOperationStatus:
+        """POST /v1/training/preparations/operations/{id}/review. Explicit operation; never automatically replayed."""
+        return cast('models.TrainingOperationStatus', await self._execute('createTrainingClient.approve_operation_review', {'id': id}, input, query, expected))

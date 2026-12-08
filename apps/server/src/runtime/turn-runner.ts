@@ -11,8 +11,10 @@ import { LOCAL_PONDER_INSTRUCTIONS } from "../openpond/local-ponder-contract.js"
 import { nextStepSessionEligible } from "../training/chat-next-step.js";
 import { createChatNextStepTool, CHAT_NEXT_STEP_INSTRUCTIONS } from "../openpond/chat-next-step-tool.js";
 import { runSteeredNativeTurn } from "./native-agents/steered-turn.js";
-import { nativeBrowserTools, NATIVE_BROWSER_INSTRUCTIONS } from "./native-agents/browser-tools.js";
-import { createNativeQuestionTool, NATIVE_QUESTION_INSTRUCTIONS } from "./native-agents/question-tool.js";
+import { NATIVE_BROWSER_INSTRUCTIONS } from "./native-agents/browser-tools.js";
+import { nativeInteractiveTools } from "./native-agents/interactive-tools.js";
+import { createProjectWorkspaceTool, PROJECT_WORKSPACE_TOOL_INSTRUCTIONS } from "../openpond/project-workspace-tool.js";
+import { NATIVE_QUESTION_INSTRUCTIONS } from "./native-agents/question-tool.js";
 import { HTML_VISUAL_INSTRUCTIONS } from "@openpond/contracts/html-visuals";
 import { visualTools } from "../visuals/visual-tools.js";
 import { nativeToolMcpResult } from "../openpond/native-tool-calls.js";
@@ -780,6 +782,8 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
     resolveCwd: session => resolveSessionWorkspaceCwd(session, { ensureOpenPond: false }),
     appendEvent: appendRuntimeEvent,
   });
+  const projectWorkspaceTool = deps.lookupProjectWorkspaceResources &&
+    createProjectWorkspaceTool(deps.lookupProjectWorkspaceResources, appendRuntimeEvent);
 
   function createNativeModelToolDefinitions(
     openPondActionCatalog: OpenPondActionCatalogEntry[],
@@ -814,6 +818,7 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
       ...(!options.trainingHarness ? nativeToolLearningTools() : []),
       ...coordinationTools,
       ...(!options.trainingHarness ? [filePreviewTool] : []),
+      ...(!options.trainingHarness && projectWorkspaceTool ? [projectWorkspaceTool] : []),
       ...(!options.trainingHarness && executeChatResourceAction ? [createChatNextStepTool(executeChatResourceAction)] : []),
       ...(deps.harnessModelTools ?? []),
     ].map(definition => ({...definition,enabled:(context: import("../openpond/model-tool-registry.js").ToolVisibilityContext) =>
@@ -1369,9 +1374,9 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
           })
         : [];
       const nativeEvaluation = session.metadata?.profileEvaluationRun !== undefined;
+      const nativeProvider = session.provider === "codex" || isNativeAgentId(session.provider);
       let nativeEvaluationSkillRuntime: ProfileSkillRuntime | null = null;
-      if (nativeEvaluation && !isolatedProfileEvaluation && selectedHarness?.skillRuntime.readSkill
-        && (session.provider === "codex" || isNativeAgentId(session.provider))) {
+      if (nativeEvaluation && !isolatedProfileEvaluation && selectedHarness?.skillRuntime.readSkill && nativeProvider) {
         if (!session.cwd || !selectedHarness.release.bundlePath) {
           throw new Error("Native evaluation skills require an owned task workspace and local release bundle.");
         }
@@ -1386,8 +1391,7 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
         : [];
       // Ordinary native chats share the maintained CLI guidance; evaluation
       // harnesses keep only their released skills so results remain reproducible.
-      const nativeCliSkills = !nativeEvaluation && !session.systemKind && !candidateAuthoring && !isolatedProfileEvaluation
-        && (session.provider === "codex" || isNativeAgentId(session.provider))
+      const nativeCliSkills = nativeProvider && !nativeEvaluation && !session.systemKind && !candidateAuthoring && !isolatedProfileEvaluation
         && deps.loadBuiltInOpenPondSkills && deps.readBuiltInOpenPondSkill
         ? (await deps.loadBuiltInOpenPondSkills()).filter(skill => ["openpond-cli","openpond-taskset-authoring"].includes(skill.name) && skill.enabled && skill.validationStatus === "valid")
         : [];
@@ -1401,18 +1405,13 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
       }
       const nextStepTools = nextStepSessionEligible(session) && !nativeEvaluation && !session.systemKind && !candidateAuthoring && !isolatedProfileEvaluation && executeChatResourceAction
         ? [createChatNextStepTool(executeChatResourceAction)] : [];
-      const browserDefinitions = !nativeEvaluation && !session.systemKind && !candidateAuthoring && !isolatedProfileEvaluation
-        && peerInput?.payload.taskReportingOnly !== true && (session.provider === "codex" || isNativeAgentId(session.provider))
-        ? nativeBrowserTools(session, browserToolExecutor) : [];
-      const questionDefinitions = !nativeEvaluation && !session.systemKind && !candidateAuthoring && !isolatedProfileEvaluation
-        && peerInput?.payload.taskReportingOnly !== true && (session.provider === "codex" || isNativeAgentId(session.provider))
-        ? [createNativeQuestionTool(appendRuntimeEvent)] : [];
-      const fileDefinitions = !nativeEvaluation && !session.systemKind && !candidateAuthoring && !isolatedProfileEvaluation
-        && peerInput?.payload.taskReportingOnly !== true ? [filePreviewTool] : [];
-      const subagentDefinitions = !nativeEvaluation && !session.systemKind && !candidateAuthoring && !isolatedProfileEvaluation
-        && peerInput?.payload.taskReportingOnly !== true && !desktopWorkflow(peerInput) && !isTerminalOneShotTurn(turn)
+      const interactiveToolsEnabled = !nativeEvaluation && !session.systemKind && !candidateAuthoring && !isolatedProfileEvaluation && peerInput?.payload.taskReportingOnly !== true;
+      const { browserDefinitions, questionDefinitions, fileDefinitions, projectWorkspaceDefinitions } = nativeInteractiveTools({
+        enabled: interactiveToolsEnabled, nativeProvider, session, model: turnModelRef?.modelId ?? "", browser: browserToolExecutor,
+        appendEvent: appendRuntimeEvent, fileTool: filePreviewTool, workspaceTool: projectWorkspaceTool,
+      });
+      const subagentDefinitions = interactiveToolsEnabled && nativeProvider && !desktopWorkflow(peerInput) && !isTerminalOneShotTurn(turn)
         && session.experience !== "chat" && appPreferences.subagents.enabled && subagentToolsAvailable()
-        && (session.provider === "codex" || isNativeAgentId(session.provider))
         ? createOpenPondCapabilityModelToolDefinitions({ ...subagentToolHandlers,
             ...(session.subagentRunId ? { startSubagent: undefined } : {}), subagentRoles: appPreferences.subagents.roles }) : [];
       const toolLearningContext = !nativeEvaluation && !candidateAuthoring && !isolatedProfileEvaluation ? await nativeToolLearningContext(session).catch(() => "") : "";
@@ -1421,6 +1420,7 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
         toolLearningContext,
         questionDefinitions.length ? NATIVE_QUESTION_INSTRUCTIONS : "",
         fileDefinitions.length ? FILE_PREVIEW_INSTRUCTIONS : "",
+        projectWorkspaceDefinitions.length ? PROJECT_WORKSPACE_TOOL_INSTRUCTIONS : "",
         session.systemKind === "openpond.ponder" ? LOCAL_PONDER_INSTRUCTIONS : "",
         nextStepTools.length ? CHAT_NEXT_STEP_INSTRUCTIONS : "",
         session.provider === "codex" && browserDefinitions.length ? NATIVE_BROWSER_INSTRUCTIONS : "",
@@ -1763,7 +1763,7 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
         if (session.workspaceKind === "sandbox" || session.workspaceKind === "sandbox_template") throw new Error("Local native agents require a local workspace.");
         const coordinationDefinitions = session.experience === "chat" || session.systemKind ? [] : coordinationTools;
         const visualToolsEnabled = !nativeEvaluation && peerInput?.payload.taskReportingOnly !== true && !session.systemKind && !candidateAuthoring && !isolatedProfileEvaluation && htmlVisuals?.available() === true;
-        const definitions = [...coordinationDefinitions, ...subagentDefinitions, ...nativeEvaluationSkills, ...nativeCliSkillTools, ...nextStepTools, ...questionDefinitions, ...browserDefinitions, ...fileDefinitions, ...(visualToolsEnabled ? visualTools(htmlVisuals!) : [])];
+        const definitions = [...coordinationDefinitions, ...subagentDefinitions, ...nativeEvaluationSkills, ...nativeCliSkillTools, ...nextStepTools, ...questionDefinitions, ...browserDefinitions, ...fileDefinitions, ...projectWorkspaceDefinitions, ...(visualToolsEnabled ? visualTools(htmlVisuals!) : [])];
         const content = await nativeImageContent({ storageHome: deps.storageHome ?? attachmentRootDir, attachmentRootDir, sessionId, turnId: turn.id, attachments: attachmentContexts });
         const providerTurnId = await runSteeredNativeTurn({ runtime: nativeAgents, inbox: taskInbox, store: inboxStore, getSession,
           taskToolInstructions: [coordinationDefinitions.length ? TASK_COORDINATION_INSTRUCTIONS : "", visualToolsEnabled ? HTML_VISUAL_INSTRUCTIONS : "", browserDefinitions.length ? NATIVE_BROWSER_INSTRUCTIONS : ""].filter(Boolean).join("\n\n"),
@@ -1809,7 +1809,7 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
       if (turnCwd && turnCwd !== session.cwd)
         session = await updateSession(session.id, { cwd: turnCwd });
       activeTurn.session = session;
-      const coordinationDefinitions = [...(session.experience === "chat" || session.systemKind ? [] : coordinationTools), ...subagentDefinitions, ...nativeEvaluationSkills, ...nativeCliSkillTools, ...nextStepTools, ...questionDefinitions, ...browserDefinitions, ...fileDefinitions, ...(!nativeEvaluation && !session.systemKind && !candidateAuthoring && !isolatedProfileEvaluation && htmlVisuals?.available() ? visualTools(htmlVisuals) : [])];
+      const coordinationDefinitions = [...(session.experience === "chat" || session.systemKind ? [] : coordinationTools), ...subagentDefinitions, ...nativeEvaluationSkills, ...nativeCliSkillTools, ...nextStepTools, ...questionDefinitions, ...browserDefinitions, ...fileDefinitions, ...projectWorkspaceDefinitions, ...(!nativeEvaluation && !session.systemKind && !candidateAuthoring && !isolatedProfileEvaluation && htmlVisuals?.available() ? visualTools(htmlVisuals) : [])];
       const startupSignal = codexStartupSignal(controller.signal, executionLimits?.nativeStartupTimeoutMs);
       const runtime = await ensureCodexRuntime(session, {
         ...input, startupSignal,

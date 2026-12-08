@@ -15,6 +15,7 @@ import { connectedAppIconUrl, OPENPOND_ICON_URL } from "../../lib/public-assets"
 import { resizeComposerTextarea } from "./ComposerLayout";
 import { readComposerEditorState } from "./composer-editor-state";
 import { requestComposerAppStatus } from "../../hooks/useConnectedAppStatusRows";
+import { parseProjectWorkspaceReference } from "@openpond/contracts";
 
 const INLINE_TOKEN_SELECTOR = "[data-inline-token='true']";
 const INLINE_REPO_LINK_SELECTOR = "[data-inline-repo-link='true']";
@@ -127,7 +128,8 @@ function selectionBoundaryByViewIndex(root: HTMLElement, viewIndex: number): Sel
   }
 
   function visit(node: Node): SelectionBoundary | null {
-    if (isInlineToken(node) || isInlineRepoLink(node) || isInlineConnectedAppMention(node)) {
+    if (isInlineToken(node) || isInlineRepoLink(node) || isInlineConnectedAppMention(node) ||
+      node instanceof HTMLElement && node.dataset.inlineWorkspaceReference === "true") {
       const length = viewLength(node);
       if (remaining <= 0) return boundaryBefore(node);
       if (remaining <= length) return boundaryAfter(node);
@@ -310,14 +312,25 @@ function connectedAppMentionsForPrompt(
 
 type ComposerInlineVisualRange =
   | { end: number; kind: "repo"; link: ComposerRepoLink; start: number }
-  | { end: number; kind: "connected-app"; mention: ConnectedAppMentionRange; start: number };
+  | { end: number; kind: "connected-app"; mention: ConnectedAppMentionRange; start: number }
+  | { end: number; kind: "workspace"; label: string; text: string; start: number };
 
 function inlineVisualRanges(
   prompt: string,
   invocationTokenPosition: number | null,
   connectedAppMentions: ConnectedAppMentionOption[],
 ): ComposerInlineVisualRange[] {
+  const workspaceReferences = Array.from(prompt.matchAll(/\[([^\]\r\n]{1,500})\]\((openpond-workspace:\/\/resource\/[^)\s]{1,5000})\)/g))
+    .flatMap(match => {
+      const [text, label, href] = match;
+      const start = match.index;
+      const end = start + text.length;
+      if (!label || !href || !parseProjectWorkspaceReference(href) ||
+        (invocationTokenPosition !== null && invocationTokenPosition > start && invocationTokenPosition < end)) return [];
+      return [{ start, end, kind: "workspace" as const, label, text }];
+    });
   const candidates: ComposerInlineVisualRange[] = [
+    ...workspaceReferences,
     ...repoLinksForPrompt(prompt, invocationTokenPosition).map((link) => ({
       end: link.end,
       kind: "repo" as const,
@@ -351,6 +364,7 @@ function inlineVisualSignature(
     .map((range) =>
       range.kind === "repo"
         ? `${range.start}:${range.end}:repo:${range.link.provider}:${range.link.label}:${range.link.url}`
+        : range.kind === "workspace" ? `${range.start}:${range.end}:workspace:${range.text}`
         : `${range.start}:${range.end}:connected-app:${range.mention.provider}:${range.mention.text}:${range.mention.displayText}`,
     )
     .join("|");
@@ -388,6 +402,14 @@ function rebuildEditorDom(
     appendPromptRange(cursor, range.start);
     if (range.kind === "repo") {
       root.append(createRepoLinkElement(range.link));
+    } else if (range.kind === "workspace") {
+      const chip = document.createElement("span");
+      chip.className = "chat-workspace-badge";
+      chip.contentEditable = "false";
+      chip.dataset.inlineWorkspaceReference = "true";
+      chip.dataset.workspaceReferenceText = range.text;
+      chip.textContent = range.label;
+      root.append(chip);
     } else {
       root.append(createConnectedAppMentionElement(range.mention));
     }

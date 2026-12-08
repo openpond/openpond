@@ -14,6 +14,7 @@ import type { ExperimentRunDetails, ExperimentGraderPin } from "openpond-sdk/exp
 import type { WorkspaceApi } from "./workspace-api";
 
 type RunPolicy = ExperimentRunDetails["request"]["policy"];
+type ResultSplit = NonNullable<Extract<RunPolicy, { kind: "hosted_harness" }>["externalDatasetBinding"]>["split"];
 export type ExperimentHarnessSource = {
   harnessRelease: { id: string; contentHash: string };
   profileId?: string;
@@ -23,7 +24,7 @@ export type ExperimentHarnessSource = {
 export type HostedExperimentCatalogRow = {
   summary: ExperimentRunDetails["summary"];
   request: Pick<ExperimentRunDetails["request"], "name" | "taskset" | "project"> & {
-    policy: { kind: RunPolicy["kind"]; modelId?: string; harness?: ExperimentHarnessSource; runtime?: string };
+    policy: { kind: RunPolicy["kind"]; modelId?: string; harness?: ExperimentHarnessSource; runtime?: string; datasetSplit?: ResultSplit };
   };
   configuration: Pick<ExperimentRunDetails["configuration"], "maximumCostUsd" | "graders" | "sourceExperimentId">;
 };
@@ -32,6 +33,7 @@ export type EvaluationExperimentCollectionRecord = {
   kind: "evaluation";
   name: string;
   dataset: ExperimentRunDetails["request"]["taskset"];
+  datasetSplit?: ResultSplit;
   key: string;
   id: string;
   location: "local" | "hosted";
@@ -68,6 +70,7 @@ export function localExperimentRecord(
     kind: "evaluation",
     name: value.configuration.request.name ?? value.id,
     dataset: value.configuration.request.taskset,
+    datasetSplit: evaluationDatasetSplit(value.configuration.request.policy),
     key: `local:${value.id}`,
     id: value.id,
     location: "local",
@@ -103,8 +106,13 @@ export function hostedExperimentRecord(
     target: source.target?.kind === "workflow" ? source.target : undefined,
   } : {}) };
   return { ...hostedExperimentCatalogRecord(api, { ...value, request: { ...value.request,
-    policy: { kind: policy.kind, modelId: "modelId" in policy ? policy.modelId : undefined, harness } } }),
+    policy: { kind: policy.kind, modelId: "modelId" in policy ? policy.modelId : undefined, harness,
+      datasetSplit: evaluationDatasetSplit(policy) } } }),
     request: value.request };
+}
+
+function evaluationDatasetSplit(policy: RunPolicy): ResultSplit | undefined {
+  return policy.kind === "hosted_harness" ? policy.externalDatasetBinding?.split : undefined;
 }
 
 export function hostedExperimentCatalogRecord(api: WorkspaceApi, value: HostedExperimentCatalogRow): EvaluationExperimentCollectionRecord {
@@ -112,6 +120,7 @@ export function hostedExperimentCatalogRecord(api: WorkspaceApi, value: HostedEx
     kind: "evaluation",
     name: value.request.name ?? value.summary.id,
     dataset: value.request.taskset,
+    datasetSplit: value.request.policy.datasetSplit,
     key: `hosted:${value.summary.id}`,
     id: value.summary.id,
     location: "hosted",
@@ -165,6 +174,13 @@ export type ExperimentCollectionRecord =
   | ModificationExperimentCollectionRecord
   | DraftExperimentCollectionRecord
   | TrainingExperimentCollectionRecord;
+
+export function experimentActivityAt(row: ExperimentCollectionRecord | { kind: "retained"; createdAt: string }): string {
+  if (row.kind === "draft") return row.record.updatedAt;
+  if (row.kind === "training") return row.execution.job.updatedAt;
+  if (row.kind === "retained") return row.createdAt;
+  return row.completedAt ?? row.startedAt ?? row.createdAt;
+}
 export type ManagedModificationExperimentCollectionRecord = {
   kind: "managed-modification";
   key: string;

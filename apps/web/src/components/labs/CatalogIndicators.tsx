@@ -27,7 +27,9 @@ export function CatalogSourceIcon({ location, label }: {
 export function CatalogStatusDot({ label, value = label, tone }: {
   label: string; value?: string; tone?: LabStatusTone;
 }) {
-  return <CatalogIndicator label={label}><span className={`labs-status-dot ${tone ?? labStatusTone(value)}`} /></CatalogIndicator>;
+  const live = value.toLowerCase() === "running";
+  return <CatalogIndicator label={label}><span data-live={live || undefined}
+    className={`labs-status-dot ${live ? "positive" : tone ?? labStatusTone(value)}`} /></CatalogIndicator>;
 }
 
 export function CatalogText({ label, shortLabel, compact, onClick, disabled }: {

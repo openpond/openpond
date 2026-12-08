@@ -1,3 +1,4 @@
+import {ArchitectureCard, savedArchitectureSummary} from "./ArchitectureCard";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import type { ModelProject } from "@openpond/contracts";
@@ -118,9 +119,10 @@ export function HostedHistoricalVersions({ project, workspace }: { project: Mode
       </table>
     </div>}
     {rows.filter(({ version }) => version.contentHash === selected).map(({ version }) =>
-      <details key={version.contentHash} open className="results-provenance"><summary>Exact saved version</summary>
+      <div key={version.contentHash}><ArchitectureCard summary={savedArchitectureSummary(version)} connection={workspace.connection} teamId={workspace.teamId} modelProjectId={hostedId!} subject={{kind:"saved",versionHash:version.contentHash}}/>
+      <details open className="results-provenance"><summary>Exact saved version</summary>
         <pre>{JSON.stringify(version, null, 2)}</pre>
-      </details>)}
+      </details></div>)}
     {detail && limit >= reads.length && !rows.length && !readError && !results.some(result => result.isPending) &&
       <p>No saved hosted versions were found in this view.</p>}
     {reads.length > limit && <button type="button" className="training-text-button"
@@ -153,6 +155,7 @@ export function ExactHostedModelVersion({ project, workspace, versionHash }: {
   if (!allowed) return null;
   return <section aria-label="Evaluated saved Model version" className="labs-hosted-version-history">
     <h3>Evaluated saved version</h3>
+    <ArchitectureCard summary={!query.error && query.data?.version ? savedArchitectureSummary(query.data.version) : undefined} connection={workspace.connection} teamId={workspace.teamId} modelProjectId={hosted!.projectId} subject={{kind:"saved",versionHash}}/>
     <ErrorToast error={query.error} prefix="Saved Model version"><button type="button"
       onClick={() => void query.refetch()}>Retry version</button></ErrorToast>
     {query.isLoading && <p role="status">Loading the evaluated version…</p>}

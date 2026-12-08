@@ -1,16 +1,29 @@
+.model-row-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.model-row-status > :is(button, span:not(.catalog-indicator)) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .labs-models-table {
   min-width: 860px;
 }
 
-.labs-models-table th:first-child {
+.labs-models-table th[data-row-column="name"] {
   width: 24%;
 }
 
-.labs-models-table th:nth-child(2) {
+.labs-models-table th[data-row-column="base-model"] {
   width: 17%;
 }
 
-.labs-models-table td:first-child {
+.labs-models-table td[data-row-column="name"] {
   max-width: 260px;
 }
 

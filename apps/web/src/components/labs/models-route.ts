@@ -1,7 +1,13 @@
 export const MODELS_PAGES = ["get-started", "home", "inbox", "models", "datasets", "graders", "experiments", "tasks", "tasksets", "labeling", "rewards", "evaluations", "runs", "versions", "serving"] as const;
 export type ModelsPage = (typeof MODELS_PAGES)[number];
 export type ModelsCollection = "default" | "results" | "review" | "series" | "drafts" | "new" | "formats" | "batches" | "comparisons" | "scorers" | "combined";
+export type ArchitectureLocation = {
+  output: string;
+  section: string;
+  descriptionHash?: string;
+};
 export interface ModelsRoute {
+  architecture?: ArchitectureLocation;
   page: ModelsPage;
   area?: "console";
   modelId: string | null;
@@ -53,7 +59,7 @@ export function isNativeTrainingResource(id: string | null | undefined): boolean
 }
 
 const hostedCatalogPages: readonly ModelsPage[] = ["home", "inbox", "datasets", "graders", "experiments"];
-const modelOverviewViews = ["learning", "continual-learning", "continual-series", "tool-learning", "saved-modifications", "conversation-serving"];
+const modelOverviewViews = ["architecture", "learning", "continual-learning", "continual-series", "tool-learning", "saved-modifications", "conversation-serving"];
 
 function isTrainingExecutionRoute(page: ModelsPage, id: string | null): boolean {
   return page === "runs" && (isNativeTrainingResource(id) || Boolean(id?.startsWith("hosted-run:") || id?.startsWith("hosted-policy:")));
@@ -127,9 +133,20 @@ export function modelsRouteFromLocation(input: { pathname: string; search?: stri
   } else if (detailTab && !detailTabs[page]?.includes(detailTab)) return null;
   if (page === "serving" && detailTab) return null;
   const query = new URLSearchParams(input.search ?? "");
-  if ([...query.keys()].some((key) => !["model", "q", "after", "source", "project", "pass", "case", "dataset", "revision", "hash", "sort", "location", "kind", "benchmark", "setup", "review_source", "review_snapshot", "review_boundary", "review_revision"].includes(key)) || [...query.keys()].some((key) => query.getAll(key).length !== 1)) return null;
+  if ([...query.keys()].some((key) => !["model", "q", "after", "source", "project", "pass", "case", "dataset", "revision", "hash", "sort", "location", "kind", "benchmark", "setup", "output", "section", "graph", "review_source", "review_snapshot", "review_boundary", "review_revision"].includes(key)) || [...query.keys()].some((key) => query.getAll(key).length !== 1)) return null;
   const setup = query.get("setup");
-  if (setup !== null && (!modelOverviewViews.includes(setup) || page !== "models" || !pathModelId)) return null;
+  if (setup !== null && (!modelOverviewViews.includes(setup) || page !== "models" || (!pathModelId && setup !== "architecture"))) return null;
+  let architecture: ArchitectureLocation | undefined;
+  if (["output", "section", "graph"].some(key => query.has(key))) {
+    const output = query.get("output");
+    const section = query.get("section") ?? "overview";
+    const descriptionHash = query.get("graph") ?? undefined;
+    if (setup !== "architecture" || !pathModelId || !output || output.length > 4096 ||
+        !/^(overview|layer-[0-9]{1,5}|changes-[0-9]{1,5})$/.test(section) ||
+        (descriptionHash !== undefined && !/^[a-f0-9]{64}$/.test(descriptionHash)) ||
+        (section !== "overview" && !descriptionHash)) return null;
+    architecture = { output, section, descriptionHash };
+  }
   const reviewFields = ["review_source", "review_snapshot", "review_boundary", "review_revision"] as const;
   const hasReview = reviewFields.some(key => query.has(key));
   if (hasReview && (page !== "datasets" || resourceId || query.get("location") === "local" || reviewFields.some(key => !query.get(key))
@@ -176,7 +193,7 @@ export function modelsRouteFromLocation(input: { pathname: string; search?: stri
   const search = query.get("q") ?? "";
   const after = query.get("after");
   if ((modelId !== null && (!modelId.trim() || modelId.length > 500)) || search.length > 1_000 || (after !== null && (!after.trim() || after.length > 2_000))) return null;
-  const route = modelsLocation(page, modelId, { ...(reviewSource ? { reviewSource } : {}), collection, resourceId, detailTab: setup ?? detailTab, query: search, after, ...(executionKind?{executionKind:"recorded_evidence" as const}:{}), ...(executionLocation?{executionLocation:executionLocation as "local"|"hosted"}:{}), ...(benchmarkId ? { benchmarkId } : {}), ...(sort ? { sort: sort as "id" | "name" | "updated" } : {}), ...(revision !== undefined ? { revision, contentHash } : {}), ...(query.get("dataset") === "release" ? { datasetKind: "release" } : {}), ...(encoded[0] === "console" ? { area: "console" } : {}), ...(projectSelection && query.has("project") ? { projectId } : {}), ...((hosted || hostedTraining) && query.has("pass") ? { passId } : {}), ...(sourceId !== null ? { sourceId } : {}), ...(caseKey !== null ? { caseKey } : {}) });
+  const route = modelsLocation(page, modelId, { ...(architecture ? { architecture } : {}), ...(reviewSource ? { reviewSource } : {}), collection, resourceId, detailTab: setup ?? detailTab, query: search, after, ...(executionKind?{executionKind:"recorded_evidence" as const}:{}), ...(executionLocation?{executionLocation:executionLocation as "local"|"hosted"}:{}), ...(benchmarkId ? { benchmarkId } : {}), ...(sort ? { sort: sort as "id" | "name" | "updated" } : {}), ...(revision !== undefined ? { revision, contentHash } : {}), ...(query.get("dataset") === "release" ? { datasetKind: "release" } : {}), ...(encoded[0] === "console" ? { area: "console" } : {}), ...(projectSelection && query.has("project") ? { projectId } : {}), ...((hosted || hostedTraining) && query.has("pass") ? { passId } : {}), ...(sourceId !== null ? { sourceId } : {}), ...(caseKey !== null ? { caseKey } : {}) });
   // Unscoped device links still use the installation-owned reader, which can resolve their original workspace.
   if (page === "experiments" && (caseKey || passId) && resourceId && resourceId.length <= 200 && !isNativeTrainingResource(resourceId) &&
       !resourceId.startsWith("modification-recording:") && hasBenchmarkTasksRoute(route)) {
@@ -198,7 +215,12 @@ export function modelsPath(route: ModelsRoute): string {
   if (route.resourceId) parts.push(encodeURIComponent(route.resourceId));
   if (route.resourceId && route.detailTab) parts.push(encodeURIComponent(route.detailTab));
   const query = new URLSearchParams();
-  if (route.page === "models" && route.modelId && route.detailTab && modelOverviewViews.includes(route.detailTab)) query.set("setup", route.detailTab);
+  if (route.page === "models" && (route.modelId || route.detailTab === "architecture") && route.detailTab && modelOverviewViews.includes(route.detailTab)) query.set("setup", route.detailTab);
+  if (query.get("setup") === "architecture" && route.modelId && route.architecture) {
+    query.set("output", route.architecture.output);
+    query.set("section", route.architecture.section);
+    if (route.architecture.descriptionHash) query.set("graph", route.architecture.descriptionHash);
+  }
   if (route.page === "datasets" && !route.resourceId && route.reviewSource) {
     query.set("review_source", route.reviewSource.id); query.set("review_snapshot", route.reviewSource.snapshotHash);
     query.set("review_boundary", route.reviewSource.boundaryId); query.set("review_revision", route.reviewSource.boundaryRevisionHash);

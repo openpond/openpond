@@ -184,6 +184,12 @@
 .evaluation-pagination:empty{display:none}
 .evaluation-pagination .training-button{height:30px;padding:0 10px}
 .evaluation-task-table{table-layout:fixed}
+.authored-dataset-detail{display:grid;gap:0;min-width:0}
+.authored-dataset-detail > .workspace-collection-toolbar{margin:0;padding:4px 8px}
+.authored-dataset-detail > .evaluation-run-summary{margin:0;padding:4px 8px}
+.workspace-dock-host .evaluation-workspace-main:has(.authored-dataset-detail),
+.workspace-dock-host .evaluation-workspace-main[data-dataset-detail]{padding:0}
+.evaluation-creation-dialog pre{max-height:40vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 .evaluation-task-table td{font-size:13px}
 .evaluation-task-table :is(th,td):has(input[type=checkbox]){width:40px}
 .evaluation-task-table th:nth-last-child(3){width:28%}

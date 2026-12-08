@@ -356,6 +356,14 @@ export async function runHostedTrainingCommand(options: Options, rest: string[])
     archived: parseBooleanOption(options.archived), limit: parseIntegerOption(options.limit, "--limit")})); return; }
   if (action === "hosted-steering-profile") { if (!target) throw new Error("Supply a profile ID."); print(await client.getSteeringProfile(teamId, target)); return; }
   if (action === "hosted-archive-steering-profile") { const command = await readInput(); print(await client.archiveSteeringProfile(command.id, command.request)); return; }
+  if (action === "hosted-architecture") {
+    const {ModelArchitectureRequestSchema,ArchitectureInventoryRequestSchema}=await import("openpond-sdk/training");
+    const input=await readInput();
+    if(input.teamId!==undefined && input.teamId!==teamId)throw new Error("Use the selected workspace.");
+    print(input.subject ? await client.getArchitecture(ModelArchitectureRequestSchema.parse({...input,teamId}))
+      : await client.listArchitectureOutputs(ArchitectureInventoryRequestSchema.parse({...input,teamId})));
+    return;
+  }
   if (action === "hosted-model-version") { if (!target) throw new Error("Supply a Model ID.");
     const versionHash = optionString(options, "versionHash");
     print(await client.modelVersion(target, {teamId, ...(versionHash ? {versionHash} : {})})); return; }

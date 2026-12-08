@@ -102,13 +102,17 @@ function DesktopShell({
   const isCurrentOwner = () => owner.current !== undefined && owner.current === topBar.accountScope;
   const [editorStatus, setEditorStatus] = useState<HTMLSpanElement | null>(null);
   const sideRequest = mainPane.rightPanelTabRequest;
+  const explicitDetails = mainPane.rightPanelMode === "training" || mainPane.rightPanelMode === "goal" ||
+    Boolean(mainPane.nativeSkillSidebar || mainPane.extensionSkillSidebar) ||
+    mainPane.rightPanelMode === "changes" && (Boolean(sideRequest) || mainPane.view === "labs");
   const sideTool: WorkspaceToolId | null = !mainPane.diffPanelOpen ? null
     : mainPane.rightPanelMode === "browser" ? "browser"
     : mainPane.rightPanelMode === "chat" ? "beside"
     : mainPane.rightPanelMode === "changes" && sideRequest?.overview === "agents" ? "agents"
     : mainPane.rightPanelMode === "changes" && sideRequest?.tab === "file" ? "editor"
     : mainPane.rightPanelMode === "changes" && sideRequest?.tab === "files" ? "files"
-    : mainPane.rightPanelMode === "changes" && sideRequest?.tab === "summary" ? "editor" : "details";
+    : mainPane.rightPanelMode === "changes" && sideRequest?.tab === "summary" ? "editor"
+    : explicitDetails ? "details" : null;
   const openHiddenTool = useWorkspaceToolLaunch(sidebar, isCurrentOwner);
   const dock = useWorkspaceDockController({
     scope: layoutScope,

@@ -409,7 +409,7 @@ export function Composer({
   });
   const editingResourceSetup = !running && resourceSetup && originDraftScopeKey && composerDraftStore;
   const showResourceContext = surface === "chat" && enableResourceContext;
-  const projectInFooter = showProjectFooter && Boolean(taskSessionId);
+  const projectInFooter = showProjectFooter && Boolean(taskSessionId) && !projectTarget.projectScopeName;
   const hasSetupBody = resourceSetup && (!resourceSetup.promptBody || resourceSetup.promptBody.some(part =>
     typeof part !== "string" || part.trim()));
   const hasComposerInput = Boolean(editingResourceSetup && hasSetupBody) || hasComposerSubmittableInput({
@@ -1588,7 +1588,7 @@ export function Composer({
   } : undefined;
   const projectContext = <ComposerProjectTargetControl busy={busy || projectTarget.busy} placement={dropdownPlacement}
     state={projectTarget} onChange={onProjectTargetChange} sessionId={taskSessionId} />;
-  const resourceBinding = showResourceContext ? <ChatResourceBinding
+  const resourceBinding = showResourceContext && (!projectTarget.projectScopeName || contextSelection.selection || contextPreview) ? <ChatResourceBinding
     key={`${attachmentAccountScope}:${submissionScopeKey}`}
     context={contextSelection} preview={contextPreview} chatName={chatTitle?.trim() || (taskSessionId ? "this conversation" : "the new conversation")}
     disabled={busy || running} /> : null;
@@ -1952,7 +1952,6 @@ export function Composer({
           allowedModelRefs={allowedModelRefs}
           executionControl={executionControl}
           openPondCommandAccessMode={openPondCommandAccessMode}
-          showCommandAccess={repositoryWork}
           profileTarget={showProjectFooter ? null : profileTarget}
           onCodexPermissionModeChange={onCodexPermissionModeChange}
           onCodexReasoningEffortChange={onCodexReasoningEffortChange}

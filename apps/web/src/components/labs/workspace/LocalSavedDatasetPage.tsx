@@ -6,12 +6,14 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAppToast } from "../../../app/AppToastContext";
 import { EvaluationCard } from "./EvaluationPresentation";
 import { EvaluationTableState } from "./EvaluationTableState";
-import { useWorkspaceResourceName, useWorkspaceActions, useWorkspacePanelControls, WorkspacePanel } from "./WorkspacePanel";
+import { useWorkspaceResourceName } from "./WorkspacePanel";
+import { DatasetTaskDialog } from "./DatasetTaskInspector";
 import { useLocalLearningCatalog, profileDisplayName, localDatasetMetadataQuery, localMetadataGraders, type LocalLearningApi } from "./local-learning-catalog";
 import { useSelectLocalGrader } from "./local-grader-source";
 import { UnifiedExperimentCollection } from "./UnifiedExperimentCollection";
 import type { WorkspaceApi } from "./workspace-api";
 import type { ModelsRoute } from "../models-route";
+import { useLocalResourceDisplayName } from "./local-resource-display-name";
 export function LocalSavedDatasetPage({ api, experimentsApi, route, navigate }: {
   api: LocalLearningApi;
   experimentsApi?: WorkspaceApi;
@@ -39,13 +41,13 @@ export function LocalSavedDatasetPage({ api, experimentsApi, route, navigate }: 
       if (stillSelected()) toast?.(error instanceof Error ? error.message : "Could not open the saved Dataset revision.", "error");
     }
   }
-  const controls = useWorkspacePanelControls();
   const [taskId, setTaskId] = useState<string | null>(null);
   const dataset = catalog.data?.find(row => row.summary.id === route.resourceId);
   const record = query.data?.record, draft = record?.workspace.draft;
   const task = draft?.tasks.find(task => task.id === taskId);
-  useWorkspaceActions(task ? [{ id: "task", label: "Task", onSelect: () => {} }] : []);
-  useWorkspaceResourceName(draft?.name ?? null);
+  const displayLocalName = useLocalResourceDisplayName();
+  const draftName = draft ? displayLocalName(draft.name) : null;
+  useWorkspaceResourceName(draftName);
   if (query.isPending) return <p role="status">Loading saved Dataset…</p>;
   if (query.error) return <ErrorToast error={query.error.message}><button className="training-text-button" onClick={() => void query.refetch()}>Retry</button></ErrorToast>;
   if (!record || !draft) return <ErrorToast error={"This saved Dataset is unavailable."} />;
@@ -53,11 +55,11 @@ export function LocalSavedDatasetPage({ api, experimentsApi, route, navigate }: 
   const graders = localMetadataGraders(record);
   const sections = experimentsApi ? ["tasks", "graders", "experiments", "versions"] : ["tasks", "graders", "versions"];
   return <>
-    <h2 className="research-resource-title">{draft.name}</h2>
+    <h2 className="research-resource-title">{draftName}</h2>
     <nav className="evaluation-workspace-tabs" aria-label="Dataset sections">{sections.map(value =>
       <button key={value} aria-selected={tab === value} onClick={() => { setTaskId(null); navigate({ ...route, detailTab: value }); }}>{value[0]!.toUpperCase() + value.slice(1)}</button>)}</nav>
     {tab === "tasks" ? <div className="evaluation-table-scroll evaluation-table-frame"><table className="training-data-table evaluation-workspace-table"><TechnicalTableHead><tr><th>Task</th><th>Input</th><th>Split</th></tr></TechnicalTableHead><tbody>
-      {draft.tasks.map(task => <tr key={task.id}><td><button className="training-text-button" onClick={() => { setTaskId(task.id); controls?.select({ id: "task", label: "Task", onSelect: () => {} }); }}>{task.id}</button></td>
+      {draft.tasks.map(task => <tr key={task.id}><td><button className="training-text-button" onClick={() => setTaskId(task.id)}>{task.id}</button></td>
         <td><code className="evaluation-cell-text evaluation-task-input">{JSON.stringify(task.input).slice(0, 200)}</code></td><td>{task.split}</td></tr>)}
       <EvaluationTableState columns={3} empty={!draft.tasks.length}>This Dataset has no saved tasks.</EvaluationTableState></tbody></table></div>
       : tab === "graders" ? <div className="evaluation-table-scroll evaluation-table-frame"><table className="training-data-table evaluation-workspace-table"><TechnicalTableHead><tr><th>Grader</th><th>Type</th><th>Version</th><th>Checks</th></tr></TechnicalTableHead><tbody>
@@ -76,8 +78,8 @@ export function LocalSavedDatasetPage({ api, experimentsApi, route, navigate }: 
         <dt>Revision</dt><dd>{draft.revision}</dd><dt>Workspace hash</dt><dd>{record.workspace.contentHash}</dd>
         <dt>Tasks</dt><dd>{query.data!.summary.taskCount}</dd><dt>Environment</dt><dd>{draft.environment.kind}</dd><dt>Objective</dt><dd>{draft.objective}</dd>
         <dt>Checks</dt><dd>{query.data!.summary.checkState}</dd></dl></EvaluationCard></>}
-    {task ? <WorkspacePanel action="task" label="Task inspector" onRequestClose={() => setTaskId(null)}><header><h2>{task.id}</h2></header>
+    {task ? <DatasetTaskDialog onClose={() => setTaskId(null)}>
       <EvaluationCard title="Input"><pre>{JSON.stringify(task.input, null, 2)}</pre></EvaluationCard>
-      <EvaluationCard title="Policy context"><pre>{JSON.stringify(task.policyVisibleContext, null, 2)}</pre></EvaluationCard></WorkspacePanel> : null}
+      <EvaluationCard title="Policy context"><pre>{JSON.stringify(task.policyVisibleContext, null, 2)}</pre></EvaluationCard></DatasetTaskDialog> : null}
   </>;
 }

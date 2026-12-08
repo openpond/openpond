@@ -23,6 +23,7 @@ export type ProjectInventoryBlock = "pending" | "unavailable" | null;
 
 type ProjectMemberships = {
   scope: ProjectMembershipScope | null;
+  workspaceName: string | null;
   hostedActivity?: ReturnType<typeof ProjectMembershipListSchema.parse>["hostedActivity"];
   retainedEvaluations?: ReturnType<typeof ProjectMembershipListSchema.parse>["retainedEvaluations"];
   checkoutDrafts?: Map<string, Record<string, FileDraft>>;
@@ -58,6 +59,7 @@ const membershipStaleTime = 15_000;
 const unavailable = async () => { throw new Error("Wait for OpenPond to reconnect to the project."); };
 const MembershipContext = createContext<ProjectMemberships>({
   scope: null,
+  workspaceName: null,
   projectKey: null,
   inventoryBlock: null,
   owner: "disconnected",
@@ -115,6 +117,7 @@ export const projectMembershipQueryKey = (connection: ClientConnection | null) =
 type ProjectMembershipSource = {
   connection: ClientConnection | null;
   scope: ProjectMembershipScope | null;
+  workspaceName: string | null;
   scopedModelProjects: TrainingNavigationResponse["projects"];
   trainingFolders: readonly DesktopTrainingProjectFolder[];
   localProjects: readonly LocalProject[];
@@ -239,6 +242,7 @@ export function ProjectMembershipProvider({ children, projectKey, collectionVisi
 
   return <ProjectMembershipSourceContext.Provider value={source}><MembershipContext.Provider value={{
     scope,
+    workspaceName: source.workspaceName,
     hostedActivity: !membershipError && data?.hostedActivity?.projectKey === projectKey ? data?.hostedActivity : undefined,
     retainedEvaluations: !membershipError && data?.hostedActivity?.projectKey === projectKey ? data?.retainedEvaluations : undefined,
     checkoutDrafts,
