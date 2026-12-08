@@ -9,7 +9,8 @@ export type DesktopRoute =
   | { kind: "models_unavailable"; pathname: string; search: string }
   | { kind: "settings"; section: SettingsSection; returnTo?: string }
   | { kind: "chat"; sessionId: string | null }
-  | { kind: "view"; view: "apps" | "outputs" | "projects" | "scheduled" | "team" | "community" };
+  | { kind: "view"; view: "projects"; projectId?: string }
+  | { kind: "view"; view: "apps" | "outputs" | "scheduled" | "team" | "community" };
 type NavigationMode = "push" | "replace";
 type NavigationGuard = (destination: string, changingProject?: boolean) => boolean | Promise<boolean>;
 const guards = new Set<NavigationGuard>();
@@ -40,6 +41,10 @@ export function desktopRouteFromLocation(input: { pathname: string; search?: str
   if (parts[0] === "chat" && parts.length <= 2) {
     try { return { kind: "chat", sessionId: parts[1] && parts[1] !== "new" ? decodeURIComponent(parts[1]) : null }; } catch { return null; }
   }
+  if (parts[0] === "projects" && parts.length <= 2) {
+    try { return parts[1] ? { kind: "view", view: "projects", projectId: decodeURIComponent(parts[1]) } : { kind: "view", view: "projects" }; }
+    catch { return null; }
+  }
   const view = (Object.keys(viewPaths) as Array<keyof typeof viewPaths>).find((key) => viewPaths[key] === input.pathname);
   return view ? { kind: "view", view } : null;
 }
@@ -52,6 +57,7 @@ export function desktopPath(route: DesktopRoute): string {
     return `/settings/${route.section}${returnTo ? `?${new URLSearchParams({ returnTo })}` : ""}`;
   }
   if (route.kind === "chat") return route.sessionId ? `/chat/${encodeURIComponent(route.sessionId)}` : "/chat/new";
+  if (route.view === "projects" && route.projectId) return `/projects/${encodeURIComponent(route.projectId)}`;
   return viewPaths[route.view];
 }
 
@@ -175,7 +181,7 @@ export async function navigateDesktopRoute(route: DesktopRoute, mode: Navigation
     if (returnTo) route = { ...route, returnTo };
   }
   const path = desktopPath(route);
-  // Switching projects can unmount every editor while the URL stays /projects.
+  // A scope switch can unmount editors even if the URL is unchanged.
   if (locationPath() === path && !changingProject) return true;
   if (!await permit(path, changingProject) || !isCurrent()) return false;
   if (locationPath() === path) return true;

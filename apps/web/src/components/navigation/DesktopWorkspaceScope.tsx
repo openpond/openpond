@@ -16,7 +16,7 @@ function SharedProjectIcon() {
     data-tooltip="Shared with workspace" data-tooltip-placement="bottom"><Users size={13} aria-hidden /></span>;
 }
 
-export function DesktopWorkspaceScope({ activeProject, activeHostedProject, pendingProject, projects, hostedProjects, hostedFolders, accountBaseUrl, onOpen, onHome, onProject, onCreate }: {
+export function DesktopWorkspaceScope({ activeProject, activeHostedProject, pendingProject, projects, hostedProjects, hostedFolders, accountBaseUrl, onOpen, onHome, onProject, onProjectDetails, onCreate }: {
   activeProject?: SidebarProjectItem;
   activeHostedProject?: DesktopTrainingProject;
   pendingProject?: { key: string; name?: string };
@@ -27,6 +27,7 @@ export function DesktopWorkspaceScope({ activeProject, activeHostedProject, pend
   onOpen: () => void;
   onHome: () => void;
   onProject: (id: string | null) => void;
+  onProjectDetails: (id: string) => void;
   onCreate?: () => void;
 }) {
   const selected = activeHostedProject ? `training:${activeHostedProject.id}` : activeProject?.id ?? pendingProject?.key;
@@ -78,6 +79,11 @@ export function DesktopWorkspaceScope({ activeProject, activeHostedProject, pend
   }
   const TriggerIcon = activeProject?.kind === "cloud" ? Cloud : activeProject || pendingProject ? Folder : Home;
   const selectedPaths = selected ? attached.get(selected) : undefined;
+  const linkedHosted = activeProject && hostedProjects.find(project =>
+    hostedFolders.some(folder => folder.localProjectKey === activeProject.id && folder.projectKey === `training:${project.id}`));
+  const hostedDetail = activeHostedProject ?? linkedHosted;
+  const hostedDetailId = hostedDetail ? `training:${hostedDetail.id}` : activeProject?.kind === "cloud" ? activeProject.id : null;
+  const hostedDetailName = hostedDetail?.name ?? activeProject?.project.name;
   const selectedLocation = selectedPaths ? [...selectedPaths].join("\n")
     : activeProject?.kind === "local" ? (activeProject.project.sourceFolders ?? [activeProject.project.workspacePath]).join("\n")
       : activeProject ? projectRepositoryUrl(activeProject, accountBaseUrl) : null;
@@ -87,9 +93,14 @@ export function DesktopWorkspaceScope({ activeProject, activeHostedProject, pend
     <DropdownSelect label="Projects" description={selectedDescription || undefined} tooltip={selectedDescription || undefined}
       className="workspace-project-picker" compact compactText floating topLayer
       floatingMenuWidth={360} floatingMenuMaxHeight={500} value={value} options={options}
-      triggerContent={<>{activeHostedProject ? <HostedProjectIcon local={Boolean(selectedPaths?.size)} />
-        : <TriggerIcon size={15} aria-hidden />}<span className="catalog-text catalog-text-compact">{selectedName ?? "Home"}</span>
+      triggerContent={<>{!hostedDetailId && <TriggerIcon size={15} aria-hidden />}
+        <span className="catalog-text catalog-text-compact">{selectedName ?? "Home"}</span>
         {activeHostedProject?.ownerScope === "workspace" && <SharedProjectIcon />}<ChevronDown size={14} aria-hidden /></>}
       onChange={choose} />
+    {hostedDetailId && <button type="button" className="desktop-rail-button workspace-hosted-project-details"
+      aria-haspopup="dialog" aria-label={`Manage ${hostedDetailName}`} title={`Open hosted project ${hostedDetailName}`}
+      onClick={() => onProjectDetails(hostedDetailId)}>
+      <HostedProjectIcon local={Boolean(hostedDetail && attached.get(hostedDetailId)?.size)} />
+    </button>}
   </div>;
 }

@@ -105,6 +105,12 @@ Routine pull requests and releases no longer run the dev renderer proof or keybo
 
 On the existing signed-in dev profile, opened Connections from the rail with the keyboard. The dialog centered over the existing dock. Arrow keys switched tabs and Apps requests began when Apps opened. Escape dismissed nested dialogs first, then Connections, with focus returned to the launcher. Backdrop dismissal preserved the workspace. Reload and named arrangement tests removed legacy Connections cards and kept the last tab choice. Plan usage opened Providers. Settings → Providers and Apps & learning preserved the Settings surface. Direct `/apps` and a 750 × 620 viewport passed. A signed-out bootstrap fixture kept local Provider controls and showed the sign-in requirement for hosted operations.
 
+### Projects
+
+In native Desktop development with the existing RFQ profile, Manage Projects opened the hosted and local directory in a centered dialog. Opening the RFQ row showed its linked resources inside the same dialog. Escape returned focus to the project picker and preserved the selected project, open Model overview and inspection tab in Results.
+
+A separate read-only browser pass exercised direct directory and exact RFQ detail links, Recorded activity, opening its sources, New chat navigation, an unavailable project, and Back and dismissal. At 480 px, local details and nested Add folder stayed navigable, and Browse opened Files. Old current, named and previous layouts discarded their Projects card. Selecting, reselecting and reloading the RFQ project left the dialog closed.
+
 ### Retained evaluations
 
 Opened the retained evaluation manager in native Desktop dev on the existing RFQ profile. An archived page in the attached folder showed five verified tasks before attachment. Closed the review without changing the index. A separate service run on the same profile attached one disposable local page, rejected a stale review after changing the fixture, read the exact page, verified idempotent retry and removed the fixture entry. The original 190 entries matched by identity after removal, and the fixture file stayed intact until test cleanup. The installed-client revocation and detached-folder checks remain in final acceptance.

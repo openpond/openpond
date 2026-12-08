@@ -56,6 +56,7 @@ import { isCodexHistorySessionId } from "../lib/sidebar-session-projects";
 import { runtimeEventsForSession } from "../lib/runtime-indexes";
 import type { AppPrimaryRuntime } from "./useAppPrimaryRuntime";
 import type { AppSecondaryRuntime } from "./useAppSecondaryRuntime";
+import { useProjectsDialog } from "./useProjectsDialog";
 import {
   DEFAULT_APP_PREFERENCES,
   defaultModelForProvider,
@@ -661,7 +662,6 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
     item.kind === "local" || item.project.teamId === projectsTeamId), [workspaceProjects, projectsTeamId]);
   const [resetHome, setResetHome] = useState(false);
   const pickerSelection = useRef(0);
-  const [projectList, setProjectList] = useState<{ owner: string; projectKey: string | null } | null>(null);
   const workspaceOwner = JSON.stringify([accountScopeKey, appDefaults.defaultTeamId, resourceWorkspaceId,
     bootstrap?.profile.activeProfile, bootstrap?.profile.repoPath, connectionQueryScope(connection)]);
   const workspaceOwnerRef = useRef(workspaceOwner);
@@ -1180,7 +1180,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
       return;
     }
     if (desktopRoute.kind === "view") {
-      if (desktopRoute.view === "apps") return;
+      if (desktopRoute.view === "apps" || desktopRoute.view === "projects") return;
       if (view !== desktopRoute.view) setView(desktopRoute.view);
       return;
     }
@@ -1230,7 +1230,8 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
     training.actions,
   ]);
   const lastWorkspaceRoute = useRef<typeof desktopRoute>(null);
-  if (desktopRoute && desktopRoute.kind !== "settings" && (desktopRoute.kind !== "view" || desktopRoute.view !== "apps")) {
+  if (desktopRoute && desktopRoute.kind !== "settings" &&
+      (desktopRoute.kind !== "view" || !["apps", "projects"].includes(desktopRoute.view))) {
     lastWorkspaceRoute.current = desktopRoute;
   }
   const layoutScope = bootstrap && (account?.state === "signed_out" || account?.state === "auth_error" ||
@@ -1240,6 +1241,54 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
     bootstrap.profile.activeProfile, workspaceSelection.projectKey,
   ]) : "";
   const sidebarActivity = useMemo(() => sidebarActivityTimes(sidebarEventsBySession(runtimeIndexes.eventsBySessionId)), [runtimeIndexes.eventsBySessionId]);
+  const openPickerHome = async () => {
+    const sequence = ++pickerSelection.current;
+    if (!await navigateDesktopRoute({ kind: "chat", sessionId: null }, "push",
+      () => workspaceOwnerRef.current === workspaceOwner && pickerSelection.current === sequence,
+      Boolean(workspaceSelection.projectKey))) return;
+    workspaceSelection.selectProject(null);
+    setResetHome(true);
+    openHomeChat();
+  };
+  const selectWorkspaceProject = (id: string) => {
+    workspaceSelection.selectProject(id);
+    if (id.startsWith("training:")) return;
+    if (!visibleWorkspaceProjects.some(project => project.id === id)) return;
+    if (chatProjectKey !== id) {
+      setModelContextRequest(null);
+      // Never repoint an existing conversation at another working directory.
+      setSelectedSessionId(null);
+      setSelectedAppId(null);
+      setSelectedProjectId(id);
+      setPonderMode(null);
+    }
+  };
+  const selectPickerProject = async (id: string, onSelected?: () => void) => {
+    const sequence = ++pickerSelection.current;
+    const isCurrent = () => workspaceOwnerRef.current === workspaceOwner && pickerSelection.current === sequence;
+    const changing = id !== workspaceSelection.projectKey;
+    const select = () => {
+      if (!isCurrent()) return;
+      if (selectedSessionId) workspaceSelection.selectProject(id);
+      else selectWorkspaceProject(id);
+      onSelected?.();
+    };
+    if (!changing) { select(); return; }
+    if (desktopRoute?.kind === "models" && desktopRoute.route.projectId !== undefined) {
+      const base = workspaceTool(toolForModelRoute(desktopRoute.route)).route;
+      if (base?.kind === "models") {
+        if (await navigateDesktopRoute(base, "replace", isCurrent, true)) select();
+        return;
+      }
+    }
+    await requestDesktopViewChange(select, true);
+  };
+  const projectsDialog = useProjectsDialog({ owner: workspaceOwner, route: desktopRoute,
+    training: trainingProjects, selectProject: selectPickerProject, showToast });
+  const openProjectManager = projectsDialog.open;
+  const startManagedProjectChat = (id: string) => void selectPickerProject(id, () => {
+    void startProjectChat(id).then(opened => { if (opened) projectsDialog.close(); });
+  });
   if (!startup.ready) {
     return null;
   }
@@ -1277,73 +1326,6 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
   const desktopShell = isDesktopShell();
   const platform = connection?.platform ?? navigator.platform;
   const isMac = desktopShell && isMacPlatform(platform);
-  const openPickerHome = async () => {
-    const sequence = ++pickerSelection.current;
-    if (!await navigateDesktopRoute({ kind: "chat", sessionId: null }, "push",
-      () => workspaceOwnerRef.current === workspaceOwner && pickerSelection.current === sequence,
-      Boolean(workspaceSelection.projectKey))) return;
-    workspaceSelection.selectProject(null);
-    setProjectList(null);
-    setResetHome(true);
-    openHomeChat();
-  };
-  const selectWorkspaceProject = (id: string) => {
-    workspaceSelection.selectProject(id);
-    if (id.startsWith("training:")) return;
-    if (!visibleWorkspaceProjects.some(project => project.id === id)) return;
-    if (chatProjectKey !== id) {
-      setModelContextRequest(null);
-      // Never repoint an existing conversation at another working directory.
-      setSelectedSessionId(null);
-      setSelectedAppId(null);
-      setSelectedProjectId(id);
-      setPonderMode(null);
-    }
-  };
-  const selectPickerProject = async (id: string) => {
-    const sequence = ++pickerSelection.current;
-    const isCurrent = () => workspaceOwnerRef.current === workspaceOwner && pickerSelection.current === sequence;
-    const changing = id !== workspaceSelection.projectKey;
-    const select = () => {
-      if (!isCurrent()) return;
-      if (selectedSessionId) workspaceSelection.selectProject(id);
-      else selectWorkspaceProject(id);
-      if (changing) setProjectList(null);
-    };
-    if (!changing) { select(); return; }
-    if (desktopRoute?.kind === "models" && desktopRoute.route.projectId !== undefined) {
-      const base = workspaceTool(toolForModelRoute(desktopRoute.route)).route;
-      if (base?.kind === "models") {
-        if (await navigateDesktopRoute(base, "replace", isCurrent, true)) select();
-        return;
-      }
-    }
-    await requestDesktopViewChange(select, true);
-  };
-  const openProjectManager = async (id: string | null) => {
-    const sequence = ++pickerSelection.current;
-    const isDefault = trainingProjects.catalog &&
-      (id === `training:${trainingProjects.catalog.personalProjectId}` || id === `training:${trainingProjects.catalog.sharedProjectId}`);
-    const isCurrent = () => workspaceOwnerRef.current === workspaceOwner && pickerSelection.current === sequence;
-    if (!await navigateDesktopRoute({ kind: "view", view: "projects" }, "push",
-      isCurrent, id !== null && id !== workspaceSelection.projectKey)) return;
-    if (isDefault) {
-      try {
-        const status = await trainingProjects.assignDefaultResources(isCurrent);
-        if (!isCurrent()) return;
-        const blocked = Object.entries(status?.blocked ?? {});
-        if (blocked.length) showToast(
-          `Some existing resources still need a project. ${blocked.map(([code, count]) => `${count} ${code.replaceAll("_", " ")}`).join(", ")}.`, "info");
-      } catch (error) {
-        if (isCurrent()) showToast(error instanceof Error ? error.message : "Could not assign existing resources to their projects.", "error");
-        return;
-      }
-    }
-    if (!isCurrent()) return;
-    if (id) selectWorkspaceProject(id);
-    setProjectList(id ? null : { owner: workspaceOwner, projectKey: workspaceSelection.projectKey });
-    setView("projects");
-  };
   const selectedScope = workspaceSelection.focus;
   const fileProject = workspaceSelection.project;
   const viewTerminalScope: TerminalScope = activeTerminalScope;
@@ -1403,7 +1385,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
         projectKey={workspaceSelection.projectKey} trainingFolders={hostedFolders}
         unavailableFolders={trainingProjects.unavailableFolders} recheckFolders={() => void trainingProjects.refresh()}
         localProjects={visibleWorkspaceProjects.flatMap(item => item.kind === "local" ? [item.project] : [])}
-        collectionVisible={view === "projects"} scopedModelProjects={scopedModelProjects}>
+        collectionVisible={false} scopedModelProjects={scopedModelProjects}>
       <DesktopNewContext.Provider value={desktopNewAction}>
       <HostedModelServingStatusProvider connection={connection} scope={hostedModels}
         actorId={bootstrap?.account.profile?.id ?? null} accountHandle={bootstrap?.account.activeProfile?.handle ?? null}>
@@ -1495,6 +1477,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
           openHomeChat: () => openHomeChat(workspaceSelection.project?.id ?? null),
           beginProjectChat,
           onAddProject: openExistingProjectPathDialog,
+          onViewProjects: () => void openProjectManager(null),
           dockSessionRight: openRightChatPanel,
           openTeamDm: (userId) => {
             setView("team");
@@ -1523,7 +1506,8 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
         }}
         topBar={{
           accountScope: workspaceOwner,
-          projectActions: { addFolder: openExistingProjectPathDialog, createCloud: trainingProjects.available ? openHostedProjectDialog : undefined },
+          projectActions: { addFolder: openExistingProjectPathDialog, createCloud: trainingProjects.available ? openHostedProjectDialog : undefined,
+            manage: () => void openProjectManager(null) },
           scopeActions: [
             { id: "follow-chat", label: "Follow chat project", active: !workspaceSelection.focus, action: workspaceSelection.followChat },
             ...(workspaceSelection.project ? [{
@@ -1566,6 +1550,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
             onOpen={openExistingProjectPathDialog}
             onHome={() => void openPickerHome()}
             onProject={id => { if (id === null) void openProjectManager(null); else void selectPickerProject(id); }}
+            onProjectDetails={id => void openProjectManager(id)}
             onCreate={trainingProjects.available ? openHostedProjectDialog : undefined}
           />,
           backAction: labDetailNavigation.backAction,
@@ -1797,15 +1782,19 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
           projectCloudDestination,
           trainingProjects,
           onNewHostedProject: openHostedProjectDialog,
-          onNewHostedProjectChat: id => void startProjectChat(`training:${id}`),
-          projectDetailId: projectList?.owner === workspaceOwner && projectList.projectKey === workspaceSelection.projectKey
-            ? null : workspaceSelection.projectKey,
+          onNewHostedProjectChat: id => startManagedProjectChat(`training:${id}`),
+          projectDetailId: projectsDialog.projectId,
+          projectsDialogOpen: projectsDialog.shown,
+          onCloseProjectsDialog: projectsDialog.close,
+          projectBrowseRequest: projectsDialog.browseRequest,
+          onBrowseProjectFolder: projectsDialog.browseInProject,
+          onFinishProjectBrowse: projectsDialog.finishBrowse,
           onProjectDetail: id => void openProjectManager(id),
           projectsScopeKey: JSON.stringify([accountScopeKey, projectsTeamId]),
           projectTaskCounts,
           onNewCloudProject: openCloudProjectDialog,
           onNewLocalProject: openExistingProjectPathDialog,
-          onNewProjectTask: (project) => beginProjectChat(project.id),
+          onNewProjectTask: (project) => startManagedProjectChat(project.id),
           onToggleProjectPinned: toggleProjectPinned,
           onUploadLocalProject: moveProjectToCloud,
           chatHistoryHasMore: selectedChatHistoryHasMore,
@@ -1946,7 +1935,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
           submitCreateWorkspaceBranch,
           submitNewProjectDialog: async collection => {
             const keepScope = newProjectMode === "existing-local" &&
-              (Boolean(selectedSessionId || workspaceSelection.projectKey) || view === "projects");
+              (Boolean(selectedSessionId || workspaceSelection.projectKey) || projectsDialog.shown);
             const opened = await submitNewProjectDialog(collection, !keepScope);
             if (opened && workspaceOwnerRef.current === workspaceOwner) {
               void trainingProjects.refresh();

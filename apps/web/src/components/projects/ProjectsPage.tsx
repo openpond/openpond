@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import type { Session } from "@openpond/contracts";
 import { useErrorToast } from "../../app/AppToastContext";
 import type { ClientConnection } from "../../api";
@@ -98,10 +98,6 @@ export function ProjectsPage({
   );
   const selectedHostedProject = trainingProjects.catalog?.projects.find(project => `training:${project.id}` === selectedProjectId);
 
-  useEffect(() => {
-    if (selectedProjectId && !selectedProject && !selectedProjectId.startsWith("training:")) setSelectedProjectId(null);
-  }, [selectedProject, selectedProjectId, setSelectedProjectId]);
-
   async function forgetFolder(localProjectKey: string) {
     if (canDetachTrainingFolder?.(localProjectKey) === false) return;
     setForgetting(localProjectKey);
@@ -144,6 +140,13 @@ export function ProjectsPage({
       />
     );
   }
+
+  if (selectedProjectId) return <section className="projects-page">
+    <button className="project-detail-back" onClick={() => setSelectedProjectId(null)} type="button">All projects</button>
+    <p className="project-detail-empty" role="status">
+      {selectedProjectId.startsWith("training:") && trainingProjects.loading ? "Loading project…" : "This project is unavailable in the current workspace."}
+    </p>
+  </section>;
 
   return (
     <section aria-label="Projects" className="projects-page">

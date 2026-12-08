@@ -7,7 +7,7 @@ import { mergeTool, removeFromGeometry } from "./dock-geometry-migration";
 const id = z.string().regex(/^[a-zA-Z0-9_.:@-]{1,160}$/).refine(value => !(value in Object.prototype));
 const ids = z.array(id).max(256).refine(values => new Set(values).size === values.length);
 const rail = z.enum(["left", "right"]);
-const retiredTools = new Set(["help", "overview", "activity", "apps", "providers", "connections"]);
+const retiredTools = new Set(["help", "overview", "activity", "apps", "providers", "connections", "projects"]);
 const consolidatedTools: Record<string, string> = {
   outputs: "files", community: "team", automations: "agents", changes: "editor",
   serving: "models",

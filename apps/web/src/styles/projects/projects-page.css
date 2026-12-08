@@ -383,6 +383,7 @@
 
 .project-detail-tabs button {
   display: inline-flex;
+  flex: 0 0 auto;
   align-items: center;
   gap: 7px;
   min-height: 30px;
@@ -397,16 +398,6 @@
 .project-detail-tabs button[aria-selected="true"] {
   background: var(--state-selected);
   color: var(--text-primary);
-}
-
-.project-detail-tabs button span {
-  min-width: 18px;
-  border-radius: 9px;
-  background: color-mix(in srgb, var(--accent-primary) 12%, transparent);
-  color: var(--accent-primary);
-  padding: 1px 5px;
-  font-size: 10px;
-  text-align: center;
 }
 
 .project-detail-table-frame {

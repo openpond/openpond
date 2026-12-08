@@ -46,7 +46,6 @@ export const workspaceTools = {
   logs: { label: "Logs", Icon: Logs, position: "bottom", width: 240, section: 2, route: { kind: "settings", section: "diagnostics" } },
   beside: { label: "Split Chat", Icon: MessageCircle, position: "right", width: 320, section: 0, shortcut: false, internal: true },
   details: { label: "Details", Icon: Layers3, position: "right", width: 320, section: 0, shortcut: false },
-  projects: { label: "Projects", Icon: Folder, position: "center", width: 320, section: 0, shortcut: false, route: { kind: "view", view: "projects" } },
 } as const satisfies Record<string, Tool>;
 
 export type WorkspaceToolId = keyof typeof workspaceTools;
@@ -92,7 +91,8 @@ export function toolForRoute(route: DesktopRoute | null): WorkspaceToolId | null
     case "scheduled": return "agents";
     case "community": return "team";
     case "outputs": return "files";
-    case "apps": return null;
+    case "apps":
+    case "projects": return null;
     default: return route.view;
   }
 }

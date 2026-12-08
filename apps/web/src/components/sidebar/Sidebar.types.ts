@@ -82,6 +82,7 @@ export type SidebarProps = {
   openHomeChat: () => void;
   beginProjectChat: (projectId: string) => void;
   onAddProject: () => void;
+  onViewProjects: () => void;
   dockSessionRight: (session: Session) => void;
   openTeamDm: (userId: string) => void;
   toggleSessionPinned: (session: Session, pinned?: boolean) => void;

@@ -107,25 +107,33 @@ export const projectReadRetry = {
 export const projectMembershipQueryKey = (connection: ClientConnection | null) =>
   ["project-memberships", connectionQueryScope(connection)] as const;
 
-export function ProjectMembershipProvider({ children, connection, scope, projectKey, collectionVisible, scopedModelProjects,
-  trainingFolders, localProjects, unavailableFolders, recheckFolders }: {
-  children: ReactNode;
+type ProjectMembershipSource = {
   connection: ClientConnection | null;
   scope: ProjectMembershipScope | null;
-  projectKey: string | null;
-  collectionVisible: boolean;
   scopedModelProjects: TrainingNavigationResponse["projects"];
   trainingFolders: readonly DesktopTrainingProjectFolder[];
   localProjects: readonly LocalProject[];
   unavailableFolders: ReadonlySet<string>;
   recheckFolders(): void;
+};
+
+const ProjectMembershipSourceContext = createContext<ProjectMembershipSource | null>(null);
+
+export function ProjectMembershipProvider({ children, projectKey, collectionVisible, ...source }: ProjectMembershipSource & {
+  children: ReactNode;
+  projectKey: string | null;
+  collectionVisible: boolean;
 }) {
+  const { connection, scope, scopedModelProjects, trainingFolders, localProjects, unavailableFolders, recheckFolders } = source;
   const queryClient = useQueryClient();
   const connectionScope = connectionQueryScope(connection);
   const scopeIdentity = JSON.stringify(scope);
+  const owner = JSON.stringify([connectionScope, scopeIdentity]);
+  const parent = useContext(MembershipContext);
   // Switching project layouts remounts MainPane. Keep dirty local files above
   // that boundary, and forget them when the authenticated scope changes.
-  const checkoutDrafts = useMemo(() => new Map<string, Record<string, FileDraft>>(), [connectionScope, scopeIdentity]);
+  const ownedDrafts = useMemo(() => new Map<string, Record<string, FileDraft>>(), [owner]);
+  const checkoutDrafts = parent.owner === owner ? parent.checkoutDrafts ?? ownedDrafts : ownedDrafts;
   const scopeQueryKey = useMemo(() => ["project-memberships", connectionScope, scopeIdentity] as const,
     [connectionScope, scopeIdentity]);
   const queryKey = [...scopeQueryKey, projectKey] as const;
@@ -210,13 +218,13 @@ export function ProjectMembershipProvider({ children, connection, scope, project
     if (hostedLink) void queryClient.invalidateQueries({ queryKey: ["project-resource-catalog", connectionScope] });
   }
 
-  return <MembershipContext.Provider value={{
+  return <ProjectMembershipSourceContext.Provider value={source}><MembershipContext.Provider value={{
     scope,
     hostedActivity: !membershipsQuery.error && data?.hostedActivity?.projectKey === projectKey ? data?.hostedActivity : undefined,
     retainedEvaluations: !membershipsQuery.error && data?.hostedActivity?.projectKey === projectKey ? data?.retainedEvaluations : undefined,
     checkoutDrafts,
     projectKey,
-    owner: JSON.stringify([connectionScope, scopeIdentity]),
+    owner,
     scopedModelProjects,
     sourceFolders,
     unavailableFolders,
@@ -252,7 +260,12 @@ export function ProjectMembershipProvider({ children, connection, scope, project
         method: "POST", signal, body: JSON.stringify({ action: "available_training_resources", scope, projectKey, kind, search, cursor }),
       }));
     },
-  }}>{children}</MembershipContext.Provider>;
+  }}>{children}</MembershipContext.Provider></ProjectMembershipSourceContext.Provider>;
+}
+
+export function ProjectManagementMemberships({ children, projectKey }: { children: ReactNode; projectKey: string | null }) {
+  const source = useContext(ProjectMembershipSourceContext);
+  return source ? <ProjectMembershipProvider {...source} projectKey={projectKey} collectionVisible>{children}</ProjectMembershipProvider> : children;
 }
 
 export function useProjectMemberships() {

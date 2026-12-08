@@ -1,5 +1,6 @@
 import { useDockedBrowser } from "./useDockedBrowser";
 import { useDockedFilePanes } from "./useDockedFilePanes";
+import { WorkspaceProjects } from "./WorkspaceProjects";
 import { MainConversationPane } from "./MainConversationPane";
 import { DockedResearchPanes } from "./DockedResearchPanes";
 import { DockedWorkspacePages } from "./DockedWorkspacePages";
@@ -1192,11 +1193,13 @@ export function MainPane(pane: DockedMainPaneProps) {
       }}
     />
     <DockedWorkspacePages pane={pane} workspaceHidden={workspaceHidden}
-      accountTeamScopeKey={accountTeamScopeKey} projectFileActions={filePanes.projectFileActions}
+      accountTeamScopeKey={accountTeamScopeKey}
       runningAgents={<Suspense fallback={null}>{connection ? <PonderAgentsView docked
         selectionRequest={ponderMode ? agentSelectionRequest : undefined} connection={connection}
         accountScopeKey={accountTeamScopeKey} ponder={Boolean(ponderMode)} parentSessionId={selectedSessionId}
         sessions={trainingSessions} onOpenChat={onOpenSession} /> : null}</Suspense>} />
+    {pane.projectsDialogOpen && bootstrap ? <WorkspaceProjects pane={pane} projectId={pane.projectDetailId}
+      onClose={pane.onCloseProjectsDialog} projectFileActions={filePanes.projectFileActions} /> : null}
     <DockedResearchPanes pane={pane} dockedModelRoutes={dockedModelRoutes} activeDockRoute={activeDockRoute}
       workspaceHidden={workspaceHidden} forgetModelRoute={forgetModelRoute} onResearchSetup={onResearchSetup}
       liveSessionId={liveSessionId} selectedNativeSession={selectedNativeSession} activeTrainingTasksetId={activeTrainingTasksetId}

@@ -120,6 +120,7 @@ export function SidebarSectionList({
   cloudProjectRows,
   beginProjectChat,
   onAddProject,
+  onViewProjects,
   commitTaskDrop,
   commitTaskPreviewDrop,
   dockSessionRight,
@@ -901,15 +902,7 @@ export function SidebarSectionList({
         actions={
           <SidebarProjectsHeaderActions
             onAddProject={onAddProject}
-            onViewProjects={() => {
-              void (async () => {
-                if (!await navigateDesktopRoute({ kind: "view", view: "projects" })) return;
-                setSelectedAppId(null);
-                setSelectedProjectId(null);
-                setSelectedSessionId(null);
-                setView("projects");
-              })();
-            }}
+            onViewProjects={onViewProjects}
           />
         }
       >

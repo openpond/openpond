@@ -31,7 +31,8 @@ import { useWorkspaceDock } from "../workspace/dock/workspace-dock-context";
 import { toolForRoute } from "../workspace/dock/workspace-tools";
 import { WorkspaceFrame } from "../workspace/ui/WorkspaceFrame";
 import { WorkspaceTabs } from "../workspace/ui/WorkspaceTabs";
-import type { ProjectFileActions } from "./DockedWorkspacePages";
+import type { ProjectFileActions } from "./WorkspaceProjects";
+import { useProjectMemberships } from "../../hooks/useProjectMemberships";
 import { OutputsPage, WorkspaceDiffPanel } from "./MainPaneLazyViews";
 import type { MainPaneProps } from "./main-pane-types";
 
@@ -479,6 +480,28 @@ export function useDockedFilePanes({
       />
     );
   };
+  const { projectKey: fileScopeProject, unavailableFolders } = useProjectMemberships();
+  const browseProjectFolder = (project: MainPaneProps["projects"][number], folder: string) => {
+    if (project.kind !== "local" || unavailableFolders.has(folder)) return "unavailable";
+    const value = projectFolderWorkspaceId(project.project.id, folder);
+    if (!projectFolders.some(source => source.value === value)) return checkoutLoading ? "loading" : "unavailable";
+    if (value !== fileSource) {
+      if (fileSourceChangeGuard.current?.() === false) return "blocked";
+      setOpenDiffFileRequest(null);
+      setFileSourceOverride({ owner: fileProjectOwner, value });
+    }
+    revealExplorer();
+    return "opened";
+  };
+  const projectBrowse = pane.projectBrowseRequest;
+  useEffect(() => {
+    if (!projectBrowse || projectBrowse.projectKey !== fileScopeProject || !dock.ready) return;
+    const status = browseProjectFolder(projectBrowse.project, projectBrowse.folder);
+    if (status === "loading") return;
+    if (status === "unavailable") pane.showToast("This project folder is unavailable in Files.", "error");
+    pane.onFinishProjectBrowse();
+  }, [projectBrowse, fileScopeProject, dock.ready, browseProjectFolder, pane]);
+
   const projectFileActions: ProjectFileActions = {
     canDetachTrainingFolder: localProjectKey =>
       activeProjectFolder?.projectKey !== localProjectKey || fileSourceChangeGuard.current?.() !== false,
@@ -498,15 +521,10 @@ export function useDockedFilePanes({
         }
       : undefined,
     onBrowseProjectFolder: (project, folder) => {
-      if (project.kind !== "local") return;
-      const value = projectFolderWorkspaceId(project.project.id, folder);
-      if (!projectFolders.some(source => source.value === value)) return;
-      if (value !== fileSource) {
-        if (fileSourceChangeGuard.current?.() === false) return;
-        setOpenDiffFileRequest(null);
-        setFileSourceOverride({ owner: fileProjectOwner, value });
-      }
-      revealExplorer();
+      const status = browseProjectFolder(project, folder);
+      if (status === "opened") pane.onCloseProjectsDialog();
+      else if (status === "unavailable" && pane.projectDetailId !== fileScopeProject) pane.onBrowseProjectFolder(project, folder);
+      else if (status === "unavailable") pane.showToast("This project folder is unavailable in Files.", "error");
     },
   };
   return {

@@ -20,6 +20,12 @@
 
 .desktop-workspace-scope .workspace-project-picker .dropdown-trigger > span { flex: 0 1 auto; }
 
+.desktop-workspace-scope .workspace-hosted-project-details {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+}
+
 .workspace-project-picker .dropdown-menu button > span > .dropdown-option-label {
   white-space: nowrap;
 }

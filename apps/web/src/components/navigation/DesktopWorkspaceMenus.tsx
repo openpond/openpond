@@ -35,7 +35,7 @@ export function DesktopWorkspaceMenus({
         } },
         { id: "add-folder", label: "Add local folder", disabled: !topBar.projectActions, action: () => topBar.projectActions?.addFolder() },
         { id: "new-cloud", label: "New project", disabled: !topBar.projectActions?.createCloud, action: () => topBar.projectActions?.createCloud?.() },
-        { id: "projects", label: "Manage projects", action: () => void commands.open({ kind: "route", route: { kind: "view", view: "projects" } }) },
+        { id: "projects", label: "Manage projects", disabled: !topBar.projectActions, action: () => topBar.projectActions?.manage() },
         { id: "files", label: "Workspace files", action: () => dock.open("files") },
         { id: "settings", label: "Settings", icon: <Settings size={16} />, action: settings },
       ] },
