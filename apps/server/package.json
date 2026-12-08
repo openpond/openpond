@@ -1,6 +1,6 @@
 {
   "name": "@openpond/local-server",
-  "version": "0.2.80",
+  "version": "0.2.81",
   "openpondReleaseVersioned": true,
   "license": "MIT",
   "main": "./dist/index.js",
