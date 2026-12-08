@@ -12,6 +12,7 @@ export type LogEntry = {
   severity: Severity;
   message: string;
   taskId?: string | null;
+  receiptId?: string;
   attempt?: number | null;
 };
 
@@ -23,6 +24,7 @@ export function evaluationEntry(source: LogSource, event: DiagnosticEvent): LogE
     severity: event.errorCode ? "Error" : "Unspecified",
     message: [event.type, event.action, event.errorCode].filter(Boolean).join(" / "),
     taskId: event.taskId,
+    receiptId: event.receiptId,
     attempt: event.attempt,
   };
 }
@@ -78,13 +80,15 @@ export function WorkspaceLogEntries({ entries, loading, error, note, refresh, mo
   const query = search.trim().toLowerCase();
   const matching = [...unique].filter(([, entry]) =>
     (!severity || entry.severity === severity) && (!query ||
-      [entry.id, entry.source.label, entry.source.id, entry.at, entry.message, entry.taskId, entry.attempt]
+      [entry.id, entry.source.label, entry.source.id, entry.at, entry.message, entry.taskId, entry.attempt, entry.receiptId]
         .join(" ").toLowerCase().includes(query)),
   ).sort(([, a], [, b]) => (chronological ? 1 : -1) * (a.at ?? "").localeCompare(b.at ?? ""));
   async function copy() {
     try {
+      const includeReceipts = matching.some(([, entry]) => Boolean(entry.receiptId));
       await navigator.clipboard.writeText(matching.map(([, entry]) =>
-        [entry.at, entry.source.id, entry.severity, entry.message, entry.taskId ?? "", entry.attempt ?? ""].join("\t"),
+        [entry.at, entry.source.id, entry.severity, entry.message, entry.taskId ?? "", entry.attempt ?? "",
+          ...(includeReceipts ? [entry.receiptId ?? ""] : [])].join("\t"),
       ).join("\n"));
       setCopyStatus(`Copied ${matching.length} ${matching.length === 1 ? "entry" : "entries"}.`);
       setCopyError(undefined);
@@ -127,9 +131,14 @@ export function WorkspaceLogEntries({ entries, loading, error, note, refresh, mo
             <td>{open ? <button type="button" onClick={() => open(entry.source)}>{entry.source.label || entry.source.id}</button> : <span>{entry.source.label || entry.source.id}</span>}
               <small>{logSourceLabel(entry.source)} / {entry.source.api.location}</small></td>
             <td className="workspace-log-wide-column">{entry.severity}</td>
-            <td><code>{entry.message}</code>{entry.taskId && <small>{entry.taskId}{entry.attempt != null ? ` / Attempt ${entry.attempt}` : ""}</small>}
+            <td><code>{entry.message}</code>
+              {(entry.taskId || entry.attempt != null) && <small>
+                {[entry.taskId, entry.attempt != null ? `Attempt ${entry.attempt}` : null].filter(Boolean).join(" / ")}
+              </small>}
               <details className="workspace-log-line-detail">
                 <summary>Entry details</summary>
+                <div>Entry {entry.id}</div>
+                {entry.receiptId && <div>Case receipt {entry.receiptId}</div>}
                 <span>{entry.severity}</span>
                 {entry.at && <time dateTime={entry.at}>{new Date(entry.at).toLocaleString()}</time>}
               </details>

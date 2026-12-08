@@ -129,7 +129,7 @@ export function LogSources({ children, diagnostics, scope, deviceConnection, pro
   const pinnedElsewhere = Boolean(savedPin && savedPin.projectKey !== project.projectKey);
   // Explicit hosted pins can retain their original project. Their exact endpoint
   // must authorize that project again before showing any cached evidence.
-  const pin = savedPin && (pinnedElsewhere
+  const pin = savedPin && !authorityLost && (pinnedElsewhere
     ? savedPin.source.kind !== "agent" && savedPin.source.api.location === "hosted" && sameOwner(savedPin.source)
     : canRead(savedPin.source)) ? savedPin.source : null;
   const switchedRun = exactRoute && linked && linked.exactKey !== exactKey &&
@@ -274,7 +274,7 @@ function TrainingLogSnapshot({ source, visible, name, memory, revalidate }: Exac
   const entries = query.error || revalidate && query.dataUpdatedAt < openedAt ? [] : (query.data ?? []).map(entry => trainingEntry(source, entry));
   return <WorkspaceLogEntries name={name} memory={memory} visible={visible} entries={entries}
     error={query.error} loading={query.isFetching} refresh={() => void query.refetch()}
-    note="Hosted training snapshot. Shows up to 200 recent entries."
+    note="Run-level hosted training snapshot. Shows up to 200 recent entries."
     refreshing={refreshing} toggleRefresh={() => setRefreshing(value => !value)} />;
 }
 
@@ -296,7 +296,7 @@ function RetainedTrainingLogs({ source, visible, name, memory }: ExactTrainingPr
       more={(!query.error || retryPage) && query.hasNextPage ? {
         label: retryPage ? "Retry next page" : "Load next page", action: () => void query.fetchNextPage(),
       } : undefined}
-      note="Retained training logs, oldest first. A running job can change this order." />
+      note="Run-level retained training logs, oldest first. A running job can change this order." />
   </>;
 }
 
@@ -306,36 +306,38 @@ function ExactEvaluationLogs({ source, visible, name, memory, open, revalidate }
   const query = useEvaluationDiagnosticPages(source, visible, refreshing, revalidate);
   const pages = query.error || revalidate && query.dataUpdatedAt < openedAt ? [] : query.data?.pages ?? [];
   const events = pages.flatMap(page => page.events);
-  const taskEvents = events.filter(event => {
+  const scopedEvents = events.filter(event => {
     if (source.attempt !== undefined && event.attempt !== source.attempt) return false;
+    if (source.taskId && event.taskId !== null && event.taskId !== source.taskId) return false;
     if (source.receiptId && event.receiptId !== undefined) return event.receiptId === source.receiptId;
-    if (source.receiptId && !source.taskIdIsUnique) return false;
+    if (source.receiptId) return source.taskIdIsUnique === true && event.taskId === source.taskId;
     return !source.taskId || event.taskId === source.taskId;
   });
   const filtered = Boolean(source.taskId || source.receiptId || source.attempt !== undefined);
-  const hasCaseAttribution = taskEvents.some(event => event.receiptId === source.receiptId && source.receiptId !== undefined);
-  const attribution = [
-    source.passId && `Scoring pass ${source.passId}. This feed covers the original execution.`,
-    source.taskId && `Task ${source.taskId}.`,
-    source.receiptId && `Case receipt ${source.receiptId}.`,
-    source.attempt !== undefined && `Attempt ${source.attempt}.`,
-    source.receiptId && source.attempt === undefined && "No numbered attempt is linked to this selection.",
-    filtered && (taskEvents.length ? hasCaseAttribution ? "Showing entries attributed to the selected case." : "Showing entries attributed to the task."
-      : "No matching attributed entries in the loaded evidence. See whole run for run-level events."),
-  ].filter(Boolean).join(" ");
-  const eventScope = source.api.location === "local" && source.receiptId ? "case" : "execution";
+  const receiptScoped = source.api.location === "local" && Boolean(source.receiptId);
+  const eventScope = receiptScoped ? "case" : "run";
+  const more = query.hasNextPage && pages.at(-1)?.nextEventCursor != null;
+  const attributedByTask = source.receiptId && scopedEvents.some(event => event.receiptId === undefined);
   const note = [source.api.location === "local" ? "Desktop evaluation." : "Hosted evaluation.",
-    `Retained ${eventScope} events.`, attribution,
+    receiptScoped ? "Retained case events." : filtered ? "Filtering retained run-level events." : "Retained run-level events.",
+    source.passId && `Selected scoring pass ${source.passId}. Events cover the original execution.`,
+    source.taskId && `Selected task ${source.taskId}.`,
+    source.receiptId && `Selected case receipt ${source.receiptId}.`,
+    source.attempt !== undefined && `Selected attempt ${source.attempt}.`,
+    source.receiptId && source.attempt === undefined && "Case view includes entries from any retained attempt.",
+    attributedByTask && "Entries without a receipt match a task that appears once in this run.",
+    filtered && pages.length > 0 && !scopedEvents.length && (more
+      ? "No matching attribution on the loaded pages."
+      : "The loaded events do not establish this selection. View the whole run for run-level events."),
     pages[0] && `${new Set(events.map(event => event.id)).size} of ${pages[0].eventCount} ${eventScope} events loaded.`,
   ].filter(Boolean).join(" ");
   return <>
-    {(filtered || source.passId) && <div className="workspace-log-controls"><button type="button"
-      onClick={() => open({ ...source, taskId: undefined, receiptId: undefined, taskIdIsUnique: undefined, attempt: undefined, passId: undefined })}>Show whole run</button></div>}
-    <WorkspaceLogEntries name={name} memory={memory} visible={visible} entries={taskEvents.map(event => evaluationEntry(source, event))}
+    {filtered && <div className="workspace-log-controls"><button type="button"
+      onClick={() => open({ ...source, taskId: undefined, receiptId: undefined, taskIdIsUnique: undefined, attempt: undefined })}>Show whole run</button></div>}
+    <WorkspaceLogEntries name={name} memory={memory} visible={visible} entries={scopedEvents.map(event => evaluationEntry(source, event))}
       error={query.error} loading={query.isFetching} refresh={() => void query.refetch()}
       note={note}
-      more={query.hasNextPage && pages.at(-1)?.nextEventCursor != null
-        ? { label: "Load more retained events", action: () => void query.fetchNextPage() } : undefined}
+      more={more ? { label: "Load more retained events", action: () => void query.fetchNextPage() } : undefined}
       refreshing={refreshing} toggleRefresh={() => setRefreshing(value => !value)} />
   </>;
 }

@@ -99,7 +99,7 @@ export async function readEvaluationDiagnostics(
   const caseReceiptId = api.location === "local" ? receiptId : undefined;
   const diagnostics = verifyRunDiagnostics(
     await (api.location === "local"
-      ? api.local("diagnostics", { id, ...page, ...(caseReceiptId ? { caseReceiptId } : {}) }, signal)
+      ? api.local("diagnostics", { id, ...page, includeCaseReceipts: true, ...(caseReceiptId ? { caseReceiptId } : {}) }, signal)
       : api.request("diagnostics", { id, manifestHash, ...page }, signal)),
     { teamId: api.teamId, runId: id, manifestHash, ...page },
   );

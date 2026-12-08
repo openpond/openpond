@@ -31,7 +31,7 @@ export function WorkspaceAgentLogs({ source, name, memory, tails }: {
   });
   const verified = !source.projectAgent || query.isFetchedAfterMount;
   const latestSequence = verified ? query.data?.pages[0]?.latestSequence : undefined;
-  const mayTail = latestSequence !== undefined && !accessError && !query.error;
+  const mayTail = latestSequence !== undefined && Number.isSafeInteger(latestSequence) && latestSequence >= 0 && !accessError && !query.error;
   useEffect(() => {
     retainedSequence.current = latestSequence;
   }, [latestSequence]);
@@ -91,14 +91,14 @@ export function WorkspaceAgentLogs({ source, name, memory, tails }: {
     if (tails.size > 20) tails.delete(tails.keys().next().value!);
   }, [accessError, live, name, query.error, tailing, tails]);
   const error = accessError ?? query.error;
-  const liveState = error ? "Agent activity unavailable" : tailing ? connected && mayTail ? "Live" : "Connecting to agent activity" : "Paused";
+  const liveState = mayTail ? tailing ? connected ? "Live" : "Connecting to agent activity" : "Paused" : undefined;
   const history = query.data?.pages.flatMap(page => page.events) ?? [];
   const entries = error || !verified ? [] : [...history, ...live].map(event => ({ ...event, source }));
   return <WorkspaceLogEntries name={name} memory={memory} visible entries={entries}
     error={error} loading={query.isFetching}
     note="Desktop agent lifecycle events. Conversation and tool contents are excluded."
-    refreshing={tailing} liveState={liveState}
-    toggleRefresh={() => { setConnected(false); setTailing(value => !value); }}
+    refreshing={mayTail && tailing} liveState={liveState}
+    toggleRefresh={mayTail ? () => { setConnected(false); setTailing(value => !value); } : undefined}
     refresh={() => void query.refetch().then(result => { if (result.isSuccess) setAccessError(null); })}
     more={!error && query.hasNextPage ? { label: "Load older agent events", action: () => void query.fetchNextPage() } : undefined}
   />;
