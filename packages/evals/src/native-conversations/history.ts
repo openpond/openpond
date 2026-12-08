@@ -127,6 +127,20 @@ async function pathsBelow(source: NativeSource, signal?: AbortSignal) {
 function sessionFileJson(source: NativeSource, path: string) {
   return (path || source.root).endsWith(".json");
 }
+
+function parseBoundedJsonl(text: string) {
+  const rows: Record<string, unknown>[] = [];
+  let start = 0;
+  while (start < text.length && rows.length < 12) {
+    const newline = text.indexOf("\n", start);
+    const end = newline === -1 ? text.length : newline;
+    const lineEnd = newline !== -1 && text[end - 1] === "\r" ? end - 1 : end;
+    if (lineEnd > start) rows.push(object(JSON.parse(text.slice(start, lineEnd))));
+    start = end + 1;
+  }
+  return rows;
+}
+
 type SessionListInput = {
   since?: string;
   cursor?: string;
@@ -237,11 +251,9 @@ async function listFileSessions(
       const rows =
         source.acquisition === "bundle" || sessionFileJson(source, path)
           ? [object(JSON.parse(text))]
-          : text
-              .split(/\r?\n/u)
-              .filter(Boolean)
-              .slice(0, source.source === "claude_code" ? undefined : 12)
-              .map((line) => object(JSON.parse(line)));
+          : source.source === "claude_code"
+            ? text.split(/\r?\n/u).filter(Boolean).map((line) => object(JSON.parse(line)))
+            : parseBoundedJsonl(text);
       const header =
         rows.find(
           (row) => row.type === "session" || row.type === "session_meta",
