@@ -4,17 +4,14 @@ import { useManagedAlphaEditClient } from "./managed-alphaedit-api";
 import { useManagedNeuronTrainingClient } from "./managed-neuron-training-api";
 import { useManagedDecisionClient } from "./managed-decision-api";
 import { useManagedEngramClient } from "./managed-engram-api";
-import {
-  type TrainingExecutionPage,
-  type ExperimentDraftPage,
-  type ManagedModificationExecutionPage,
-} from "openpond-sdk/training";
+import type { ExperimentDraftPage } from "openpond-sdk/training";
 import { ErrorToast } from "../../common/ErrorToast";
 import { useEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
-import { hostedExperimentCatalogQuery, localExperimentCatalogQuery } from "./experiment-catalog-queries";
-import { hostedTrainingFirstPageSize, readHostedTrainingPage } from "./training-history-catalog";
+import { useEvaluationCatalogs } from "./experiment-catalog-queries";
+import { hostedTrainingFirstPageSize, useTrainingHistory } from "./training-history-catalog";
+import { resultsHistoryKeyPart, useResultsHistoryQuery } from "./results-history-refresh";
 import { createWorkspaceApi, workspaceApiForLocation, type WorkspaceApi } from "./workspace-api";
 import { experimentDraftApi } from "./experiment-draft-api";
 import { modificationRecordingApi } from "./modification-recording-api";
@@ -70,19 +67,19 @@ export function UnifiedExperimentCollection({
   const localApi = useMemo(() => workspaceApiForLocation(api, "local"), [api]);
   const hostedApi = useMemo(() => workspaceApiForLocation(api, "hosted"), [api]);
   const showObservations = !scope.projectKey && showManagedTraining && Boolean(localApi.actorId);
-  const catalogRead = { search: route.query, datasetHash, enabled: active };
-  const local = useInfiniteQuery(localExperimentCatalogQuery(localApi, catalogRead));
-  const hosted = useInfiniteQuery(hostedExperimentCatalogQuery(hostedApi, catalogRead));
+  const { local, hosted } = useEvaluationCatalogs(localApi, hostedApi, {
+    search: route.query, datasetHash, enabled: active, results,
+  });
   const showTraining = !benchmarksOnly && isProjectExecution(scope, hostedApi.projectId);
   const training = useTrainingHistory(hostedApi, { active: active && showTraining, datasetHash, search: route.query,
-    limit: results ? hostedTrainingFirstPageSize : 30 });
+    limit: results ? hostedTrainingFirstPageSize : 30, results });
   const deviceProjectId = scope.deviceTraining?.projectId;
   const deviceApi = useMemo(() => deviceProjectId ? createWorkspaceApi(hostedApi.connection, {
     teamId: hostedApi.teamId, actorId: hostedApi.actorId, accountKey: hostedApi.accountKey, projectId: deviceProjectId,
   }) : hostedApi, [deviceProjectId, hostedApi]);
   const showDeviceTraining = results && Boolean(deviceProjectId && deviceProjectId !== hostedApi.projectId && scope.deviceTraining?.jobs.length);
   const deviceTraining = useTrainingHistory(deviceApi, {
-    active: active && showDeviceTraining, datasetHash, search: route.query, limit: hostedTrainingFirstPageSize,
+    active: active && showDeviceTraining, datasetHash, search: route.query, limit: hostedTrainingFirstPageSize, results,
   });
   const drafts = useInfiniteQuery({
     queryKey: ["unified-experiments", hostedApi.key, "drafts", route.query],
@@ -116,172 +113,18 @@ export function UnifiedExperimentCollection({
       }),
   });
   const modificationClient = useManagedModificationClient(hostedApi, readManagedTraining);
-  const modifications = useInfiniteQuery({
-    queryKey: ["unified-experiments", hostedApi.key, hostedApi.actorId, "managed-modifications"],
-    enabled: readManagedTraining && Boolean(modificationClient.data),
-    retry: false,
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (page: ManagedModificationExecutionPage) => page.nextCursor ?? undefined,
-    queryFn: ({ signal, pageParam }) => {
-      const client = modificationClient.data;
-      if (!client) throw new Error("Load the execution account first.");
-      return readOptionalHistory(() => client.list(
-        { limit: 25, ...(pageParam ? { cursor: pageParam } : {}) },
-        signal,
-      ), signal);
-    },
-    refetchInterval: (query) =>
-      query.state.error
-        ? false
-        : query.state.data?.pages.some((page) =>
-              page.items.some(
-                (row) => !["prepared", "completed", "cancelled", "failed"].includes(row.phase),
-              ),
-            )
-          ? 3000
-          : false,
-  });
   const decisionClient = useManagedDecisionClient(hostedApi, readManagedTraining);
-  const decisions = useInfiniteQuery({
-    queryKey: ["unified-experiments", hostedApi.key, hostedApi.actorId, "managed-decisions"],
-    enabled: readManagedTraining && Boolean(decisionClient.data),
-    retry: false,
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (page: import("openpond-sdk/training").ManagedDecisionExecutionPage) =>
-      page.nextCursor ?? undefined,
-    queryFn: ({ signal, pageParam }) => {
-      const client = decisionClient.data;
-      if (!client) throw new Error("Load the execution account first.");
-      return readOptionalHistory(() => client.list(
-        { limit: 25, ...(pageParam ? { cursor: pageParam } : {}) },
-        signal,
-      ), signal);
-    },
-    refetchInterval: (query) =>
-      query.state.error
-        ? false
-        : query.state.data?.pages.some((page) =>
-              page.items.some(
-                (row) => !["prepared", "completed", "cancelled", "failed"].includes(row.phase),
-              ),
-            )
-          ? 3000
-          : false,
-  });
   const engramClient = useManagedEngramClient(hostedApi, readManagedTraining);
-  const engrams = useInfiniteQuery({
-    queryKey: ["unified-experiments", hostedApi.key, hostedApi.actorId, "managed-engrams"],
-    enabled: readManagedTraining && Boolean(engramClient.data),
-    retry: false,
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (page: import("openpond-sdk/training").ManagedEngramExecutionPage) =>
-      page.nextCursor ?? undefined,
-    queryFn: ({ signal, pageParam }) => {
-      const client = engramClient.data;
-      if (!client) throw new Error("Load the execution account first.");
-      return readOptionalHistory(() => client.list(
-        { limit: 25, ...(pageParam ? { cursor: pageParam } : {}) },
-        signal,
-      ), signal);
-    },
-    refetchInterval: (query) =>
-      query.state.error
-        ? false
-        : query.state.data?.pages.some((page) =>
-              page.items.some(
-                (row) => !["prepared", "completed", "cancelled", "failed"].includes(row.phase),
-              ),
-            )
-          ? 3000
-          : false,
-  });
-  const alphaEditsClient = useManagedAlphaEditClient(hostedApi, readManagedTraining);
-  const alphaEdits = useInfiniteQuery({
-    queryKey: ["unified-experiments", hostedApi.key, hostedApi.actorId, "managed-alphaedit"],
-    enabled: readManagedTraining && Boolean(alphaEditsClient.data),
-    retry: false,
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (page: import("openpond-sdk/training").ManagedAlphaEditExecutionPage) =>
-      page.nextCursor ?? undefined,
-    queryFn: ({ signal, pageParam }) => {
-      const client = alphaEditsClient.data;
-      if (!client) throw new Error("Load the execution account first.");
-      return readOptionalHistory(() => client.list(
-        { limit: 25, ...(pageParam ? { cursor: pageParam } : {}) },
-        signal,
-      ), signal);
-    },
-    refetchInterval: (query) =>
-      query.state.error
-        ? false
-        : query.state.data?.pages.some((page) =>
-              page.items.some(
-                (row) => !["prepared", "completed", "cancelled", "failed"].includes(row.phase),
-              ),
-            )
-          ? 3000
-          : false,
-  });
-  const neuronTrainingsClient = useManagedNeuronTrainingClient(
-    hostedApi,
-    readManagedTraining,
-  );
-  const neuronTrainings = useInfiniteQuery({
-    queryKey: ["unified-experiments", hostedApi.key, hostedApi.actorId, "managed-neuron-training"],
-    enabled: readManagedTraining && Boolean(neuronTrainingsClient.data),
-    retry: false,
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (page: import("openpond-sdk/training").ManagedNeuronTrainingExecutionPage) =>
-      page.nextCursor ?? undefined,
-    queryFn: ({ signal, pageParam }) => {
-      const client = neuronTrainingsClient.data;
-      if (!client) throw new Error("Load the execution account first.");
-      return readOptionalHistory(() => client.list(
-        { limit: 25, ...(pageParam ? { cursor: pageParam } : {}) },
-        signal,
-      ), signal);
-    },
-    refetchInterval: (query) =>
-      query.state.error
-        ? false
-        : query.state.data?.pages.some((page) =>
-              page.items.some(
-                (row) => !["prepared", "completed", "cancelled", "failed"].includes(row.phase),
-              ),
-            )
-          ? 3000
-          : false,
-  });
-  const weightSpacesClient = useManagedWeightSpaceClient(
-    hostedApi,
-    readManagedTraining,
-  );
-  const weightSpaces = useInfiniteQuery({
-    queryKey: ["unified-experiments", hostedApi.key, hostedApi.actorId, "managed-weight-space"],
-    enabled: readManagedTraining && Boolean(weightSpacesClient.data),
-    retry: false,
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (page: import("openpond-sdk/training").WeightSpaceExecutionPage) =>
-      page.nextCursor ?? undefined,
-    queryFn: ({ signal, pageParam }) => {
-      const client = weightSpacesClient.data;
-      if (!client) throw new Error("Load the execution account first.");
-      return readOptionalHistory(() => client.list(
-        { limit: 25, ...(pageParam ? { cursor: pageParam } : {}) },
-        signal,
-      ), signal);
-    },
-    refetchInterval: (query) =>
-      query.state.error
-        ? false
-        : query.state.data?.pages.some((page) =>
-              page.items.some(
-                (row) => !["prepared", "completed", "cancelled", "failed"].includes(row.phase),
-              ),
-            )
-          ? 3000
-          : false,
-  });
+  const alphaEditClient = useManagedAlphaEditClient(hostedApi, readManagedTraining);
+  const neuronTrainingClient = useManagedNeuronTrainingClient(hostedApi, readManagedTraining);
+  const weightSpaceClient = useManagedWeightSpaceClient(hostedApi, readManagedTraining);
+  const managedHistory = { api: hostedApi, active: readManagedTraining, results };
+  const modifications = useManagedHistory(managedHistory, "managed-modifications", modificationClient.data);
+  const decisions = useManagedHistory(managedHistory, "managed-decisions", decisionClient.data);
+  const engrams = useManagedHistory(managedHistory, "managed-engrams", engramClient.data);
+  const alphaEdits = useManagedHistory(managedHistory, "managed-alphaedit", alphaEditClient.data);
+  const neuronTrainings = useManagedHistory(managedHistory, "managed-neuron-training", neuronTrainingClient.data);
+  const weightSpaces = useManagedHistory(managedHistory, "managed-weight-space", weightSpaceClient.data);
   const localEvaluationDenied = catalogAccessDenied(local.error ?? local.failureReason);
   const hostedEvaluationDenied = catalogAccessDenied(hosted.error ?? hosted.failureReason);
   const trainingDenied = showTraining && catalogAccessDenied(training.error ?? training.failureReason);
@@ -559,35 +402,34 @@ export function UnifiedExperimentCollection({
   );
 }
 
+type ManagedHistoryPage = { items: readonly { id: string; phase: string }[]; nextCursor: string | null };
+const managedHistoryRowIsActive = ({ phase }: ManagedHistoryPage["items"][number]) =>
+  !["prepared", "completed", "cancelled", "failed"].includes(phase);
 
-function useTrainingHistory(api: WorkspaceApi, { active, datasetHash, search, limit }: {
-  active: boolean;
-  datasetHash?: string;
-  search: string;
-  limit: number;
-}) {
-  return useInfiniteQuery({
-    queryKey: ["unified-experiments", api.key, "training", datasetHash, search, limit],
-    enabled: active,
-    staleTime: 5_000,
-    retry: (attempt, error) => attempt < 2 && !catalogAccessDenied(error),
-    structuralSharing: false,
+function useManagedHistory<Page extends ManagedHistoryPage>(
+  { api, active, results }: { api: WorkspaceApi; active: boolean; results: boolean },
+  kind: string,
+  client?: { list(query: { limit: number; cursor?: string }, signal: AbortSignal): Promise<Page> },
+) {
+  const enabled = active && Boolean(client);
+  const readPage = (cursor: string | undefined, signal: AbortSignal) => {
+    if (!client) throw new Error("Load the execution account first.");
+    return readOptionalHistory(() => client.list({ limit: 25, ...(cursor ? { cursor } : {}) }, signal), signal);
+  };
+  return useResultsHistoryQuery({
+    queryKey: ["unified-experiments", api.key, api.actorId, kind, ...(results ? [resultsHistoryKeyPart] : [])],
+    enabled,
+    retry: false,
     initialPageParam: undefined as string | undefined,
-    getNextPageParam: (page: TrainingExecutionPage) => page.nextCursor ?? undefined,
-    refetchInterval: (query) =>
-      active && !query.state.error && query.state.data?.pages.some((page) =>
-        page.items.some(
-          (item) =>
-            !["succeeded", "failed", "cancelled", "budget_exhausted"].includes(item.job.state),
-        ),
-      )
-        ? 5_000
+    getNextPageParam: page => page.nextCursor ?? undefined,
+    refetchInterval: results ? false : query =>
+      !query.state.error && query.state.data?.pages.some(page => page.items.some(managedHistoryRowIsActive))
+        ? 3_000
         : false,
-    queryFn: ({ signal, pageParam }) => readHostedTrainingPage(api, {
-      limit,
-      ...(datasetHash ? { datasetHash } : {}),
-      ...(search ? { search } : {}),
-      ...(pageParam ? { cursor: pageParam } : {}),
-    }, signal),
-  });
+    queryFn: ({ signal, pageParam }) => readPage(pageParam, signal),
+  }, {
+    readPage,
+    rowId: row => row.id,
+    rowIsActive: managedHistoryRowIsActive,
+  }, { bounded: results, active: enabled, interval: 3_000 });
 }

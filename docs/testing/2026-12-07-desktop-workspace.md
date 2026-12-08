@@ -57,6 +57,8 @@ With independent cold reads overlapping membership, a concurrent fresh probe ret
 
 An isolated service check used disposable SQLite storage and delayed identity, membership, project and mutation responses. After switching profiles, late responses from the old profile left the current profile’s reads and on-disk snapshots intact. A same-profile write invalidated the affected rows and an overlapping read retried once. True access denial still returned 403 and cleared protected snapshots. Live workspace access was unchanged.
 
+The Results renderer used four hosted training pages built from authorized summaries. With active runs in the first and third pages, polling requested those two cursors and preserved all 12 visible rows. The probe then added a fifth page while withholding a refresh response. Releasing an HTTP 403 hid the affected rows. Retry read all five pages and restored the authorized history. An isolated QueryClient check covered moved cursors, cancellation, and a newer authorized head superseding a delayed denial.
+
 After restarting without probes, checked all six cards in a signed-in renderer. Controls appeared in 0.34–0.70 s. These visits had mixed cache states.
 
 | Card | First visible records |

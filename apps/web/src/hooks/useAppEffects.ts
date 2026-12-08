@@ -10,6 +10,7 @@ import type { SidebarSectionMenuId } from "../app/app-state";
 import { upsertSessionPreservingLocalSidebarState } from "../lib/session-state";
 import { connectionQueryScope } from "../lib/query-scope";
 import { catalogStatus, isHostedWorkspaceQueryKey, markCatalogSettled } from "../components/labs/workspace/workspace-transport";
+import { resultsHistoryKeyPart, resultsLiveHistoryFamily } from "../components/labs/workspace/results-history-refresh";
 
 const workspaceAuthorityQueries = new Set([
   projectMembershipQueryKey(null)[0],
@@ -158,9 +159,18 @@ export function useRuntimeEvents({
             const kind = queryKey[2];
             return authorityChanged || typeof kind === "string" && matches(kind, id);
           }
-          if (queryKey[0] === "unified-experiments") {
-            if (queryKey[2] === "training") return matches("trainingExecutions", id);
-            if (queryKey[2] === "catalog") return matches("experiments", id);
+          if (family === "unified-experiments" || family === resultsLiveHistoryFamily) {
+            const kind = operation === "training" ? "trainingExecutions" : operation === "catalog" ? "experiments" : null;
+            if (queryKey.at(-1) !== resultsHistoryKeyPart) return family === "unified-experiments" && kind !== null && matches(kind, id);
+            if (!isHostedWorkspaceQueryKey(owner, connectionScope)) return false;
+            if (authorityChanged) return true;
+            if (!kind) return false;
+            const snapshots = catalogUpdates.get(kind);
+            if (family === "unified-experiments") return snapshots === null;
+            if (!snapshots) return false;
+            const history = queries.getQueryData<{ pages: object[] }>(["unified-experiments", ...queryKey.slice(1)]);
+            const snapshotId = catalogStatus(history?.pages[0])?.snapshotId;
+            return Boolean(snapshotId && snapshots.has(snapshotId));
           }
           if (queryKey[0] === "hosted-model-catalog" && queryKey[1] === connectionScope) return matches("models", id);
           if (queryKey[0] !== "evaluation-workspace" || !queryKey.includes("catalogSnapshot")) return false;

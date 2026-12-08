@@ -1,5 +1,6 @@
 import { TrainingExecutionPageSchema, type TrainingExecutionListQuery } from "openpond-sdk/training";
-import type { WorkspaceTransport } from "./workspace-transport";
+import { catalogAccessDenied, type WorkspaceTransport } from "./workspace-transport";
+import { resultsHistoryKeyPart, useResultsHistoryQuery } from "./results-history-refresh";
 
 export const hostedTrainingFirstPageSize = 15;
 
@@ -9,4 +10,35 @@ export async function readHostedTrainingPage(api: WorkspaceTransport, value: Omi
     throw new Error("Training history returned another scope.");
   }
   return page;
+}
+
+export function useTrainingHistory(api: WorkspaceTransport, { active, datasetHash, search, limit, results }: {
+  active: boolean;
+  datasetHash?: string;
+  search: string;
+  limit: number;
+  results: boolean;
+}) {
+  const readPage = (cursor: string | undefined, signal: AbortSignal) => readHostedTrainingPage(api, {
+    limit,
+    ...(datasetHash ? { datasetHash } : {}),
+    ...(search ? { search } : {}),
+    ...(cursor ? { cursor } : {}),
+  }, signal);
+  const rowIsActive = ({ job }: Awaited<ReturnType<typeof readPage>>["items"][number]) =>
+    !["succeeded", "failed", "cancelled", "budget_exhausted"].includes(job.state);
+  return useResultsHistoryQuery({
+    queryKey: ["unified-experiments", api.key, "training", datasetHash, search, limit, ...(results ? [resultsHistoryKeyPart] : [])],
+    enabled: active,
+    staleTime: 5_000,
+    retry: (attempt, error) => attempt < 2 && !catalogAccessDenied(error),
+    structuralSharing: false,
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: page => page.nextCursor ?? undefined,
+    refetchInterval: results ? false : query =>
+      active && !query.state.error && query.state.data?.pages.some(page => page.items.some(rowIsActive))
+        ? 5_000
+        : false,
+    queryFn: ({ signal, pageParam }) => readPage(pageParam, signal),
+  }, { readPage, rowId: row => row.job.id, rowIsActive }, { bounded: results, active, interval: 5_000 });
 }
