@@ -111,9 +111,11 @@ Results and Logs use the same first-page inputs for hosted training and evaluati
 
 ### Exact hosted Logs and background tool reads
 
-On the existing RFQ profile after restarting the development server, Open logs displayed 11 retained entries in 5.14 s. The single exact authorized response took 4.69 s and carried Project and manifest pins. This sample used the source-built renderer.
+On the existing RFQ profile after restarting the development server, Open logs displayed 11 retained entries in 5.14–6.05 s across two cold renderer visits. The exact authorized responses took 4.69–5.72 s and carried Project and manifest pins. Reopening the same source displayed the 11 entries in 137 ms without a new request.
 
 The live RFQ Inbox returned an authorized empty list with 757 ms server TTFB. A renderer fixture checked populated, denied and confirmed-empty Inbox states. Activity returned 10 all-time records in the existing profile. The summary and recent request responses took 10 ms and 3 ms server TTFB, respectively. The recent request read waited for the viewport. With a slow summary held by the browser fixture, requests settled independently. Changing the selected range canceled the old read. Retrying a requests-only denial kept the summary available. No hosted state changed.
+
+In the RFQ renderer, an intercepted Scheduled Run now action appeared in 315 ms. The parked tab made no schedule list or run-history requests for 5.8 s, retained the selected row, and resumed after simulated connection recovery. A permission denial cleared the row and stopped polling until manual retry. A separate browser fixture preserved exact dirty draft text through same-Project navigation, restarted an interrupted auxiliary read, reused the settled result on a later reopen and required confirmation only for explicit discard decisions. A confirmed Project switch opened a blank draft. Mutations and preference writes in these fixtures were intercepted.
 
 ### Serving and catalog scope
 
@@ -191,6 +193,10 @@ Used two existing signed-in development profiles in fresh browser contexts. Both
 - Open Editor beside Chat and close it. Conversations retained its 320 px width. Previously it expanded to 723 px. After dragging to 403 px it measured 402 px after close and reload. Closing Conversations explicitly survived reload.
 - Save a temporary arrangement, reload, rename, update, cancel deletion and then delete that arrangement. Save and edit opened centered over the workspace.
 - Exercise Benchmarks from the rail and by direct navigation, reload the experiments route, visit Results History and return to Chat. Checked direct Projects, Apps, Automations and account settings routes. In the larger profile, Files displayed 25 tree items. Opening the project README reached Editor and allowed return to Home.
+
+### Linux package smoke
+
+The GitHub build for the comparison checkpoint passed x64 Linux packaged startup, bridge token isolation, the event stream, terminal command output, native Browser input and close, and application shutdown. This automated run used its smoke setup. Existing-profile packaged workflow coverage and macOS acceptance remain open.
 
 ### Source checks and limits
 

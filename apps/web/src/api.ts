@@ -989,14 +989,16 @@ export const api = {
   localAgentScheduleRuns: (
     connection: ClientConnection,
     scheduleId: string,
-    input: { limit?: number } = {}
+    input: { limit?: number } = {},
+    signal?: AbortSignal,
   ) => {
     const params = new URLSearchParams();
     if (input.limit !== undefined) params.set("limit", String(input.limit));
     const query = params.size ? `?${params.toString()}` : "";
     return apiFetch<LocalAgentScheduleRunsResponse>(
       connection,
-      `/v1/local-agent-schedules/${encodeURIComponent(scheduleId)}/runs${query}`
+      `/v1/local-agent-schedules/${encodeURIComponent(scheduleId)}/runs${query}`,
+      { signal },
     );
   },
   refreshOpenPondAccounts: (connection: ClientConnection) =>
