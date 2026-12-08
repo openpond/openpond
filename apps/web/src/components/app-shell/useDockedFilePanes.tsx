@@ -8,6 +8,7 @@ import {
   type SetStateAction,
 } from "react";
 import { projectFolderWorkspaceId } from "@openpond/contracts";
+import { sha256 } from "@openpond/harness/common";
 import type { useLabCandidateReview } from "../../hooks/useLabCandidateReview";
 import type { useTrainingSidebarContext } from "../../hooks/useTrainingSidebarContext";
 import type {
@@ -19,10 +20,12 @@ import { PythonFileContext, usePythonWorkspace } from "../terminal/PythonWorkspa
 import { navigateDesktopRoute } from "../labs/lab-primary-tab-state";
 import type { TrainingSidebarSummary } from "../training/TrainingRunSidebarSummary";
 import { useProjectFileSources } from "../workspace-diff/useProjectFileSources";
-import type {
-  WorkspaceDiffOpenFileRequest,
-  WorkspaceFileSourceSwitcher,
+import {
+  workspaceSnapshotPath,
+  type WorkspaceDiffOpenFileRequest,
+  type WorkspaceFileSourceSwitcher,
 } from "../workspace-diff/workspace-diff-panel-model";
+import { FILE_TRUNCATED_MARKER } from "../workspace-diff/workspace-diff-file-model";
 import { WorkspaceDockBody } from "../workspace/dock/WorkspaceDock";
 import { useWorkspaceDock } from "../workspace/dock/workspace-dock-context";
 import { toolForRoute } from "../workspace/dock/workspace-tools";
@@ -132,6 +135,7 @@ export function useDockedFilePanes({
     workspaceState?.repoPath === python?.root,
   );
   const fileSourceChangeGuard = useRef<(() => boolean) | null>(null);
+  const refusedRequest = useRef<number | null>(null);
   const [allowedRequest, allowRequest] = useState<WorkspaceDiffOpenFileRequest | null>(null);
   const requestNeedsOwner = Boolean(openDiffFileRequest?.projectFolderWorkspaceId || openDiffFileRequest?.workingSource);
   const fileRequest = requestNeedsOwner ? allowedRequest : openDiffFileRequest;
@@ -174,18 +178,22 @@ export function useDockedFilePanes({
     clearRequest: () => setOpenDiffFileRequest(null),
     selectChatSource: setRightSidebarSourceOverride,
   });
+  const openFolder = projectFolders.find(option => option.value === openDiffFileRequest?.projectFolderWorkspaceId);
+  const openOwner = openDiffFileRequest?.workingSource;
+  const openTarget = openFolder?.value ?? (openOwner && openOwner.workspaceId === (openOwner.kind === "sandbox" ? rightSidebarSandboxId : activeWorkspaceAppId) ? openOwner.kind : null);
   useEffect(() => {
     if (!openDiffFileRequest || !requestNeedsOwner) {
       allowRequest(null);
       return;
     }
-    const folder = projectFolders.find(option => option.value === openDiffFileRequest.projectFolderWorkspaceId);
-    const owner = openDiffFileRequest.workingSource;
-    const target = folder?.value ?? (owner && owner.workspaceId === (owner.kind === "sandbox" ? rightSidebarSandboxId : activeWorkspaceAppId) ? owner.kind : null);
-    if (!target || target !== fileSource && fileSourceChangeGuard.current?.() === false) return;
-    if (target !== fileSource) setFileSourceOverride({ owner: fileProjectOwner, value: target });
+    if (!openTarget || allowedRequest === openDiffFileRequest || refusedRequest.current === openDiffFileRequest.id) return;
+    if (openTarget !== fileSource && fileSourceChangeGuard.current?.() === false) {
+      refusedRequest.current = openDiffFileRequest.id;
+      return;
+    }
+    if (openTarget !== fileSource) setFileSourceOverride({ owner: fileProjectOwner, value: openTarget });
     allowRequest(openDiffFileRequest);
-  }, [openDiffFileRequest]);
+  }, [allowedRequest, fileProjectOwner, fileSource, openDiffFileRequest, openTarget, requestNeedsOwner]);
   const openedTrace = useRef<typeof traceFrame>(undefined);
   useEffect(() => {
     if (!traceFrame || !localPythonFiles || openedTrace.current === traceFrame) return;
@@ -201,6 +209,7 @@ export function useDockedFilePanes({
     showLabCandidateDiffPanel ? candidateSidebarId : activeWorkspaceAppId,
     rightSidebarSandboxId,
   ]);
+  const changesOwner = reviewProjectFolder ? JSON.stringify([fileProjectOwner, reviewProjectFolder.value]) : fileOwner;
   const [explorerTarget, setExplorerTarget] = useState<HTMLDivElement | null>(null);
   const [editorTarget, setEditorTarget] = useState<HTMLDivElement | null>(null);
   const revealEditor = () => {
@@ -248,9 +257,14 @@ export function useDockedFilePanes({
                 editor: editorTarget,
                 editorVisible: editorActive && editorSection === "files",
                 owner: toolOwner,
-                returnToOrigin: (route) => {
-                  void navigateDesktopRoute(route).then((allowed) => {
-                    const tool = toolForRoute(route);
+                returnToOrigin: (origin) => {
+                  if (origin.kind === "changes") {
+                    if (origin.owner === changesOwner) dock.setResume("editor", { section: "changes" });
+                    else pane.showToast("The Changes source for this file is no longer selected.", "info");
+                    return;
+                  }
+                  void navigateDesktopRoute(origin).then((allowed) => {
+                    const tool = toolForRoute(origin);
                     if (allowed && tool) dock.reveal(tool);
                   });
                 },
@@ -403,13 +417,26 @@ export function useDockedFilePanes({
         onOpenSource={
           id === "changes"
             ? (path) => {
-                if (showLabCandidateDiffPanel) labCandidateReview.openFile(path);
+                const origin = { kind: "changes", owner: changesOwner } as const;
+                if (showLabCandidateDiffPanel) {
+                  const review = labCandidateReview.selection;
+                  const retained = labCandidateReview.diff?.files.find(file => file.path === path);
+                  if (!review || retained?.content == null || retained.content.endsWith(FILE_TRUNCATED_MARKER)) {
+                    pane.showToast("Complete source is unavailable for this file in the selected candidate.", "error");
+                    return;
+                  }
+                  const revision = review.revision ?? sha256(retained.content);
+                  const documentPath = workspaceSnapshotPath([accountTeamScopeKey, "candidate-review", review.runId, review.candidateId, revision], path);
+                  setOpenDiffFileRequest({ id: Date.now(), path: documentPath, file: { ...retained, path: documentPath }, source: true,
+                    origin, documentLabel: path, documentRevision: revision });
+                }
                 else {
                   setOpenDiffFileRequest({
                     id: Date.now(),
                     path,
                     source: true,
                     exactPath: true,
+                    origin,
                     projectFolderWorkspaceId: projectFolder?.value,
                     workingSource: !projectFolder && rightSidebarUsesSandbox && rightSidebarSandboxId
                       ? { kind: "sandbox", workspaceId: rightSidebarSandboxId }

@@ -70,6 +70,12 @@ After restarting without probes, checked all six cards in a signed-in renderer. 
 
 The existing RFQ dev profile had no direct native run rows and 37 verified linked training jobs. Logs All rendered four scoped sources from the authorized linked page. Opening an exact Training source showed all 11 retained entries. App opened as an installation-only view, then Pinned restored search in 54 ms with no new requests. A second exact source preserved the pin and Resume following restored scoped All. The existing local runtime event and cursor stream checks passed. RFQ had no project-attributed live Agent children, and Serving provided status snapshots only.
 
+### Terminal and Python
+
+The existing dev profile opened an explicit Python interpreter, reviewed a multiline selection and used the independent Variables tool. A dock move and a nine-second hide kept the same PID and globals while the selection completed. After a forced websocket reconnect, the same session returned with a stale variable snapshot that refreshed on demand. Ctrl+C restored the ready prompt. Confirmed Restart created a new PID and cleared globals. Explicit Close ended the session.
+
+A disposable real PTY also verified shell state across reconnect, unrelated scope denial, safe variable summaries without custom representation or string contents, and exact traceback attribution at line 17. Eleven existing terminal scope tests passed. Installed runtime behavior and clicking from xterm traceback output into Editor remain in acceptance.
+
 Measure from opening Logs to a selectable source and to an actual retained event separately. An empty preview proves neither absence of other runs nor a failed fetch.
 
 | Existing profile | Earlier behavior | Revised behavior |
@@ -108,6 +114,8 @@ The archived files keep their original workspace identity. In the RFQ selection,
 The live RFQ backend returned 190 entries and the four-task page that previously failed the archive read. Replaying those authorized responses in Chromium verified ArrowDown task selection, Output, Input, Grader and Trace, Escape returning focus, and keyboard resizing from 50% to 54% in a maximized card. A separate live browser opened a linked training run and displayed its recorded rollout and optimizer summary. The existing evaluation comparison suite passed all six tests. Native cross-source comparison and typed chat review still need browser acceptance. Some source projections omit numbered attempts and private verifier answers.
 
 The hosted evaluation Play review displayed the exact run, dataset hash and budget. A selected-task Rerun displayed the admitted receipt, task and seed. Escape restored focus and retained the selected run. With active state simulated for that verified run, Stop reviewed the exact target. Dismissing each review produced zero mutation requests.
+
+Hosted training Stop verified the real reviewed job, Model Project and submission fingerprint. A simulated newer job version disabled Confirm. An isolated HTTP proof rejected a mismatched actor, submission and version without sending a mutation. Main hosted training Play and Rerun still need a complete owner recipe. Candidate re-admission and full-population native harness single-case reruns remain unavailable.
 
 ### Editor
 

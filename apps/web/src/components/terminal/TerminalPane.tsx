@@ -80,6 +80,10 @@ export const TerminalPane = memo(function TerminalPane({
     };
     const unregister = registerTerminal(tab.id, {
       write: (data) => terminal.write(data),
+      replace: (data) => {
+        terminal.reset();
+        terminal.write(data);
+      },
       focus: () => terminal.focus(),
       fit: () => {
         fitToContainer();

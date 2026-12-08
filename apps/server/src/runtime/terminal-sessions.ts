@@ -7,9 +7,10 @@ import type { IncomingMessage } from "node:http";
 import type { IPty, IDisposable } from "node-pty";
 import { spawn as spawnPty } from "node-pty";
 import { WebSocket, WebSocketServer, type RawData } from "ws";
-import { TerminalScopeSchema, type TerminalScope } from "@openpond/contracts";
+import { TerminalPythonRequestSchema, TerminalScopeSchema, type PythonVariableSummary, type TerminalPythonRequest, type TerminalScope } from "@openpond/contracts";
 import { hasAuth } from "../api/http.js";
 import { executableSearchPath } from "./executable-search-path-bun-compat.js";
+import { parsePythonVariableRows, pythonTerminalArgs, pythonTerminalCommand } from "./python-terminal.js";
 
 export const TERMINAL_WEBSOCKET_PROTOCOL = "openpond-terminal";
 export const TERMINAL_WEBSOCKET_TOKEN_PROTOCOL_PREFIX = "openpond-token.";
@@ -48,12 +49,14 @@ type TerminalClientMessage =
   | {
       type: "kill";
       terminalId: string;
-    };
+    }
+  | TerminalPythonRequest;
 
 type TerminalSession = {
   interpreter?: string;
   id: string;
   scope: TerminalScope;
+  appId: string | null;
   pty: IPty;
   disposables: IDisposable[];
   socket: WebSocket | null;
@@ -68,6 +71,8 @@ type TerminalSession = {
   outputBuffer: string;
   promptReady: boolean;
   pendingPromptInput: string[];
+  pythonRuntime?: { executable: string; version: string };
+  pendingVariables?: { requestId: string; timeout: NodeJS.Timeout };
 };
 
 const DISCONNECTED_SESSION_TTL_MS = 8000;
@@ -80,12 +85,15 @@ const DEFAULT_COLS = 120;
 const DEFAULT_ROWS = 28;
 const OPENPOND_TERMINAL_MARKER_START = "\x1b]1337;OpenPond;";
 const OPENPOND_TERMINAL_MARKER_END = "\x07";
-const MAX_INTEGRATION_PENDING_CHARS = 4096;
+const MAX_INTEGRATION_PENDING_CHARS = 65_536;
+const PYTHON_VARIABLE_TIMEOUT_MS = 4_000;
 
 export type TerminalIntegrationEvent =
   | { type: "command_start"; command: string | null; sequence: number }
   | { type: "command_end"; exitCode: number; sequence: number }
-  | { type: "prompt_ready"; sequence: number };
+  | { type: "prompt_ready"; sequence: number }
+  | { type: "python_ready"; executable: string; version: string; sequence: number }
+  | { type: "python_variables"; requestId: string; rows: PythonVariableSummary[]; sequence: number };
 
 function clampInteger(value: unknown, min: number, max: number, fallback: number): number {
   const numberValue = typeof value === "number" ? value : Number(value);
@@ -105,6 +113,8 @@ export function parseClientMessage(raw: RawData, isBinary: boolean): TerminalCli
     if ((payload.type === "start" || payload.type === "start_python") && typeof payload.terminalId === "string") {
       const scope = TerminalScopeSchema.safeParse(payload.scope);
       if (!scope.success) return null;
+      if (payload.cwd != null && typeof payload.cwd !== "string" ||
+          payload.appId != null && typeof payload.appId !== "string") return null;
       if (payload.type === "start_python") {
         if (payload.setup !== undefined || typeof payload.interpreter !== "string" ||
             !payload.interpreter.trim() || payload.interpreter.length > 4096 ||
@@ -123,6 +133,9 @@ export function parseClientMessage(raw: RawData, isBinary: boolean): TerminalCli
     }
     if (payload.type === "resize" && typeof payload.terminalId === "string") return payload as TerminalClientMessage;
     if (payload.type === "kill" && typeof payload.terminalId === "string") return payload as TerminalClientMessage;
+    if (payload.type === "python_run" || payload.type === "python_variables") {
+      return TerminalPythonRequestSchema.safeParse(payload).data ?? null;
+    }
     return null;
   } catch {
     return null;
@@ -418,7 +431,15 @@ export function parseTerminalIntegrationOutput(input: string): {
   while (cursor < input.length) {
     const markerStart = input.indexOf(OPENPOND_TERMINAL_MARKER_START, cursor);
     if (markerStart === -1) {
-      output += input.slice(cursor);
+      const rest = input.slice(cursor);
+      const boundary = Math.min(rest.length, OPENPOND_TERMINAL_MARKER_START.length - 1);
+      for (let suffix = boundary; suffix > 0; suffix--) {
+        if (rest.endsWith(OPENPOND_TERMINAL_MARKER_START.slice(0, suffix))) {
+          pending = rest.slice(-suffix);
+          break;
+        }
+      }
+      output += rest.slice(0, rest.length - pending.length);
       break;
     }
     output += input.slice(cursor, markerStart);
@@ -432,7 +453,8 @@ export function parseTerminalIntegrationOutput(input: string): {
       }
       break;
     }
-    const event = parseTerminalIntegrationMarker(input.slice(payloadStart, markerEnd));
+    const event = markerEnd - payloadStart <= MAX_INTEGRATION_PENDING_CHARS
+      ? parseTerminalIntegrationMarker(input.slice(payloadStart, markerEnd)) : null;
     if (event) events.push(event);
     cursor = markerEnd + OPENPOND_TERMINAL_MARKER_END.length;
   }
@@ -460,6 +482,21 @@ function parseTerminalIntegrationMarker(marker: string): TerminalIntegrationEven
     return { type: "command_end", sequence, exitCode };
   }
   if (kind === "prompt_ready") return { type: "prompt_ready", sequence };
+  if (kind === "python_ready") {
+    const runtime = values.get("runtime");
+    const version = values.get("version");
+    if (!runtime || !version || !/^\d+\.\d+\.\d+$/.test(version)) return null;
+    const executable = base64UrlToText(runtime);
+    if (!executable || executable.length > 4096 || terminalControlCharacter.test(executable)) return null;
+    return { type: "python_ready", executable, version, sequence };
+  }
+  if (kind === "python_variables") {
+    const requestId = values.get("requestId");
+    const payload = values.get("rows");
+    if (!requestId || !payload) return null;
+    const rows = parsePythonVariableRows(payload);
+    return rows ? { type: "python_variables", requestId, rows, sequence } : null;
+  }
   return null;
 }
 
@@ -504,6 +541,15 @@ export function createTerminalWebSocketHandler(deps: {
   }
 
   function sendIntegrationEvent(session: TerminalSession, event: TerminalIntegrationEvent): void {
+    if (event.type === "python_ready") {
+      if (!session.interpreter) return;
+      session.pythonRuntime = { executable: event.executable, version: event.version };
+      session.promptReady = true;
+    }
+    if (event.type === "python_variables") {
+      if (!session.interpreter || session.pendingVariables?.requestId !== event.requestId) return;
+      clearPythonVariableRequest(session);
+    }
     if (event.type === "command_start") session.promptReady = false;
     if (event.type === "prompt_ready") {
       session.promptReady = true;
@@ -515,6 +561,11 @@ export function createTerminalWebSocketHandler(deps: {
     }
     if (!session.socket) return;
     send(session.socket, { ...event, terminalId: session.id });
+  }
+
+  function clearPythonVariableRequest(session: TerminalSession): void {
+    if (session.pendingVariables) clearTimeout(session.pendingVariables.timeout);
+    session.pendingVariables = undefined;
   }
 
   function handleSessionData(session: TerminalSession, data: string): void {
@@ -535,6 +586,7 @@ export function createTerminalWebSocketHandler(deps: {
     if (!session) return;
     sessions.delete(terminalId);
     if (session.cleanupTimer) clearTimeout(session.cleanupTimer);
+    clearPythonVariableRequest(session);
     if (session.socket) removeSocketTerminal(session.socket, terminalId);
     for (const disposable of session.disposables) disposable.dispose();
     session.disposables = [];
@@ -561,6 +613,7 @@ export function createTerminalWebSocketHandler(deps: {
       const session = sessions.get(terminalId);
       if (!session || session.socket !== socket) continue;
       session.socket = null;
+      clearPythonVariableRequest(session);
       scheduleSessionCleanup(session);
     }
   }
@@ -582,8 +635,9 @@ export function createTerminalWebSocketHandler(deps: {
       shell: session.shell,
       cols: session.cols,
       rows: session.rows,
+      python: session.pythonRuntime && { ...session.pythonRuntime, ready: session.promptReady },
     });
-    if (session.outputBuffer) send(socket, { type: "output", terminalId: session.id, data: session.outputBuffer });
+    send(socket, { type: "output", terminalId: session.id, data: session.outputBuffer, snapshot: true });
   }
 
   function startSession(socket: WebSocket, message: Extract<TerminalClientMessage, { type: "start" | "start_python" }>): void {
@@ -591,6 +645,11 @@ export function createTerminalWebSocketHandler(deps: {
     if (existing) {
       if (existing.interpreter !== message.interpreter) {
         send(socket, { type: "error", terminalId: message.terminalId, message: "The requested interpreter does not match this session." });
+        return;
+      }
+      if (existing.interpreter && ((message.appId ?? null) !== existing.appId ||
+          (message.cwd && path.resolve(message.cwd) !== existing.cwd))) {
+        send(socket, { type: "error", terminalId: message.terminalId, message: "Python belongs to another working directory." });
         return;
       }
       if (!terminalScopesCompatibleForAttach(existing.scope, message.scope)) {
@@ -626,12 +685,16 @@ export function createTerminalWebSocketHandler(deps: {
     const rows = clampInteger(message.rows, MIN_ROWS, MAX_ROWS, DEFAULT_ROWS);
     const fallbackCwd = message.setup ? os.homedir() : safeCwd(deps.defaultCwdForApp(message.appId ?? null), process.cwd());
     const cwd = safeCwd(message.cwd, fallbackCwd);
+    if (message.interpreter && message.cwd && cwd !== path.resolve(message.cwd)) {
+      send(socket, { type: "error", terminalId: message.terminalId, message: "The Python working directory is unavailable." });
+      return;
+    }
     // Setup commands already contain the discovered launch environment. Run
     // them as a PTY process, never as text typed into a user's interactive rc.
     // Spawn the selected executable directly. Paths can contain spaces and must
     // never be interpreted as shell syntax.
     const shell = message.interpreter
-      ? { command: message.interpreter, args: ["-i"], label: message.interpreter, env: undefined, integrationDir: null }
+      ? { command: message.interpreter, args: pythonTerminalArgs, label: message.interpreter, env: { PYTHON_BASIC_REPL: "1" }, integrationDir: null }
       : message.setup
       ? { command: process.platform === "win32" ? "powershell.exe" : "/bin/sh",
           args: process.platform === "win32" ? ["-NoLogo", "-NoProfile", "-Command", message.setup.command] : ["-c", message.setup.command],
@@ -658,6 +721,7 @@ export function createTerminalWebSocketHandler(deps: {
         interpreter: message.interpreter,
         id: message.terminalId,
         scope: message.scope,
+        appId: message.appId ?? null,
         pty,
         disposables: [],
         socket,
@@ -674,7 +738,7 @@ export function createTerminalWebSocketHandler(deps: {
         pendingPromptInput: [],
       };
       session.disposables.push(
-        pty.onData((data) => message.setup || message.interpreter ? sendSessionOutput(session, data) : handleSessionData(session, data)),
+        pty.onData((data) => message.setup ? sendSessionOutput(session, data) : handleSessionData(session, data)),
         pty.onExit((exit) => {
           if (message.setup && session.socket) send(session.socket, {
             type: "command_end", terminalId: session.id, exitCode: exit.exitCode, sequence: 2,
@@ -682,6 +746,7 @@ export function createTerminalWebSocketHandler(deps: {
           sessions.delete(message.terminalId);
           if (session.socket) removeSocketTerminal(session.socket, message.terminalId);
           if (session.cleanupTimer) clearTimeout(session.cleanupTimer);
+          clearPythonVariableRequest(session);
           for (const disposable of session.disposables) disposable.dispose();
           session.disposables = [];
           removeShellIntegrationDir(session.integrationDir);
@@ -728,6 +793,34 @@ export function createTerminalWebSocketHandler(deps: {
     }
   }
 
+  function handlePythonRequest(socket: WebSocket, session: TerminalSession, request: TerminalPythonRequest) {
+    const reject = (message: string) => send(socket, {
+      type: "python_action_error", terminalId: session.id, requestId: request.requestId, message,
+    });
+    if (!session.interpreter || !session.pythonRuntime || !session.promptReady) {
+      reject("Wait for a fresh Python prompt.");
+      return;
+    }
+    const command = pythonTerminalCommand(request, session.cwd);
+    if (!command) {
+      reject("The source file must be inside this Python session's working directory.");
+      return;
+    }
+    session.promptReady = false;
+    send(socket, { type: "python_busy", terminalId: session.id });
+    if (request.type === "python_variables") {
+      clearPythonVariableRequest(session);
+      session.pendingVariables = {
+        requestId: request.requestId,
+        timeout: setTimeout(() => {
+          clearPythonVariableRequest(session);
+          reject("This Python session did not return a variables snapshot.");
+        }, PYTHON_VARIABLE_TIMEOUT_MS),
+      };
+    }
+    session.pty.write(command);
+  }
+
   function handleClientMessage(socket: WebSocket, message: TerminalClientMessage): void {
     if (message.type === "start" || message.type === "start_python") {
       startSession(socket, message);
@@ -735,6 +828,10 @@ export function createTerminalWebSocketHandler(deps: {
     }
     const session = sessions.get(message.terminalId);
     if (!session || session.socket !== socket) return;
+    if (message.type === "python_run" || message.type === "python_variables") {
+      handlePythonRequest(socket, session, message);
+      return;
+    }
     if (message.type === "input") {
       if (message.waitForPrompt && ["bash", "zsh"].includes(session.shell) && !session.promptReady) {
         session.pendingPromptInput.push(message.data);
@@ -742,6 +839,10 @@ export function createTerminalWebSocketHandler(deps: {
         // Keep automated input queued until the shell's real prompt is ready;
         // elapsed time must never consume or discard the setup command.
         return;
+      }
+      if (session.interpreter && session.promptReady) {
+        session.promptReady = false;
+        send(socket, { type: "python_busy", terminalId: session.id });
       }
       session.pty.write(message.data);
       return;

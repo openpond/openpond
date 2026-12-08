@@ -2,11 +2,12 @@ import { createContext, useContext, useState, type ReactNode } from "react";
 import { useWorkspaceDock } from "../workspace/dock/workspace-dock-context";
 
 type Frame = { path: string; line: number };
-type Selection = { path: string; code: string };
-type State = { owner: string; frame?: Frame; selection?: Selection };
+export type PythonSelection = { path: string; code: string; line: number };
+type State = { owner: string; frame?: Frame; selection?: PythonSelection };
 type Bridge = State & {
-  stage: (selection?: Selection) => void;
+  stage: (selection?: PythonSelection) => void;
   reveal: (frame?: Frame) => void;
+  showVariables: () => void;
   root: string | null;
   appId: string | null;
 };
@@ -34,6 +35,7 @@ export function PythonWorkspace({
         ...(state.owner === owner ? state : { owner }),
         root,
         appId,
+        showVariables: () => dock.reveal("variables"),
         stage(selection) {
           setState((prev) => (prev.owner === owner ? { ...prev, selection } : prev));
           if (selection) dock.open("terminal");

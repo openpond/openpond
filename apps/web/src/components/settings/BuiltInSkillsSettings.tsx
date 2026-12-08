@@ -34,6 +34,8 @@ export function BuiltInSkillsSettings({
       const files = await Promise.all(
         ["SKILL.md", ...skill.resourceFiles].map(async (path) => {
           const source = await api.skillSourceFile(connection, "builtin", skill.name, path);
+          if (source.scope !== "builtin" || source.skillName !== skill.name || source.path !== path)
+            throw new Error("The returned source differs from the selected built-in skill file.");
           if (source.isBinary || source.content === null)
             throw new Error("This skill file cannot be displayed as text.");
           return { path, body: source.content };

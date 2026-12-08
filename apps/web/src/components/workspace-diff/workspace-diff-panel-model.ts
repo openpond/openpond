@@ -36,10 +36,12 @@ export type WorkspaceDiffOpenFileRequest = {
   workingSource?: { kind: "local" | "sandbox"; workspaceId: string };
   exactPath?: boolean;
   range?: FileLocationRange;
-  origin?: DesktopRoute | null;
+  origin?: WorkspaceDocumentOrigin | null;
   documentLabel?: string;
   documentRevision?: string;
 };
+
+export type WorkspaceDocumentOrigin = DesktopRoute | { kind: "changes"; owner: string };
 
 export type WorkspaceDiffSideChatTab = {
   id: string;

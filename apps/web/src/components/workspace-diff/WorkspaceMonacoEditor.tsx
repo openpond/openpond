@@ -1,4 +1,4 @@
-import { EditorDocuments } from "./EditorDocuments";
+import { EditorDocuments, editorDocumentKey } from "./EditorDocuments";
 import { createPortal } from "react-dom";
 import { getResolvedTheme, subscribeToTheme } from "../../theme/appearance";
 import { EditorStatusSlot } from "./editor-status";
@@ -101,7 +101,7 @@ function WorkspaceMonacoEditor({
       run(current) {
         const selection = current.getSelection();
         const code = selection && current.getModel()?.getValueInRange(selection);
-        if (code?.trim()) pythonRef.current?.stage({path:filePath,code});
+        if (selection && code?.trim()) pythonRef.current?.stage({ path: filePath, code, line: selection.startLineNumber });
       },
     });
     return () => action.dispose();
@@ -154,7 +154,7 @@ function WorkspaceMonacoEditor({
     let editor: monaco.editor.IStandaloneCodeEditor | null = null;
     let model: monaco.editor.ITextModel | null = null;
     const requestedLanguageId = monacoLanguageForPath(filePath);
-    const modelKey = JSON.stringify([modelScope, filePath]);
+    const modelKey = editorDocumentKey(modelScope, filePath);
     let languageId = requestedLanguageId;
 
     void ensureMonacoLanguage(requestedLanguageId).catch(() => {
@@ -168,7 +168,7 @@ function WorkspaceMonacoEditor({
         latestValueRef.current, languageId,
         monaco.Uri.from({ scheme: "file", path: "/" + crypto.randomUUID() + "/" + filePath.replace(/^\/+/, "") }),
       );
-      const retained = documents?.attach(modelKey, filePath, viewId, create);
+      const retained = documents?.attach(modelKey, viewId, create);
       model = retained?.model ?? create();
       editor = monaco.editor.create(container, {
         readOnly,

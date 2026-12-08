@@ -1,5 +1,5 @@
 import {
-  Bot, ChartColumnIncreasing, Code2, Database, FlaskConical, Folder, Globe2,
+  Network, Bot, ChartColumnIncreasing, Code2, Database, FlaskConical, Folder, Globe2,
   Inbox, Layers3, ListChecks, Logs, MessageCircle, MessagesSquare, MessageSquare,
   Settings2, SquareTerminal, type LucideIcon,
 } from "lucide-react";
@@ -31,6 +31,8 @@ export const workspaceTools = {
   browser: { label: "Browser", Icon: Globe2, position: "right", width: 360, section: 0 },
   models: { label: "Models", Icon: Layers3, position: "bottom-left", width: 320, section: 1,
     route: { kind: "models", route: modelsLocation("models") } },
+  architecture: { label: "Architecture", Icon: Network, position: "right", width: 500, section: 1,
+    route: { kind: "models", route: modelsLocation("models", null, { detailTab: "architecture" }) } },
   benchmarks: { label: "Benchmarks", Icon: FlaskConical, position: "bottom-left", width: 320, section: 1, route: models("experiments") },
   datasets: { label: "Datasets", Icon: Database, position: "top-right", width: 320, section: 1, route: models("datasets") },
   graders: { label: "Graders", Icon: ListChecks, position: "bottom-right", width: 320, section: 1, route: models("graders") },
@@ -40,6 +42,7 @@ export const workspaceTools = {
   harness: { label: "Harness", Icon: Settings2, position: "right", width: 320, section: 3, shortcut: false, route: { kind: "settings", section: "harness" } },
   team: { label: "Team chat", Icon: MessageSquare, position: "right", width: 320, section: 2, route: { kind: "view", view: "team" } },
   terminal: { label: "Terminal", Icon: SquareTerminal, position: "bottom", width: 240, section: 2 },
+  variables: { label: "Variables", Icon: ListChecks, position: "right", width: 320, section: 2, shortcut: false, internal: true },
   logs: { label: "Logs", Icon: Logs, position: "bottom", width: 240, section: 2, route: { kind: "settings", section: "diagnostics" } },
   beside: { label: "Split Chat", Icon: MessageCircle, position: "right", width: 320, section: 0, shortcut: false, internal: true },
   details: { label: "Details", Icon: Layers3, position: "right", width: 320, section: 0, shortcut: false },
@@ -60,6 +63,7 @@ export function workspaceTool(id: WorkspaceToolId): Tool {
 }
 
 export function toolForModelRoute(route: ModelsRoute): WorkspaceToolId {
+  if (route.page === "models" && route.detailTab === "architecture") return "architecture";
   switch (route.page) {
     case "get-started":
     case "home": return "models";

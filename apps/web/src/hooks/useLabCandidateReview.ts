@@ -6,6 +6,7 @@ import { api, type ClientConnection } from "../api";
 export type LabCandidateReviewSelection = {
   runId: string;
   candidateId: string;
+  revision?: string;
   title: string;
   fileRootPath: string | null;
   initialPath: string | null;

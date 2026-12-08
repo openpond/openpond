@@ -979,9 +979,9 @@ export function WorkspaceDockGrid({ scopeLabels }: { scopeLabels: Partial<Record
   </div></ToolScopeLabels.Provider>;
 }
 
-export function WorkspaceDockBody({ tool, children }: { tool: WorkspaceToolId; children: ReactNode }) {
+export function WorkspaceDockBody({ tool, children, retain = false }: { tool: WorkspaceToolId; children: ReactNode; retain?: boolean }) {
   const dock = useWorkspaceDock();
-  if (!dock.visited(tool)) return null;
+  if (!retain && !dock.visited(tool)) return null;
   return createPortal(
     <WorkspaceDockHeaderContext.Provider value={dock.headerHost(tool)}>{children}</WorkspaceDockHeaderContext.Provider>,
     dock.host(tool),

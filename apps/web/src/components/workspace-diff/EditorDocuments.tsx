@@ -2,7 +2,6 @@ import { createContext, useEffect, useMemo, type ReactNode } from "react";
 import type * as monaco from "monaco-editor/esm/vs/editor/editor.api.js";
 
 type Document = {
-  path: string;
   model: monaco.editor.ITextModel;
   views: Map<string, monaco.editor.ICodeEditorViewState>;
   attachments: number;
@@ -10,22 +9,26 @@ type Document = {
   changeVersion?: number;
 };
 
+export function editorDocumentKey(scope: string, path: string): string {
+  return JSON.stringify([scope, path]);
+}
+
 // The draft owner still controls content and saving. Keep Monaco's undo stack,
 // selection and scroll only for tabs that remain open in this editor.
 function createDocuments() {
   const entries = new Map<string, Document>();
-  let paths = new Set<string>();
+  let retained = new Set<string>();
   let mounted = true;
   function prune() {
     for (const [key, entry] of entries) {
-      if (entry.attachments || (mounted && paths.has(entry.path))) continue;
+      if (entry.attachments || (mounted && retained.has(key))) continue;
       entry.model.dispose();
       entries.delete(key);
     }
   }
   return {
-    attach(key: string, path: string, viewId: string, create: () => monaco.editor.ITextModel) {
-      const entry = entries.get(key) ?? { path, model: create(), views: new Map<string, monaco.editor.ICodeEditorViewState>(), attachments: 0, applying: false };
+    attach(key: string, viewId: string, create: () => monaco.editor.ITextModel) {
+      const entry = entries.get(key) ?? { model: create(), views: new Map<string, monaco.editor.ICodeEditorViewState>(), attachments: 0, applying: false };
       entry.attachments++;
       entries.set(key, entry);
       return { model: entry.model, view: entry.views.get(viewId) };
@@ -52,7 +55,7 @@ function createDocuments() {
     },
     retain(open: readonly string[]) {
       mounted = true;
-      paths = new Set(open);
+      retained = new Set(open);
       prune();
     },
     dispose() {
@@ -64,13 +67,13 @@ function createDocuments() {
 
 export const EditorDocuments = createContext<ReturnType<typeof createDocuments> | null>(null);
 
-export function EditorDocumentProvider({ owner, paths, children }: {
+export function EditorDocumentProvider({ owner, documentKeys, children }: {
   owner: string;
-  paths: readonly string[];
+  documentKeys: readonly string[];
   children: ReactNode;
 }) {
   const documents = useMemo(createDocuments, [owner]);
   useEffect(() => () => documents.dispose(), [documents]);
-  useEffect(() => { documents.retain(paths); }, [documents, paths]);
+  useEffect(() => { documents.retain(documentKeys); }, [documents, documentKeys]);
   return <EditorDocuments.Provider value={documents}>{children}</EditorDocuments.Provider>;
 }

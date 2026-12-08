@@ -144,7 +144,7 @@ function DesktopShell({
         else if (toolRoute?.kind === "models") {
           if (!modelRoutes[id]) {
             const scoped = sidebar.workspaceToolRoute?.(toolRoute.route.page);
-            void commands.openResource(id === "results"
+            void commands.openResource(id === "results" || id === "architecture"
               ? { ...toolRoute.route, projectId: scoped?.projectId }
               : scoped ?? toolRoute.route);
           }
@@ -360,7 +360,7 @@ function DesktopShell({
   return (
     <WorkspaceCommandsContext.Provider value={commands}>
       <WorkspaceDockProvider value={dock}>
-        <PythonWorkspace owner={JSON.stringify([mainPane.terminalScope,mainPane.activeWorkspaceAppId,mainPane.terminalCwd])}
+        <PythonWorkspace owner={JSON.stringify([topBar.accountScope,mainPane.terminalScope,mainPane.activeWorkspaceAppId,mainPane.terminalCwd])}
           root={mainPane.terminalCwd} appId={mainPane.activeWorkspaceAppId}>
         <LogSources key={topBar.accountScope} scope={logScope && { ...logScope, agentSessions: mainPane.bootstrap?.sessions }} session={logSession}
           active={!workspaceHidden} exactRoute={exactLogRoute} resultsActive={selected === "results"}
@@ -389,9 +389,10 @@ function DesktopShell({
               }} activeDockRoute={route} workspaceHidden={workspaceHidden} onResearchSetup={openResearch} />
               </ResultsEvidenceFollow.Provider>
             </Suspense></EditorStatusSlot.Provider>
-            <WorkspaceDockBody tool="terminal">
+            <WorkspaceDockBody tool="terminal" retain={dock.isOpen("variables") ||
+              mainPane.terminalTabs.some(tab => tab.status === "running" || tab.status === "connecting")}>
               <Suspense fallback={null}>
-                <AppTerminalPanel open={!workspaceHidden && dock.isVisible("terminal")} connection={mainPane.connection}
+                <AppTerminalPanel open={!workspaceHidden && dock.isVisible("terminal")} inspectorOpen={dock.isOpen("variables")} connection={mainPane.connection}
                   scope={mainPane.terminalScope} tabs={mainPane.terminalTabs} onTabsChange={mainPane.onTerminalTabsChange}
                   cwd={mainPane.terminalCwd} appId={mainPane.activeWorkspaceAppId} workspaceName={mainPane.workspaceName}
                   queuedCommand={mainPane.pendingTerminalCommand} onClose={workspacePane.onCloseTerminal} />

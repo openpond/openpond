@@ -8,6 +8,7 @@ import { useEffect, useState, type PointerEvent as ReactPointerEvent } from "rea
 import type { SkillSourceFile } from "@openpond/contracts";
 
 import { api, type ClientConnection } from "../../api";
+import { connectionQueryScope } from "../../lib/query-scope";
 import {
   File,
   FileText,
@@ -35,7 +36,7 @@ export function LabSkillSidebar({
   onResizeStart: (event: ReactPointerEvent<HTMLDivElement>) => void;
   onToggleExpanded: () => void;
 }) {
-  const selectionKey = `${selection.scope}:${selection.name}`;
+  const selectionKey = JSON.stringify([connectionQueryScope(connection), selection.scope, selection.name, selection.packagePath]);
   const openSource = useOpenWorkspaceSource();
   const [selectedFile, setSelectedFile] = useState({
     selectionKey,
@@ -45,7 +46,9 @@ export function LabSkillSidebar({
     selectedFile.selectionKey === selectionKey && selection.files.includes(selectedFile.path)
       ? selectedFile.path
       : selection.files[0] ?? "SKILL.md";
-  const [source, setSource] = useState<SkillSourceFile | null>(null);
+  const sourceKey = JSON.stringify([selectionKey, selectedPath]);
+  const [loadedSource, setSource] = useState<{ key: string; file: SkillSourceFile } | null>(null);
+  const source = loadedSource?.key === sourceKey ? loadedSource.file : null;
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -61,7 +64,10 @@ export function LabSkillSidebar({
     setSource(null);
     void api.skillSourceFile(connection, selection.scope, selection.name, selectedPath)
       .then((payload) => {
-        if (!cancelled) setSource(payload);
+        if (cancelled) return;
+        if (payload.scope !== selection.scope || payload.skillName !== selection.name || payload.path !== selectedPath)
+          throw new Error("The returned source differs from the selected skill package file.");
+        setSource({ key: sourceKey, file: payload });
       })
       .catch((loadError) => {
         if (!cancelled) {
@@ -74,7 +80,7 @@ export function LabSkillSidebar({
     return () => {
       cancelled = true;
     };
-  }, [connection, selectedPath, selection.name, selection.scope]);
+  }, [connection, sourceKey, selectedPath, selection.name, selection.scope]);
 
   const fileName = selectedPath.split("/").at(-1) ?? selectedPath;
 
