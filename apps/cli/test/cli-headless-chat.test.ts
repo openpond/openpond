@@ -166,7 +166,8 @@ describe("CLI headless chat", () => {
         {
           cwd: taskDir,
           env: isolatedCliEnv(homeDir),
-          timeoutMs: 5_000,
+          // Allow CI time to start both processes and observe the CLI's own one-second deadline.
+          timeoutMs: 15_000,
         },
       );
 
