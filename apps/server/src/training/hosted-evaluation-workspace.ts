@@ -21,7 +21,7 @@ import { OpenPondGraderInspectionClient, GraderCatalogQuerySchema, GraderUsageQu
 import { OpenPondModelStarterAttemptsClient, ModelStarterAttemptChoicesQuerySchema } from "openpond-sdk/model-starter-attempts";
 import { OpenPondLearningClient, LearningReadRequestSchema, LearningCommandRequestSchema } from "openpond-sdk/learning";
 import { z } from "zod";
-import { OpenPondExperimentsClient, ExperimentListQuerySchema, RunExperimentSchema, PrepareHarnessExperimentSchema, ExperimentScoringRequestSchema } from "openpond-sdk/experiments";
+import { OpenPondExperimentError, OpenPondExperimentsClient, ExperimentListQuerySchema, RunExperimentSchema, PrepareHarnessExperimentSchema, ExperimentScoringRequestSchema } from "openpond-sdk/experiments";
 import { OpenPondTrainingProjectClient } from "openpond-sdk/training-projects";
 import { OpenPondDatasetPopulationClient, DatasetPopulationQuerySchema, OpenPondDatasetWorkspaceClient, DatasetWorkspaceListQuerySchema, DatasetWorkspaceWriteSchema, DatasetWorkspacePublishSchema } from "openpond-sdk/dataset-workspaces";
 import { OpenPondDatasetMarketplaceClient, CatalogBrowse, CatalogCategoriesQuerySchema, AdoptCatalogDataset, PublishCatalogDataset, CatalogVisibilityChange } from "openpond-sdk/dataset-marketplace";
@@ -160,15 +160,22 @@ export function createHostedEvaluationWorkspace(input: { store:Pick<SqliteStore,
       const project = selectedProject;
       if (project.archived) throw new Error("This Project is archived. Select an available Project or All projects.");
     }
+    const outsideSelectedProject = (project: { id: string } | undefined) =>
+      request.projectId !== null && project?.id !== request.projectId;
     const assertProject = (project: { id: string } | undefined) => {
-      if (request.projectId && project?.id !== request.projectId) throw new Error("This resource belongs to another Project.");
+      if (outsideSelectedProject(project)) throw new Error("This resource belongs to another Project.");
     };
     const requireDataset = async (id: string) => {
       const result = await datasets.get(id);
       if (request.projectId && result.originProjectId !== request.projectId && !selectedProject?.content.resources.some(resource => resource.kind === "dataset" && (resource.resourceId === result.datasetId || resource.resourceId === result.publication?.tasksetId || resource.release && result.publication && resource.release.id === result.publication.release.id && resource.release.contentHash === result.publication.release.contentHash))) throw new Error("This Dataset is not associated with the selected Project.");
       return result;
     };
-    const ownedExecution = async (id: string) => { const result = await experiments.get(id, { signal }); assertProject(result.request.project); return result; };
+    const ownedExecution = async (id: string) => {
+      const result = await experiments.get(id, { signal });
+      if (outsideSelectedProject(result.request.project))
+        throw new OpenPondExperimentError(404, "experiment_not_found", "This Benchmark is unavailable in the selected Project.");
+      return result;
+    };
     const ownedRecorded = async (id: string) => { const result = await connected.recordedExecution(id); assertProject({id:result.request.projectId}); return result; };
     const ownedWeightSpace=async(id:string)=>{
       const actorId=await input.resolveActorId?.();if(!actorId)throw new Error("Authenticate before reading weight-space grading.");
