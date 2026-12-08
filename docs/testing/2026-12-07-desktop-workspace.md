@@ -149,6 +149,8 @@ The installed Linux picker loaded the first 50 rows in 14.91 s. It rendered the 
 
 The installed exact-ID search separately held an inventory request for 33.07 s. A disposable authenticated HTTP check on the separated queues kept Inventory, Status and Stop usable during a held conversation scan. Earlier writes were visible before the scan, and a canceled queued read skipped its collector lookup. Mid-scan source and approval changes returned 403 without rows. Ordinary sync progress left the page valid.
 
+The high-priority trace included four completed evaluation-workspace calls and a native setup probe. The history tools now release their background provider checks and stop project discovery and learning polling while the picker is open. They retain current choices and resume discovery when the picker closes. The picker continues to read collector inventory for connection status.
+
 One live profile refresh sample used two scoped endpoints in parallel. The longer request took 145 ms, and both transferred 5.7 KB. The full bootstrap sampled in the same profile took 760 ms and transferred 405 KB. These were individual requests from the development server.
 
 Five existing conversation sources returned their first page without a cursor. Two sources exceeded the 22-second read-only sample window. The development installation offered one active OpenPond Profile, so a browser-only fixture used the same connection and a separate profile key to exercise pagination. A delayed old page was canceled and its selection cleared, current paging completed, and a simulated 403 removed protected rows and selection. No conversation was uploaded and no access setting changed.

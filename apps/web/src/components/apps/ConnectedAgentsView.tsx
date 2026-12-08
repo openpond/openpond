@@ -59,6 +59,7 @@ function ConnectedAgentsHistoryView({
   const { inventory, error, loading, refresh } = useAgentInventory(connection, scope, active);
   const [actionError, setActionError] = useState<string | null>(null);
   const [selected, setSelected] = useState<AgentSource | null>(null);
+  const [choosingConversations, setChoosingConversations] = useState(false);
   const [providerRevision, setProviderRevision] = useState(0);
   const visibilityKey = `openpond-agent-cards:${JSON.stringify(payload?.account.activeProfile ?? null)}`;
   const [hidden, setHidden] = useState<string[]>(() => {
@@ -144,7 +145,8 @@ function ConnectedAgentsHistoryView({
     latest.current = { ...current, payload: next };
     current.onPayload(next);
   }, []);
-  useNativeAgentConnections(active ? connection : null, payload?.providers, onNativeProvider, providerRevision);
+  const discoveryActive = active && !choosingConversations;
+  useNativeAgentConnections(discoveryActive ? connection : null, payload?.providers, onNativeProvider, providerRevision);
   const onPreferences = useCallback((value: { preferences: BootstrapPayload["preferences"] }) => {
     const current = latest.current;
     if (current.payload)
@@ -162,13 +164,13 @@ function ConnectedAgentsHistoryView({
     preferences: normalizePreferences(payload?.preferences),
     providers: payload?.providers,
   });
-  const projectState = useAgentProjects(connection, account, teamId, scope, active);
+  const projectState = useAgentProjects(connection, account, teamId, scope, discoveryActive);
   const { projects, projectId, loading: projectLoading, error: projectError } = projectState;
   const learning = useLearningOptions(
     connection,
     teamId,
     scope,
-    active && account?.state === "signed_in",
+    discoveryActive && account?.state === "signed_in",
   );
   const baseUrl = account?.baseUrl ?? account?.activeProfile?.baseUrl;
   const learningUrl =
@@ -188,6 +190,7 @@ function ConnectedAgentsHistoryView({
       projects={projects}
       projectId={projectId}
       onRefresh={refresh}
+      onChoosingConversations={setChoosingConversations}
       learningUrl={learningUrl}
     />
   ) : null;

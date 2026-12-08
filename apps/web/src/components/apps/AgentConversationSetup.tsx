@@ -1,5 +1,5 @@
 import { ErrorToast } from "../common/ErrorToast";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { navigateDesktopRoute } from "../labs/lab-primary-tab-state";
 import dayjs from "dayjs";
 import relativeTime from "dayjs/plugin/relativeTime";
@@ -22,6 +22,7 @@ export function AgentConversationSetup({
   projects,
   projectId,
   onRefresh,
+  onChoosingConversations,
   learningUrl,
 }: {
   agent: AgentSource;
@@ -32,6 +33,7 @@ export function AgentConversationSetup({
   projects: TrainingProject[];
   projectId: string;
   onRefresh(): Promise<void>;
+  onChoosingConversations(choosing: boolean): void;
   learningUrl: string | null;
 }) {
   const sources =
@@ -96,6 +98,12 @@ export function AgentConversationSetup({
   }
   const disabled = busy || command !== null;
   const selectedConnection = connections.find(item => item.id === uploadConnectionId);
+  const choosing = Boolean(selectedConnection && connection);
+  useEffect(() => {
+    if (!choosing) return;
+    onChoosingConversations(true);
+    return () => onChoosingConversations(false);
+  }, [choosing, onChoosingConversations]);
   const terminal = command && connection ? <NativeSetupTerminal
     connection={connection} command={command}
     onComplete={() => { setCommand(null); setUploadConnectionId(null); void onRefresh(); }}
