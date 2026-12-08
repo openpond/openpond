@@ -19,7 +19,7 @@ export function ProjectAgentApproval({ connection, projectKey, agentId, close }:
     gcTime: 0,
     refetchInterval: 5000,
   });
-  const showToast = useAppToast() ?? (() => {});
+  const showToast = useAppToast() ?? (() => 0);
   useErrorToast(approval.error);
   return <PonderSetupDialog onClose={close}>
     <h2 id="ponder-setup-title">Project agent approval</h2>
