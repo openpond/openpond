@@ -1,5 +1,6 @@
 import { clearCacheNamespaces, deleteCacheEntry, readCache, writeCache } from "@openpond/persistence";
 import { contentHash } from "@openpond/harness/common";
+import type { TrainingProject } from "openpond-sdk/training-projects";
 import { hostedApiAuthHeaders } from "../openpond/hosted-api-access.js";
 
 export const desktopCatalogKinds = ["models", "datasets", "releasedDatasets", "graders", "experiments", "trainingExecutions"] as const;
@@ -76,6 +77,7 @@ export function createDesktopCatalogCache(input: {
   const pending = new Map<string, Map<string, Promise<Snapshot<unknown>>>>();
   const coldLoads = new Map<string, ColdLoad>();
   const membershipReads = new Map<string, Promise<string>>();
+  const projectReads = new Map<string, Promise<Readonly<TrainingProject>>>();
   const memory = new Map<string, CacheEntry>();
   const epochs = new Map<DesktopCatalogKind, number>();
   const denied = new Set<string>();
@@ -104,6 +106,7 @@ export function createDesktopCatalogCache(input: {
   function invalidate(kinds: readonly DesktopCatalogKind[], notify = true) {
     const generation = authorityGeneration;
     for (const kind of kinds) epochs.set(kind, (epochs.get(kind) ?? 0) + 1);
+    projectReads.clear();
     for (const [key, entry] of memory) if (kinds.includes(entry.kind)) memory.delete(key);
     for (const [key, read] of coldLoads) {
       if (!kinds.includes(read.kind)) continue;
@@ -190,6 +193,20 @@ export function createDesktopCatalogCache(input: {
       return team.role;
     })().finally(() => { membershipReads.delete(key); });
     membershipReads.set(key, request);
+    return request;
+  }
+
+  function readProject(access: Access, projectId: string, load: () => Promise<TrainingProject>) {
+    const generation = resolvedGenerations.get(access) ?? authorityGeneration;
+    assertAuthority(generation);
+    const key = contentHash([generation, accessKey(access), projectId]);
+    const existing = projectReads.get(key);
+    if (existing) return existing;
+
+    const request = load().finally(() => {
+      if (projectReads.get(key) === request) projectReads.delete(key);
+    });
+    projectReads.set(key, request);
     return request;
   }
 
@@ -350,7 +367,7 @@ export function createDesktopCatalogCache(input: {
   const legacyCleanup = serialize(() => clearCacheNamespaces(input.home, [
     legacyModels, ...desktopCatalogKinds.map(kind => `desktop.catalog.v1.${kind}`),
   ])).catch(() => undefined);
-  return { read, resolveAccess, assertAccess, invalidate, captureInvalidation, revoke, async beforeAuthorityChange() {
+  return { read, readProject, resolveAccess, assertAccess, invalidate, captureInvalidation, revoke, async beforeAuthorityChange() {
     authorityChanging = true;
     authorityGeneration++;
     accessRead = undefined;

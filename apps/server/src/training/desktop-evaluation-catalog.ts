@@ -3,7 +3,7 @@ import type { OpenPondDatasetWorkspaceClient } from "openpond-sdk/dataset-worksp
 import type { OpenPondExperimentsClient } from "openpond-sdk/experiments";
 import type { OpenPondGraderInspectionClient } from "openpond-sdk/learning";
 import type { OpenPondTasksetCatalogClient } from "openpond-sdk/taskset-catalog";
-import type { OpenPondTrainingProjectClient } from "openpond-sdk/training-projects";
+import type { OpenPondTrainingProjectClient, TrainingProject } from "openpond-sdk/training-projects";
 import type { TrainingExecutionPage } from "openpond-sdk/training";
 import { DesktopCatalogAccessError, type DesktopCatalogCache, type DesktopCatalogKind, type DesktopCatalogMode } from "./desktop-catalog-cache.js";
 
@@ -17,7 +17,7 @@ type CatalogInput = {
   request: { operation: string; projectId: string | null; catalog?: DesktopCatalogMode; value?: unknown };
   cache?: DesktopCatalogCache;
   projects: OpenPondTrainingProjectClient;
-  load(project?: Awaited<ReturnType<OpenPondTrainingProjectClient["get"]>> | null, signal?: AbortSignal): Promise<unknown>;
+  load(project?: Readonly<TrainingProject> | null, signal?: AbortSignal): Promise<unknown>;
 };
 
 export async function readDesktopEvaluationCatalog(input: CatalogInput) {
@@ -25,7 +25,7 @@ export async function readDesktopEvaluationCatalog(input: CatalogInput) {
   const kind = catalogKinds[request.operation];
   if (!kind || !request.catalog) throw new Error("This operation cannot read a Desktop catalog snapshot.");
   const query = (request.value ?? {}) as Record<string, unknown>;
-  const load = async (selected?: Awaited<ReturnType<OpenPondTrainingProjectClient["get"]>> | null, signal?: AbortSignal) =>
+  const load = async (selected?: Readonly<TrainingProject> | null, signal?: AbortSignal) =>
     project(kind, await input.load(selected, signal));
   // Cursor pages and collection variants with a different project bypass persistence.
   if (!cache || !access.actorId || query.after || query.afterId || query.cursor || query.allProjects ||
@@ -35,9 +35,9 @@ export async function readDesktopEvaluationCatalog(input: CatalogInput) {
     return { value, updatedAt: new Date().toISOString(), refreshing: false, cached: false };
   }
   const projectId = request.projectId;
-  let selectedProject: Awaited<ReturnType<OpenPondTrainingProjectClient["get"]>> | null = null;
+  let selectedProject: Readonly<TrainingProject> | null = null;
   return cache.read({ kind, access, projectId, projectRevision: projectId ? async () => {
-    selectedProject = await projects.get(projectId);
+    selectedProject = await cache.readProject(access, projectId, () => projects.get(projectId));
     if (selectedProject.archived) throw new DesktopCatalogAccessError();
     return contentHash(selectedProject);
   } : undefined,
