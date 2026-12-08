@@ -1,5 +1,6 @@
 import { readJson, sendJson } from "../http.js";
 import type { HttpRouteContext } from "../http-route-types.js";
+import { CollectorConnectionChangedError } from "../../runtime/native-agents/importer-selection.js";
 
 export async function handleSettingsRoutes({
   deps,
@@ -41,7 +42,9 @@ export async function handleSettingsRoutes({
       const result = await deps.nativeHistoryPayload(action, payload, controller.signal);
       if (!controller.signal.aborted) sendJson(response, 200, result);
     } catch (error) {
-      if (!controller.signal.aborted || error !== controller.signal.reason) throw error;
+      if (error instanceof CollectorConnectionChangedError) {
+        if (!controller.signal.aborted) sendJson(response, 403, { error: error.message });
+      } else if (!controller.signal.aborted || error !== controller.signal.reason) throw error;
     } finally { response.off("close", cancel); }
     return true;
   }

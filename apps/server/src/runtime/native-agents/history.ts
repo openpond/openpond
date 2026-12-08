@@ -330,13 +330,27 @@ export function createNativeHistory(deps: { store: SqliteStore; storeDir: string
   // Discovery and opening share canonical session writes. A stale inventory must
   // never race another client into inserting the same source-qualified shell.
   let mutationQueue: Promise<unknown> = Promise.resolve();
+  let conversationReads: Promise<unknown> = Promise.resolve();
   let retainedList: Promise<unknown> | null = null;
+  function queueMutation<T>(work: () => Promise<T>): Promise<T> {
+    const operation = mutationQueue.then(work);
+    mutationQueue = operation.catch(() => undefined);
+    return operation;
+  }
   return (action: string, payload: unknown, signal?: AbortSignal): Promise<unknown> => {
+    if (action === "collector" && payload && typeof payload === "object" &&
+      "command" in payload && payload.command === "conversations") {
+      const operation = conversationReads.then(() => {
+        signal?.throwIfAborted();
+        return handleNativeImporter(payload, deps.storeDir, signal, queueMutation);
+      });
+      conversationReads = operation.catch(() => undefined);
+      return operation;
+    }
     const firstRetainedPage = action === "list" && payload !== null && typeof payload === "object" &&
       Object.keys(payload).length === 1 && "retain" in payload && payload.retain === true;
     if (firstRetainedPage && retainedList) return retainedList;
-    const operation = mutationQueue.then(() => handle(action, payload, signal));
-    mutationQueue = operation.catch(() => undefined);
+    const operation = queueMutation(() => handle(action, payload, signal));
     if (firstRetainedPage) {
       retainedList = operation.finally(() => { retainedList = null; });
       return retainedList;

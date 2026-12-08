@@ -29,7 +29,7 @@ export function ConversationUploadPicker({ connection, connectionId, disabled, p
     const timer = window.setTimeout(() => {
       const refresh = revision !== refreshedRevision.current;
       refreshedRevision.current = revision;
-      void apiFetch<Page>(connection, "/v1/native-history/collector", { method: "POST", signal: controller.signal,
+      void apiFetch<Page>(connection, "/v1/native-history/collector", { method: "POST", signal: controller.signal, priority: "high",
         body: JSON.stringify({ command: "conversations", connectionId, query, range, recentOnly: true, refresh }) })
         .then(value => { if (!controller.signal.aborted) setPage(value); })
         .catch(failure => {
@@ -52,7 +52,7 @@ export function ConversationUploadPicker({ connection, connectionId, disabled, p
     nextPageRequest.current = controller;
     setLoading(true); setError(null);
     try {
-      const next = await apiFetch<Page>(connection, "/v1/native-history/collector", { method: "POST", signal: controller.signal,
+      const next = await apiFetch<Page>(connection, "/v1/native-history/collector", { method: "POST", signal: controller.signal, priority: "high",
         body: JSON.stringify({ command: "conversations", connectionId, query, range, recentOnly: true, offset: page.nextOffset }) });
       if (!controller.signal.aborted) setPage(previous => ({ ...next, items: [...new Map([...(previous?.items ?? []), ...next.items].map(item => [item.key, item])).values()] }));
     } catch (failure) {

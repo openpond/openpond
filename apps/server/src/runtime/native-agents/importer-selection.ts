@@ -1,11 +1,22 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import {
   CollectorStore, listRecentCodexSessions, NATIVE_UPLOAD_PAGE_SIZE, nativeSessionSelectionKey,
   nativeUploadInventory, nativeUploadConversationPage, validateNativeUploadSelection,
   type CodexRecentInventory, type CollectorConnection, type NativeSession,
 } from "@openpond/evals/native-conversations";
+
+export class CollectorConnectionChangedError extends Error {
+  constructor() { super("This conversation connection changed. Reopen the picker and try again."); }
+}
+
+function connectionAuthority({
+  id, source, state, revision, since, selectedSessionKeys, account, accountBaseUrl, credentialHome, apiBaseUrl, teamId, projectId, destinations,
+}: CollectorConnection) {
+  return { id, source, state, revision, since, selectedSessionKeys, account, accountBaseUrl, credentialHome, apiBaseUrl, teamId, projectId, destinations };
+}
 
 // Each request owns pending reads. Cache finished inventories and validated page prefixes.
 const inventories = new Map<string, { expires: number; sessions: NativeSession[] }>();
@@ -23,10 +34,13 @@ async function cachedInventory(connection: CollectorConnection, refresh: boolean
   return sessions;
 }
 
-export async function retainedUploadConnection(directory: string, id?: string) {
+export async function retainedUploadConnection(directory: string, id?: string, snapshot?: CollectorConnection) {
   const store = await CollectorStore.open(directory);
   try {
     const connection = store.connections().find(item => item.id === id);
+    if (snapshot && (!connection || !isDeepStrictEqual(connectionAuthority(connection), connectionAuthority(snapshot)))) {
+      throw new CollectorConnectionChangedError();
+    }
     if (!connection) throw new Error("Select a retained conversation connection.");
     return connection;
   } finally { store.close(); }
