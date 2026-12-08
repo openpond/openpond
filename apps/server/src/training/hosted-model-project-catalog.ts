@@ -43,7 +43,7 @@ export async function listHostedModelProjectCatalog(
     fetch: typeof fetch;
     cache?: DesktopCatalogCache;
   },
-  options: { refresh?: boolean; latest?: boolean; maxAgeMs?: number } = {},
+  options: { refresh?: boolean; latest?: boolean; maxAgeMs?: number; resolveLocalProfile?: () => Promise<string | null> } = {},
 ) {
   const access = await (input.cache ? input.cache.resolveAccess() : input.resolveAccess());
   const load = async (signal?: AbortSignal) => {
@@ -56,13 +56,14 @@ export async function listHostedModelProjectCatalog(
         recipe: recipe ? { parameterization: recipe.parameterization } : null } };
     });
   };
-  const [result, localProjects] = await Promise.all([
+  const [result, local] = await Promise.all([
     input.cache && access.actorId
       ? input.cache.read({ kind: "models", access, query: {}, mode: options.refresh ? "fresh" : options.latest ? "latest" : "snapshot", ttlMs: options.maxAgeMs, load })
       : load().then(value => ({ value, updatedAt: new Date().toISOString(), cached: false, refreshing: false })),
-    input.store.listModelProjects(),
+    readLocalProjects(),
   ]);
   await input.cache?.assertAccess(access, !access.actorId);
+  const localProjects = local && local.profileId === await options.resolveLocalProfile?.() ? local.projects : [];
   const localById = new Map(localProjects.map(project => [project.id, project] as const));
   return {
     teamId: access.teamId,
@@ -81,6 +82,11 @@ export async function listHostedModelProjectCatalog(
     refreshFailed: "refreshFailed" in result && result.refreshFailed === true,
     snapshotId: "snapshotId" in result ? result.snapshotId : undefined,
   };
+
+  async function readLocalProjects() {
+    const profileId = await options.resolveLocalProfile?.();
+    return profileId ? { profileId, projects: await input.store.listModelProjects(profileId) } : null;
+  }
 }
 
 function hostedProjectLocalState(
