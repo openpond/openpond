@@ -4,7 +4,7 @@ import { openEventStream } from "../../../../api/event-stream";
 import { projectAgentPath } from "../../../ponder/project-agents";
 import { projectAgentEvent, readAgentLogPage, type AgentLogEvent } from "./agent-log-sources";
 import { WorkspaceLogEntries, type LogPreferencesStore } from "./WorkspaceLogEntries";
-import { logSourceKey, workspaceLogQueryKey, workspaceLogReadPolicy, type AgentLogSource } from "./workspace-log-sources";
+import { agentLogQueryKey, workspaceLogReadPolicy, type AgentLogSource } from "./workspace-log-sources";
 
 export type AgentLogTailStore = Map<string, { events: AgentLogEvent[]; sequence: number }>;
 
@@ -22,7 +22,7 @@ export function WorkspaceAgentLogs({ source, name, memory, tails }: {
   const retainedSequence = useRef<number | undefined>(undefined);
   const { connection } = source.api;
   const query = useInfiniteQuery({
-    queryKey: [...workspaceLogQueryKey(connection), "agent", logSourceKey(source)],
+    queryKey: agentLogQueryKey(source),
     ...workspaceLogReadPolicy,
     refetchOnMount: source.projectAgent ? "always" : true,
     initialPageParam: Number.MAX_SAFE_INTEGER,

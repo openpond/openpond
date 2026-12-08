@@ -14,7 +14,7 @@ import { projectAgentLabel, useProjectAgents } from "../../../ponder/project-age
 import { WorkspaceAgentLogs, type AgentLogTailStore } from "./WorkspaceAgentLogs";
 import { WorkspaceLogCatalog, type WorkspaceLogScope } from "./WorkspaceLogCatalog";
 import { evaluationEntry, trainingEntry, WorkspaceLogEntries, type LogPreferencesStore } from "./WorkspaceLogEntries";
-import { isDeviceLocalEvaluation, logViewKey, useEvaluationDiagnosticPages, useTrainingLogHistory, useTrainingLogSnapshot, type AgentLogSource, type EvaluationLogSource, type LogSource, type RunLogSource, type TrainingLogSource } from "./workspace-log-sources";
+import { agentLogQueryKey, isDeviceLocalEvaluation, logViewKey, useEvaluationDiagnosticPages, useTrainingLogHistory, useTrainingLogSnapshot, type AgentLogSource, type EvaluationLogSource, type LogSource, type RunLogSource, type TrainingLogSource } from "./workspace-log-sources";
 
 export type { LogSource } from "./workspace-log-sources";
 type SourcePin = { source: LogSource; projectKey: string | null; projectLabel: string };
@@ -67,6 +67,7 @@ export function LogSources({ children, diagnostics, scope, deviceConnection, pro
   resultsActive: boolean;
 }) {
   const dock = useWorkspaceDock();
+  const queryClient = useQueryClient();
   const project = useProjectLearningScope();
   const { scope: membership, owner, available, inventoryBlock, authorityLost, error: membershipError, refresh } = useProjectMemberships();
   const visible = active && dock.isVisible("logs");
@@ -163,9 +164,6 @@ export function LogSources({ children, diagnostics, scope, deviceConnection, pro
     setTab("run");
     reveal("logs");
   }, [exactKey, project.projectKey, reveal, updateLink]);
-  const controls = useMemo(() => ({ open, follow, clear, agent: (id: string) => agentSources.find(source => source.id === id),
-    openProjectAgent(id: string, createdAt: string) { const source = localAgent(id, createdAt); if (source) open(source); } }),
-    [open, follow, clear, agentSources, localAgent]);
   const scopedCurrent = scope || deviceConnection ? Object.values(following).reverse().find(({ origin, source }) => {
     if (!canRead(source)) return false;
     const modelId = scope?.modelIds?.[source.api.location];
@@ -182,6 +180,18 @@ export function LogSources({ children, diagnostics, scope, deviceConnection, pro
   const matchingKind = tab === "all" || (scopedCurrent?.kind ?? "evaluation") === tab;
   const source = tab === "pinned" ? pin : tab === "run" ? run : matchingKind ? scopedCurrent : null;
   const currentName = source ? logViewKey(source) : "";
+  const mountedProjectAgentKey = visible && source?.kind === "agent" && source.projectAgent ? currentName : null;
+  const controls = useMemo(() => ({
+    open, follow, clear, agent: (id: string) => agentSources.find(source => source.id === id),
+    openProjectAgent(id: string, createdAt: string) {
+      const agent = localAgent(id, createdAt);
+      if (!agent) return;
+      if (mountedProjectAgentKey === logViewKey(agent)) {
+        void queryClient.invalidateQueries({ queryKey: agentLogQueryKey(agent), exact: true, type: "active" }, { cancelRefetch: false });
+      }
+      open(agent);
+    },
+  }), [open, follow, clear, agentSources, localAgent, mountedProjectAgentKey, queryClient]);
   const missingExactRun = (exactRoute || scopedCurrent) && isCatalog && !source;
   const catalogName = scope ? JSON.stringify([scope.accountKey, scope.teamId, scope.projectId, project.projectKey,
     scope.modelIds, scope.benchmark, tab]) : "";

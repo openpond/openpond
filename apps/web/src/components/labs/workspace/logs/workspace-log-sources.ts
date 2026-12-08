@@ -82,6 +82,10 @@ export function logSourceKey(source: LogSource) {
     source.kind === "training" ? source.modelProjectId : source.deviceLocal ? "device-local" : null]);
 }
 
+export function agentLogQueryKey(source: AgentLogSource) {
+  return [...workspaceLogQueryKey(source.api.connection), "agent", logSourceKey(source)] as const;
+}
+
 export function logViewKey(source: LogSource) {
   return source.kind === "training" || source.kind === "agent" ? logSourceKey(source) :
     JSON.stringify([logSourceKey(source), source.passId, source.taskId, source.receiptId, source.taskIdIsUnique, source.attempt]);
