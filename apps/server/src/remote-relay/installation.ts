@@ -60,8 +60,10 @@ export async function loadDeviceInstallation(storeDir: string): Promise<DeviceIn
       try { await link(temporary, file); } catch (publicationError) {
         if ((publicationError as NodeJS.ErrnoException).code !== "EEXIST") throw publicationError;
       }
-      const directoryHandle = await open(directory, "r");
-      try { await directoryHandle.sync(); } finally { await directoryHandle.close(); }
+      if (process.platform !== "win32") {
+        const directoryHandle = await open(directory, "r");
+        try { await directoryHandle.sync(); } finally { await directoryHandle.close(); }
+      }
     } finally {
       await unlink(temporary).catch(error => {
         if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
