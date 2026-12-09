@@ -1,5 +1,6 @@
 import "./composer-goal.css";
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { ChevronDown, Pause, Play, Pencil, Target } from "../icons";
 import { useErrorToast } from "../../app/AppToastContext";
 import type { ClientConnection } from "../../api";
@@ -11,6 +12,7 @@ import { useGoalRuntimeClock } from "../../hooks/useGoalRuntimeClock";
 export function ComposerGoalStrip({
   detailsOpen, goalRuntime, objectiveId, subagentRuntime, onToggleDetails,
   connection, sessionId, running, onPause, onResume,
+  activeControlHost,
 }: {
   detailsOpen: boolean;
   goalRuntime: GoalRuntimeStatus | null;
@@ -22,6 +24,7 @@ export function ComposerGoalStrip({
   running: boolean;
   onPause: () => Promise<boolean | void>;
   onResume: () => Promise<boolean>;
+  activeControlHost: HTMLElement | null;
 }) {
   const [edit, setEdit] = useState<{ original: string; draft: string } | null>(null);
   const [operation, setOperation] = useState<string | null>(null);
@@ -70,7 +73,7 @@ export function ComposerGoalStrip({
     toggleRef.current?.focus();
   }
 
-  async function update(kind: "save" | "pause" | "resume") {
+  async function update(kind: "save" | "pause" | "resume" | "clear") {
     if (!connection || !sessionId || locked.current || !runtime) return;
     const objective = edit?.draft.trim();
     if (kind === "save" && !objective) return;
@@ -79,6 +82,11 @@ export function ComposerGoalStrip({
     setOperation(kind);
     setError(null);
     try {
+      if (kind === "clear") {
+        await sessionApi.clearGoal(connection, sessionId, runtime.objective);
+        setSaved({ source, runtime: null });
+        return;
+      }
       const result = await sessionApi.patchGoal(connection, sessionId, {
         expectedObjective: kind === "save" ? edit!.original : runtime.objective,
         ...(kind === "save" ? { objective } : { status: kind === "pause" ? "paused" as const : "active" as const }),
@@ -109,6 +117,11 @@ export function ComposerGoalStrip({
   }
 
   if (!resolved || !runtime) return null;
+  if (runtime.tone === "active" && activeControlHost && !edit) {
+    return createPortal(<button type="button" className="composer-icon composer-goal-control"
+      aria-label="Clear Codex goal" data-tooltip="Clear Codex goal" disabled={!editable || Boolean(operation)}
+      onClick={() => void update("clear")}><Target size={16} aria-hidden="true" /></button>, activeControlHost);
+  }
   return (
     <section className={`composer-goal-strip ${runtime.tone}`} aria-label="Goal" aria-busy={Boolean(operation)}>
       <div className="composer-goal-heading">

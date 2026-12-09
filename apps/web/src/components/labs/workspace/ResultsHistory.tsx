@@ -5,8 +5,8 @@ import { WorkspaceCommandMenu } from "../../workspace/ui/WorkspaceFrame";
 import { WorkspaceTabs } from "../../workspace/ui/WorkspaceTabs";
 import { useCollectionWindow } from "../../workspace/ui/CollectionNextPage";
 import { modelsLocation, type ModelsRoute } from "../models-route";
-import { EvaluationStatus, EvaluationTime } from "./EvaluationPresentation";
-import { experimentActivityAt, type ExperimentCollectionRecord } from "./experiment-collection-record";
+import { EvaluationTime } from "./EvaluationPresentation";
+import type { ExperimentCollectionRecord } from "./experiment-collection-record";
 import { experimentRecordRoute } from "./experiment-record-route";
 import { experimentElapsed, useExperimentClock } from "./ExperimentIdentity";
 import { ExperimentCost, HostedExperimentCost, LocalExperimentCost } from "./ExperimentCost";
@@ -25,6 +25,7 @@ import { ResearchResultsFocus } from "./research-results-focus";
 import { VerifiedResultsComparison, type ComparableResultsSnapshot } from "./VerifiedResultsComparison";
 import { ResultsTrainingInspection } from "./ResultsTrainingInspection";
 import { ResultsEvaluationInspection } from "./ResultsEvaluationInspection";
+import { ResultsRunStatus, ResultsTrainingScores } from "./ResultsRunPresentation";
 import { ResultRunOverview } from "./ResultRunOverview";
 import { ProjectChatAttachmentCell, ProjectChatAttachmentHeading, ProjectWorkspaceSelection } from "../ProjectWorkspaceReference";
 import { RetainedEvaluationInspection } from "./RetainedEvaluationInspection";
@@ -149,7 +150,7 @@ export function ResultsHistory({
     !scopedKey && !failed && (kind === "all" || kind === "evaluation") && matchesModel(run.model?.projectId) &&
     (!focus?.benchmark || focus.benchmark.location === "retained" && run.panelHash === focus.benchmark.id) &&
     (!query || `${name} ${run.name} ${run.jobId} ${run.origin} ${run.tasksetId} ${run.model?.name ?? ""}`.toLowerCase().includes(query))
-  )].sort((a, b) => (ascending ? 1 : -1) * experimentActivityAt(a).localeCompare(experimentActivityAt(b)) || a.key.localeCompare(b.key));
+  )].sort((a, b) => (ascending ? 1 : -1) * runStart(a).localeCompare(runStart(b)) || a.key.localeCompare(b.key));
   const { visible: historyWindow, nextPage: moreFromMemory } = useCollectionWindow(history, memory?.scroll.rows);
   const historyEntry = { value: historyTab, label: "Evals", pinned: true };
   const tabRows = tabs.map(tab => liveRows.get(tab.key) ?? tab);
@@ -397,15 +398,14 @@ export function ResultsHistory({
                   <ProjectChatAttachmentHeading />
                   <th className="results-run-selection"><span className="sr-only">Select run</span></th>
                   <th className="results-run-name">Run</th>
+                  <th scope="col" title="Baseline score">Base</th>
+                  <th scope="col" title="Evaluation score or pass count">Eval</th>
                   <th>Status</th>
                   <th className="results-model-name">Model</th>
-                  <th>Split</th>
-                  <th>Progress</th>
-                  <th>Score / passed</th>
                   <th>Elapsed</th>
                   <th aria-sort={ascending ? "ascending" : "descending"}>
                     <button className="results-date-sort" type="button" onClick={() => setSelection(previous => ({ ...previous, ascending: !previous.ascending }))}>
-                      Activity {ascending ? "↑" : "↓"}
+                      Started {ascending ? "↑" : "↓"}
                     </button>
                   </th>
                 </tr>
@@ -423,13 +423,13 @@ export function ResultsHistory({
                     {checkRun(row)}
                     <td className="results-run-name"><div className="catalog-named-cell"><CatalogSourceIcon location="retained" />
                       <CatalogText compact label={row.name} /></div></td>
-                    <td><CatalogStatusDot label="Retained evaluation" tone="info" /></td>
+                    <td className="results-run-score">{row.run.kind === "baseline" ? row.run.meanScore.toFixed(3) : "—"}</td>
+                    <td className="results-run-score">{row.run.kind === "baseline" ? "—" : row.run.meanScore.toFixed(3)}</td>
+                    <td><span className="results-run-status"><CatalogStatusDot label={`Complete, ${row.run.scored} of ${row.run.total} tasks scored`}
+                      text="Complete" tone="positive" /></span></td>
                     <td className="results-model-name">{row.run.model ? <CatalogText compact label={row.run.kind === "baseline" ? `Comparator for ${row.run.model.name}` : row.run.model.name}
                       shortLabel={row.run.model.name} /> : "—"}</td>
-                    <td><button type="button" className="results-split-pill" title="Compare runs on the same held-out set"
-                      onClick={event => { event.stopPropagation(); compare(row); }}>Held-out</button></td>
-                    <td>{row.run.scored}/{row.run.total}</td><td title="Mean score on a 0–1 scale">{row.run.meanScore.toFixed(3)} / 1</td><td>—</td>
-                    <td title="Date the evidence was retained"><EvaluationTime value={row.createdAt} /></td>
+                    <td>—</td><td>—</td>
                   </tr>
                 ) : (
                   <tr
@@ -456,23 +456,19 @@ export function ResultsHistory({
                     <td className="results-run-name"><div className="catalog-named-cell">
                       <CatalogSourceIcon location={row.location} label={`${row.location === "local" ? "Local" : "Hosted"} ${runMethod(row)}`} />
                       <CatalogText compact label={row.name || row.id} /></div></td>
-                    <td>
-                      <CatalogStatusDot label={row.status.replaceAll("_", " ")} value={row.status}
-                        tone={row.status === "cancelled" ? "warning" : row.status === "completed" ? "positive" : undefined} />
-                    </td>
+                    {row.kind === "training" ? <ResultsTrainingScores run={row} open={() => select(row)} /> : <>
+                      <td className="results-run-score">—</td>
+                      <td className="results-run-score">{row.kind === "evaluation" ? <ExperimentPassCount run={row} label /> : "—"}</td>
+                    </>}
+                    <td><ResultsRunStatus run={row} /></td>
                     <td className="results-model-name"><CatalogText compact label={projectScope.hostedModelName(configurationId(row)) ?? row.modelId} /></td>
-                    <td>{row.kind === "evaluation" && row.datasetSplit ?
-                      <span className="results-split-pill">{splitLabels[row.datasetSplit]}</span> : "—"}</td>
-                    <td>{row.kind === "evaluation" ? `${row.completed}/${row.total}` :
-                      row.kind === "training" ? `${Math.round(row.execution.job.progress * 100)}%` : "—"}</td>
-                    <td>{row.kind === "evaluation" ? <ExperimentPassCount run={row} label /> : "—"}</td>
                     <td>
                       {row.startedAt && (row.completedAt || row.status === "running")
                         ? experimentElapsed(row.startedAt, row.completedAt, now)
                         : "—"}
                     </td>
                     <td>
-                      <EvaluationTime value={experimentActivityAt(row)} />
+                      {row.startedAt ? <EvaluationTime value={row.startedAt} absolute /> : "—"}
                     </td>
                   </tr>
                 ))}
@@ -503,11 +499,15 @@ export function ResultsHistory({
         {selected && (
           <>
             <ResultRunOverview fields={[
-              { label: "Status", value: <EvaluationStatus status={selected.status} /> },
+              { label: "Status", value: <ResultsRunStatus run={selected} /> },
+              ...(selected.startedAt && (selected.completedAt || selected.status === "running") ? [
+                { label: "Elapsed", value: experimentElapsed(selected.startedAt, selected.completedAt, now) },
+              ] : []),
               { label: "Method", value: runMethod(selected) },
               { label: "Model", value: <CatalogText label={projectScope.hostedModelName(configurationId(selected)) ?? selected.modelId} /> },
               { label: "Source", value: selected.location === "local" ? "Local" : "Hosted" },
               ...(selected.kind === "evaluation" ? [{ label: "Completed", value: `${selected.completed} / ${selected.total}` }] : []),
+              ...(selected.kind === "evaluation" && selected.datasetSplit ? [{ label: "Split", value: splitLabels[selected.datasetSplit] }] : []),
               ...(selected.kind === "training" ? [{ label: "Progress", value: `${Math.round(selected.execution.job.progress * 100)}%` }] : []),
             ]} actions={<>
               {logs && source && <button type="button" className="training-text-button" onClick={() => logs.open(source)}>Open logs</button>}
@@ -583,6 +583,10 @@ export function ResultsHistory({
       ))}
     </>
   );
+}
+
+function runStart(row: ExperimentCollectionRecord | { kind: "retained"; createdAt: string }) {
+  return row.kind === "retained" ? row.createdAt : row.startedAt ?? row.createdAt;
 }
 
 function rememberRun(tabs: ResultsRunSnapshot[], row: ExperimentCollectionRecord) {

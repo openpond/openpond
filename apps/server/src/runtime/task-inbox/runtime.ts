@@ -387,6 +387,10 @@ export function createTaskInboxRuntime(deps: {
       if(input.senderKind!=="runtime"||input.senderSessionId!==null||!input.payload.localPonderHostedResult||coordinator?.sessionId!==input.sessionId)throw new Error("Local runtime admission requires the current coordinator result.");
       return admit(input);
     },
+    queueRuntimeFollowup(sessionId: string, idempotencyKey: string, body: string, payload: Record<string, unknown>) {
+      return admit({ id: randomUUID(), sessionId, senderSessionId: null, senderKind: "runtime", kind: "followup",
+        body, payload, idempotencyKey, replyTo: null, expectedTurnId: null });
+    },
     admitUserLocalMessage(input: TaskInputAdmission) {
       if (input.senderKind !== "user" || input.senderSessionId !== null) throw new Error("Local message admission requires a user input.");
       return admit(input);

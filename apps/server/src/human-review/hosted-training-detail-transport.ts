@@ -1,4 +1,5 @@
 import {ModelArchitectureRequestSchema,ArchitectureInventoryRequestSchema} from "openpond-sdk/training";
+import { ModelProjectImmutableRefSchema } from "openpond-sdk/model-projects";
 import {
   AlphaEditModelServingControlRequestSchema,
   DecisionModelServingControlRequestSchema,
@@ -245,6 +246,7 @@ export function createHostedTrainingDetailTransport(deps: {
         "hosted_training_summary",
         "hosted_training_logs",
         "hosted_training_feedback",
+        "hosted_training_evaluation_tasks",
         "hosted_training_control",
       ].includes(action)
     ) {
@@ -255,6 +257,8 @@ export function createHostedTrainingDetailTransport(deps: {
           projectId: z.string().trim().min(1).max(240).optional(),
           includeFlow: z.boolean().optional(),
           feedbackTarget: RunFeedbackTargetSchema.optional(),
+          evaluation: ModelProjectImmutableRefSchema.optional(),
+          cursor: z.string().regex(/^[1-9]\d{0,3}$/).optional(),
           action: z.enum(["start", "retry", "cancel"]).optional(),
           command: z.unknown().optional(),
         })
@@ -280,12 +284,16 @@ export function createHostedTrainingDetailTransport(deps: {
         teamId,
         actorId,
         access,
+        signal,
         currentIdentity: async () => ({
           teamId: await deps.teamId(),
           actorId: await deps.actorId(),
           apiOrigin: (await deps.resolveAccess()).apiBaseUrl,
         }),
       });
+      if (action === "hosted_training_evaluation_tasks") {
+        return detail.evaluationTasks(body.jobId, ModelProjectImmutableRefSchema.parse(body.evaluation), body.cursor);
+      }
       return action === "hosted_training_detail"
         ? detail.read(body.jobId, { includeFlow: body.includeFlow })
         : action === "hosted_training_result"

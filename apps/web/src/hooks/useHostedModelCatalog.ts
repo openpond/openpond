@@ -13,13 +13,13 @@ export function modelCatalogWorkspaceKey(serverUrl: string | null, profileId: st
 }
 
 export function useHostedModelCatalog(connection: ClientConnection | null, profileId: string,
-  scope: string | null, teamId: string | null) {
+  scope: string | null, teamId: string | null, modelIds?: readonly string[]) {
   const queries = useQueryClient();
   const owner = connectionQueryScope(connection);
-  const key = ["hosted-model-catalog", owner, profileId, scope, teamId] as const;
+  const key = ["hosted-model-catalog", owner, profileId, scope, teamId, ...(modelIds ? [modelIds] : [])] as const;
   const force = useRef(false);
   const visible = useCatalogVisible();
-  const enabled = visible && Boolean(connection && scope && teamId);
+  const enabled = visible && Boolean(connection && scope && teamId && (!modelIds || modelIds.length));
   const catalog = useQuery({
     queryKey: key,
     enabled,
@@ -32,6 +32,7 @@ export function useHostedModelCatalog(connection: ClientConnection | null, profi
       force.current = false;
       const latest = !refresh && catalogSettled(queries.getQueryData<HostedModelProjectCatalog>(key)?.snapshotId);
       const query = new URLSearchParams({ profileId, refresh: String(refresh), latest: String(latest) });
+      for (const id of modelIds ?? []) query.append("modelId", id);
       const result = await apiFetch<HostedModelProjectCatalog>(connection!,
         "/v1/training/hosted-model-projects?" + query, { signal });
       // The server resolves the active account independently of the requesting window.
@@ -40,7 +41,7 @@ export function useHostedModelCatalog(connection: ClientConnection | null, profi
     },
   });
   const { refetch } = catalog;
-  useErrorToast(catalog.error, { prefix: "Hosted models" });
+  useErrorToast(enabled ? catalog.error : null, { prefix: modelIds ? "Models with project runs" : "Hosted models" });
   const lastError = catalog.error ?? catalog.failureReason;
   const hostedCatalog = connection && scope && teamId && !catalogAccessDenied(lastError) &&
     !(lastError instanceof ApiRequestError && lastError.status === 409) ? catalog.data ?? null : null;

@@ -842,8 +842,6 @@ function findDropTarget(root: HTMLElement, view: DockviewApi, event: globalThis.
   const x = event.clientX - bounds.left;
   const y = event.clientY - bounds.top;
   if (x < 0 || y < 0 || x >= bounds.width || y >= bounds.height) return { target: undefined, insert: undefined };
-  const guide = globalGuideAt(x, y, bounds.width, bounds.height);
-  if (guide) return { target: { position: guide }, insert: undefined };
   const tab = under?.closest<HTMLElement>("[data-dock-tab]");
   if (tab) {
     const panel = view.getPanel(tab.dataset.dockTab!);
@@ -853,6 +851,11 @@ function findDropTarget(root: HTMLElement, view: DockviewApi, event: globalThis.
         index: panel.group.panels.indexOf(panel) + Number(event.clientX > rect.left + rect.width / 2) }, insert: undefined };
     }
   }
+  const header = under?.closest(".dv-tabs-and-actions-container");
+  const headerGroup = header && view.groups.find(group => group.element.contains(header));
+  if (headerGroup) return { target: { position: "center", group: headerGroup.id }, insert: undefined };
+  const guide = globalGuideAt(x, y, bounds.width, bounds.height);
+  if (guide) return { target: { position: guide }, insert: undefined };
   for (const group of view.groups) {
     const rect = group.element.getBoundingClientRect();
     const gx = (event.clientX - rect.left) / rect.width;

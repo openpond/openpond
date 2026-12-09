@@ -111,8 +111,8 @@
 
   .dock-collection-table.labs-models-table {
     --collection-columns: [attach] var(--attach-width, 0px) [name] minmax(0, 2fr) [base-model] minmax(0, 1fr)
-      [method] var(--summary-wide) [adapter] var(--summary-wide) [status] min(104px, 25cqw)
-      [updated] var(--summary-wide) [disclosure] 68px;
+      [method] var(--model-method-width, 0px) [adapter] var(--model-format-width, 0px) [elapsed] min(67px, 18cqw)
+      [updated] var(--model-activity-width, 0px) [disclosure] 68px;
   }
 
 
@@ -188,6 +188,7 @@
   .dock-collection-table [data-row-column="base-model"] { --row-column: base-model; }
   .dock-collection-table [data-row-column="method"] { --row-column: method; }
   .dock-collection-table [data-row-column="adapter"] { --row-column: adapter; }
+  .dock-collection-table [data-row-column="elapsed"] { --row-column: elapsed; }
   .dock-collection-table [data-row-column="runs"] { --row-column: runs; }
   .dock-collection-table [data-row-column="updated"] { --row-column: updated; }
   .dock-collection-table [data-row-column="tasks"] { --row-column: tasks; }
@@ -315,6 +316,11 @@
     --medium-summary: block;
   }
 
+  .dock-collection-table.labs-models-table {
+    --model-method-width: 88px;
+    --model-format-width: 80px;
+  }
+
   .dock-collection-table tr[data-collection-expanded] > td[data-row-priority="medium"] {
     grid-row: 1;
     grid-column: var(--row-column);
@@ -333,6 +339,7 @@
   }
 
   .workspace-dock-host .dataset-collection-table { --dataset-updated: 136px; }
+  .dock-collection-table.labs-models-table { --model-activity-width: 104px; }
 
   .dock-collection-table tr[data-collection-expanded] > td[data-row-priority="wide"] {
     grid-row: 1;

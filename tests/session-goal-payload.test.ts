@@ -12,6 +12,7 @@ test("goal edits preserve provider lifecycle and reject stale, duplicate, and em
   const client = {
     getThreadGoal: vi.fn(async () => ({ goal })),
     setThreadGoal: vi.fn(async (_id, patch) => ({ goal: goal = { ...goal, ...patch } })),
+    clearThreadGoal: vi.fn(),
     stop: vi.fn(async () => {}),
   };
   const update = createSessionGoalPayload({
@@ -40,7 +41,7 @@ test("goal edits preserve provider lifecycle and reject stale, duplicate, and em
 // chat or accidentally resurrect a goal removed in the provider.
 test("goal mutations enforce the session/provider boundary and clean up failed clients", async () => {
   const createClient = vi.fn(() => ({ getThreadGoal: async () => ({ goal: null }),
-    setThreadGoal: vi.fn(), stop: vi.fn(async () => {}) }));
+    setThreadGoal: vi.fn(), clearThreadGoal: vi.fn(), stop: vi.fn(async () => {}) }));
   const deps = { getSession: async () => ({ provider: "openai", status: "idle" } as Session),
     appendRuntimeEvent: vi.fn(), createClient };
   // Empty chats have no provider thread yet; reading optional goal state must
@@ -57,4 +58,26 @@ test("goal mutations enforce the session/provider boundary and clean up failed c
   await expect(update("session", { expectedObjective: "Old", objective: "New" })).rejects.toThrow("removed");
   expect(client.setThreadGoal).not.toHaveBeenCalled();
   expect(client.stop).toHaveBeenCalledOnce();
+});
+
+test("clears only the expected native goal through the live thread", async () => {
+  let goal: CodexThreadGoal | null = { threadId: "native-thread", objective: "Live objective", status: "active",
+    tokenBudget: null, tokensUsed: 80, timeUsedSeconds: 10, createdAt: 1, updatedAt: 2 };
+  const client = {
+    getThreadGoal: async () => ({ goal }),
+    setThreadGoal: vi.fn(),
+    clearThreadGoal: vi.fn(async () => { goal = null; return { cleared: true }; }),
+  };
+  const openTemporaryClient = vi.fn();
+  const update = createSessionGoalPayload({
+    getSession: async () => ({ id: "session", provider: "codex", codexThreadId: "native-thread", status: "active" } as Session),
+    appendRuntimeEvent: vi.fn(),
+    activeClient: () => client,
+    createClient: openTemporaryClient,
+  });
+  await expect(update("session", { action: "clear", expectedObjective: "Stale objective" })).rejects.toThrow("changed");
+  await expect(update("session", { action: "clear", expectedObjective: "Live objective" })).resolves.toMatchObject({ goal: null });
+  await expect(update("session", undefined)).resolves.toMatchObject({ goal: null });
+  expect(client.clearThreadGoal).toHaveBeenCalledExactlyOnceWith("native-thread");
+  expect(openTemporaryClient).not.toHaveBeenCalled();
 });

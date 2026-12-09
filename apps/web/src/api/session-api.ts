@@ -45,6 +45,9 @@ export const sessionApi = {
     connection, `/v1/sessions/${encodeURIComponent(sessionId)}/goal`,
     { method: "PATCH", body: JSON.stringify(input) },
   ),
+  clearGoal: (connection: ClientConnection, sessionId: string, expectedObjective: string) =>
+    apiFetch<{ goal: null; observedAt: string }>(connection, `/v1/sessions/${encodeURIComponent(sessionId)}/goal`,
+      { method: "PATCH", body: JSON.stringify({ action: "clear", expectedObjective }) }),
   taskInbox: (connection: ClientConnection, sessionId: string) =>
     apiFetch<TaskInboxSnapshot>(connection, `/v1/sessions/${encodeURIComponent(sessionId)}/inbox`),
   steerTurn: (connection: ClientConnection, sessionId: string, input: SteerTurnRequest) =>

@@ -26,8 +26,19 @@ export function useThreadNotificationReveal(scope: string) {
         const node = [...pane.querySelectorAll<HTMLElement>("[data-notification-approval], [data-notification-question], [data-notification-turn], [data-notification-run]")].find(matches);
         if (!node) return;
         cleanup?.();
+        for (let details = node.closest<HTMLDetailsElement>("details:not([open])"); details;
+          details = details.parentElement?.closest<HTMLDetailsElement>("details:not([open])") ?? null) details.open = true;
         frame = requestAnimationFrame(() => {
-          node.scrollIntoView({ block: "center", behavior: "instant" });
+          if (!node.isConnected) return;
+          const thread = node.closest<HTMLElement>(".chat-thread");
+          if (thread) {
+            const bounds = node.getBoundingClientRect();
+            const viewport = thread.getBoundingClientRect();
+            thread.dispatchEvent(new Event("openpond-chat-reveal"));
+            thread.scrollTop += bounds.top - viewport.top - (viewport.height - bounds.height) / 2;
+          } else {
+            node.scrollIntoView({ block: "center", behavior: "instant" });
+          }
           const control = node.querySelector<HTMLElement>("button:not(:disabled), input:not(:disabled), textarea:not(:disabled)");
           if (control) control.focus({ preventScroll: true });
           else { node.tabIndex = -1; node.focus({ preventScroll: true }); }

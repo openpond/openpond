@@ -18,6 +18,9 @@
   color: var(--text-primary); font-size: 13px; text-align: left;
 }
 .composer-goal-toggle > svg { flex-shrink: 0; color: var(--text-muted); }
+.composer-goal-control-slot:empty { display: none; }
+.composer-goal-control-slot .composer-goal-control { color: var(--text-primary); }
+.composer-goal-control-slot:has(> .composer-goal-control:not(.composer-goal-draft-control)) > .composer-goal-draft-control { display: none; }
 .composer-goal-strip.active .composer-goal-toggle > svg { color: var(--accent-primary); }
 .composer-goal-status { flex-shrink: 0; font-weight: 500; }
 .composer-goal-preview { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); }

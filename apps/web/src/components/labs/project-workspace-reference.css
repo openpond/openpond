@@ -8,8 +8,8 @@
   min-width: 0;
   overflow: hidden;
   border: 1px solid var(--border-subtle);
-  border-radius: 4px;
-  padding: 0 5px;
+  border-radius: 999px;
+  padding: 0 7px;
   background: var(--surface-raised);
   color: var(--text-primary);
   font: inherit;
@@ -21,7 +21,7 @@
 button.chat-workspace-badge { cursor: pointer; }
 button.chat-workspace-badge:hover { background: var(--state-hover); }
 .chat-workspace-badge svg { flex: none; color: var(--accent-primary); }
-.chat-workspace-badge > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.chat-workspace-badge > span { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 .catalog-add-chat {
   display: inline-grid;

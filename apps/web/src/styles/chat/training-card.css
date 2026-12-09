@@ -1,0 +1,80 @@
+.chat-training-row { min-width: 0; }
+
+.message-row.chat-training-stack {
+  display: grid;
+  gap: 6px;
+  width: min(100%, 630px);
+  min-width: 0;
+}
+
+.chat-training-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 205px), 1fr));
+  gap: 6px;
+}
+
+.chat-training-history > summary {
+  width: fit-content;
+  padding: 3px 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.chat-training-history[open] > summary { margin-bottom: 4px; }
+
+.chat-training-card {
+  width: 100%;
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+  padding: 7px 9px;
+  border-radius: 9px;
+  border: 1px solid var(--border-default);
+  background: var(--surface-raised);
+  box-sizing: border-box;
+}
+
+.chat-training-card-heading,
+.chat-training-card-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.chat-training-card-heading > svg { flex: none; color: var(--text-secondary); }
+.chat-training-card-heading strong { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.chat-training-card-meta { color: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
+.chat-training-card-meta progress { margin-inline-start: auto; width: min(30%, 104px); height: 6px; accent-color: var(--interactive-primary); }
+
+.chat-training-open-results,
+.titlebar-right .workspace-training-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--border-default);
+  border-radius: 6px;
+  padding: 3px 7px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.chat-training-open-results { flex: none; }
+
+.titlebar-right .workspace-training-pill {
+  max-width: min(210px, 24vw);
+  width: auto;
+  min-width: 0;
+  height: 25px;
+  -webkit-app-region: no-drag;
+}
+
+.titlebar-right .workspace-training-pill > svg { flex: none; color: var(--status-success); }
+.titlebar-right .workspace-training-pill > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.chat-training-open-results:hover,
+.titlebar-right .workspace-training-pill:hover { background: var(--state-hover); color: var(--text-primary); }

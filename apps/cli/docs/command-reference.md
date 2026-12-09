@@ -1065,7 +1065,8 @@ Usage:
   openpond training create-model <reviewed.json> [--team-id <id>] [--api-base-url <url>] [--json]
   openpond training hosted-resolve-experiment <input.json> --team-id <id> [--json]
   openpond training hosted-review-placement <input.json> --team-id <id> [--deadline-at <ISO-time>] [--json]
-  openpond training hosted-queue|hosted-approve-operation-review <reviewed-input.json> --team-id <id> --yes [--json]
+  openpond training hosted-queue <reviewed-input.json> --team-id <id> --yes [--chat-summary] [--json]
+  openpond training hosted-approve-operation-review <reviewed-input.json> --team-id <id> --yes [--json]
   openpond training hosted-operations --team-id <id> [--project-id <id>] [--cursor <id>] [--limit <1..100>] [--json]
   openpond training hosted-operation|hosted-find-operation|hosted-stop-operation|hosted-review-operation <id> --team-id <id> [--json]
   openpond training schema [public-schema-name] [--json] — inspect installed public SDK schemas offline; omitting the name lists available schemas. Commands still enforce all semantic validation.
@@ -1079,8 +1080,8 @@ Usage:
   openpond training projects [--profile <local-profile-id>] [--json]
   openpond training inspect-project <local-model-project-id> [--profile <local-profile-id>] [--json]
   openpond training create-project <taskset-id> --recipe <path> [--project-id <id>] [--profile <id>] [--name <name>] [--objective <text>] [--destination <id>] [--rollout-placement <local|remote>] [--gpu-placement-objective <fast|balanced|economical>] [--run-preset <preset>] [--max-spend <usd>] [--retention-days <days>] [--json]
-  openpond training start <hosted-model-project-id> --team-id <id> --batch-id <id> [--max-spend <usd>] [--gpu-type <type> --availability-id <id> | --gpu-placement-objective <objective>] [--gpu-count <1|2>] [--yes] [--detach] [--json]
-  openpond training start <model-project-id> [--comparison-series-entry <entry-id>] [--manifest <path>] [--yes] [--export-approved] [--max-spend <usd>] [--retention-days <days>] [--detach] [--json]
+  openpond training start <hosted-model-project-id> --team-id <id> --batch-id <id> [--max-spend <usd>] [--gpu-type <type> --availability-id <id> | --gpu-placement-objective <objective>] [--gpu-count <1|2>] [--yes] [--detach] [--chat-summary] [--json]
+  openpond training start <model-project-id> [--comparison-series-entry <entry-id>] [--manifest <path>] [--yes] [--export-approved] [--max-spend <usd>] [--retention-days <days>] [--detach] [--chat-summary] [--json]
   openpond training hosted-models|hosted-model-candidates|hosted-batches|hosted-preparations|hosted-jobs|hosted-capabilities|hosted-gpu-catalog|hosted-hardware-catalog --team-id <id> [--api-base-url <url>] [--json]
   openpond training hosted-callable-models --team-id <id> [--api-base-url <url>] [--json] (read the authorized /v1/models serving catalog, separately from saved Model configurations)
   openpond training hosted-jobs --team-id <id> [--cursor <opaque>] [--limit <1..1000>] [--api-base-url <url>] [--json]
@@ -1192,6 +1193,7 @@ Usage:
   openpond training hosted-steering-profiles --team-id <id> [--project-id <id>] [--model-project-id <id>] [--archived] [--cursor <cursor>] [--limit <1..100>] [--json]
   openpond training hosted-steering-profile <profile-id> --team-id <id> [--json]
   openpond training hosted-archive-steering-profile <input.json> --team-id <id> [--json]
+  openpond training hosted-architecture <input.json> --team-id <id> [--json] (modelProjectId and optional jobId list outputs, add subject and section to inspect)
   openpond training hosted-model-version <model-project-id> --team-id <id> [--version-hash <sha256>] [--json]
   openpond training hosted-save-model <input.json> --team-id <id> [--api-base-url <url>] [--json]
   openpond training hosted-import-adapter <review.json> --team-id <id> [--api-base-url <url>] [--yes] [--json] (preview, or upload and attach when approvedReviewHash matches the preview)
@@ -1222,6 +1224,7 @@ Options:
   --batch-id <string>
   --cancel-on-infrastructure-error
   --candidate <string>
+  --chat-summary
   --cleanup-reserve-ms <integer>
   --cleanup-timeout-ms <integer>
   --comparison-series-entry <string>

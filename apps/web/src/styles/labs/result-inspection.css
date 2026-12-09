@@ -65,6 +65,45 @@
   white-space: nowrap;
 }
 
+.results-history-table td.results-run-score {
+  color: var(--text-primary);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.results-score-action {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.results-score-action:hover { text-decoration: underline; }
+.results-score-change { color: var(--text-secondary); font-weight: 400; }
+
+.results-training-evaluation { min-width: 0; }
+.results-training-evaluation-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.results-training-evaluation-header h3 { font-size: inherit; font-weight: 500; margin-block: 4px; }
+.results-training-task-table { font-variant-numeric: tabular-nums; }
+.results-training-task-table td { white-space: nowrap; }
+.results-training-output-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 8px;
+}
+
+.results-training-output-pair > * { min-width: 0; }
+.results-training-output-pair pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.results-run-status {
+  display: inline-flex;
+  white-space: nowrap;
+}
+
+.results-run-status .catalog-indicator { gap: 3px; color: inherit; }
+
 :is(.results-history-table, .comparison-results-table):not([data-manual-columns]) .results-run-name { width: 55%; }
 :is(.results-history-table, .comparison-results-table):not([data-manual-columns]) .results-model-name { width: 45%; }
 :is(.results-history-table, .comparison-results-table) :is(.results-run-name, .results-model-name) .catalog-text {

@@ -22,11 +22,9 @@ import { createCommandModelToolDefinition, createOpenPondProfileSkillModelToolDe
 import { materializeNativeEvaluationSkills } from "../harness/native-evaluation-skill-runtime.js";
 import { nativeImageContent } from "./native-agents/attachments.js";
 import { createTaskInputAttachmentPreparation, taskInputImages } from "./task-inbox/attachments.js";
-import { assertPonderDesktopExecution } from "../store/ponder-desktop-input.js";
-import { assertRemoteExecution } from "../remote-relay/session-ownership.js";
 import {admitStoredTurn,type StoredTurnAdmission} from "./turns/privileged-admission.js";
 import type { TurnExecutionLimits } from "./turns/ports.js";
-import { awaitCodexTurn, codexStartupSignal, CodexTurnSettlementError, startCodexTurn } from "./await-codex-turn.js";
+import { awaitCodexGoalSettled, awaitCodexTurn, codexGoalObjective, codexStartupSignal, CodexTurnSettlementError, startCodexTurnWithGoal } from "./await-codex-turn.js";
 import { admitTurnConfiguration, saveTurnConfiguration, assertTurnConfiguration, watchTurnConfiguration } from "./turn-configuration.js";
 import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
@@ -76,8 +74,8 @@ import {
 } from "./hosted-turn/native-tools-runtime.js";
 import { createHostedToolLoopRuntime } from "./hosted-turn/tool-loop-runtime.js";
 import { createTaskInboxRuntime } from "./task-inbox/runtime.js";
+import { startChatFollowup } from "./task-inbox/start-chat-followup.js";
 import { createPonderDesktopSourceStore } from "../openpond/ponder-desktop-source.js";
-import { PonderDesktopInputSchema } from "../store/ponder-desktop-input.js";
 import { assertDesktopWorkflowSource, desktopWorkflow, desktopWorkflowPrompt } from "../openpond/ponder-desktop-workflow-context.js";
 import { taskCoordinationTools } from "../openpond/task-coordination-tools.js";
 import { createProfileSkillCatalogRuntime } from "./hosted-turn/profile-skill-catalog-runtime.js";
@@ -233,24 +231,16 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
     startFollowup: async (id, payload, turnId, sourceInput) => {
       const session = await getSession(id);
       const request = SendTurnRequestSchema.parse(payload);
-      if (!session.subagentRunId) {
-        if (sourceInput.senderKind === "user") return sendTurn(id, request, turnId,
-          sourceInput.payload.remoteDevice ? { beforeExecute: async admitted => { assertRemoteExecution(sourceInput, admitted); } } : undefined);
-        const previous = await store.latestTurnForSession(id);
-        const permissions = sourceInput.payload.localPonderExecutionPermissions ?? previous?.metadata.taskExecutionPermissions ?? {
-          approvalPolicy: "on-request", sandbox: "read-only", codexPermissionMode: "default",
-        };
-        return sendTurn(id, { ...request, ...(permissions as Record<string, unknown>), ...(desktopWorkflow(sourceInput) || sourceInput.payload.taskReportingOnly === true ? { sandbox: "read-only", approvalPolicy: "never", codexPermissionMode: "default" } : {}) }, turnId,
-          sourceInput.senderKind === "ponder" ? { beforeExecute: async admitted => {
-            assertPonderDesktopExecution(sourceInput, admitted);
-            await assertDesktopWorkflowSource(PonderDesktopInputSchema.parse(sourceInput.payload.ponderDesktop).operation, admitted, store, desktopSourceStore);
-            assertRemoteExecution(sourceInput, admitted);
-          } } : sourceInput.payload.localPonderHostedResult ? {beforeExecute:async()=>{
-            if(!deps.localPonderHosted)throw new Error("local_ponder_hosted_unavailable");await deps.localPonderHosted.assertCompletionScope(sourceInput.payload.localPonderHostedResult);
-          }} : sourceInput.payload.localPonderControlRevision !== undefined ? {beforeExecute:async()=>{
-            await inboxStore.assertLocalPonderInput?.(sourceInput);
-          }} : undefined);
-      }
+      if (!session.subagentRunId) return startChatFollowup({
+        session, request, turnId, source: sourceInput, sendTurn, store, desktopSourceStore,
+        latestTurn: () => store.latestTurnForSession(id),
+        assertPonderInput: async () => inboxStore.assertLocalPonderInput?.(sourceInput),
+        assertTrainingWatch: deps.assertChatTrainingWatch,
+        assertHostedResult: async () => {
+          if (!deps.localPonderHosted) throw new Error("local_ponder_hosted_unavailable");
+          await deps.localPonderHosted.assertCompletionScope(sourceInput.payload.localPonderHostedResult);
+        },
+      });
       const context = await prepareSubagentContinuationTurn({ session, request,
         requestedTurnPermissions: turnPermissionsFromSendTurnInput(request) });
       if (!context || context.run.status === "cancelled") throw new Error("Child follow-up is unavailable.");
@@ -923,13 +913,10 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
     if (requestedProvider === "codex" && !sessionUsesRepositoryWork(session) && !localResourceChat) {
       throw new Error("The Codex provider requires repository-aware Work or a local resource chat.");
     }
-    if (
-      /^\/goal(?:\s|$)/i.test(input.prompt.trimStart()) &&
-      (requestedProvider !== "codex" || !sessionUsesRepositoryWork(session))
-    ) {
-      throw new Error(
-        "/goal is only available in repository-aware Work with the Codex provider."
-      );
+    const goalObjective = codexGoalObjective(input.prompt);
+    if (goalObjective && (requestedProvider !== "codex" || !sessionUsesRepositoryWork(session) && !localResourceChat ||
+        session.systemKind || session.subagentRunId || candidateSession || executionLimits || input.attachments?.length)) {
+      throw new Error("A goal requires an ordinary Codex chat and a text objective.");
     }
     // Session creation already resolves an omitted Profile to its admitted
     // default. A stored null is an explicit choice and must not acquire a
@@ -1206,7 +1193,7 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
         : attachmentContexts);
       let providerPrompt = formatPromptWithAttachmentContext(
         promptWithSteeringContext(
-          promptWithUserQuestionResolution(input.prompt, userQuestionResolution),
+          promptWithUserQuestionResolution(goalObjective ?? input.prompt, userQuestionResolution),
           input.metadata,
         ),
         attachmentContext
@@ -1223,7 +1210,7 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
           source: "chat_action",
           appId: session.appId,
           args: {
-            prompt: input.prompt,
+            prompt: peerInput?.payload.chatTrainingWatch ? "" : input.prompt,
             ...(peerInputId ? { taskInputId: peerInputId } : {}),
             cwd: initialCwd,
             provider: activeProvider,
@@ -1763,7 +1750,7 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
         if (session.workspaceKind === "sandbox" || session.workspaceKind === "sandbox_template") throw new Error("Local native agents require a local workspace.");
         const coordinationDefinitions = session.experience === "chat" || session.systemKind ? [] : coordinationTools;
         const visualToolsEnabled = !nativeEvaluation && peerInput?.payload.taskReportingOnly !== true && !session.systemKind && !candidateAuthoring && !isolatedProfileEvaluation && htmlVisuals?.available() === true;
-        const definitions = [...coordinationDefinitions, ...subagentDefinitions, ...nativeEvaluationSkills, ...nativeCliSkillTools, ...nextStepTools, ...questionDefinitions, ...browserDefinitions, ...fileDefinitions, ...projectWorkspaceDefinitions, ...(visualToolsEnabled ? visualTools(htmlVisuals!) : [])];
+        const definitions = peerInput?.payload.chatTrainingWatch ? [] : [...coordinationDefinitions, ...subagentDefinitions, ...nativeEvaluationSkills, ...nativeCliSkillTools, ...nextStepTools, ...questionDefinitions, ...browserDefinitions, ...fileDefinitions, ...projectWorkspaceDefinitions, ...(visualToolsEnabled ? visualTools(htmlVisuals!) : [])];
         const content = await nativeImageContent({ storageHome: deps.storageHome ?? attachmentRootDir, attachmentRootDir, sessionId, turnId: turn.id, attachments: attachmentContexts });
         const providerTurnId = await runSteeredNativeTurn({ runtime: nativeAgents, inbox: taskInbox, store: inboxStore, getSession,
           taskToolInstructions: [coordinationDefinitions.length ? TASK_COORDINATION_INSTRUCTIONS : "", visualToolsEnabled ? HTML_VISUAL_INSTRUCTIONS : "", browserDefinitions.length ? NATIVE_BROWSER_INSTRUCTIONS : ""].filter(Boolean).join("\n\n"),
@@ -1838,7 +1825,7 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
       await assertTurnConfiguration(deps.storageHome, turn.id);
       const initialRequestId = `codex-start:${turn.id}`;
       const initialInputs = await taskInbox.include(sessionId, turn.id, initialRequestId);
-      const providerTurn = await startCodexTurn(runtime.client, {
+      const providerTurn = await startCodexTurnWithGoal(runtime.client, goalObjective, {
         threadId: runtime.threadId,
         prompt: codexPromptWithHarnessContext([providerPrompt, ...initialInputs.filter(input => input.id !== turn.metadata?.taskInputId).map(taskInputModelText)].join("\n\n"), [TASK_COORDINATION_INSTRUCTIONS, personalizationSoul, admittedConfiguration?.instructions.userContext, extraSystemContext].filter(Boolean).join("\n\n")),
         images: initialInputs.filter(input => input.id !== turn.metadata?.taskInputId).flatMap(input => taskInputImages(input).map(image => image.url)),
@@ -1860,6 +1847,7 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
         timeoutMs: executionLimits?.nativeTimeoutMs, stop: deps.stopCodexRuntime ? () => deps.stopCodexRuntime!(sessionId) : undefined,
         flush: () => deps.flushCodexRuntimeEvents?.(sessionId) ?? Promise.resolve(),
       });
+      if (goalObjective) await awaitCodexGoalSettled(runtime.client, runtime.threadId, goalObjective, controller.signal);
       await taskInbox.finishCodex(activeTurn);
       await deps.flushCodexRuntimeEvents?.(sessionId);
       await inboxStore.settleTaskInputRequest(initialRequestId, "resolved");
@@ -1978,6 +1966,8 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
     admitUserLocalMessage: taskInbox.admitUserLocalMessage,
     admitPonderLocalMessage: taskInbox.admitPonderLocalMessage,
     updateTaskInput: taskInbox.mutate,
+    queueChatTrainingFollowup: (sessionId, key, notice, scope) => taskInbox.queueRuntimeFollowup(sessionId, key, notice,
+      { taskReportingOnly: true, chatTrainingWatch: scope }),
     recoverTaskInbox: taskInbox.recover,
     isSessionTurnActive: (sessionId: string) => activeTurns.has(sessionId),
     waitForSessionTurnSettlement: async (sessionId: string) => {

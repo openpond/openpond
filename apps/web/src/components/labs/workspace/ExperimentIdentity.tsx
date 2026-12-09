@@ -53,12 +53,17 @@ export function experimentElapsed(
   startedAt: string | null | undefined,
   completedAt: string | null | undefined,
   now: number,
+  showSeconds = false,
 ) {
   if (!startedAt) return null;
   const seconds = Math.max(
     0,
     Math.floor(((completedAt ? Date.parse(completedAt) : now) - Date.parse(startedAt)) / 1000),
   );
+  if (showSeconds && seconds >= 3600) {
+    return [Math.floor(seconds / 3600), Math.floor((seconds % 3600) / 60), seconds % 60]
+      .map(part => String(part).padStart(2, "0")).join(":");
+  }
   return seconds < 60
     ? `${seconds}s`
     : seconds < 3600

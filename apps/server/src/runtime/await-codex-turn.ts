@@ -1,4 +1,5 @@
 import type { CodexAppServerClient } from "@openpond/codex-provider";
+import { setTimeout as delay } from "node:timers/promises";
 
 export class CodexTurnSettlementError extends AggregateError {}
 
@@ -30,6 +31,41 @@ export async function startCodexTurn(
       throw new CodexTurnSettlementError([failure, cleanupError], `${String(failure)} Codex shutdown could not be confirmed.`);
     }
     throw failure;
+  }
+}
+
+export function codexGoalObjective(prompt: string): string | undefined {
+  const match = /^\/goal(?:\s+([\s\S]*))?$/i.exec(prompt.trim());
+  if (!match) return undefined;
+  const objective = match[1]?.trim();
+  if (!objective || objective.length > 4_000) throw new Error("Enter a Codex goal of 1 to 4,000 characters.");
+  return objective;
+}
+
+export async function startCodexTurnWithGoal(
+  client: Pick<CodexAppServerClient, "startTurn" | "stopAndWait" | "getThreadGoal" | "setThreadGoal">,
+  goal: string | undefined,
+  params: Parameters<CodexAppServerClient["startTurn"]>[0],
+  signal?: AbortSignal,
+  stop?: () => Promise<void>,
+) {
+  if (!goal) return startCodexTurn(client, params, signal, stop);
+  const { goal: current } = await client.getThreadGoal(params.threadId);
+  if (current && current.status !== "complete") throw new Error("Clear the current Codex goal before starting another.");
+  // A paused goal cannot start its own turn ahead of this request. Start using
+  // the chat's selected sandbox and approval policy, then let Codex continue it.
+  signal?.throwIfAborted();
+  await client.setThreadGoal(params.threadId, { objective: goal, status: "paused" });
+  const turn = await startCodexTurn(client, params, signal, stop);
+  try {
+    signal?.throwIfAborted();
+    const { goal: installed } = await client.getThreadGoal(params.threadId);
+    if (installed?.objective !== goal) throw new Error("The Codex goal changed before it could start.");
+    if (installed.status === "paused") await client.setThreadGoal(params.threadId, { status: "active" });
+    return turn;
+  } catch (error) {
+    await (stop ? stop() : client.stopAndWait());
+    throw error;
   }
 }
 
@@ -71,5 +107,25 @@ export async function awaitCodexTurn(input: {
     throw error;
   } finally {
     input.signal.removeEventListener("abort", onAbort);
+  }
+}
+
+export async function awaitCodexGoalSettled(
+  client: Pick<CodexAppServerClient, "getThreadGoal" | "readThreadStatus" | "stopAndWait">,
+  threadId: string,
+  objective: string,
+  signal: AbortSignal,
+) {
+  try {
+    while (!signal.aborted) {
+      const { goal } = await client.getThreadGoal(threadId);
+      if (goal && goal.objective !== objective) return;
+      if (goal?.status !== "active" && await client.readThreadStatus(threadId, signal) !== "active") return;
+      await delay(1_000, undefined, { signal });
+    }
+    signal.throwIfAborted();
+  } catch (error) {
+    await client.stopAndWait();
+    throw error;
   }
 }

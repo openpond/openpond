@@ -160,7 +160,7 @@ export type MainPaneProps = {
   onTrainingDetailTasksetIdChange: (tasksetId: string | null) => void;
   onTrainingChatTaskSelect: (index: number) => void;
   onTrainingChatHandoffDismiss: () => void;
-  onOpenSession: (sessionId: string) => void;
+  onOpenSession: (sessionId: string) => void | Promise<boolean>;
   onOpenBenchmarkSetup: (sessionId: string) => void;
   benchmarkReviewRequest: import("../../hooks/useTrainingSidebarContext").BenchmarkReviewRequest | null;
   onExperienceHandoff: (input: {

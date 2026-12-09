@@ -54,12 +54,17 @@ export function researchLayout(panels: SerializedDockview["panels"], tools: read
       const count = Math.min(2, tools.length, Math.floor((width - chatMinimum) / (inputMinimum + gap)));
       const rightWidth = Math.max(sideWidth, count * inputMinimum + (count - 1) * gap);
       chat.size = width - gap - rightWidth;
-      const topHeight = Math.max(minimumHeight, Math.min(height - gap - minimumHeight, Math.round(height * .56)));
+      const topHeight = Math.max(minimumHeight, Math.min(height - gap - minimumHeight, Math.round(height * .575)));
       const usableWidth = rightWidth - (count - 1) * gap;
+      // Give the primary research table room for more columns. Keep both
+      // groups above their minimum where the window just fits two columns.
+      const primaryWidth = count === 2
+        ? Math.max(inputMinimum, Math.min(usableWidth - inputMinimum, Math.round(usableWidth * .64)))
+        : usableWidth;
       const row = Array.from({ length: count }, (_, index) => {
         const start = Math.floor(tools.length * index / count);
         const end = Math.floor(tools.length * (index + 1) / count);
-        const size = Math.floor(usableWidth * (index + 1) / count) - Math.floor(usableWidth * index / count);
+        const size = index === 0 ? primaryWidth : usableWidth - primaryWidth;
         return leaf(`research-input-${index}`, tools.slice(start, end), size);
       });
       const top = count === 1 ? { ...row[0]!, size: topHeight } : { type: "branch" as const, size: topHeight, data: row };

@@ -1,4 +1,6 @@
 .chat-resource-summary { container-type: inline-size; width: 100%; margin-block: 12px; color: var(--text-primary); }
+.message-row.assistant[data-resource-response] { gap: 8px; }
+:is(.message-row[data-resource-response], .chat-resource-group-details) > .chat-resource-summary { margin-block: 0; }
 .chat-resource-toolbar { display: flex; align-items: center; flex-wrap: nowrap; gap: 8px; min-width: 0; padding: 4px 6px; border: 1px solid var(--border-default); border-bottom: 0; border-radius: 8px 8px 0 0; background: var(--surface-panel); }
 .chat-resource-toolbar > strong { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 500; }
 .chat-resource-version, .chat-resource-toolbar-summary { color: var(--text-muted); font-size: 12px; white-space: nowrap; }
@@ -31,7 +33,7 @@
 .chat-resource-grader-editor textarea { width: 100%; min-height: 140px; }
 
 .chat-resource-summary.compact .chat-resource-toolbar { border-bottom: 1px solid var(--border-default); border-radius: 8px; }
-.chat-resource-group-details { padding-inline: 8px; border-left: 1px solid var(--border-default); }
+.chat-resource-group-details { display: grid; gap: 8px; padding: 8px 8px 0; border-left: 1px solid var(--border-default); }
 
 .chat-resource-table .training-data-table :is(th,td) { padding: 5px 8px; font-size: 12px; line-height: 1.4; }
 .chat-resource-table td { max-height: 3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

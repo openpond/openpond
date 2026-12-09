@@ -389,7 +389,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
     bootstrapPayload,
     skillSourceFilePayload,
     codexHistoryThreadPayload,
-    patchCodexHistorySessionPayload,
+    activeCodexHistoryClient, patchCodexHistorySessionPayload,
     sendCodexHistoryTurnPayload,
     interruptCodexHistoryTurnPayload,
     findOpenPondApp,
@@ -989,6 +989,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
     executeProfileAction: profileRunPayload,
     executeProjectAction: projectActionRunPayload,
     executeChatResourceAction:chatResources.execute,
+    assertChatTrainingWatch: chatResources.assertTrainingWatch,
     executeDatasetBuilderAction: async ({
       session,
       provider,
@@ -1204,6 +1205,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
     maxRepeatedInvalidToolRequests: 3,
   });
   onStartupFailure(() => turnRunner.close());
+  const chatTrainingWatcher = chatResources.createTrainingWatcher(turnRunner.queueChatTrainingFollowup, message => logger.warn(message));
   const {
     sendTurn,
     interruptSessionTurn,
@@ -1860,7 +1862,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
       patchSession: patchSessionPayload,
       sendTurn,
       runSessionCommand: runSessionCommandPayload,
-      patchSessionGoal: createSessionGoalPayload({ getSession, appendRuntimeEvent }),
+      patchSessionGoal: createSessionGoalPayload({ getSession, appendRuntimeEvent, activeClient: session => { const runtime = codexSessions.get(session.id); return runtime?.threadId === session.codexThreadId && runtime.client.isRunning() ? runtime.client : activeCodexHistoryClient(session.id); } }),
       recoverCodexSession: createSessionCodexRecovery({ getSession, getTurn: id => store.getTurn(id),
         latestTurn: id => store.latestTurnForSession(id), getInput: id => store.getTaskInput(id),
         activeTurnId: async id => turnRunner.isSessionTurnActive(id) ? (await store.latestTurnForSession(id, "in_progress"))?.id ?? null : null,
@@ -1920,8 +1922,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
       { stop: conversationServingOwner.close },
       taskMinerBackgroundLoop,
       localAgentScheduleLoop,
-      chatWorkflows,
-      harnessEvaluationReviewScheduler,
+      chatWorkflows, harnessEvaluationReviewScheduler, { stop: chatTrainingWatcher.close },
     ],
     browserControlQueue,
     closeEventSubscribers,
@@ -1968,7 +1969,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
     schedules.start();
     localAgentScheduleLoop.start();
     await chatWorkflows.start();
-    harnessEvaluationReviewScheduler.start();
+    harnessEvaluationReviewScheduler.start(); chatTrainingWatcher.start();
   }
 
   return {

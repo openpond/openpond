@@ -343,18 +343,18 @@ export class TrainingApiClient {
     );
   }
 
-  async startModelProject(id: string, body: unknown): Promise<unknown> {
+  async startModelProject(id: string, body: unknown, chatSummary = false): Promise<unknown> {
     const result = await this.json(
       `/v1/training/model-projects/${encodeURIComponent(id)}/training/start`,
       "POST",
       body,
     );
     const job = result && typeof result === "object" && "job" in result ? result.job : null;
-    if (job && typeof job === "object" && "id" in job && typeof job.id === "string") await this.attachTraining({jobId:job.id});
+    if (job && typeof job === "object" && "id" in job && typeof job.id === "string") await this.attachTraining({jobId:job.id,...(chatSummary ? {chatSummary:true} : {})});
     return result;
   }
 
-  private async attachTraining(reference: {jobId?:string;modelRunId?:string}): Promise<void> {
+  private async attachTraining(reference: {jobId?:string;modelRunId?:string;chatSummary?:boolean}): Promise<void> {
     const invocationToken = process.env.OPENPOND_CHAT_INVOCATION;
     if (!invocationToken) return;
     try {
@@ -791,6 +791,7 @@ async function startTraining(input: {
       manifest,
       comparisonSeriesEntryId,
     },
+    parseBooleanOption(input.options.chatSummary),
   );
   printResult(result, input.json);
   if (parseBooleanOption(input.options.detach)) return;

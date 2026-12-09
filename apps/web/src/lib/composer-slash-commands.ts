@@ -33,6 +33,13 @@ export const SUBMIT_ISSUE_COMMAND: ComposerSlashCommand = {
   description: "File a GitHub issue in openpond/openpond through the connected GitHub app.",
 };
 
+export const CODEX_GOAL_COMMAND: ComposerSlashCommand = {
+  id: "goal",
+  command: "/goal",
+  label: "Goal",
+  description: "Set an objective for Codex to pursue",
+};
+
 export const COMPOSER_SLASH_COMMANDS: ComposerSlashCommand[] = [
   {
     id: "agent",
@@ -48,12 +55,7 @@ export const COMPOSER_SLASH_COMMANDS: ComposerSlashCommand[] = [
     description: "Create, edit, and use reusable skills for the selected provider.",
     subcommands: ["create", "edit", "list", "help"],
   },
-  {
-    id: "goal",
-    command: "/goal",
-    label: "Codex goal",
-    description: "Use Codex-native Goal mode.",
-  },
+  CODEX_GOAL_COMMAND,
   {
     id: "workflow",
     command: "/workflow",
@@ -87,6 +89,7 @@ export function composerSlashCommandAllowedInExperience(
   command: Pick<ComposerSlashCommand, "id">,
   experience: Experience,
 ): boolean {
+  if (command.id === "goal") return true;
   if (experience === "work")
     return command.id === "submit-issue" || command.id === "workflow" || command.id === "train";
   if (experience === "development") return command.id !== "workflow";

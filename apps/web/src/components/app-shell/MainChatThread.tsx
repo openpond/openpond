@@ -7,6 +7,7 @@ import { buildChatTimelineRows, chatTimelineMessages, type ChatTimelineMessageRo
 import { ConversationFormalReview } from "../human-review/ConversationFormalReview";
 import { ChatTimelineEntry } from "../chat/ChatTimelineEntry";
 import { MessageRow } from "../chat/Messages";
+import { ChatTrainingStack } from "../chat/ChatTrainingStack";
 
 const TrainingStatusReceipt = lazy(() =>
   import("../training/TrainingCreationPanel").then((module) => ({
@@ -160,6 +161,7 @@ export function MainChatThread({
             <TrainingStatusReceipt creation={creation} />
           </Suspense>
         ) : null}
+        <ChatTrainingStack connection={connection} sessionId={sessionId} />
       </section>
     </>
   );

@@ -33,7 +33,7 @@ export function DockedMainBody({
           className="main-pane workspace-main-pane page-active"
         >
           {projectInventoryBlocked ? <div className="labs-table-empty">
-            <p role="status">{projectInventoryBlocked === "pending" ? "Verifying project access…" : "Verify project access to continue."}</p>
+            <p role="status">{projectInventoryBlocked === "pending" ? "Verifying project access…" : "Project unavailable"}</p>
             {projectInventoryBlocked === "unavailable" &&
               <button type="button" className="training-button secondary" onClick={recheckFolders}>Retry project</button>}
           </div> : <ClearProjectChatScope.Provider value={clearChatScope ?? null}>

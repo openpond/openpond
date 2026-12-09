@@ -484,7 +484,7 @@ export async function handleTrainingRoutes({
     return true;
   }
   const hostedJob =
-    /^\/v1\/training\/hosted-jobs\/([^/]+)(?:\/(result|flow|summary|logs|feedback)|\/post-training\/(start|retry|cancel))?$/.exec(
+    /^\/v1\/training\/hosted-jobs\/([^/]+)(?:\/(result|flow|summary|logs|feedback|evaluation-tasks)|\/post-training\/(start|retry|cancel))?$/.exec(
       requestUrl.pathname,
     );
   if (
@@ -495,6 +495,10 @@ export async function handleTrainingRoutes({
     const payload = {
       teamId: requestUrl.searchParams.get("teamId"),
       jobId: decodeURIComponent(hostedJob[1]!),
+      ...(hostedJob[2] === "evaluation-tasks" ? {
+        evaluation: { id: requestUrl.searchParams.get("evaluationId"), contentHash: requestUrl.searchParams.get("contentHash") },
+        ...(requestUrl.searchParams.has("cursor") ? { cursor: requestUrl.searchParams.get("cursor") } : {}),
+      } : {}),
       ...(hostedJob[2] === "feedback"
         ? {
             feedbackTarget: {
@@ -520,7 +524,8 @@ export async function handleTrainingRoutes({
         : {}),
     };
     const controller = new AbortController();
-    if (hostedJob[2] === "logs") response.once("close", () => {
+    const boundedRead = hostedJob[2] === "logs" || hostedJob[2] === "evaluation-tasks";
+    if (boundedRead) response.once("close", () => {
       if (!response.writableEnded) controller.abort();
     });
     try {
@@ -528,7 +533,7 @@ export async function handleTrainingRoutes({
         hostedJob[3]
           ? "hosted_training_control"
           : hostedJob[2]
-            ? `hosted_training_${hostedJob[2]}`
+            ? `hosted_training_${hostedJob[2].replaceAll("-", "_")}`
             : "hosted_training_detail",
         payload,
         requestUrl,
@@ -537,8 +542,8 @@ export async function handleTrainingRoutes({
       if (!controller.signal.aborted) sendJson(response, 200, result);
     } catch (error) {
       if (controller.signal.aborted) return true;
-      if (hostedJob[2] !== "logs" && !requestUrl.searchParams.has("projectId")) throw error;
-      if (error instanceof ZodError) sendJson(response, 400, { error: "The log request does not match its contract." });
+      if (!boundedRead && !requestUrl.searchParams.has("projectId")) throw error;
+      if (error instanceof ZodError) sendJson(response, 400, { error: "The training evidence request is invalid." });
       else if (error instanceof DesktopCatalogAccessError) sendJson(response, error.status, { error: error.message });
       else if (error instanceof OpenPondTrainingProjectError) sendJson(response, error.status, { code: error.code, error: error.message });
       else if (error instanceof OpenPondTrainingApiError) sendJson(response, error.status, { code: error.code, error: error.message });
@@ -814,13 +819,15 @@ export async function handleTrainingRoutes({
         "hosted_model_projects",
         {
           profileId: requestUrl.searchParams.get("profileId"),
+          modelIds: requestUrl.searchParams.getAll("modelId"),
           refresh: requestUrl.searchParams.get("refresh") === "true",
           latest: requestUrl.searchParams.get("latest") === "true",
         },
         requestUrl,
       ),
     ); } catch (error) {
-      if (error instanceof DesktopCatalogAccessError || error instanceof DesktopCatalogReadError || error instanceof OpenPondModelProjectApiError)
+      if (error instanceof ZodError) sendJson(response, 400, { error: "The model catalog selection is invalid." });
+      else if (error instanceof DesktopCatalogAccessError || error instanceof DesktopCatalogReadError || error instanceof OpenPondModelProjectApiError)
         sendJson(response, error.status, { error: error.message });
       else throw error;
     }

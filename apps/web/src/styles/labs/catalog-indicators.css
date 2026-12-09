@@ -65,6 +65,13 @@
   animation: catalog-live-pulse 1.8s ease-out infinite;
 }
 
+.catalog-indicator-button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
 @keyframes catalog-live-pulse {
   from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--status-success) 60%, transparent); }
   75%, to { box-shadow: 0 0 0 5px transparent; }

@@ -51,6 +51,7 @@ export async function runModelProjectHostingAction(
   if (action === "hosted_model_projects") {
     return service.listProjects({
       profileId: typeof input.profileId === "string" ? input.profileId.trim() : undefined,
+      modelIds: Array.isArray(input.modelIds) ? input.modelIds : undefined,
       refresh: input.refresh === true, latest: input.latest === true,
     });
   }

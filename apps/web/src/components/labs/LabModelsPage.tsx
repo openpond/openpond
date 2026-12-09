@@ -18,10 +18,12 @@ import { ResearchResultsFocus } from "./workspace/research-results-focus";
 import { DropdownSelect } from "../DropdownSelect";
 import type { useTraining } from "../../hooks/useTraining";
 import { useProjectLearningScope } from "../../hooks/useProjectLearningScope";
+import { isActiveRunStatus } from "./LabRunStatusBadge";
 import type { HostedModelProjectCatalog } from "../../hooks/hosted-model-project-types";
 import type { LabWorkproductSummary } from "./lab-workproducts";
 import {
   ModelsTable,
+  type HostedModelTableRun,
   type ModelTableRow,
 } from "./LabsRouteSections";
 import { ModelProjectPageHeader } from "./ModelProjectPageHeader";
@@ -101,22 +103,34 @@ export function LabModelsPage({
   const historyOptions = { active: visibleCatalog && !projectScope.loading, search: "", limit: hostedTrainingFirstPageSize, results: true };
   const trainingHistory = useTrainingHistory(statusApi, historyOptions);
   const deviceHistory = useTrainingHistory(deviceApi, { ...historyOptions, active: historyOptions.active && Boolean(projectScope.deviceTraining?.jobs.length) });
-  const hostedRuns = new Map<string, { id: string; status: string; updatedAt: string; open: () => void }>();
-  const lastHostedActivity = new Map<string, string>();
-  for (const page of [...(trainingHistory.data?.pages ?? []), ...(deviceHistory.data?.pages ?? [])]) {
-    const executionProjectId = page.projectId;
-    for (const { job } of page.items) {
-      if (!executionProjectId || (executionProjectId !== hostedProjectId &&
-        projectScope.deviceTrainingRunProject(job.id, job.modelProjectId) !== executionProjectId)) continue;
-      if (job.updatedAt > (lastHostedActivity.get(job.modelProjectId) ?? "")) lastHostedActivity.set(job.modelProjectId, job.updatedAt);
-      const previous = hostedRuns.get(job.modelProjectId);
-      if (!previous || (job.state === "running" && previous.status !== "running") ||
-        ((job.state === "running") === (previous.status === "running") && job.updatedAt > previous.updatedAt)) {
-        hostedRuns.set(job.modelProjectId, { id: job.id, status: job.state, updatedAt: job.updatedAt,
-          open: () => onOpenHostedRun(executionProjectId, job.id) });
+  const { hostedRuns, lastHostedActivity } = useMemo(() => {
+    const hostedRuns = new Map<string, HostedModelTableRun>();
+    const lastHostedActivity = new Map<string, string>();
+    for (const page of [...(trainingHistory.data?.pages ?? []), ...(deviceHistory.data?.pages ?? [])]) {
+      const executionProjectId = page.projectId;
+      for (const { job, startedAt } of page.items) {
+        if (!executionProjectId || (executionProjectId !== hostedProjectId &&
+          projectScope.deviceTrainingRunProject(job.id, job.modelProjectId) !== executionProjectId)) continue;
+        if (job.updatedAt > (lastHostedActivity.get(job.modelProjectId) ?? "")) lastHostedActivity.set(job.modelProjectId, job.updatedAt);
+        const previous = hostedRuns.get(job.modelProjectId);
+        const active = isActiveRunStatus(job.state);
+        const previousActive = previous ? isActiveRunStatus(previous.status) : false;
+        if (!previous || (active && !previousActive) || (active === previousActive && job.updatedAt > previous.updatedAt)) {
+          hostedRuns.set(job.modelProjectId, { status: job.state, updatedAt: job.updatedAt,
+            startedAt: startedAt ?? job.createdAt, completedAt: job.completedAt,
+            open: () => onOpenHostedRun(executionProjectId, job.id) });
+        }
       }
     }
-  }
+    return { hostedRuns, lastHostedActivity };
+  }, [trainingHistory.data?.pages, deviceHistory.data?.pages, hostedProjectId, projectScope, onOpenHostedRun]);
+  const listedModelIds = new Set(hostedCatalog?.projects.map(({ project }) => project.id));
+  const missingModelIds = hostedCatalog ? [...hostedRuns.entries()]
+    .filter(([id]) => !listedModelIds.has(id))
+    .sort(([, left], [, right]) => Number(isActiveRunStatus(right.status)) - Number(isActiveRunStatus(left.status)) ||
+      right.updatedAt.localeCompare(left.updatedAt))
+    .slice(0, 20).map(([id]) => id).sort() : [];
+  const runModels = useHostedModelCatalog(connection, activeProfileId, hostedScope, expectedTeamId, missingModelIds);
   const comparableRunCount = state?.modelRuns.filter(
     (run) => run.receipt?.schemaVersion === "openpond.modelEvaluationReceipt.v1",
   ).length ?? 0;
@@ -134,8 +148,12 @@ export function LabModelsPage({
     [activeProfileId, items],
   );
   const rows = useMemo<ModelTableRow[]>(() => {
-    const hostedProjects = (hostedCatalog?.projects ?? []).filter(({ project }) =>
-      projectScope.allows("model", "hosted", project.id));
+    const catalog = new Map(hostedCatalog?.projects.map(item => [item.project.id, item] as const));
+    for (const item of runModels.hostedCatalog?.projects ?? []) {
+      if (hostedRuns.has(item.project.id) && !catalog.has(item.project.id)) catalog.set(item.project.id, item);
+    }
+    const hostedProjects = [...catalog.values()].filter(({ project }) =>
+      projectScope.allows("model", "hosted", project.id) || hostedRuns.has(project.id));
     const linkedByLocalId = new Map(hostedProjects.flatMap((item) =>
       item.localProjectId && item.localState !== "local_conflict"
         ? [[item.localProjectId, item] as const] : [],
@@ -161,7 +179,7 @@ export function LabModelsPage({
           updatedAt: hosted.project.updatedAt,
         })),
     ];
-  }, [hostedCatalog?.projects, items, projectScope]);
+  }, [hostedCatalog?.projects, runModels.hostedCatalog?.projects, hostedRuns, items, projectScope]);
   const selectedHostedRow = rows.find(row => row.hosted?.project.id === query.trim());
   const selectedHostedModel = selectedHostedRow?.hosted;
   const filtered = useMemo(() => {
@@ -284,9 +302,12 @@ export function LabModelsPage({
         {selectedHostedModel ? <WorkspaceActionButton label="Open hosted Model"
           disabled={training.busyAction === `open-hosted-model-project:${selectedHostedModel.project.id}`}
           action={() => void openHostedModel(selectedHostedModel)} /> : null}
-        {hostedScope ? <CatalogRefreshButton label="hosted models" error={failed}
-          fetching={loadingHosted} snapshots={[hostedCatalog ? { ...hostedCatalog, updatedAt: hostedCatalog.generatedAt,
-            refreshing: hostedCatalog.refreshing ?? false } : undefined]} onRefresh={() => void retryHosted()} /> : null}
+        {hostedScope ? <CatalogRefreshButton label="hosted models" error={failed || runModels.failed}
+          fetching={loadingHosted || runModels.loadingHosted} snapshots={[hostedCatalog ? { ...hostedCatalog, updatedAt: hostedCatalog.generatedAt,
+            refreshing: hostedCatalog.refreshing ?? false } : undefined]} onRefresh={() => {
+              void retryHosted();
+              void runModels.retryHosted();
+            }} /> : null}
       </div>
       <ModelsTable
         organization={organization}

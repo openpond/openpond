@@ -1,3 +1,4 @@
+import { awaitCodexGoalSettled, codexGoalObjective, startCodexTurnWithGoal } from "../runtime/await-codex-turn.js";
 import { assertNativeWorkerDirectInput } from "../runtime/native-worker-capabilities.js";
 import { resolveNativeWorkerParents } from "../native-worker-sessions.js";
 import { admitTurnConfiguration, saveTurnConfiguration, assertTurnConfiguration, watchTurnConfiguration } from "../runtime/turn-configuration.js";
@@ -111,6 +112,8 @@ export function createCodexHistoryPayloads(input: {
 
   async function sendTurnPayload(sessionId: string, payload: unknown): Promise<unknown> {
     const turnInput = SendTurnRequestSchema.parse(payload);
+    const goal = codexGoalObjective(turnInput.prompt);
+    if (goal && turnInput.attachments?.length) throw new Error("A Codex goal needs a text objective.");
     if (activeTurns.has(sessionId)) {
       throw new Error("A Codex history turn is already running for this chat.");
     }
@@ -139,7 +142,7 @@ export function createCodexHistoryPayloads(input: {
       attachments: turnInput.attachments,
     });
     const providerPrompt = formatPromptWithAttachmentContext(
-      turnInput.prompt,
+      goal ?? turnInput.prompt,
       chatAttachmentContext(attachmentContexts),
     );
     const client = new CodexAppServerClient({
@@ -154,8 +157,10 @@ export function createCodexHistoryPayloads(input: {
     const ready = new Promise<void>((resolve) => {
       resolveReady = resolve;
     });
+    const controller = new AbortController();
     const activeTurn: ActiveCodexHistoryTurn = {
       client,
+      goalController: goal ? controller : undefined,
       completion: null,
       interrupted: false,
       ready,
@@ -167,6 +172,7 @@ export function createCodexHistoryPayloads(input: {
     activeTurns.set(sessionId, activeTurn);
     const stopConfigurationWatch = watchTurnConfiguration(input.store.home, turnId, admission.snapshot.projectRoot, () => {
       activeTurn.interrupted = true;
+      controller.abort();
       if (activeTurn.turnId) void client.interruptTurn({ threadId, turnId: activeTurn.turnId }).catch(() => undefined);
     });
     try {
@@ -178,15 +184,16 @@ export function createCodexHistoryPayloads(input: {
         config: codexHistorySessionConfig(turnInput.codexPermissionMode),
       });
       await assertTurnConfiguration(input.store.home, turnId);
-      const turn = await client.startTurn({
+      const turn = await startCodexTurnWithGoal(client, goal, {
         threadId,
         prompt: [admission.instructions.personality, admission.instructions.userContext, providerPrompt].filter(Boolean).join("\n\n"),
         cwd,
         model: turnInput.model,
         approvalPolicy: turnInput.approvalPolicy,
         sandbox: turnInput.sandbox,
-      });
-      const completion = client.waitForTurn(turn.turnId);
+      }, controller.signal);
+      const completion = client.waitForTurn(turn.turnId).then(() =>
+        goal ? awaitCodexGoalSettled(client, threadId, goal, controller.signal) : undefined);
       activeTurn.completion = completion;
       activeTurn.turnId = turn.turnId;
       activeTurn.resolveReady();
@@ -212,6 +219,12 @@ export function createCodexHistoryPayloads(input: {
     const activeTurn = activeTurns.get(sessionId);
     if (!activeTurn) return { interrupted: false, reason: "no_active_openpond_turn" };
     activeTurn.interrupted = true;
+    if (activeTurn.goalController) {
+      activeTurn.goalController.abort();
+      await activeTurn.client.stop();
+      await activeTurn.completion?.catch(() => undefined);
+      return { interrupted: true };
+    }
     await activeTurn.ready;
     if (!activeTurn.turnId || !activeTurn.completion) {
       await activeTurn.client.stop().catch(() => undefined);
@@ -226,6 +239,7 @@ export function createCodexHistoryPayloads(input: {
   }
 
   return {
+    activeCodexHistoryClient: (sessionId: string) => activeTurns.get(sessionId)?.client,
     interruptCodexHistoryTurnPayload: interruptTurnPayload,
     patchCodexHistorySessionPayload: patchSessionPayload,
     sendCodexHistoryTurnPayload: sendTurnPayload,

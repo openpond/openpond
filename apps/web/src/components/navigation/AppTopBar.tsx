@@ -41,6 +41,7 @@ export function AppTopBar({
   workspaceBusy,
   defaultTeamId,
   creditsScope,
+  trainingActivity,
   showDiffControls,
   diffPanelOpen,
   terminalOpen,
@@ -75,6 +76,7 @@ export function AppTopBar({
   workspaceBusy: boolean;
   defaultTeamId?: string | null;
   creditsScope?: WorkspaceCreditsScope | null;
+  trainingActivity?: ReactNode;
   showDiffControls: boolean;
   diffPanelOpen: boolean;
   terminalOpen: boolean;
@@ -120,6 +122,7 @@ export function AppTopBar({
         {people}
       </div>
       <div className="titlebar-right">
+          {trainingActivity}
           {connection && creditsScope ? <WorkspaceCreditsControl connection={connection} scope={creditsScope} /> : null}
           {showWorkspaceControls && (
             <div className="titlebar-actions">

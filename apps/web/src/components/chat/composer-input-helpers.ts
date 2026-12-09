@@ -296,6 +296,7 @@ export function hasComposerSubmittableInput({
   selectedAction: SandboxActionCatalogEntry | null;
   selectedCommand: ComposerSlashCommand | null;
 }): boolean {
+  if (selectedCommand?.id === "goal") return Boolean(prompt.trim());
   return Boolean(
     prompt.trim() || attachmentCount > 0 || selectedAction || selectedCommand,
   );

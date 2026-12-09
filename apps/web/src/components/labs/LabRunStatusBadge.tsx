@@ -5,8 +5,11 @@ import { LabStatusBadge } from "./LabStatusBadge";
 
 const ACTIVE_RUN_STATUSES = new Set([
   "queued",
+  "admitting",
+  "provisioning",
   "starting",
   "running",
+  "stopping",
   "reconciling",
   "cancelling",
 ]);

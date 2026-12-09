@@ -10,6 +10,7 @@ import {
   FileText,
   Paperclip,
   RefreshCw,
+  Target,
   Workflow,
 } from "../icons";
 import {
@@ -28,6 +29,7 @@ import {
   type ComposerInvocableSkill,
 } from "../../lib/profile-skill-invocations";
 import {
+  CODEX_GOAL_COMMAND,
   composerSlashCommandDetail,
   type ComposerSlashCommand,
 } from "../../lib/composer-slash-commands";
@@ -48,6 +50,7 @@ export type ComposerMentionMenuItem =
 export type ComposerCommandMenuItem =
   | { kind: "files" }
   | { kind: "folder" }
+  | { kind: "goal" }
   | { kind: "log-issue" }
   | { kind: "retry-issue-settings" }
   | { kind: "slash"; item: SlashMenuItem }
@@ -63,7 +66,7 @@ export type ComposerCommandMenuSection = {
   queryScopes?: Array<"mentions" | "slash">;
 };
 
-export function buildComposerAddMenuSections({ work, actions, skills, openpond, mentions, logIssue, retryIssueSettings }: {
+export function buildComposerAddMenuSections({ work, actions, skills, openpond, mentions, logIssue, retryIssueSettings, goal }: {
   work: boolean;
   actions: SlashMenuItem[];
   skills: SlashMenuItem[];
@@ -71,9 +74,11 @@ export function buildComposerAddMenuSections({ work, actions, skills, openpond, 
   mentions: ComposerMentionMenuItem[];
   logIssue: boolean;
   retryIssueSettings: boolean;
+  goal?: boolean;
 }): ComposerCommandMenuSection[] {
   const items: ComposerCommandMenuItem[] = [{ kind: "files" }];
   if (work) items.push({ kind: "folder" });
+  if (goal) items.push({ kind: "goal" });
   if (logIssue) items.push({ kind: "log-issue" });
   if (retryIssueSettings) items.push({ kind: "retry-issue-settings" });
   const sections: ComposerCommandMenuSection[] = [{ id: "add", items, label: "Add" }];
@@ -84,7 +89,7 @@ export function buildComposerAddMenuSections({ work, actions, skills, openpond, 
     id: "skills", items: skills.map(item => ({ kind: "slash", item })), label: "Skills", queryScopes: ["slash", "mentions"],
   });
   sections.push(
-    { id: "openpond", items: openpond.map(item => ({ kind: "slash", item })), label: "OpenPond", grid: true, queryScope: "slash" },
+    { id: "openpond", items: openpond.filter(item => item.kind !== "command" || item.command.id !== "goal").map(item => ({ kind: "slash", item })), label: "OpenPond", grid: true, queryScope: "slash" },
     { id: "mentions", items: mentions.map(item => ({ kind: "mention", item })), label: "@", emptyLabel: "No mentions available" },
   );
   return sections;
@@ -170,6 +175,7 @@ function mentionMenuItemDetail(item: ComposerMentionMenuItem): string {
 function menuItemKey(item: ComposerCommandMenuItem): string {
   if (item.kind === "files") return "files";
   if (item.kind === "folder") return "folder";
+  if (item.kind === "goal") return "goal";
   if (item.kind === "log-issue" || item.kind === "retry-issue-settings") return item.kind;
   if (item.kind === "slash") return `slash:${slashMenuItemKey(item.item)}`;
   return `mention:${mentionMenuItemKey(item.item)}`;
@@ -178,6 +184,7 @@ function menuItemKey(item: ComposerCommandMenuItem): string {
 function menuItemLabel(item: ComposerCommandMenuItem): string {
   if (item.kind === "files") return "Files and folders";
   if (item.kind === "folder") return "Local folder";
+  if (item.kind === "goal") return "Goal";
   if (item.kind === "log-issue") return "Log an issue";
   if (item.kind === "retry-issue-settings") return "Retry loading issue settings";
   if (item.kind === "slash") return slashMenuItemLabel(item.item);
@@ -186,6 +193,7 @@ function menuItemLabel(item: ComposerCommandMenuItem): string {
 
 function menuItemDetail(item: ComposerCommandMenuItem): string {
   if (item.kind === "files") return "Attach images, documents, or other files";
+  if (item.kind === "goal") return CODEX_GOAL_COMMAND.description;
   if (item.kind === "folder") {
     return "Share a bounded folder as Work input";
   }
@@ -219,12 +227,12 @@ export function filterComposerCommandMenuSections(
     : null;
   const searchQuery = scope ? query.slice(1).trimStart() : query;
   const scopedSections = scope
-    ? sections.filter(
-        (section) =>
-          section.id === scope ||
-          section.queryScope === scope ||
-          section.queryScopes?.includes(scope)
-      )
+    ? sections.flatMap(section => {
+        if (section.id === scope || section.queryScope === scope || section.queryScopes?.includes(scope)) return [section];
+        if (scope !== "slash" || section.id !== "add") return [];
+        const goals = section.items.filter(item => item.kind === "goal");
+        return goals.length ? [{ ...section, items: goals }] : [];
+      })
     : sections;
   if (!searchQuery) return scopedSections;
 
@@ -256,6 +264,7 @@ export function filterComposerCommandMenuSections(
 function menuItemIcon(item: ComposerCommandMenuItem) {
   if (item.kind === "files") return <Paperclip size={14} />;
   if (item.kind === "folder") return <Paperclip size={14} />;
+  if (item.kind === "goal") return <Target size={14} />;
   if (item.kind === "log-issue") return <Bug size={14} />;
   if (item.kind === "retry-issue-settings") return <RefreshCw size={14} />;
   if (item.kind === "slash") {
@@ -263,6 +272,7 @@ function menuItemIcon(item: ComposerCommandMenuItem) {
     if (slashItem.kind === "command") {
       if (slashItem.command.id === "agent") return <Bot size={14} />;
       if (slashItem.command.id === "skill") return <BookOpenText size={14} />;
+      if (slashItem.command.id === "goal") return <Target size={14} />;
       return <Workflow size={14} />;
     }
     if (slashItem.kind === "app-context") return <AtSign size={14} />;

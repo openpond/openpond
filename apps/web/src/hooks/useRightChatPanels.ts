@@ -20,9 +20,7 @@ import type { PendingChatUserMessage } from "../lib/pending-chat-messages";
 import {
   activateRightChatSessionPanel,
   activateRightChatPanel,
-  appendSubagentRightChatPanels,
   createRightChatPanel,
-  newlyObservedSubagentSessions,
 } from "../lib/right-chat-panels";
 import { loadCodexHistoryThreadPayload } from "../lib/codex-history-thread-cache";
 import { buildRuntimeIndexes } from "../lib/runtime-indexes";
@@ -61,7 +59,6 @@ export function useRightChatPanels(input: {
   runtimeIndexes: ReturnType<typeof buildRuntimeIndexes>;
   runtimeEventStore: RuntimeEventStore;
   runningSessionIds: ReadonlySet<string>;
-  selectedSession: Session | null;
   selectedSessionId: string | null;
   sendPrompt: ReturnType<typeof useChatActions>["sendPrompt"];
   setDiffPanelOpen: Dispatch<SetStateAction<boolean>>;
@@ -74,7 +71,6 @@ export function useRightChatPanels(input: {
   showChangesPanel: () => void;
   showToast: ShowAppToast;
   sidebarSessions: Session[];
-  startupReady: boolean;
 }) {
   const {
     activeModel,
@@ -95,7 +91,6 @@ export function useRightChatPanels(input: {
     runtimeIndexes,
     runtimeEventStore,
     runningSessionIds,
-    selectedSession,
     selectedSessionId,
     sendPrompt,
     setDiffPanelOpen,
@@ -108,10 +103,7 @@ export function useRightChatPanels(input: {
     showChangesPanel,
     showToast,
     sidebarSessions,
-    startupReady,
   } = input;
-  const knownSubagentChildSessionIdsRef = useRef<Set<string> | null>(null);
-  const pendingAutoDockSubagentSessionsRef = useRef<Map<string, Session>>(new Map());
   const loadingSessionHistoryIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
@@ -195,50 +187,6 @@ export function useRightChatPanels(input: {
     },
     [activeModel, activeProvider, rightChatPanels, setDiffPanelOpen, setRightChatPanels, setRightPanelMode, setView],
   );
-  useEffect(() => {
-    if (!startupReady) return;
-
-    const knownSessionIds = knownSubagentChildSessionIdsRef.current;
-    if (!knownSessionIds) {
-      knownSubagentChildSessionIdsRef.current = new Set(
-        sidebarSessions
-          .filter((session) => Boolean(session.parentSessionId && session.subagentRunId))
-          .map((session) => session.id),
-      );
-      return;
-    }
-
-    const observed = newlyObservedSubagentSessions({
-      sessions: sidebarSessions,
-      knownSessionIds,
-    });
-    knownSubagentChildSessionIdsRef.current = observed.knownSessionIds;
-    for (const session of observed.newSessions) {
-      pendingAutoDockSubagentSessionsRef.current.set(session.id, session);
-    }
-
-    const activeParentSessionId = selectedSession?.parentSessionId ?? selectedSession?.id ?? null;
-    if (!activeParentSessionId) return;
-    const pendingForParent = [...pendingAutoDockSubagentSessionsRef.current.values()].filter(
-      (session) => session.parentSessionId === activeParentSessionId,
-    );
-    if (pendingForParent.length === 0) return;
-
-    for (const session of pendingForParent) {
-      pendingAutoDockSubagentSessionsRef.current.delete(session.id);
-    }
-    setRightChatPanels((current) => appendSubagentRightChatPanels(current, pendingForParent));
-    setDiffPanelOpen(true);
-    setRightPanelMode("chat");
-  }, [
-    selectedSession?.id,
-    selectedSession?.parentSessionId,
-    setDiffPanelOpen,
-    setRightChatPanels,
-    setRightPanelMode,
-    sidebarSessions,
-    startupReady,
-  ]);
   const showRightChatPanel = useCallback(() => {
     if (rightChatPanels.length === 0) {
       openRightChatPanel(null);

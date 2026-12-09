@@ -51,7 +51,7 @@ export function ToolHeaderActions({ activePanel, group }: IDockviewHeaderActions
       title={maximized ? `Restore ${name} layout` : `Maximize ${name}`} onClick={() => dock.toggleFocus(id)}>
       {maximized ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
     </button>
-    <button type="button" aria-label={`Close ${name} panel`} title={`Close ${name}`}
+    <button type="button" className="workspace-dock-close" aria-label={`Close ${name} panel`} title={`Close ${name}`}
       onClick={() => dock.close(id)}><X size={16} aria-hidden /></button>
   </div>;
 }

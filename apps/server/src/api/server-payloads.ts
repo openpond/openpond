@@ -263,7 +263,7 @@ export function createServerPayloads(deps: ServerPayloadDependencies) {
     },
   });
   const {
-    codexHistorySessionsWithLiveStatus,
+    activeCodexHistoryClient, codexHistorySessionsWithLiveStatus,
     codexHistoryThreadPayload,
     interruptCodexHistoryTurnPayload,
     patchCodexHistorySessionPayload,
@@ -1973,7 +1973,7 @@ export function createServerPayloads(deps: ServerPayloadDependencies) {
     skillSourceFilePayload,
     findOpenPondApp,
     codexHistoryThreadPayload,
-    patchCodexHistorySessionPayload,
+    activeCodexHistoryClient, patchCodexHistorySessionPayload,
     sendCodexHistoryTurnPayload,
     recordPreflightTurnFailure,
     interruptCodexHistoryTurnPayload,

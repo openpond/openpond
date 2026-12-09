@@ -32,7 +32,7 @@ export const MarkdownCodeBlock = memo(function MarkdownCodeBlock({
   language?: string;
 }) {
   const [copied, setCopied] = useState(false);
-  const [wrapLines, setWrapLines] = useState(false);
+  const [wrapLines, setWrapLines] = useState(true);
   const languageLabel = formatCodeLanguage(language);
 
   useEffect(() => {

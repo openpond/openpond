@@ -34,6 +34,7 @@ export class CodexAppServerClient {
   private nextId = 1;
   private pending = new Map<JsonRpcId, PendingRequest>();
   private turnWaiters = new Map<string, TurnWaiter>();
+  private finishedTurns = new Map<string, { value?: unknown; error?: Error }>();
   private initialized = false;
   private stopping: Promise<void> | null = null;
 
@@ -72,6 +73,7 @@ export class CodexAppServerClient {
       for (const waiter of this.turnWaiters.values()) waiter.reject(new Error(message));
       this.pending.clear();
       this.turnWaiters.clear();
+      this.finishedTurns.clear();
       this.child = null;
       this.initialized = false;
     });
@@ -111,6 +113,17 @@ export class CodexAppServerClient {
   async setThreadGoal(threadId: string, patch: CodexThreadGoalPatch): Promise<{ goal: CodexThreadGoal }> {
     await this.initialize();
     return this.request("thread/goal/set", { threadId, ...patch }) as Promise<{ goal: CodexThreadGoal }>;
+  }
+
+  async clearThreadGoal(threadId: string): Promise<{ cleared: boolean }> {
+    await this.initialize();
+    return this.request("thread/goal/clear", { threadId }) as Promise<{ cleared: boolean }>;
+  }
+
+  async readThreadStatus(threadId: string, signal?: AbortSignal): Promise<string> {
+    const result = await this.request("thread/read", { threadId, includeTurns: false }, signal) as { thread?: { status?: { type?: string } } };
+    if (!result.thread?.status?.type) throw new Error("Codex did not return the thread status.");
+    return result.thread.status.type;
   }
 
   async readConfig(signal?: AbortSignal): Promise<unknown> {
@@ -247,6 +260,11 @@ export class CodexAppServerClient {
   }
 
   waitForTurn(turnId: string, timeoutMs = 10 * 60 * 1000): Promise<unknown> {
+    const settled = this.finishedTurns.get(turnId);
+    if (settled) {
+      this.finishedTurns.delete(turnId);
+      return settled.error ? Promise.reject(settled.error) : Promise.resolve(settled.value);
+    }
     return new Promise((resolve, reject) => {
       // Zero explicitly disables the deadline for interactive work. Other owners
       // retain the bounded default or supply their own execution limit.
@@ -376,7 +394,11 @@ export class CodexAppServerClient {
     const turnId = params?.turn?.id;
     if (!turnId) return;
     const waiter = this.turnWaiters.get(turnId);
-    if (!waiter) return;
+    if (!waiter) {
+      this.finishedTurns.set(turnId, params.turn?.status === "completed" ? { value: notification.params } : { error: new Error(errorMessage(params.turn?.error)) });
+      if (this.finishedTurns.size > 32) this.finishedTurns.delete(this.finishedTurns.keys().next().value!);
+      return;
+    }
     this.turnWaiters.delete(turnId);
     if (params.turn?.status === "completed") {
       waiter.resolve(notification.params);

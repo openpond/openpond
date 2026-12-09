@@ -40,3 +40,27 @@ test("native cancellation waits for cleanup and cannot hide unconfirmed exit or 
   expect(flush).toHaveBeenCalledTimes(1);
   expect(fallback).not.toHaveBeenCalled();
 });
+
+test("the Codex turn starts using its selected permissions before the native goal can continue", async () => {
+  const { startCodexTurnWithGoal } = await import("./await-codex-turn.js");
+  type NativeGoal = import("@openpond/codex-provider").CodexThreadGoal;
+  let goal: NativeGoal | null = null;
+  const client = {
+    getThreadGoal: async () => ({ goal }),
+    setThreadGoal: vi.fn(async (_id, patch) => ({ goal: goal = {
+      threadId: "chat-thread", objective: patch.objective ?? goal?.objective ?? "", status: patch.status,
+      tokenBudget: null, tokensUsed: 0, timeUsedSeconds: 0, createdAt: 1, updatedAt: 1,
+    } })),
+    startTurn: vi.fn(async params => {
+      expect(goal?.status).toBe("paused");
+      expect(params).toMatchObject({ approvalPolicy: "on-request", sandbox: "workspace-write" });
+      return { turnId: "accepted-turn", response: {} };
+    }),
+    stopAndWait: vi.fn(async () => {}),
+  };
+  const params = { threadId: "chat-thread", prompt: "Inspect the source", approvalPolicy: "on-request" as const, sandbox: "workspace-write" as const };
+  await expect(startCodexTurnWithGoal(client, "Inspect the source", params)).resolves.toMatchObject({ turnId: "accepted-turn" });
+  expect(goal).toMatchObject({ objective: "Inspect the source", status: "active" });
+  await expect(startCodexTurnWithGoal(client, "Replace it", params)).rejects.toThrow("Clear the current");
+  expect(client.startTurn).toHaveBeenCalledOnce();
+});

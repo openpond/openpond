@@ -5,6 +5,9 @@ import { planManagedBenchmarkDataset, readManagedBenchmarkDataset } from "./host
 import { authorizeHostedBenchmarkVersion, readManagedBenchmarkSampling, readManagedBenchmarkVersions } from "./hosted-benchmark-access.js";
 import { readChatHostedTrainingAttachment } from "./chat-hosted-training-attachment.js";
 import { readChatTrainingAttachment } from "./chat-training-attachment.js";
+import { createChatTrainingCards } from "./chat-training-cards.js";
+import { createChatTrainingWatcher } from "./chat-training-watcher.js";
+import { TrainingWatchOwnerSchema } from "./chat-training-watch-state.js";
 import type { createChatProfileExperiments } from "../evaluations/chat-profile-experiments.js";
 import { createChatTeamExperiments } from "../evaluations/chat-team-experiments.js";
 import { randomUUID } from "node:crypto";
@@ -52,6 +55,7 @@ export async function createChatResourceRuntime(deps:{store:SqliteStore;home:str
 }) {
   let profile:ReturnType<typeof createChatProfileExperiments>|null=null;
   const scopes = createChatExperimentScopes(deps.store);
+  const trainingCards = createChatTrainingCards(deps);
   const sync = createLocalDatasetSync({store:deps.store,access:deps.access,resolveHostedOrigin:deps.resolveHostedOrigin});
   const datasets = createLocalDatasetService({store:deps.store,home:deps.home,syncAction:sync.action,onSaved:sync.onSaved,
     sourceAction:createChatDatasetSourceAction({store:deps.store,imports:deps.imports,create:(input, origin)=>datasets.request(input, undefined, origin)})});
@@ -448,8 +452,16 @@ export async function createChatResourceRuntime(deps:{store:SqliteStore;home:str
       await deps.append({id:randomUUID(),name:"workspace_action_result",source:"server",sessionId:context.sessionId,turnId:context.turnId,timestamp:new Date().toISOString(),action:"chat_resource",status:"completed",data:{modelAttachment:ref}});
       return {model:selected.model};
     }
+    if (kind === "experiment" && input.action === "training_cards") {
+      if (context) throw new Error("Training cards are read by the Desktop workspace.");
+      return trainingCards.read(input.payload);
+    }
+    if (kind === "experiment" && input.action === "attach_training_operation") {
+      if (!context) throw new Error("Training attachment requires the originating chat invocation.");
+      return trainingCards.attachOperation(context, input.payload);
+    }
     if (kind === "experiment" && ["attach_training", "read_training"].includes(String(input.action))) {
-      const ref = z.object({jobId:z.string().min(1).optional(),modelRunId:z.string().min(1).optional(),location:z.enum(["local","cloud"]).default("local"),apiOrigin:z.url().optional(),teamId:z.string().min(1).optional()}).strict()
+      const ref = z.object({jobId:z.string().min(1).optional(),modelRunId:z.string().min(1).optional(),location:z.enum(["local","cloud"]).default("local"),apiOrigin:z.url().optional(),teamId:z.string().min(1).optional(),chatSummary:z.boolean().optional()}).strict()
         .refine(value=>Boolean(value.jobId || value.modelRunId),"Provide a training job or Model Run ID.").parse(input.payload);
       if (input.action === "attach_training" && !context) throw new Error("Training attachment requires the originating chat invocation.");
       const access = await deps.access();
@@ -457,7 +469,12 @@ export async function createChatResourceRuntime(deps:{store:SqliteStore;home:str
       const training = ref.location === "cloud"
         ? await readChatHostedTrainingAttachment(access,{jobId:ref.jobId!,apiOrigin:ref.apiOrigin!,teamId:ref.teamId!})
         : await readChatTrainingAttachment(deps.store,ref,{teamId:access.teamId,actorId:access.actorId});
-      if (context && input.action === "attach_training") await scopes.attachTraining(context.sessionId,context.turnId,training);
+      if (context && input.action === "attach_training") {
+        const state = await scopes.attachTraining(context.sessionId, context.turnId, training);
+        const scope = chatResourceWorkspaces(state).find(scope => scope.training?.some(item =>
+          chatTrainingAttachmentKey(item) === chatTrainingAttachmentKey(training)));
+        await trainingCards.attachJob(access, context, training, scope?.name || "Training run", ref.chatSummary);
+      }
       return {training};
     }
     if(kind==="dataset" && input.action==="resource_index") {
@@ -723,6 +740,15 @@ export async function createChatResourceRuntime(deps:{store:SqliteStore;home:str
     return result;
   };
   return {datasets,experiments,request,execute,
+    createTrainingWatcher: (enqueue: Parameters<typeof createChatTrainingWatcher>[0]["enqueue"], warn: (message: string) => void) =>
+      createChatTrainingWatcher({ store: deps.store, access: deps.access, cards: trainingCards, enqueue, warn }),
+    assertTrainingWatch: async (raw: unknown) => {
+      const { owner, apiOrigin } = TrainingWatchOwnerSchema.parse(raw);
+      const access = await deps.access();
+      if (access.actorId !== owner.actorId || access.teamId !== owner.teamId || new URL(access.apiBaseUrl).origin !== apiOrigin) {
+        throw new Error("The original training account or workspace is no longer active.");
+      }
+    },
     setProfileOwner:(owner:ReturnType<typeof createChatProfileExperiments>)=>{if(profile)throw new Error("Profile owner is already registered.");profile=owner;},
     associate:async(context:{sessionId:string;turnId:string},resources:ChatResourceSummary[])=>{for(const summary of resources)await emit(context.sessionId,context.turnId,summary);},
     teamRequest:deviceExperimentReads(experiments,team.request),close:async()=>{cloud.close();await sync.close();await experiments.service.close();}};

@@ -1,13 +1,11 @@
-.model-row-status {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.model-row-status > :is(button, span:not(.catalog-indicator)) {
+.labs-models-table :is([data-row-column="method"], [data-row-column="adapter"]) .dock-collection-value {
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.model-run-elapsed {
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
@@ -22,6 +20,10 @@
 .labs-models-table th[data-row-column="base-model"] {
   width: 17%;
 }
+
+.labs-models-table th[data-row-column="method"] { width: 88px; }
+.labs-models-table th[data-row-column="adapter"] { width: 80px; }
+.labs-models-table th[data-row-column="updated"] { width: 104px; }
 
 .labs-models-table td[data-row-column="name"] {
   max-width: 260px;

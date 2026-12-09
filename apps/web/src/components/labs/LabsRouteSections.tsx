@@ -25,6 +25,7 @@ import {
 } from "../icons";
 import { workproductKey, type LabWorkproductSummary } from "./lab-workproducts";
 import { LabStatusBadge } from "./LabStatusBadge";
+import { isActiveRunStatus } from "./LabRunStatusBadge";
 import { CatalogSourceIcon, CatalogStatusDot, CatalogText } from "./CatalogIndicators";
 import { CatalogRowMenu, CatalogRowPin, type CatalogRowOrganization } from "./CatalogRowOrganization";
 import { ProjectChatAttachmentCell, ProjectChatAttachmentHeading, useProjectChatAttachment } from "./ProjectWorkspaceReference";
@@ -32,6 +33,8 @@ import { BaseModelIcon } from "./BaseModelIcon";
 import { HostedModelServeAction } from "./HostedModelServingSetup";
 import { DropdownSelect } from "../DropdownSelect";
 import type { WorkspaceApi } from "./workspace/workspace-api";
+import { useCatalogVisible } from "./workspace/catalog-visibility";
+import { experimentElapsed, useExperimentClock } from "./workspace/ExperimentIdentity";
 import {
   labLifecycleModelRuns,
   labModelJobs,
@@ -51,6 +54,25 @@ export type ModelTableRow = {
   deviceLinked?: boolean;
   updatedAt: string;
 };
+
+export type HostedModelTableRun = {
+  status: string;
+  updatedAt: string;
+  startedAt: string;
+  completedAt: string | null;
+  open: () => void;
+};
+
+function ModelRunElapsed({ startedAt, completedAt, status }: {
+  startedAt: string | null | undefined;
+  completedAt: string | null | undefined;
+  status: string;
+}) {
+  const visible = useCatalogVisible();
+  const active = isActiveRunStatus(status);
+  const now = useExperimentClock(visible && active && Boolean(startedAt));
+  return <span className="model-run-elapsed">{active || completedAt ? experimentElapsed(startedAt, completedAt, now, active) ?? "—" : "—"}</span>;
+}
 export function SuggestionsTab({
   training,
   onPlanStarted,
@@ -245,7 +267,7 @@ export function ModelsTable({
   runs: CreateImproveRun[];
   state: TrainingStateResponse | null;
   servingApi: WorkspaceApi | null;
-  hostedRuns: ReadonlyMap<string, { status: string; updatedAt: string; open: () => void }>;
+  hostedRuns: ReadonlyMap<string, HostedModelTableRun>;
   emptyMessage?: string;
   onPull: (item: HostedModelProjectCatalog["projects"][number]) => void;
   onOpenHosted: (item: HostedModelProjectCatalog["projects"][number]) => void;
@@ -267,9 +289,9 @@ export function ModelsTable({
             <ProjectChatAttachmentHeading />
             <th scope="col" data-row-column="name">Model</th>
             <th scope="col" data-row-column="base-model">Base</th>
-            <th scope="col" data-row-column="method" data-row-priority="wide">Training method</th>
-            <th scope="col" data-row-column="adapter" data-row-priority="wide">Adapter format</th>
-            <th scope="col" data-row-column="status">Status</th>
+            <th scope="col" data-row-column="method" data-row-priority="medium" aria-label="Training method">Method</th>
+            <th scope="col" data-row-column="adapter" data-row-priority="medium" aria-label="Adapter format">LoRA</th>
+            <th scope="col" data-row-column="elapsed">Elapsed</th>
             <th scope="col" data-row-column="updated" data-row-priority="wide" aria-sort="descending">Activity</th>
             <th scope="col" data-row-priority="detail">
               <span className="sr-only">Actions</span>
@@ -306,14 +328,18 @@ export function ModelsTable({
                 )
               : [];
             const runStatus = (run: typeof runEntries[number]) => run.lifecycleRun?.status ?? run.job?.status ?? "not_run";
-            const recentRun = runEntries.find(run => runStatus(run) === "running") ?? runEntries[0];
+            const recentRun = runEntries.find(run => isActiveRunStatus(runStatus(run))) ?? runEntries[0];
             const localStatus = recentRun ? runStatus(recentRun) : null;
             const remoteRun = hosted && hostedRuns.get(hosted.project.id);
             const localUpdated = recentRun?.lifecycleRun?.updatedAt ?? recentRun?.job?.updatedAt ?? "";
-            const useRemote = remoteRun && (remoteRun.status === "running" ||
-              (localStatus !== "running" && remoteRun.updatedAt >= localUpdated));
+            const remoteActive = Boolean(remoteRun && isActiveRunStatus(remoteRun.status));
+            const localActive = Boolean(localStatus && isActiveRunStatus(localStatus));
+            const useRemote = remoteRun && ((remoteActive && !localActive) ||
+              (remoteActive === localActive && remoteRun.updatedAt >= localUpdated));
             const recentRunStatus = (useRemote ? remoteRun.status : localStatus) ?? (current ? "ready" : configured ? "configured" : "draft");
             const statusName = recentRunStatus === "ready" ? "Version ready" : statusLabel(recentRunStatus);
+            const startedAt = useRemote ? remoteRun.startedAt : recentRun?.lifecycleRun?.startedAt ?? recentRun?.job?.startedAt ?? recentRun?.job?.createdAt;
+            const completedAt = useRemote ? remoteRun.completedAt : recentRun?.lifecycleRun?.completedAt ?? recentRun?.job?.completedAt;
             const pulling = hosted
               ? busyAction === `pull-hosted-model-project:${hosted.project.id}`
               : false;
@@ -341,6 +367,19 @@ export function ModelsTable({
                 <td data-row-column="name">
                   <div className="catalog-named-cell">
                     <CatalogSourceIcon location={item && hosted ? "combined" : hosted ? "hosted" : "local"} />
+                    <CatalogStatusDot label={statusName} value={recentRunStatus}
+                      tone={recentRunStatus === "cancelled" ? "warning" : recentRunStatus === "configured" ? "info" : undefined}
+                      action={useRemote || recentRun ? {
+                        expanded: useRemote ? undefined : isExpanded,
+                        label: `${statusName}. ${isExpanded ? "Hide recent runs" : useRemote ? "Open latest run" : "Show recent runs"} for ${name}`,
+                        onClick: event => {
+                          event.stopPropagation();
+                          if (isExpanded) setExpanded(null);
+                          else if (useRemote) remoteRun.open();
+                          else if (recentRun && item && localStatus === "running") onOpenRun(item.id, recentRun.key);
+                          else setExpanded(row.key);
+                        },
+                      } : undefined} />
                     <CatalogText compact label={name ?? "Model"} disabled={opening}
                       onClick={(event) => { event.stopPropagation(); onSelect(row.key); }} />
                     <CatalogRowPin pinned={organization.state(row.key) === "pinned"} />
@@ -348,22 +387,9 @@ export function ModelsTable({
                 </td>
                 <td data-row-column="base-model"><span className="labs-base-model"><BaseModelIcon modelId={baseModelId} />
                   {baseModelId ? <CatalogText compact label={baseModelId} shortLabel={baseModelId.split("/").at(-1)} /> : "—"}</span></td>
-                <CollectionDetailCell label="Training method" column="method" priority="wide">{method ?? "—"}</CollectionDetailCell>
-                <CollectionDetailCell label="Adapter format" column="adapter" priority="wide">{adapter ?? "—"}</CollectionDetailCell>
-                <td data-row-column="status"><div className="model-row-status">
-                  <CatalogStatusDot label={statusName} value={recentRunStatus}
-                    tone={recentRunStatus === "cancelled" ? "warning" : recentRunStatus === "configured" ? "info" : undefined} />
-                  {useRemote || recentRun ? <button className="training-text-button" type="button"
-                    aria-expanded={useRemote && !isExpanded ? undefined : isExpanded}
-                    aria-label={`${statusName}. ${isExpanded ? "Hide recent runs" : useRemote ? "Open latest run" : "Show recent runs"} for ${name}`}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      if (isExpanded) setExpanded(null);
-                      else if (useRemote) remoteRun.open();
-                      else if (recentRun && item && localStatus === "running") onOpenRun(item.id, recentRun.key);
-                      else setExpanded(row.key);
-                    }}>{statusName}</button> : <span>{statusName}</span>}
-                </div></td>
+                <CollectionDetailCell label="Training method" column="method" priority="medium">{method ?? "—"}</CollectionDetailCell>
+                <CollectionDetailCell label="Adapter format" column="adapter" priority="medium">{adapter ?? "—"}</CollectionDetailCell>
+                <td data-row-column="elapsed"><ModelRunElapsed startedAt={startedAt} completedAt={completedAt} status={recentRunStatus} /></td>
                 <CollectionDetailCell label="Activity" column="updated" priority="wide" className="labs-models-updated">{compactUpdatedAt(row.updatedAt)}</CollectionDetailCell>
                 <CollectionDetailCell label="Actions">
                   <div className="labs-workproduct-actions">

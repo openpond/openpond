@@ -114,6 +114,20 @@ export function activityGroupSummary(activities: ActivityItem[]): string {
   return summarizeActivityGroup(activities).text;
 }
 
+export const cliActivityLabel = { openpond: "OpenPond CLI", codex: "Codex CLI", openai: "OpenAI CLI" } as const;
+
+export function commandActivityCli(command: string): "openpond" | "codex" | "openai" | null {
+  const tokens = shellWords(command);
+  return commandCli(tokens);
+}
+
+function commandCli(tokens: string[]): ReturnType<typeof commandActivityCli> {
+  if (tokens[0] === "$OPENPOND_CLI_NODE" && tokens[1] === "$OPENPOND_CLI_ENTRY") return "openpond";
+  const name = stripCommandWrapper(tokens)?.[0].split("/").at(-1);
+  if (name === "openpond" || name === "openpond-code") return "openpond";
+  return name === "codex" || name === "openai" ? name : null;
+}
+
 export function summarizeShellCommand(
   command: string,
   state: ActivityItem["state"] = "completed",
@@ -128,6 +142,8 @@ export function summarizeShellCommand(
       : tokens[2] === "experiments" && action === "list" ? "experiments" : null;
     return target ? `${running ? "Reading" : "Read"} ${target}` : running ? "Running OpenPond CLI" : "Ran OpenPond CLI";
   }
+  const cli = commandCli(tokens);
+  if (cli) return `${running ? "Running" : "Ran"} ${cliActivityLabel[cli]}`;
   if (tokens.some(isShellOperator)) return running ? "Running shell command" : "Ran shell command";
   const executable = stripCommandWrapper(tokens);
   if (!executable) return null;

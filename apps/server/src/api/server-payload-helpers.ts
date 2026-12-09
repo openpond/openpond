@@ -29,6 +29,7 @@ const CLOUD_PROJECT_SOURCE_TYPES: ReadonlySet<CloudProjectSourceType> = new Set(
   "manual",
 ]);
 export type ActiveCodexHistoryTurn = {
+  goalController?: AbortController;
   client: CodexAppServerClient;
   completion: Promise<unknown> | null;
   interrupted: boolean;

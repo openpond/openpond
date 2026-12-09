@@ -4,6 +4,10 @@ import { EvidenceValue } from "./ResultInspection";
 
 const views = ["Output", "Input", "Grader", "Trace"] as const;
 
+export function parseStructuredOutput(text: string): unknown {
+  try { return JSON.parse(text) as unknown; } catch { return text; }
+}
+
 export function EvidenceBlock({ title, children }: { title: string; children: ReactNode }) {
   return <section className="result-evidence-block" aria-label={title}><strong>{title}</strong>{children}</section>;
 }
