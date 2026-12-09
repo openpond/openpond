@@ -408,7 +408,9 @@ function rebuildEditorDom(
       chip.contentEditable = "false";
       chip.dataset.inlineWorkspaceReference = "true";
       chip.dataset.workspaceReferenceText = range.text;
-      chip.textContent = range.label;
+      const label = document.createElement("span");
+      label.textContent = range.label;
+      chip.append(label);
       root.append(chip);
     } else {
       root.append(createConnectedAppMentionElement(range.mention));

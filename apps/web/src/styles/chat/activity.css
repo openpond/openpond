@@ -389,6 +389,9 @@
 }
 
 .activity-command-terminal > header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   min-height: 31px;
   box-sizing: border-box;
   padding: 8px 9px 4px;
@@ -406,7 +409,8 @@
   font-family: var(--font-mono);
   font-size: 11px;
   line-height: 1.45;
-  white-space: pre;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   scrollbar-gutter: stable;
 }
 

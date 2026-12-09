@@ -28,6 +28,8 @@ import { useLocalVideoUrl } from "../../hooks/useLocalVideoUrl";
 import { useWorkspaceImageUrl } from "../../hooks/useWorkspaceImageUrl";
 import type { ActivityItem, ChatMessage } from "../../lib/app-models";
 import {
+  cliActivityLabel,
+  commandActivityCli,
   summarizeActivityGroup,
   summarizeShellCommand,
   type ActivityGroupSummaryKind,
@@ -36,6 +38,7 @@ import {
   formatWorkTraceDuration,
   workTracePresentation,
 } from "../../lib/chat-work-trace";
+import { OPENPOND_ICON_URL, publicAssetUrl } from "../../lib/public-assets";
 import { workspaceFileName } from "../../lib/workspace-images";
 import { revealLocalFile } from "../../lib/desktop-files";
 import { ImageLightbox } from "../common/ImageLightbox";
@@ -91,6 +94,11 @@ export function ActivityGroup({
     activeWorkspaceAppId
   );
   const running = message.traceState === "running";
+  const activeActivity = running ? latestWorkTraceActivity(activities) : null;
+  const cli = activeActivity
+    ? activeActivity.kind === "command" ? commandActivityCli(activeActivity.content) : null
+    : summary.kind === "command" ? activities.reduceRight<CommandCli | null>((found, activity) => found ??
+      (activity.kind === "command" ? commandActivityCli(activity.content) : null), null) : null;
   const danger =
     message.traceState === "failed" || message.traceState === "interrupted";
   const duration = formatWorkTraceDuration(
@@ -101,7 +109,7 @@ export function ActivityGroup({
     summary.text,
     message.traceState,
     duration,
-    activities
+    activeActivity
   );
   const created = createdAgentPeers(activities);
   const hasAgentLinks = created.length > 0 || Boolean(message.activityMessages?.some(item => item.taskMessage || item.taskMessagePresentation));
@@ -136,7 +144,7 @@ export function ActivityGroup({
                       image={summaryImage}
                     />
                   ) : (
-                    <ActivitySummaryIcon kind={summary.kind} />
+                    <ActivitySummaryIcon kind={summary.kind} cli={cli} />
                   )
                 }
                 onToggle={
@@ -251,11 +259,7 @@ function ActivityToolRow({
         expanded={expanded}
         icon={
           activity.kind === "command" ? (
-            <SquareTerminal
-              aria-hidden
-              className="activity-summary-kind-icon"
-              size={12}
-            />
+            <ActivitySummaryIcon kind="command" cli={commandActivityCli(activity.content)} size={12} />
           ) : activity.action === "openpond_dataset" ? <ListFilter aria-hidden className="activity-summary-kind-icon" size={12}/>
             : activity.action === "openpond_experiment" ? <ChartColumnStacked aria-hidden className="activity-summary-kind-icon" size={12}/> : undefined
         }
@@ -302,6 +306,7 @@ function ActivityToolDetails({
           {activity.kind === "command" && activity.content ? (
             <CommandTerminal
               command={activity.content}
+              cli={commandActivityCli(activity.content)}
               exitCode={activity.terminal?.exitCode}
               output={activity.detail}
               state={activity.state}
@@ -517,10 +522,10 @@ function workTraceSummaryText(
   summary: string,
   traceState: ChatMessage["traceState"],
   duration: string | null,
-  activities: ActivityItem[]
+  activeActivity: ActivityItem | null
 ): string {
   if (traceState === "running") {
-    const latest = latestWorkTraceActivitySummary(activities);
+    const latest = activeActivity && activitySummaryText(activeActivity);
     return latest || summary || "Working…";
   }
   if (traceState === "failed") {
@@ -536,19 +541,19 @@ function workTraceSummaryText(
   return summary;
 }
 
-function latestWorkTraceActivitySummary(
+function latestWorkTraceActivity(
   activities: ActivityItem[]
-): string | null {
+): ActivityItem | null {
   let latestVisible: ActivityItem | null = null;
   for (let index = activities.length - 1; index >= 0; index -= 1) {
     const activity = activities[index]!;
     if (activity.kind === "reasoning") continue;
     latestVisible ??= activity;
     if (activity.state === "running" || activity.state === "pending") {
-      return activitySummaryText(activity);
+      return activity;
     }
   }
-  return latestVisible ? activitySummaryText(latestVisible) : null;
+  return latestVisible;
 }
 
 function activitySummaryText(activity: ActivityItem): string | null {
@@ -579,11 +584,13 @@ export function activityToolRowLabel(activity: ActivityItem): string {
 
 function CommandTerminal({
   command,
+  cli,
   exitCode,
   output,
   state,
 }: {
   command: string;
+  cli: CommandCli | null;
   exitCode?: number | null;
   output?: string;
   state: ActivityItem["state"];
@@ -601,7 +608,7 @@ function CommandTerminal({
       aria-label="Shell command output"
       className={`activity-command-terminal ${state ?? "completed"}`}
     >
-      <header>Shell</header>
+      <header>{cli && <CliActivityIcon cli={cli} size={12} />}{cli ? cliActivityLabel[cli] : "Shell"}</header>
       <pre>
         <code className="shell-command-code">
           <span className="activity-command-prompt" aria-hidden>
@@ -699,13 +706,21 @@ function ActivitySummaryImage({
   );
 }
 
-function ActivitySummaryIcon({ kind }: { kind: ActivityGroupSummaryKind }) {
+type CommandCli = NonNullable<ReturnType<typeof commandActivityCli>>;
+
+function CliActivityIcon({ cli, size }: { cli: CommandCli; size: number }) {
+  return <img src={cli === "openpond" ? OPENPOND_ICON_URL : publicAssetUrl("agent-sources/codex.svg")}
+    alt="" className="activity-summary-kind-icon activity-cli-icon" width={size} height={size} />;
+}
+
+function ActivitySummaryIcon({ kind, cli, size = 14 }: { kind: ActivityGroupSummaryKind; cli?: CommandCli | null; size?: number }) {
+  if (cli) return <CliActivityIcon cli={cli} size={size} />;
   const Icon = activitySummaryIcon(kind);
   return (
     <Icon
       aria-hidden
       className={`activity-summary-kind-icon ${kind}`}
-      size={14}
+      size={size}
     />
   );
 }

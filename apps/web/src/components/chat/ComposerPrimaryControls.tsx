@@ -2,7 +2,7 @@ import { isRegisteredAcpProvider } from "@openpond/contracts/providers";
 import { ComposerSubmissionControls } from "./ComposerSubmissionControls";
 import { NativeAgentControls } from "./NativeAgentControls";
 import { useCallback, useMemo, useState, type CSSProperties, type ReactNode, type RefCallback, type RefObject } from "react";
-import { Plus, Shield, SlidersHorizontal, SquareTerminal } from "../icons";
+import { Plus, Shield, SlidersHorizontal, SquareTerminal, Target } from "../icons";
 import type {
   ChatProvider,
   CodexPermissionMode,
@@ -73,6 +73,8 @@ export function ComposerPrimaryControls({
   busy,
   codexPermissionMode,
   codexReasoningEffort,
+  goalControlRef,
+  onRemoveGoalDraft,
   connection,
   contextStatusStyle,
   contextStatusTooltipId,
@@ -127,6 +129,8 @@ export function ComposerPrimaryControls({
   busy: boolean;
   codexPermissionMode: CodexPermissionMode;
   codexReasoningEffort: CodexReasoningEffort;
+  goalControlRef?: RefCallback<HTMLSpanElement>;
+  onRemoveGoalDraft?: () => void;
   connection: ClientConnection | null;
   contextStatusStyle: CSSProperties;
   contextStatusTooltipId: string;
@@ -352,7 +356,7 @@ export function ComposerPrimaryControls({
     );
   }
   return (
-    <div className={`composer-primary-controls ${running ? "has-running-turn" : ""}`.trim()}>
+    <div className={`composer-primary-controls ${provider === "codex" ? "uses-codex" : ""} ${running ? "has-running-turn" : ""}`.trim()}>
       <div className="composer-add-control open-up" ref={addMenuRef}>
         <button
           type="button"
@@ -428,6 +432,12 @@ export function ComposerPrimaryControls({
           }
         />
       ) : null}
+      {goalControlRef ? <span className="composer-goal-control-slot" ref={goalControlRef}>
+        {onRemoveGoalDraft ? <button type="button" className="composer-icon composer-goal-control composer-goal-draft-control"
+          aria-label="Remove goal draft" data-tooltip="Remove goal draft" onClick={onRemoveGoalDraft}>
+          <Target size={16} aria-hidden="true" />
+        </button> : null}
+      </span> : null}
       {profileTarget && onProfileTargetChange ? (
         <ComposerProfileTargetControl
           busy={busy}
@@ -438,7 +448,7 @@ export function ComposerPrimaryControls({
       ) : null}
       <div className="composer-spacer" />
       {configureSlotRef ? <span className="composer-configure-slot" ref={configureSlotRef} /> : configureSavedBenchmark}
-      {!hideModelControls && (
+      {!hideModelControls && provider !== "codex" && (
         <span
           className={`context-status-shell ${contextWindowStatus.tone}`}
           style={contextStatusStyle}

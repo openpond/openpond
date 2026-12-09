@@ -1,5 +1,6 @@
 type HostedChatResource = { teamId: string; apiOrigin: string } & (
-  | { jobId: string }
+  | { jobId: string; chatSummary?: boolean }
+  | { operationId: string; chatSummary?: boolean }
   | { id: string }
   | { modelProjectId: string }
   | { projectResource: { kind: "model"; id: string } | { kind: "dataset"; id: string; release: { id: string; revision: number; contentHash: string } } }
@@ -40,7 +41,7 @@ export async function attachHostedTrainingToChat(
 ): Promise<void> {
   try {
     const action = "projectResource" in input ? "link_hosted_project_resource" : "jobId" in input ? "attach_training"
-      : "modelProjectId" in input ? "attach_model" : "attach_weight_space";
+      : "operationId" in input ? "attach_training_operation" : "modelProjectId" in input ? "attach_model" : "attach_weight_space";
     await requestHostedChat(action, { ...("jobId" in input ? { location: "cloud" } : {}), ...input }, dependencies.request);
   } catch (error) {
     (dependencies.warn ?? console.error)(`Hosted operation succeeded, but chat attachment failed: ${error instanceof Error ? error.message : String(error)}. Use the original reference to inspect the result in the workspace.`);

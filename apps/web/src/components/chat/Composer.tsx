@@ -50,6 +50,7 @@ import {
 import { composerActionCatalogLabel } from "../../lib/composer-action-catalog";
 import { shouldRetainOpenPondProfileActionAfterSubmit } from "../../lib/openpond-action-run";
 import {
+  CODEX_GOAL_COMMAND,
   SUBMIT_ISSUE_COMMAND,
   composerSlashCommandsForExperience,
   parseComposerSlashCommandPrompt,
@@ -75,6 +76,7 @@ import {
   WorkspaceActionControl,
 } from "./ComposerControls";
 import { ComposerGoalStrip } from "./ComposerGoalStrip";
+import { useComposerGoalControls } from "./useComposerGoalControls";
 import { ComposerSteerQueue } from "./ComposerSteerQueue";
 import { ComposerTaskProgress } from "./ComposerTaskProgress";
 import {
@@ -424,6 +426,7 @@ export function Composer({
       0,
       Math.min(selectedInvocationPosition ?? 0, prompt.length)
     );
+    if (selectedCommand?.id === "goal") return null;
     if (selectedCommand) {
       return {
         icon:
@@ -720,7 +723,8 @@ export function Composer({
     mentions: addMenuMentionItems,
     logIssue: showIssueAction,
     retryIssueSettings: showIssueRetry,
-  }), [addMenuMentionItems, addMenuOpenPondItems, addMenuSkillItems, addMenuSlashItems, experience, showIssueAction, showIssueRetry]);
+    goal: provider === "codex" && !hasResourceSetup,
+  }), [addMenuMentionItems, addMenuOpenPondItems, addMenuSkillItems, addMenuSlashItems, experience, hasResourceSetup, provider, showIssueAction, showIssueRetry]);
   const filteredAddMenuSections = useMemo(
     () => filterComposerCommandMenuSections(addMenuSections, addMenuQuery),
     [addMenuQuery, addMenuSections]
@@ -735,7 +739,8 @@ export function Composer({
   }, [addMenuItems.length, addMenuOpen]);
 
   const showGoalRuntime = Boolean(goalRuntime);
-  const activeGoalRuntime = showGoalRuntime && goalRuntime?.tone === "active";
+  const { host: goalControlHost, setHost: setGoalControlHost, active: activeGoalRuntime, stopCurrentTurn } =
+    useComposerGoalControls({ goal: goalRuntime, connection, sessionId: goalSessionId, pause: onPauseGoal, stop: onStop, showToast });
   const stopControlLabel = activeGoalRuntime ? "Pause goal" : "Stop response";
   const stopControlIcon = activeGoalRuntime ? "pause" : "stop";
   const showWorkspaceFooterControls = projectTarget.value !== "none";
@@ -919,12 +924,6 @@ export function Composer({
     if (submitIssueSubmitting) return;
     setSubmitIssueDialogOpen(false);
     clearSelectedInvocation();
-  }
-
-  async function stopCurrentTurn() {
-    return await (activeGoalRuntime && onPauseGoal
-      ? onPauseGoal()
-      : onStop());
   }
 
   function insertPlanningAppMention(
@@ -1230,11 +1229,9 @@ export function Composer({
       else openFilePicker();
       return;
     }
+    if (item.kind === "goal") { resetAddMenuQuery(insertSlashCommand(CODEX_GOAL_COMMAND, range)); return; }
     if (item.kind === "slash") {
-      if (item.item.kind === "command") {
-        resetAddMenuQuery(insertSlashCommand(item.item.command, range));
-        return;
-      }
+      if (item.item.kind === "command") { resetAddMenuQuery(insertSlashCommand(item.item.command, range)); return; }
       if (item.item.kind === "app-context") {
         resetAddMenuQuery(insertPlanningAppMention(item.item.app, range));
         return;
@@ -1727,6 +1724,7 @@ export function Composer({
           })}
           detailsOpen={goalDetailsOpen}
           goalRuntime={goalRuntime}
+          activeControlHost={goalControlHost}
           objectiveId={goalDetailsId}
           subagentRuntime={subagentRuntime}
           onToggleDetails={() => setGoalDetailsOpen((open) => !open)}
@@ -1911,20 +1909,22 @@ export function Composer({
               onPromptChange(nextValue);
             }}
             onTokenPositionChange={(position) => {
-              if (!selectedAction && !selectedCommand) return;
+              if (!selectedInvocationToken) return;
               if (position === null) {
                 clearSelectedInvocation();
                 return;
               }
               setSelectedInvocationPosition(position);
             }}
-            placeholder={nextStep.suggestion ? "" : placeholder}
+            placeholder={selectedCommand?.id === "goal" ? "Describe the goal" : nextStep.suggestion ? "" : placeholder}
             prompt={prompt}
             token={selectedInvocationToken}
           />
           </>}
         </div>
         <ComposerPrimaryControls
+          goalControlRef={provider === "codex" ? setGoalControlHost : undefined}
+          onRemoveGoalDraft={selectedCommand?.id === "goal" ? clearSelectedInvocation : undefined}
           configureSlotRef={editingResourceSetup ? setConfigureSlot : undefined}
           configureSavedBenchmark={configureSavedBenchmark}
           trainingControl={resourceBinding}

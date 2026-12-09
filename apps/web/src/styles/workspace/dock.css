@@ -271,6 +271,12 @@
   color: var(--text-primary);
   background: var(--state-hover);
 }
+@media (hover: hover) {
+  .dv-groupview:not(:hover) .workspace-dock-close:not(:focus-visible) {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
 .workspace-dock-header-actions .research-context-clear {
   display: inline-flex;
   align-items: center;
@@ -373,7 +379,7 @@
   background: var(--surface-panel);
 }
 .docked-workspace-shell .dv-groupview .dv-tabs-and-actions-container {
-  --dock-tab-curve: 6px;
+  --dock-tab-curve: 10px;
   container: dock-header / inline-size;
   background: color-mix(in srgb, var(--surface-navigation) 80%, var(--surface-panel));
   border: 0;
@@ -394,6 +400,7 @@
 .workspace-dock-add-tab {
   display: flex;
   align-items: center;
+  height: 100%;
 }
 .workspace-dock-add-tab .workspace-command-trigger {
   justify-content: center;

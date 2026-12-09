@@ -174,7 +174,7 @@ export function createModelProjectHostingService(input: {
   const fetchImpl = input.fetch ?? fetch;
   const loadedJobDetails = new WeakMap<HostedManagedJob, HostedManagedJobDetail>();
 
-  async function listProjects(options: { profileId?: string; refresh?: boolean; latest?: boolean } = {}) {
+  async function listProjects(options: { profileId?: string; modelIds?: unknown[]; refresh?: boolean; latest?: boolean } = {}) {
     return listHostedModelProjectCatalog({
       store: input.store,
       resolveAccess: input.resolveAccess,

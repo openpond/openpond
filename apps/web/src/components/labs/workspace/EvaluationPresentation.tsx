@@ -29,13 +29,14 @@ export function EvaluationModel({ name, onOpen }: { name: string; onOpen?: () =>
 
 const evaluationTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-export function EvaluationTime({ value }: { value?: string | null }) {
+export function EvaluationTime({ value, absolute = false }: { value?: string | null; absolute?: boolean }) {
   const date = value ? dayjs(value) : null;
   const exact = date?.isValid() ? `${date.format("MMM D, YYYY h:mm:ss A Z")} (${evaluationTimeZone})` : "Unknown";
   const tooltip = useRunEvidenceTooltip(exact);
   if (!date?.isValid()) return <span>Unknown</span>;
   return <><span className="evaluation-time" tabIndex={0} aria-label={exact} {...tooltip.triggerProps}>
-    <time dateTime={date.toISOString()}>{date.fromNow()}</time></span>{tooltip.tooltip}</>;
+    <time dateTime={date.toISOString()}>{absolute ? date.format(date.isSame(dayjs(), "day") ? "h:mm A" : "MMM D, h:mm A") : date.fromNow()}</time>
+  </span>{tooltip.tooltip}</>;
 }
 
 export function EvaluationCard({ title, children }: { title: string; children: ReactNode }) {

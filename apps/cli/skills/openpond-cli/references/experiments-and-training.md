@@ -385,6 +385,15 @@ server binds it to the sealed preparation. Budget training, evaluation and
 retention together within the existing cumulative approval. Submit once with
 `training hosted-queue <operation.json> --team-id <id> --yes --json`.
 
+When the user asks you to report back on completion, add `--chat-summary` to
+the training start or hosted queue command. Include `--detach` for `training start`
+so the chat can finish. In an OpenPond chat the local
+watcher will collect the outcomes from this turn and queue one read-only
+follow-up in the original chat. Training alone attaches live cards and watches
+for confirmed failures. After handing off to the watcher, give the user the
+accepted operation or job ID and end the turn. Do not poll or create a separate
+automation for the same follow-up.
+
 The application owns preparation, capacity retries and admission. Follow the
 returned original ID with `training hosted-operation <id> --team-id <id> --json`.
 `preparing`, `waiting_capacity`, `waiting_platform` and `waiting_funding` describe

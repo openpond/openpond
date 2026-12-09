@@ -6,6 +6,7 @@ import { validateTasksetDraftWorkspace,TasksetDraftWorkspaceFileSchema } from "o
 import { SqliteStoreDomain } from "./store-domain.js";
 import {localDatasetProjectionPaths,projectLocalDatasetWorkspace} from "../training/local-dataset-projection.js";
 import { hydrateLocalDatasetFile, hydrateLocalDatasetMetadata, hydrateLocalDatasetRecord, retainLocalDatasetRecord } from "./store-local-dataset-storage.js";
+import { publicSessionPredicate } from "../openpond/project-agent-origin.js";
 
 const LocalDatasetListingSchema=LocalDatasetRecordSchema.omit({workspace:true}).extend({workspace:LocalDatasetRecordSchema.shape.workspace.omit({files:true})});
 export type LocalDatasetListing=ReturnType<typeof LocalDatasetListingSchema.parse>;
@@ -13,6 +14,34 @@ export type LocalDatasetListing=ReturnType<typeof LocalDatasetListingSchema.pars
 /** This installation owns local resources independently of account/workspace
  * selection. Hosted destinations retain their own explicit authorization. */
 export class SqliteChatResourceStore extends SqliteStoreDomain {
+  async readChatTrainingCardMetadata() {
+    await this.ready;
+    await this.writeQueue;
+    return this.database.all<{ id: string; cards: string }>(
+      `SELECT session_id AS id, cards FROM (
+         SELECT id AS session_id, json_extract(payload, '$.metadata.chatTrainingCards') AS cards FROM projection_session_shells
+         WHERE json_type(payload, '$.metadata.chatTrainingCards') = 'array'
+       ) WHERE ${publicSessionPredicate("session_id")}`,
+      [],
+    );
+  }
+
+  async readChatTrainingWatchMetadata() {
+    await this.ready;
+    await this.writeQueue;
+    return this.database.all<{ id: string; cards: string; watches: string }>(
+      `SELECT session_id AS id, cards, watches FROM (
+         SELECT id AS session_id, json_extract(payload, '$.metadata.chatTrainingCards') AS cards,
+                json_extract(payload, '$.metadata.chatTrainingWatches') AS watches
+           FROM projection_session_shells
+          WHERE json_type(payload, '$.metadata.chatTrainingCards') = 'array'
+            AND EXISTS (SELECT 1 FROM json_each(payload, '$.metadata.chatTrainingWatches')
+                         WHERE CASE WHEN type = 'object' THEN COALESCE(json_extract(value, '$.finished'), 0) = 0 END)
+       ) WHERE ${publicSessionPredicate("session_id")}`,
+      [],
+    );
+  }
+
   private datasetListings = new Map<string,{stamp:string;value:LocalDatasetListing}>();
   private datasetListingDataVersion: number | null = null;
   async listChatHostedExperiments():Promise<unknown[]> {await this.ready;await this.writeQueue;return this.database.all<{payload:string}>("SELECT payload FROM chat_hosted_experiments ORDER BY id",[]).map(row=>JSON.parse(row.payload) as unknown);}

@@ -40,7 +40,10 @@ export async function runHostedTrainingCommand(options: Options, rest: string[])
     });
   };
   const client = createTrainingClient({ baseUrl, headers, fetch: request });
-  const attach = (jobId:string)=>attachHostedTrainingToChat({jobId,teamId,apiOrigin:new URL(baseUrl).origin});
+  const chatSummary = parseBooleanOption(options.chatSummary) || undefined;
+  const chatScope = { teamId, apiOrigin: new URL(baseUrl).origin, chatSummary };
+  const attach = (jobId: string) => attachHostedTrainingToChat({ ...chatScope, jobId });
+  const attachOperation = (operationId: string) => attachHostedTrainingToChat({ ...chatScope, operationId });
   const attachModel = (modelProjectId:string)=>attachHostedTrainingToChat({modelProjectId,teamId,apiOrigin:new URL(baseUrl).origin});
   const printAttached = async (value:unknown,jobId:string) => { print(value); await attach(jobId); };
   const readInput = async () => {
@@ -260,6 +263,7 @@ export async function runHostedTrainingCommand(options: Options, rest: string[])
       learning: new OpenPondLearningClient({ baseUrl, apiKey: context.token, scope: teamId, fetch: request }),
     });
     print(result);
+    await attachOperation(result.operation.id);
     if (result.operation.jobId) await attach(result.operation.jobId);
     if (result.operation.jobId && !parseBooleanOption(options.detach)) {
       await watchHostedTrainingJob({ client, jobId: result.operation.jobId, teamId,
@@ -426,7 +430,17 @@ export async function runHostedTrainingCommand(options: Options, rest: string[])
     return;
   }
   if(action==="hosted-review-placement") {const input=TrainingPreparationRequestSchema.parse(await readInput());if(input.teamId!==teamId)throw new Error("The inputs belong to another workspace.");print(await client.reviewPlacement(input,{deadlineAt:optionString(options,"deadlineAt")??undefined}));return;}
-  if(action==="hosted-queue") {if(!parseBooleanOption(options.yes))throw new Error("Queueing authorized training requires --yes.");const {TrainingOperationRequestSchema}=await import("openpond-sdk/training");const input=TrainingOperationRequestSchema.parse(await readInput());if(input.request.teamId!==teamId)throw new Error("The inputs belong to another workspace.");print(await client.queueRun(input));return;}
+  if (action === "hosted-queue") {
+    if (!parseBooleanOption(options.yes)) throw new Error("Queueing authorized training requires --yes.");
+    const { TrainingOperationRequestSchema } = await import("openpond-sdk/training");
+    const input = TrainingOperationRequestSchema.parse(await readInput());
+    if (input.request.teamId !== teamId) throw new Error("The inputs belong to another workspace.");
+    const operation = await client.queueRun(input);
+    print(operation);
+    await attachOperation(operation.id);
+    if (operation.jobId) await attach(operation.jobId);
+    return;
+  }
   if(action==="hosted-stop-operation") {if(!target)throw new Error("Provide an operation ID.");const operation=await client.getOperation(teamId,target);print(await client.stopOperation(target,{teamId,expectedRevision:operation.revision}));return;}
   if(action==="hosted-review-operation") {if(!target)throw new Error("Provide an operation ID.");print(await client.reviewOperationPlacement(teamId,target));return;}
   if(action==="hosted-approve-operation-review") {if(!target||!parseBooleanOption(options.yes))throw new Error("Provide the reviewed control JSON and --yes.");const {TrainingOperationControlSchema,TrainingPlacementReviewSchema}=await import("openpond-sdk/training");const input=TrainingOperationControlSchema.extend({id:TrainingPreparationRequestSchema.shape.operationId,placementReview:TrainingPlacementReviewSchema}).strict().parse(await readInput());if(input.teamId!==teamId)throw new Error("The review belongs to another workspace.");const {id,...control}=input;print(await client.approveOperationReview(id,control));return;}

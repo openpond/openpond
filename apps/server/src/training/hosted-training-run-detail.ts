@@ -12,6 +12,7 @@ import {
   TrainingJobEventSchema,
   TrainingJobOutputsSchema,
   parseAndVerifyTrainingResult,
+  parseAndVerifyTrainingEvaluationTaskPage,
   TrainingResultSaveRequestSchema,
   parseAndVerifyTrainingResultSave,
   parseAndVerifyTrainingSavedModel,
@@ -381,6 +382,15 @@ export function createHostedTrainingRunDetail(input: {
           jobId: id,
         },
       );
+    },
+    async evaluationTasks(id: string, evaluation: { id: string; contentHash: string }, cursor?: string) {
+      const query = new URLSearchParams({ limit: "10" });
+      if (cursor) query.set("cursor", cursor);
+      const page = await parseAndVerifyTrainingEvaluationTaskPage(await request(
+        `${path(id)}/evaluations/${encodeURIComponent(evaluation.id)}/tasks?${query}`, undefined, 24 * 1024 * 1024,
+      ), { jobId: id, teamId: input.teamId, evaluation, offset: cursor ? Number(cursor) : 0 });
+      await fence();
+      return page;
     },
     async feedback(id: string, target: unknown) {
       Id.parse(id);

@@ -1,10 +1,40 @@
 import { queryOptions } from "@tanstack/react-query";
+import { z } from "zod";
+import { RunGraderFeedbackSchema } from "@openpond/contracts";
 import { verifyExperimentRunDetails } from "openpond-sdk/experiments";
 import type { PostTrainingSummary } from "openpond-sdk/post-training";
-import { parseAndVerifyTrainingResult, TrainingJobSchema, type TrainingJob, type TrainingResult } from "openpond-sdk/training";
+import { parseAndVerifyTrainingResult, TrainingEvaluationTaskPageSchema, TrainingJobSchema, type TrainingJob, type TrainingJobOutputs, type TrainingResult } from "openpond-sdk/training";
 import { apiFetch } from "../../../api/api-client";
 import { hostedExperimentRecord, type TrainingExperimentCollectionRecord } from "./experiment-collection-record";
 import { createWorkspaceApi } from "./workspace-api";
+
+const ValidationMetadata = z.object({
+  kind: z.enum(["baseline", "candidate"]),
+  score: z.number().nullable(),
+  policyVersion: z.number().int().nonnegative().optional(),
+  metrics: z.object({
+    panelSha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+    taskCount: z.number().int().nonnegative().optional(),
+    targetTaskCount: z.number().int().positive().optional(),
+  }).optional(),
+});
+
+export function readTrainingValidation(outputs: TrainingJobOutputs["outputs"], jobId: string) {
+  return outputs.flatMap(output => {
+    if (output.kind !== "evaluation" || output.jobId !== jobId) return [];
+    const parsed = ValidationMetadata.safeParse(output.metadata);
+    return parsed.success ? [{ id: output.id, contentHash: output.contentHash, ...parsed.data }] : [];
+  });
+}
+
+export type TrainingValidation = ReturnType<typeof readTrainingValidation>[number];
+
+export function trainingValidationSides(entries: TrainingValidation[]) {
+  const candidate = entries.find(entry => entry.kind === "candidate");
+  const panel = candidate?.metrics?.panelSha256;
+  const matched = panel ? entries.find(entry => entry.kind === "baseline" && entry.metrics?.panelSha256 === panel) : undefined;
+  return { baseline: matched ?? entries.find(entry => entry.kind === "baseline"), candidate, comparable: Boolean(matched) };
+}
 
 export function resultsTrainingApi(run: TrainingExperimentCollectionRecord) {
   const { api, executionProjectId } = run;
@@ -26,10 +56,35 @@ export function matchesResultsTrainingJob(run: TrainingExperimentCollectionRecor
     job.portableProjectId === expected.portableProjectId;
 }
 
-function trainingReadPath(run: TrainingExperimentCollectionRecord, view: "result" | "summary", projectId?: string | null) {
+function trainingReadPath(run: TrainingExperimentCollectionRecord, view: "result" | "summary" | "evaluation-tasks" | "feedback", projectId?: string | null, extra?: Record<string, string>) {
   const params = new URLSearchParams({ teamId: run.api.teamId });
   if (projectId) params.set("projectId", projectId);
+  for (const [key, value] of Object.entries(extra ?? {})) params.set(key, value);
   return `/v1/training/hosted-jobs/${encodeURIComponent(run.id)}/${view}?${params}`;
+}
+
+export async function readResultsTrainingTasks(run: TrainingExperimentCollectionRecord, evaluation: TrainingValidation, cursor: string, signal: AbortSignal) {
+  const page = TrainingEvaluationTaskPageSchema.parse(await apiFetch(run.api.connection,
+    trainingReadPath(run, "evaluation-tasks", run.executionProjectId, {
+      evaluationId: evaluation.id, contentHash: evaluation.contentHash, ...(cursor ? { cursor } : {}),
+    }), { signal }));
+  if (page.jobId !== run.id || page.teamId !== run.api.teamId || page.kind !== evaluation.kind ||
+    page.evaluation.id !== evaluation.id || page.evaluation.contentHash !== evaluation.contentHash ||
+    page.offset !== (Number(cursor) || 0) ||
+    evaluation.metrics?.panelSha256 && page.panelSha256 !== evaluation.metrics.panelSha256 ||
+    evaluation.policyVersion !== undefined && page.policyVersion !== evaluation.policyVersion) {
+    throw new Error("The retained tasks differ from the selected evaluation.");
+  }
+  return page;
+}
+
+export async function readResultsTrainingFeedback(run: TrainingExperimentCollectionRecord, evaluation: TrainingValidation, taskId: string, signal: AbortSignal) {
+  const data = RunGraderFeedbackSchema.parse(await apiFetch(run.api.connection,
+    trainingReadPath(run, "feedback", run.executionProjectId, { kind: "evaluation", id: evaluation.id, taskId }), { signal }));
+  if (data.jobId !== run.id || data.kind !== "evaluation" || data.id !== evaluation.id || data.taskId !== taskId) {
+    throw new Error("The retained feedback differs from the selected task.");
+  }
+  return data;
 }
 
 async function readResultsTrainingResult(run: TrainingExperimentCollectionRecord, signal: AbortSignal) {

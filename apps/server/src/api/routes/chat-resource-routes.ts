@@ -14,6 +14,17 @@ export async function handleChatResourceRoutes({deps,request,requestUrl,response
       sendJson(response,403,{error:"Open the local desktop to review or run a saved adapter."});
       return true;
     }
+    if (kind === "experiment" && body && typeof body === "object" && "action" in body) {
+      if (body.action === "training_cards" && !isDesktopLocalRequest(request)) {
+        sendJson(response, 403, { error: "Open the local desktop to view training cards." });
+        return true;
+      }
+      if (body.action === "attach_training_operation" &&
+        (!isDesktopLocalRequest(request) || !("invocationToken" in body) || typeof body.invocationToken !== "string" || !body.invocationToken)) {
+        sendJson(response, 403, { error: "Training attachment requires the originating chat invocation." });
+        return true;
+      }
+    }
     sendJson(response,200,await deps.chatResourcePayload(kind,body));
   }
   catch (error) { sendJson(response,error instanceof ZodError ? 400 : 409,{error:error instanceof ZodError ? "Invalid resource fields: "+error.issues.map(issue=>`${issue.path.join(".") || "request"}: ${issue.message}`).join("; ") : error instanceof Error ? error.message : "Resource operation failed."}); }

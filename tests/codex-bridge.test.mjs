@@ -243,7 +243,7 @@ describe("codex bridge", () => {
     );
   });
 
-  test("retains completion identity and clears goals after the turn is no longer active", async () => {
+  test("retains completion identity and keeps the goal until Codex clears it", async () => {
     const events = [];
     const turn = { id: "turn_local", sessionId: "session_1", providerTurnId: "turn_provider", status: "completed" };
     const store = {
@@ -291,13 +291,20 @@ describe("codex bridge", () => {
       [
         ["diagnostic", "thread_goal"],
         ["turn.completed", null],
-        ["diagnostic", "thread_goal_cleared"],
       ]
     );
     // The terminal event must retain its owner or headless clients wait forever.
-    assert.equal(events.find((event) => event.name === "turn.completed").turnId, "turn_local");
-    const clearEvent = events.at(-1);
-    assert.equal(clearEvent.turnId, "turn_local");
+    assert.equal(events[1].turnId, "turn_local");
+
+    await bridge.mapCodexNotification("session_1", {
+      method: "thread/goal/cleared",
+      params: { threadId: "thread_1" },
+    });
+
+    assert.equal(events.length, 3);
+    const clearEvent = events[2];
+    assert.equal(clearEvent.name, "diagnostic");
+    assert.equal(clearEvent.data.kind, "thread_goal_cleared");
     assert.equal(clearEvent.data.provider, "codex");
     assert.equal(clearEvent.data.threadId, "thread_1");
   });

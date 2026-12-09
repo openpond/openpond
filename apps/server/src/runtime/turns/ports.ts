@@ -404,6 +404,7 @@ export type TurnRunnerDependencies = {
   ) => Promise<OpenPondCommandRunResult>;
   executeProfileAction?: (payload: unknown) => Promise<unknown>;
   executeProjectAction?: (payload: unknown) => Promise<unknown>;
+  assertChatTrainingWatch?: (scope: unknown) => Promise<void>;
   executeChatResourceAction?: import("../../openpond/chat-resource-action.js").ChatResourceAction;
   executeDatasetBuilderAction?: (input: {
     session: Session;
@@ -543,6 +544,8 @@ export type TurnRunner = TurnDispatcherPort & {
   readTaskInbox(sessionId: string): Promise<import("@openpond/contracts").TaskInboxSnapshot>;
   queueTaskInput(sessionId: string, payload: unknown, idempotencyKey: string): Promise<TaskInput>;
   updateTaskInput(sessionId: string, inputId: string, mutation: TaskInputMutation): Promise<TaskInput>;
+  queueChatTrainingFollowup(sessionId: string, key: string, notice: string,
+    scope: import("../../training/chat-training-watch-state.js").TrainingWatchOwner): Promise<unknown>;
   recoverTaskInbox(): Promise<void>;
   isSessionTurnActive(sessionId: string): boolean;
   waitForSessionTurnSettlement(sessionId: string): Promise<void>;

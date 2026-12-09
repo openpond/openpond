@@ -132,6 +132,19 @@ export function createCodexBridge(deps: {
     );
   }
 
+  async function codexEventTurn(sessionId: string, providerTurnId?: string) {
+    const exact = providerTurnId ? await store.turnByProviderTurnId(providerTurnId) : null;
+    if (exact?.sessionId === sessionId) return exact;
+    const active = await store.latestTurnForSession(sessionId, "in_progress");
+    return !providerTurnId || active && /^\/goal(?:\s|$)/i.test(active.prompt.trimStart()) ? active : null;
+  }
+
+  async function codexEventContext(sessionId: string, providerTurnId?: string) {
+    const context = await store.runtimeEventContext(sessionId, providerTurnId);
+    if (context.turnId || !providerTurnId) return context;
+    return { ...context, turnId: (await codexEventTurn(sessionId, providerTurnId))?.id };
+  }
+
   async function ingestCodexNotification(sessionId: string, notification: CodexNotification): Promise<void> {
     const params = notification.params as Record<string, unknown> | undefined;
     // Lifecycle notifications carry their identity inside turn, unlike item deltas.
@@ -140,7 +153,7 @@ export function createCodexBridge(deps: {
       ?? stringValue(asRecord(params?.turn), ["id"]);
 
     if (notification.method === "item/agentMessage/delta") {
-      const context = await store.runtimeEventContext(sessionId, providerTurnId);
+      const context = await codexEventContext(sessionId, providerTurnId);
       const itemId = stringValue(params, ["itemId", "item_id"]);
       const phase = itemId ? agentMessagePhases.get(codexAgentMessageKey(sessionId, itemId)) : undefined;
       const commentary = phase === "commentary";
@@ -165,7 +178,7 @@ export function createCodexBridge(deps: {
     }
 
     if (notification.method === "item/reasoning/summaryTextDelta") {
-      const context = await store.runtimeEventContext(sessionId, providerTurnId);
+      const context = await codexEventContext(sessionId, providerTurnId);
       const itemId = stringValue(params, ["itemId", "item_id"]);
       const summaryIndex = numberValue(params, ["summaryIndex", "summary_index"]);
       await appendRuntimeEvent(
@@ -190,7 +203,7 @@ export function createCodexBridge(deps: {
     }
 
     if (isOutputDeltaNotification(notification.method)) {
-      const context = await store.runtimeEventContext(sessionId, providerTurnId);
+      const context = await codexEventContext(sessionId, providerTurnId);
       await appendRuntimeEvent(
         event({
           sessionId,
@@ -205,33 +218,11 @@ export function createCodexBridge(deps: {
     }
 
     const [turn, session, sessionEvents] = await Promise.all([
-      providerTurnId
-        ? store.turnByProviderTurnId(providerTurnId)
-        : store.latestTurnForSession(sessionId, "in_progress"),
+      codexEventTurn(sessionId, providerTurnId),
       store.getSession(sessionId),
       store.runtimeEventsForSession(sessionId),
     ]);
     const localTurnId = turn?.id;
-
-    async function appendGoalClearedForTerminalTurn(): Promise<void> {
-      if (!latestCodexGoalIsActive(sessionEvents, sessionId)) return;
-      await appendRuntimeEvent(
-        event({
-          sessionId,
-          turnId: localTurnId,
-          name: "diagnostic",
-          source: "provider",
-          appId: session?.appId,
-          status: "completed",
-          output: "Goal cleared",
-          data: {
-            kind: "thread_goal_cleared",
-            provider: "codex",
-            threadId: stringValue(params, ["threadId", "thread_id"]) ?? null,
-          },
-        })
-      );
-    }
 
     if (notification.method === "thread/tokenUsage/updated") {
       const usageEvent = event({
@@ -528,7 +519,6 @@ export function createCodexBridge(deps: {
             data: params,
           })
         );
-        await appendGoalClearedForTerminalTurn();
         return;
       }
       if (turnStatus && turnStatus !== "completed") return;
@@ -543,7 +533,6 @@ export function createCodexBridge(deps: {
           data: params,
         })
       );
-      await appendGoalClearedForTerminalTurn();
     }
   }
 
@@ -826,37 +815,6 @@ function stringValue(record: Record<string, unknown> | null | undefined, keys: s
 
 function goalObjective(goal: Record<string, unknown> | null): string | undefined {
   return typeof goal?.objective === "string" && goal.objective.trim() ? goal.objective.trim() : undefined;
-}
-
-function latestCodexGoalIsActive(events: RuntimeEvent[], sessionId: string): boolean {
-  for (let index = events.length - 1; index >= 0; index -= 1) {
-    const item = events[index]!;
-    if (item.sessionId !== sessionId || item.name !== "diagnostic") continue;
-    const data = asRecord(item.data);
-    if (data?.kind === "thread_goal_cleared" && data.provider === "codex") return false;
-    if (data?.kind !== "thread_goal" || data.provider !== "codex") continue;
-    return goalRecordIsActive(asRecord(data.goal));
-  }
-  return false;
-}
-
-function goalRecordIsActive(goal: Record<string, unknown> | null): boolean {
-  const status = typeof goal?.status === "string" && goal.status.trim() ? goal.status.trim() : "active";
-  const normalized = status.toLowerCase();
-  return !(
-    normalized.includes("complete") ||
-    normalized.includes("achieved") ||
-    normalized.includes("blocked") ||
-    normalized.includes("limited") ||
-    normalized.includes("paused") ||
-    normalized.includes("stopped") ||
-    normalized.includes("canceled") ||
-    normalized.includes("cancelled") ||
-    normalized.includes("interrupted") ||
-    normalized.includes("aborted") ||
-    normalized.includes("failed") ||
-    normalized.includes("closed")
-  );
 }
 
 function augmentCodexToolItem(

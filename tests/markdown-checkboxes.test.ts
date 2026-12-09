@@ -195,7 +195,7 @@ describe("markdown checkbox rendering", () => {
       onOpenFileInSidebar: () => {},
     });
     expect(markup).toContain('aria-label="TypeScript code block"');
-    expect(markup).toContain('aria-label="Wrap code"');
+    expect(markup).toContain('aria-label="Stop wrapping code" aria-pressed="true"');
     expect(markup).toContain('aria-label="Copy code"');
   });
 

@@ -1,6 +1,10 @@
 import { ResultsEvidenceFollow } from "../labs/workspace/results-evidence-follow";
 import { EditorStatusSlot } from "../workspace-diff/editor-status";
 import { WorkspaceStatusBar, type WorkspaceTrail } from "../navigation/WorkspaceStatusBar";
+import { WorkspaceTrainingControl } from "../navigation/WorkspaceTrainingControl";
+import { TrainingCardWorkspace } from "../../hooks/useChatTrainingCards";
+import { requestThreadNotificationReveal } from "../../hooks/useThreadNotificationReveal";
+import { trainingCardAnchor } from "../chat/ChatTrainingCard";
 import { PythonWorkspace } from "../terminal/PythonWorkspace";
 import type { WorkspaceLogScope } from "../labs/workspace/logs/WorkspaceLogCatalog";
 import { LogSources, WorkspaceLogs, type LogWorkspaceSession } from "../labs/workspace/logs/WorkspaceLogs";
@@ -388,6 +392,7 @@ function DesktopShell({
   return (
     <WorkspaceCommandsContext.Provider value={commands}>
       <WorkspaceDockProvider value={dock}>
+        <TrainingCardWorkspace.Provider value={{ scope: topBar.creditsScope ?? null, visible: !workspaceHidden }}>
         <PythonWorkspace owner={JSON.stringify([topBar.accountScope,mainPane.terminalScope,mainPane.activeWorkspaceAppId,mainPane.terminalCwd])}
           root={mainPane.terminalCwd} appId={mainPane.activeWorkspaceAppId}>
         <LogSources key={topBar.accountScope} scope={logScope && { ...logScope, agentSessions: mainPane.bootstrap?.sessions }} session={logSession}
@@ -396,7 +401,14 @@ function DesktopShell({
         <div className={`${className} desktop-panel-shell docked-workspace-shell`} style={style} hidden={workspaceHidden} inert={workspaceHidden}>
           <AppTopBar {...topBar}
             leading={<DesktopWorkspaceMenus sidebar={sidebar} topBar={topBar} />}
-            people={<DesktopWorkspacePeople key={`team-people:${topBar.accountScope}`} sidebar={sidebar} />} />
+            people={<DesktopWorkspacePeople key={`team-people:${topBar.accountScope}`} sidebar={sidebar} />}
+            trainingActivity={topBar.connection && <WorkspaceTrainingControl connection={topBar.connection} onOpen={card => {
+              void Promise.resolve(mainPane.onOpenSession(card.sessionId)).then(opened => {
+                if (opened === false) return;
+                if (isCurrentOwner()) dock.reveal("chat");
+                requestThreadNotificationReveal({ sessionId: card.sessionId, runId: trainingCardAnchor(card.id) });
+              }).catch(error => mainPane.onError(error instanceof Error ? error.message : "Could not open the training chat."));
+            }} />} />
           <DesktopNavigationRail sidebar={sidebar} side="left" connectionsOpen={connectionsOpen}
             onOpenConnections={canOpenConnections ? openConnections : undefined} />
           <div className="content-shell">
@@ -443,6 +455,7 @@ function DesktopShell({
           onSelect={selectConnectionsSection} onClose={closeConnections} />}
         </LogSources>
         </PythonWorkspace>
+        </TrainingCardWorkspace.Provider>
       </WorkspaceDockProvider>
     </WorkspaceCommandsContext.Provider>
   );

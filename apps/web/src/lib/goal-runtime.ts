@@ -45,11 +45,7 @@ export function latestGoalRuntimeFromEvents(events: RuntimeEvent[]): GoalRuntime
     if (data.kind === "thread_goal_cleared") return null;
     if (data.kind === "thread_goal") {
       const goal = threadGoalFromRecord(asRecord(data.goal), stringValue(data.provider), observedAt);
-      if (goal) {
-        const status = goalRuntimeStatus(goal);
-        if (terminalTurnAfterGoal && status.tone === "active") return null;
-        return status;
-      }
+      if (goal) return goalRuntimeStatus(goal);
     }
     if (data.kind === "goal_context") {
       const goal = threadGoalFromGoalContext(item.output ?? "", stringValue(data.provider) ?? "codex", observedAt);

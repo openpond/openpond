@@ -5,10 +5,9 @@ import {
   DesktopUnavailableFolderPathsSchema,
   type DesktopTrainingProject, type DesktopTrainingProjectFolder, type ProjectMembershipScope,
 } from "@openpond/contracts";
-import { ApiRequestError, apiFetch, type ClientConnection } from "../api/api-client";
-import { ConnectionRequestError } from "../api/connection-status";
+import { apiFetch, type ClientConnection } from "../api/api-client";
 import { connectionQueryScope } from "../lib/query-scope";
-import { projectMembershipQueryKey, projectReadRetry } from "./useProjectMemberships";
+import { isTemporaryProjectReadError, projectMembershipQueryKey, projectReadRetry } from "./useProjectMemberships";
 
 type FolderCommand = Pick<DesktopTrainingProjectFolder, "projectKey" | "localProjectKey"> & {
   action: "associate_training_folder" | "detach_training_folder";
@@ -30,9 +29,10 @@ export function useDesktopTrainingProjects(connection: ClientConnection | null, 
   const prefix = desktopTrainingProjectQueryKey(connection);
   const queryKey = [...prefix, JSON.stringify(scope)] as const;
   const available = Boolean(connection && scope?.actorId && scope.teamId);
-  const query = useQuery({
+  const query = useQuery<ReturnType<typeof DesktopTrainingProjectCatalogSchema.parse>>({
     queryKey, enabled: available, staleTime: 15_000, gcTime: 60_000, ...projectReadRetry,
     refetchOnWindowFocus: true,
+    refetchInterval: current => isTemporaryProjectReadError(current.state.error) ? 30_000 : false,
     queryFn: async ({ signal }) => DesktopTrainingProjectCatalogSchema.parse(await apiFetch(connection!, "/v1/project-memberships", {
       method: "POST", body: JSON.stringify({ action: "training_catalog", scope }), signal,
     })),
@@ -52,8 +52,7 @@ export function useDesktopTrainingProjects(connection: ClientConnection | null, 
       method: "POST", body: JSON.stringify({ action: "read_project_focus" }), signal,
     })),
   });
-  const offline = query.error instanceof ConnectionRequestError ||
-    query.error instanceof ApiRequestError && query.error.status === 503;
+  const offline = isTemporaryProjectReadError(query.error);
 
   async function update(command: CreateCommand | RenameCommand | ArchiveCommand | FolderCommand) {
     if (!connection || !scope?.teamId) throw new Error("Select an accessible OpenPond workspace.");
@@ -70,7 +69,7 @@ export function useDesktopTrainingProjects(connection: ClientConnection | null, 
 
   return {
     available, catalog: available && !query.error ? query.data : undefined, resolved: query.isSuccess && !query.error, offline,
-    loading: available && query.isPending, error: available ? query.error : null, refresh,
+    loading: available && (query.isPending || !query.data && query.isFetching), error: available ? query.error : null, refresh,
     unavailableFolders: folderHealth.data ?? noUnavailableFolders,
     savedFocus: savedFocus.data,
     savedFocusLoading: savedFocus.isPending && !savedFocus.error,

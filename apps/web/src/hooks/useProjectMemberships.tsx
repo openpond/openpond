@@ -16,6 +16,7 @@ import {
   type TrainingNavigationResponse,
 } from "@openpond/contracts";
 import { ApiRequestError, apiFetch, type ClientConnection } from "../api/api-client";
+import { ConnectionRequestError } from "../api/connection-status";
 import { connectionQueryScope } from "../lib/query-scope";
 import type { FileDraft } from "../components/workspace-diff/workspace-diff-panel-model";
 
@@ -103,12 +104,17 @@ export function projectMembershipScope(
   };
 }
 
-// A cold workspace opens several hosted catalogs together. Let that burst
-// clear without retrying permission failures or replaying any writes.
+export function isTemporaryProjectReadError(error: unknown) {
+  return error instanceof ConnectionRequestError || error instanceof ApiRequestError &&
+    [429, 502, 503, 504].includes(error.status);
+}
+
+// Catalog and membership reads can briefly fail together during reconnect or
+// a burst of hosted requests. Permission failures still fail immediately.
 export const projectReadRetry = {
-  retry: (attempt: number, error: unknown) =>
-    attempt < 3 && error instanceof ApiRequestError && error.status === 429,
-  retryDelay: (attempt: number) => 5_000 * 2 ** attempt,
+  retry: (attempt: number, error: unknown) => attempt < 3 && isTemporaryProjectReadError(error),
+  retryDelay: (attempt: number, error: unknown) =>
+    (error instanceof ApiRequestError && error.status === 429 ? 5_000 : 1_000) * 2 ** attempt,
 };
 
 export const projectMembershipQueryKey = (connection: ClientConnection | null) =>
@@ -183,7 +189,7 @@ export function ProjectMembershipProvider({ children, projectKey, collectionVisi
   // successful membership read before any Learning card can open their catalog.
   const hostedSelection = projectKey && !projectKey.startsWith("local:");
   const inventoryBlock = selectionBlock ?? (hostedSelection && (!data || membershipError)
-    ? connection && scope && membershipsQuery.isPending ? "pending" : "unavailable"
+    ? connection && scope && (membershipsQuery.isPending || !data && membershipsQuery.isFetching) ? "pending" : "unavailable"
     : null);
   const memberships = useMemo(() => membershipError
     ? data?.memberships.filter(item => item.projectKey.startsWith("local:")) ?? noMemberships

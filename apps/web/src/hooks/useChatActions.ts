@@ -754,7 +754,7 @@ export function useChatActions({
     let turnAccepted = false;
     let pendingUserMessage: PendingChatUserMessage | null = null;
     try {
-      if (!repositoryWorkTurn && providerForTurn === "codex") {
+      if (!repositoryWorkTurn && providerForTurn === "codex" && parsedSlashCommandForTurn?.command !== "goal") {
         throw new Error("Select a local workspace to use the Codex provider.");
       }
       if (disallowedExperienceSlashCommand) {

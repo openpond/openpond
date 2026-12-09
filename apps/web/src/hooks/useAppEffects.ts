@@ -184,6 +184,12 @@ export function useRuntimeEvents({
       for (const sessionId of new Set(nextEvents.filter(event => event.name === "workspace_action_result" && event.action === "chat_resource").map(event => event.sessionId).filter(Boolean))) {
         window.dispatchEvent(new CustomEvent("openpond-resource-focus-changed", { detail: { sessionId } }));
       }
+      for (const event of nextEvents) {
+        if (event.source === "server" && event.action === "chat_resource" && event.sessionId && event.data &&
+          typeof event.data === "object" && "chatTrainingCardId" in event.data) {
+          window.dispatchEvent(new CustomEvent("openpond-training-card-attached", { detail: { sessionId: event.sessionId } }));
+        }
+      }
       const liveSessions = liveSessionsFromRuntimeEvents(nextEvents);
       if (liveSessions.length > 0) {
         setSessions((current) =>

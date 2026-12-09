@@ -640,6 +640,7 @@ export function useMainPaneChatScroll({
     element.addEventListener("touchmove", stopSentMessageFollowing, { passive: true });
     element.addEventListener("pointerdown", stopSentMessageFollowing);
     element.addEventListener("keydown", onKeyDown);
+    element.addEventListener("openpond-chat-reveal", stopFollowing);
     const dispose = observeChatScrollIntent(element, stopFollowing, scrollTowardBottom);
     return () => {
       cancelResume();
@@ -648,6 +649,7 @@ export function useMainPaneChatScroll({
       element.removeEventListener("touchmove", stopSentMessageFollowing);
       element.removeEventListener("pointerdown", stopSentMessageFollowing);
       element.removeEventListener("keydown", onKeyDown);
+      element.removeEventListener("openpond-chat-reveal", stopFollowing);
     };
   }, [chatThreadElement, cancelScheduledChatBottomScroll, cancelStreamFollow, cancelSmoothChatScroll, finishInitialChatScroll, resumeChatBottomFollowing]);
   useEffect(() => {

@@ -45,7 +45,12 @@ export function useChatContentScrollScheduler(input: {
     scheduleRef.current = () => schedule();
     const mutationObserver = typeof MutationObserver === "undefined"
       ? null
-      : new MutationObserver(() => {
+      : new MutationObserver((changes) => {
+        // Elapsed time and progress repaint independently of the transcript.
+        // ResizeObserver handles actual size changes to the training stack.
+        if (changes.every(change =>
+          (change.target instanceof Element ? change.target : change.target.parentElement)?.closest(".chat-training-stack")
+        )) return;
         syncObservedChildren();
         schedule();
       });

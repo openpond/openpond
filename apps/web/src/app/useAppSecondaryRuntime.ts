@@ -111,7 +111,6 @@ export function useAppSecondaryRuntime(primary: AppPrimaryRuntime) {
     events,
     runtimeEventStore,
     sessions,
-    startup,
     setAppPreferences,
     setCodexHistorySessions,
     setEvents,
@@ -856,7 +855,6 @@ export function useAppSecondaryRuntime(primary: AppPrimaryRuntime) {
     runtimeIndexes,
     runtimeEventStore,
     runningSessionIds,
-    selectedSession,
     selectedSessionId,
     sendPrompt,
     setDiffPanelOpen,
@@ -869,7 +867,6 @@ export function useAppSecondaryRuntime(primary: AppPrimaryRuntime) {
     showChangesPanel,
     showToast,
     sidebarSessions,
-    startupReady: startup.ready,
   });
   const openProfileSettings = useCallback(() => {
     setSectionMenuOpen(null);

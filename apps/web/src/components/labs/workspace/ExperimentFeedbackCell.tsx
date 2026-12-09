@@ -1,11 +1,12 @@
 import { readFeedbackSummary } from "./result-reads";
 import { useQuery } from "@tanstack/react-query";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment } from "react";
 import type { ExperimentRunDetails } from "openpond-sdk/experiments";
 import { useErrorToast } from "../../../app/AppToastContext";
 import type { EvaluationExperimentCollectionRecord } from "./experiment-collection-record";
 import type { WorkspaceApi } from "./workspace-api";
 import { useCatalogVisible } from "./catalog-visibility";
+import { useResultEvidenceVisible } from "./use-result-evidence-visible";
 
 type Grader = ExperimentRunDetails["configuration"]["graders"][number];
 type VerdictCounts = { passed: number; graded: number };
@@ -50,18 +51,9 @@ function useFeedbackSummary({ api, id, manifestHash }: { api: WorkspaceApi; id: 
 }
 
 export function ExperimentPassCount({ run, label = false }: { run: EvaluationExperimentCollectionRecord; label?: boolean }) {
-  const cell = useRef<HTMLSpanElement>(null);
-  const [seen, setSeen] = useState(false);
   const hasCompletedCases = run.resultAvailable && run.completed > 0;
-  useEffect(() => {
-    if (!cell.current || seen || !hasCompletedCases) return;
-    const observer = new IntersectionObserver(entries => {
-      if (entries.some(entry => entry.isIntersecting)) setSeen(true);
-    });
-    observer.observe(cell.current);
-    return () => observer.disconnect();
-  }, [seen, hasCompletedCases]);
-  const summary = useFeedbackSummary(run, seen && hasCompletedCases);
+  const { cell, enabled } = useResultEvidenceVisible(hasCompletedCases);
+  const summary = useFeedbackSummary(run, enabled);
   const counts = summary.data?.caseVerdicts;
   return <span ref={cell}>
     {hasCompletedCases && summary.isPending ? (

@@ -5,13 +5,22 @@ import { labStatusTone, type LabStatusTone } from "./LabStatusBadge";
 import "../training/run-flow-diagram.css";
 import "../../styles/labs/catalog-indicators.css";
 
-function CatalogIndicator({ label, children }: { label: string; children: ReactNode }) {
+function CatalogIndicator({ label, children, action, text }: { label: string; children: ReactNode; action?: IndicatorAction; text?: string }) {
   const tooltip = useRunEvidenceTooltip(label);
+  const icon = <span className="catalog-indicator-icon" aria-hidden>{children}</span>;
+  if (action) return <>
+    <button type="button" className="catalog-indicator catalog-indicator-button" aria-label={action.label}
+      aria-expanded={action.expanded} {...tooltip.triggerProps} onClick={action.onClick}>{icon}</button>
+    {tooltip.tooltip}
+  </>;
   return <span className="catalog-indicator" role="img" aria-label={label} tabIndex={0} {...tooltip.triggerProps}>
-    <span className="catalog-indicator-icon" aria-hidden>{children}</span>
+    {icon}
+    {text && <span aria-hidden>{text}</span>}
     {tooltip.tooltip}
   </span>;
 }
+
+type IndicatorAction = { label: string; expanded?: boolean; onClick: (event: MouseEvent<HTMLButtonElement>) => void };
 
 export function CatalogSourceIcon({ location, label }: {
   location: "local" | "hosted" | "combined" | "retained";
@@ -24,11 +33,11 @@ export function CatalogSourceIcon({ location, label }: {
   </CatalogIndicator>;
 }
 
-export function CatalogStatusDot({ label, value = label, tone }: {
-  label: string; value?: string; tone?: LabStatusTone;
+export function CatalogStatusDot({ label, value = label, tone, action, text }: {
+  label: string; value?: string; tone?: LabStatusTone; action?: IndicatorAction; text?: string;
 }) {
   const live = value.toLowerCase() === "running";
-  return <CatalogIndicator label={label}><span data-live={live || undefined}
+  return <CatalogIndicator label={label} action={action} text={text}><span data-live={live || undefined}
     className={`labs-status-dot ${live ? "positive" : tone ?? labStatusTone(value)}`} /></CatalogIndicator>;
 }
 

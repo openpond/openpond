@@ -15,7 +15,8 @@
   flex-direction: column;
   gap: 22px;
   min-height: 0;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
   overflow-anchor: auto;
   padding: 22px var(--chat-thread-inline-padding) calc(var(--chat-composer-reserve) + 28px + var(--chat-sent-message-space, 0px));
   scrollbar-color: transparent transparent;
@@ -669,6 +670,8 @@ button.user-message-attachment {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
   gap: 12px;
 }
 
@@ -721,10 +724,13 @@ button.user-message-attachment {
 
 .markdown-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
   margin: 0;
   padding-left: 20px;
 }
+
+.markdown-list > li { min-width: 0; }
 
 .markdown-task-list-item {
   display: grid;
@@ -870,7 +876,7 @@ button.user-message-attachment {
 }
 
 .markdown-table-wrap {
-  max-width: min(860px, calc(100vw - 140px));
+  max-width: min(860px, 100%);
   overflow: auto;
   border: 1px solid var(--border-default);
   border-radius: 8px;
@@ -878,7 +884,6 @@ button.user-message-attachment {
 
 .markdown-table {
   width: 100%;
-  min-width: max-content;
   border-collapse: collapse;
   background: var(--surface-raised);
   font-size: 13px;

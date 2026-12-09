@@ -1,4 +1,3 @@
-import type { Session } from "@openpond/contracts";
 import type { RightChatPanel } from "../app/app-state";
 
 export function createRightChatPanel(input: {
@@ -60,46 +59,4 @@ export function activateRightChatSessionPanel(
     };
   });
   return activated ? nextPanels : [...panels];
-}
-
-export function isSubagentChildSession(session: Session): session is Session & {
-  parentSessionId: string;
-  subagentRunId: string;
-} {
-  return Boolean(session.parentSessionId && session.subagentRunId);
-}
-
-export function newlyObservedSubagentSessions(input: {
-  sessions: readonly Session[];
-  knownSessionIds: ReadonlySet<string>;
-}): {
-  knownSessionIds: Set<string>;
-  newSessions: Session[];
-} {
-  const childSessions = input.sessions.filter(isSubagentChildSession);
-  return {
-    knownSessionIds: new Set(childSessions.map((session) => session.id)),
-    newSessions: childSessions.filter((session) => !input.knownSessionIds.has(session.id)),
-  };
-}
-
-export function appendSubagentRightChatPanels(
-  panels: RightChatPanel[],
-  sessions: readonly Session[],
-): RightChatPanel[] {
-  const existingSessionIds = new Set(panels.map((panel) => panel.sessionId).filter(Boolean));
-  const additions = sessions
-    .filter(isSubagentChildSession)
-    .filter((session) => !existingSessionIds.has(session.id))
-    .map((session) => ({
-      id: `right-subagent-${session.id}`,
-      activationVersion: 1,
-      sessionId: session.id,
-      prompt: "",
-      provider: session.provider,
-      model: session.modelRef?.modelId ?? "",
-      scrollTop: 0,
-      stickyToBottom: true,
-    }));
-  return additions.length > 0 ? [...panels, ...additions] : panels;
 }
