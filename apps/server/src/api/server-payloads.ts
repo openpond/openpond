@@ -23,10 +23,7 @@ import { createNativeHistory } from "../runtime/native-agents/history.js";
 import { createNativeHistoryWorkspace } from "../runtime/native-agents/history-workspace.js";
 import {
   AccountStateSchema,
-  ANTIGRAVITY_PROVIDER_ID,
   BootstrapPayloadSchema,
-  PlanUsageProviderSchema,
-  type PlanUsageProvider,
   PatchSidebarAppPreferenceRequestSchema,
   PatchSidebarFileBookmarkRequestSchema,
   RecordClientDiagnosticRequestSchema,
@@ -171,7 +168,7 @@ import {
   cloudProjectFromSandboxRecord,
 } from "./server-payload-helpers.js";
 import { createCodexHistoryPayloads } from "./codex-history-payloads.js";
-import { createPlanUsageService } from "../providers/plan-usage-service.js";
+import { createProviderPlanUsagePayloads } from "./provider-plan-usage-payloads.js";
 import { createProfilePayloads } from "./profile-payloads.js";
 import { localProjectActionCatalog } from "../project-actions/local-project-actions.js";
 import {
@@ -213,14 +210,7 @@ export function createServerPayloads(deps: ServerPayloadDependencies) {
   } = deps;
   const attachmentRootDir =
     deps.attachmentRootDir ?? path.join(storeDir, "attachments");
-  const readPlanUsage = createPlanUsageService({ home: storeDir });
-  const planUsageConfigId = (provider: PlanUsageProvider) =>
-    provider === "antigravity" ? ANTIGRAVITY_PROVIDER_ID : provider;
-  async function providerPlanUsagePayload(provider: string) {
-    const parsed = PlanUsageProviderSchema.parse(provider);
-    const file = await readProvidersFile(providersFilePath);
-    return readPlanUsage(parsed, file.providers[planUsageConfigId(parsed)]);
-  }
+  const { providerPlanUsagePayload, cachedProviderPlanUsage } = createProviderPlanUsagePayloads(storeDir, providersFilePath);
   const nativeHistoryPayload = createNativeHistory({ store, storeDir, appendRuntimeEvent,
     ...createNativeHistoryWorkspace(providersFilePath),
   });
@@ -1015,10 +1005,7 @@ export function createServerPayloads(deps: ServerPayloadDependencies) {
     })] : codexHistorySessions;
     // Provider catalog refresh may persist configuration; return its final revision.
     const configuration = await resolveEffectiveConfig(storeDir);
-    const providerPlanUsage = Object.fromEntries((await Promise.all(PlanUsageProviderSchema.options.map(async provider => {
-      const value = await readPlanUsage.cached(provider, providers.providers[planUsageConfigId(provider)]);
-      return value ? [[provider, value] as const] : [];
-    }))).flat());
+    const providerPlanUsage = await cachedProviderPlanUsage(providers.providers);
     const payload: BootstrapPayload = {
       configuration: { rawRevision: configuration.sources.find((source) => source.layer === "user")!.revision, effectiveRevision: configuration.effectiveRevision, sources: configuration.sources, provenance: configuration.provenance },
       server: {
