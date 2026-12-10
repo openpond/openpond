@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
-import { assertRfqEvaluationPaidDispatchQualified } from "./rfq-evaluation-paid-preflight.js";
+import { assertComparisonPaidDispatchQualified } from "./comparison-paid-preflight.js";
 import { createModelComparisonEvaluationService } from "./model-comparison-evaluation-service.js";
 
 test("Paid comparison evaluation cannot start before request-level budget proof", () => {
-  assert.throws(() => assertRfqEvaluationPaidDispatchQualified());
+  assert.throws(() => assertComparisonPaidDispatchQualified());
 });
 
-test.each(["example-rfq", "another-profile"])("comparison admission for %s stops before taskset loading or paid execution", async (profileId) => {
+test.each(["example-profile", "another-profile"])("comparison admission for %s stops before taskset loading or paid execution", async (profileId) => {
   let downstreamCalls = 0;
   const store = {
     getModelComparisonSeriesEntry: async () => ({ id: "entry", seriesId: "series", modelVersionId: "version" }),

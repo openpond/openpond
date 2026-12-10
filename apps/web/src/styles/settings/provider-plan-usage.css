@@ -12,6 +12,11 @@
 .plan-usage-window meter::-webkit-meter-even-less-good-value { background: var(--status-danger); }
 .plan-usage-window meter::-moz-meter-bar { background: var(--status-success); }
 .provider-plan-usage small, .provider-plan-usage p { color: var(--text-muted); line-height: 1.5; font-size: 11px; margin: 0; }
+.provider-plan-usage a { justify-self: start; color: var(--accent-info); text-underline-offset: 2px; }
+.plan-usage-disclosure summary { width: fit-content; color: var(--accent-info); cursor: pointer; text-underline-offset: 2px; }
+.plan-usage-disclosure summary:hover { text-decoration: underline; }
+.plan-usage-disclosure summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
+.plan-usage-disclosure-windows { display: grid; gap: 12px; margin-top: 12px; }
 @media (prefers-reduced-motion: reduce) {
   .plan-usage-ring-value { transition: none; }
 }

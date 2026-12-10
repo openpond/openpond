@@ -1,8 +1,17 @@
 import type { PlanUsageProvider, ProviderPlanUsage } from "@openpond/contracts";
 
-export function primaryPlanUsageWindow(provider: PlanUsageProvider, usage: ProviderPlanUsage | undefined) {
-  if (usage?.status !== "ready") return undefined;
-  return usage.windows.find(window => window.shared && (provider === "claude-code" ? window.id === "five_hour" : window.label === "Weekly"));
+export const planUsageProviders = {
+  antigravity: { name: "Antigravity", icon: "/model-brands/gemini.svg" },
+  "claude-code": { name: "Claude", icon: "/agent-sources/claude-code.svg" },
+  codex: { name: "Codex", icon: "/agent-sources/codex.svg" },
+} satisfies Record<PlanUsageProvider, { name: string; icon: string }>;
+
+export function planUsageRingWindows(usage: ProviderPlanUsage | undefined) {
+  if (usage?.status !== "ready") return [];
+  const shared = usage.windows.filter(window => window.shared);
+  const fiveHour = shared.find(window => window.id === "five_hour" || window.id === "gemini-5h" || window.label === "5-hour");
+  const weekly = shared.find(window => window.id === "seven_day" || window.id === "gemini-weekly" || window.label === "Weekly");
+  return (fiveHour || weekly ? [fiveHour, weekly] : shared.slice(0, 1)).filter(window => window !== undefined);
 }
 
 export function planUsageIsStale(usage: ProviderPlanUsage | undefined, now = Date.now()) {

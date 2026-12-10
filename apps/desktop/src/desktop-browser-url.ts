@@ -1,6 +1,11 @@
 import { shell } from "electron";
+import { spawn } from "node:child_process";
+import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { isAllowedExternalDesktopUrl } from "./desktop-navigation-policy.js";
+
+const linuxCannotElevate = process.platform === "linux" && readFile("/proc/self/status", "utf8")
+  .then(status => /^NoNewPrivs:\s+1$/m.test(status), () => false);
 
 export function normalizeBrowserUrl(value: string, explicitFile = false): string {
   const trimmed = value.trim().replace(/^['"`]+|['"`]+$/g, "");
@@ -26,6 +31,23 @@ export async function openUrlExternal(url: string): Promise<void> {
   }
   if (!isAllowedExternalDesktopUrl(url)) {
     throw new Error("Unsupported external browser URL.");
+  }
+  if ((parsed.protocol === "http:" || parsed.protocol === "https:") && await linuxCannotElevate) {
+    // A process with no_new_privs cannot use the setuid FUSE helper. Keep
+    // XDG browser selection and let any AppImage browser run without a mount.
+    await new Promise<void>((resolve, reject) => {
+      const launcher = spawn("xdg-open", [url], {
+        env: { ...process.env, APPIMAGE_EXTRACT_AND_RUN: "1" },
+        stdio: "ignore",
+        detached: true,
+      });
+      launcher.once("spawn", () => {
+        launcher.unref();
+        resolve();
+      });
+      launcher.once("error", () => reject(new Error("Could not start the system default browser launcher.")));
+    });
+    return;
   }
   await shell.openExternal(url);
 }

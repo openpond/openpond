@@ -7,6 +7,7 @@ import { codexThreadUrl } from "./desktop-codex-thread.js";
 import { desktopBackground, initializeDesktopAppearance, setDesktopAppearance, trackWindowAppearance } from "./desktop-appearance.js";
 import { saveImageDownload } from "./desktop-image-download.js";
 import { prepareDesktopBrowserHome } from "./desktop-browser-home.js";
+import { openUrlExternal } from "./desktop-browser-url.js";
 import { initializeDesktopExecutablePath } from "./desktop-executable-path.js";
 import { app, BrowserWindow, Menu, Notification, dialog, ipcMain, shell, systemPreferences, type MenuItemConstructorOptions } from "electron";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
@@ -765,7 +766,7 @@ function openExternalDesktopUrl(url: string): void {
     desktopLogger().warn("blocked unsafe external URL", { protocol });
     return;
   }
-  void shell.openExternal(url).catch((error) => {
+  void openUrlExternal(url).catch((error) => {
     desktopLogger().warn("external URL failed to open", { protocol, error });
   });
 }

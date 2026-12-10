@@ -412,7 +412,7 @@ export function Composer({
     selectedInvocationPosition,
   });
   const editingResourceSetup = !running && resourceSetup && originDraftScopeKey && composerDraftStore;
-  const projectInFooter = showProjectFooter && Boolean(taskSessionId) && !projectTarget.projectScopeName;
+  const projectInFooter = showProjectFooter && Boolean(taskSessionId) && !projectTarget.projectScopeKey;
   const hasSetupBody = resourceSetup && (!resourceSetup.promptBody || resourceSetup.promptBody.some(part =>
     typeof part !== "string" || part.trim()));
   const hasComposerInput = Boolean(editingResourceSetup && hasSetupBody) || hasComposerSubmittableInput({
@@ -1586,7 +1586,7 @@ export function Composer({
   } : undefined;
   const projectContext = <ComposerProjectTargetControl busy={busy || projectTarget.busy} placement={dropdownPlacement}
     state={projectTarget} onChange={onProjectTargetChange} sessionId={taskSessionId} />;
-  const resourceBinding = resourceContextEnabled && (!projectTarget.projectScopeKey || contextSelection.selection || contextPreview) ? <ChatResourceBinding
+  const resourceBinding = resourceContextEnabled && !projectTarget.projectScopeKey ? <ChatResourceBinding
     key={`${attachmentAccountScope}:${submissionScopeKey}`}
     context={contextSelection} preview={contextPreview} chatName={chatTitle?.trim() || (taskSessionId ? "this conversation" : "the new conversation")}
     disabled={busy || running} /> : null;
