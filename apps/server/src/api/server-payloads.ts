@@ -23,7 +23,10 @@ import { createNativeHistory } from "../runtime/native-agents/history.js";
 import { createNativeHistoryWorkspace } from "../runtime/native-agents/history-workspace.js";
 import {
   AccountStateSchema,
+  ANTIGRAVITY_PROVIDER_ID,
   BootstrapPayloadSchema,
+  PlanUsageProviderSchema,
+  type PlanUsageProvider,
   PatchSidebarAppPreferenceRequestSchema,
   PatchSidebarFileBookmarkRequestSchema,
   RecordClientDiagnosticRequestSchema,
@@ -211,10 +214,12 @@ export function createServerPayloads(deps: ServerPayloadDependencies) {
   const attachmentRootDir =
     deps.attachmentRootDir ?? path.join(storeDir, "attachments");
   const readPlanUsage = createPlanUsageService({ home: storeDir });
+  const planUsageConfigId = (provider: PlanUsageProvider) =>
+    provider === "antigravity" ? ANTIGRAVITY_PROVIDER_ID : provider;
   async function providerPlanUsagePayload(provider: string) {
-    if (provider !== "codex" && provider !== "claude-code") throw new Error("Unsupported plan usage provider");
+    const parsed = PlanUsageProviderSchema.parse(provider);
     const file = await readProvidersFile(providersFilePath);
-    return readPlanUsage(provider, file.providers[provider]);
+    return readPlanUsage(parsed, file.providers[planUsageConfigId(parsed)]);
   }
   const nativeHistoryPayload = createNativeHistory({ store, storeDir, appendRuntimeEvent,
     ...createNativeHistoryWorkspace(providersFilePath),
@@ -1010,8 +1015,8 @@ export function createServerPayloads(deps: ServerPayloadDependencies) {
     })] : codexHistorySessions;
     // Provider catalog refresh may persist configuration; return its final revision.
     const configuration = await resolveEffectiveConfig(storeDir);
-    const providerPlanUsage = Object.fromEntries((await Promise.all((["claude-code", "codex"] as const).map(async provider => {
-      const value = await readPlanUsage.cached(provider, providers.providers[provider]);
+    const providerPlanUsage = Object.fromEntries((await Promise.all(PlanUsageProviderSchema.options.map(async provider => {
+      const value = await readPlanUsage.cached(provider, providers.providers[planUsageConfigId(provider)]);
       return value ? [[provider, value] as const] : [];
     }))).flat());
     const payload: BootstrapPayload = {

@@ -89,7 +89,7 @@ it("executes the selected ordered external population against two actual compile
   // Admission must seal lineage without changing the compiler-authorized
   // population, source, grading or budget. Compare with actual cold preparation
   // so a change in Native's manifest contract cannot silently drift at the API.
-  const hostExperiment={definition:{id:"rfq-comparison",revision:1,contentHash:contentHash("owned-definition")},configurationHash:contentHash("owned-experiment")};
+  const hostExperiment={definition:{id:"example-comparison",revision:1,contentHash:contentHash("owned-definition")},configurationHash:contentHash("owned-experiment")};
   const attributed=await prepareHostedProfileEvaluation({compile:{repoPath,profileId:"team",repositoryId:"owned-repository",sourceRevision:contentHash(`accepted-${kind}`),workspaceId:`companion-${kind}`,outputDir:companionDir},externalDatasetPackage,action:"prepare",request:{id:cold.manifest.id,createdAt:cold.manifest.createdAt,definitionId:externalDatasetDefinitionId(binding),externalDatasetBinding:binding,modelRef:{providerId:"openpond",modelId:"fixture-unpaid"},hostModelConfigurationHash:configHash,maximumSpendUsd:0.02,hostExperiment}}) as {manifest:TasksetRunManifest};
   const {contentHash:_coldHash,...qualifiedManifest}=cold.manifest;
   const sealed=createTasksetRunManifest({...qualifiedManifest,metadata:{...qualifiedManifest.metadata,experimentDefinition:hostExperiment.definition,experimentConfigurationHash:hostExperiment.configurationHash}});

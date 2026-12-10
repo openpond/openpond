@@ -1,6 +1,6 @@
 import { NATIVE_WORKER_READ_ONLY_REASON } from "./runtime/native-worker-capabilities.js";
 import { readPromptHistory, readSessionIndex, readGlobalState, type CodexHistoryIndexEntry, type CodexHistoryPromptEntry } from "./codex-history-catalog.js";
-import { readJsonlRecords } from "./codex-history-jsonl.js";
+import { readCodexJsonlTail, readJsonlRecords } from "./codex-history-jsonl.js";
 import {
   createReadStream,
   existsSync,
@@ -1137,15 +1137,7 @@ async function readInitialJsonlRecords(
 async function readTail(filePath: string, maxBytes: number): Promise<string> {
   const handle = await fs.open(filePath, "r");
   try {
-    const stats = await handle.stat();
-    const length = Math.min(maxBytes, stats.size);
-    const offset = Math.max(0, stats.size - length);
-    const buffer = Buffer.alloc(length);
-    const { bytesRead } = await handle.read(buffer, 0, length, offset);
-    const value = buffer.subarray(0, bytesRead).toString("utf8");
-    if (offset === 0) return value;
-    const firstNewline = value.search(/\r?\n/);
-    return firstNewline === -1 ? value : value.slice(firstNewline + 1);
+    return await readCodexJsonlTail(handle, maxBytes);
   } finally {
     await handle.close();
   }

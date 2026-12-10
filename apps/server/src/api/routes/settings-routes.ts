@@ -1,3 +1,4 @@
+import { PlanUsageProviderSchema } from "@openpond/contracts";
 import { readJson, sendJson } from "../http.js";
 import type { HttpRouteContext } from "../http-route-types.js";
 import { CollectorConnectionChangedError } from "../../runtime/native-agents/importer-selection.js";
@@ -21,11 +22,14 @@ export async function handleSettingsRoutes({
     else sendJson(response, 405, { error: "Method not allowed" });
     return true;
   }
-  const planUsage = /^\/v1\/providers\/(codex|claude-code)\/plan-usage$/.exec(requestUrl.pathname);
-  if (planUsage && request.method === "GET" && deps.providerPlanUsagePayload) {
-    response.setHeader("Cache-Control", "no-store");
-    sendJson(response, 200, await deps.providerPlanUsagePayload(planUsage[1]!));
-    return true;
+  if (request.method === "GET" && deps.providerPlanUsagePayload) {
+    const route = /^\/v1\/providers\/([^/]+)\/plan-usage$/.exec(requestUrl.pathname);
+    const provider = PlanUsageProviderSchema.safeParse(route?.[1]);
+    if (provider.success) {
+      response.setHeader("Cache-Control", "no-store");
+      sendJson(response, 200, await deps.providerPlanUsagePayload(provider.data));
+      return true;
+    }
   }
   const nativeHistory = /^\/v1\/native-history\/(list|open|branches|collector|children)$/.exec(requestUrl.pathname);
   if (nativeHistory && request.method === "POST" && deps.nativeHistoryPayload) {

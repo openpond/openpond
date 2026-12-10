@@ -100,7 +100,7 @@ export function DesktopNavigationRail({ sidebar, side = "left", connectionsOpen,
         onClick={() => void navigateDesktopRoute({ kind: "settings", section: "diagnostics" })}>
         <CircleAlert size={18} />
       </button> : null}
-      <PlanUsageControl connection={sidebar.connection} onOpenProviders={onOpenConnections && (() => onOpenConnections("providers"))} />
+      <PlanUsageControl connection={sidebar.connection} onOpenProviders={() => void navigateDesktopRoute({ kind: "settings", section: "providers" })} />
     </div>}
   </nav>;
 }

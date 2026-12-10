@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { access, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { z } from "zod";
 import {
@@ -16,8 +15,11 @@ import {
 import {
   ANTIGRAVITY_INTEGRATION,
   antigravityLaunch,
+  hasAntigravityLogin,
   isAntigravityConfig,
   prepareAntigravityProfile,
+  readAntigravityAccountEmail,
+  removeAntigravityLogin,
 } from "./antigravity-profile.js";
 import {
   installAntigravityRuntime,
@@ -72,12 +74,9 @@ export function createAntigravityService(
   async function snapshot(flowId?: string): Promise<AntigravitySetupState> {
     const [stored, installed] = await Promise.all([config(), readAntigravityInstallation(home)]);
     runtime.version = installed?.version ?? null;
-    const hasLogin =
-      stored?.sourceHome &&
-      (await access(join(stored.sourceHome, "antigravity-acp", "acp_token.json")).then(
-        () => true,
-        () => false,
-      ));
+    const profile = stored?.sourceHome;
+    const hasLogin = profile && await hasAntigravityLogin(profile);
+    const accountEmail = profile && hasLogin ? await readAntigravityAccountEmail(profile).catch(() => undefined) : undefined;
     return {
       runtime: { ...runtime },
       enabled: stored?.enabled ?? false,
@@ -86,6 +85,7 @@ export function createAntigravityService(
         : (checked?.status ?? (hasLogin ? "unavailable" : "needs_login")),
       error: checked?.error ?? null,
       login: login.snapshot(flowId),
+      ...(accountEmail ? { accountEmail } : {}),
     };
   }
   async function verify(signal?: AbortSignal, expectedInstanceId?: string) {
@@ -176,13 +176,7 @@ export function createAntigravityService(
       const stored = await config();
       if (!stored || !isAntigravityConfig(stored) || !(await readAntigravityInstallation(home)))
         throw new Error("Install Antigravity before signing in.");
-      if (
-        stored.sourceHome &&
-        (await access(join(stored.sourceHome, "antigravity-acp", "acp_token.json")).then(
-          () => true,
-          () => false,
-        ))
-      )
+      if (stored.sourceHome && await hasAntigravityLogin(stored.sourceHome))
         throw new Error("Sign out of the saved Google account before starting another sign-in.");
       await prepareAntigravityProfile(stored.sourceHome!);
       const launch = antigravityLaunch(providerId, stored);
@@ -208,7 +202,7 @@ export function createAntigravityService(
         const sourceHome = request.action === "sign-out" ? profileDirectory() : stored.sourceHome;
         if (request.action === "sign-out") await prepareAntigravityProfile(sourceHome!);
         if (request.action === "sign-out" && stored.sourceHome)
-          await rm(join(stored.sourceHome, "antigravity-acp", "acp_token.json"), { force: true });
+          await removeAntigravityLogin(stored.sourceHome);
         await updateProvidersFile(providersFilePath, (current) => {
           const next = mergeProviderConfigPatch({
             value: current,

@@ -1,16 +1,18 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { CodexAppServerClient } from "@openpond/codex-provider";
 import type { PlanUsageProvider, ProviderConfig, ProviderPlanUsage } from "@openpond/contracts";
-import { ProviderPlanUsageSchema } from "@openpond/contracts";
+import { PLAN_USAGE_REFRESH_MS, ProviderPlanUsageSchema } from "@openpond/contracts";
 import { readCache, writeCache } from "@openpond/persistence";
+import { codexHomePath } from "../codex-history-utils.js";
 import { nativeAgentLaunch } from "../runtime/native-agents/config.js";
 import { readClaudePlanCredentials } from "./claude-plan-credentials.js";
-import { claudeUsageWindows, codexUsageWindows, record } from "./plan-usage-normalization.js";
+import { prepareAntigravityUsage } from "./antigravity-plan-usage.js";
+import { codexRolloutAccount, readCodexLiveCreditBalance } from "./codex-live-credits.js";
+import { claudeUsageWindows, codexUsageCredits, codexUsageWindows, record } from "./plan-usage-normalization.js";
 
-type UsageResult = Pick<ProviderPlanUsage, "status" | "windows" | "message">;
+type UsageResult = Pick<ProviderPlanUsage, "status" | "windows" | "message" | "credits" | "billing">;
 type PreparedRead = { key: string; persistent?: boolean; read: () => Promise<UsageResult> };
 const unavailable = (message: string): UsageResult => ({ status: "unavailable", windows: [], message });
 const signedOut = (message: string): UsageResult => ({ status: "signed_out", windows: [], message });
@@ -38,7 +40,7 @@ export function createPlanUsageService(options: {
     }
   }
   const readUsage = async (provider: PlanUsageProvider, config?: Partial<ProviderConfig>): Promise<ProviderPlanUsage> => {
-    const ttl = provider === "claude-code" ? 300_000 : 60_000;
+    const ttl = PLAN_USAGE_REFRESH_MS[provider];
     const snapshot = (result: UsageResult): ProviderPlanUsage => ({ provider, ...result, fetchedAt: new Date(now()).toISOString(), refreshAfter: new Date(now() + ttl).toISOString() });
     let prepared: PreparedRead;
     try { prepared = await prepare(provider, config); }
@@ -69,6 +71,7 @@ export function createPlanUsageService(options: {
 }
 
 async function prepareUsageRead(provider: PlanUsageProvider, config?: Partial<ProviderConfig>): Promise<PreparedRead> {
+  if (provider === "antigravity") return prepareAntigravityUsage(config);
   if (provider === "claude-code") {
     const launch = nativeAgentLaunch(provider, config);
     const credentials = await readClaudePlanCredentials(launch);
@@ -90,13 +93,15 @@ async function prepareUsageRead(provider: PlanUsageProvider, config?: Partial<Pr
       },
     };
   }
-  const home = process.env.CODEX_HOME || join(homedir(), ".codex");
+  const home = codexHomePath();
   // Credential contents never leave this process. Changes invalidate account-scoped cache entries.
-  const identity = await readFile(join(home, "auth.json"), "utf8").then(hash).catch(() => null);
-  return { key: `${config?.binaryPath || "codex"}:${home}:${identity ?? "native-login"}`, persistent: identity !== null, read: () => readCodexUsage(config?.binaryPath ?? undefined) };
+  const auth = await readFile(join(home, "auth.json"), "utf8").catch(() => null);
+  const identity = auth === null ? null : hash(auth);
+  const account = auth === null ? null : codexRolloutAccount(auth);
+  return { key: `${config?.binaryPath || "codex"}:${home}:${identity ?? "native-login"}`, persistent: identity !== null, read: () => readCodexUsage(home, account, config?.binaryPath ?? undefined) };
 }
 
-async function readCodexUsage(binaryPath?: string): Promise<UsageResult> {
+async function readCodexUsage(home: string, rolloutAccount: ReturnType<typeof codexRolloutAccount>, binaryPath?: string): Promise<UsageResult> {
   const client = new CodexAppServerClient({ binaryPath, clientName: "openpond-plan-usage", clientTitle: "OpenPond Plan Usage" });
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -106,9 +111,18 @@ async function readCodexUsage(binaryPath?: string): Promise<UsageResult> {
       (async (): Promise<UsageResult> => {
         const account = record(record(await client.readAccount()).account);
         if (!account.type) return signedOut("Sign in to Codex to see plan usage.");
-        if (account.type === "apiKey") return { status: "unsupported", windows: [], message: "API key billing does not include subscription plan percentages." };
-        const windows = codexUsageWindows(await client.readRateLimits());
-        return windows.length ? { status: "ready", windows, message: null } : { status: "unsupported", windows: [], message: "Codex did not report any plan usage windows for this account." };
+        if (account.type === "apiKey") return { status: "unsupported", billing: "api-key", windows: [], message: null };
+        const rateLimits = await client.readRateLimits();
+        clearTimeout(timer);
+        const windows = codexUsageWindows(rateLimits);
+        let credits = codexUsageCredits(rateLimits);
+        if (account.type === "chatgpt" && rolloutAccount &&
+            record(rateLimits).accountId === rolloutAccount.accountId &&
+            (!credits || (credits.hasCredits && !credits.unlimited && credits.balance === null))) {
+          const live = await readCodexLiveCreditBalance(home, rolloutAccount, account.planType).catch(() => undefined);
+          if (live) credits = { hasCredits: true, unlimited: false, ...live };
+        }
+        return windows.length || credits ? { status: "ready", windows, credits, message: null } : { status: "unsupported", windows: [], message: "Codex did not report any plan usage windows for this account." };
       })(),
       new Promise<UsageResult>((_, reject) => { timer = setTimeout(() => reject(new Error("Usage check timed out")), 15_000); }),
     ]);

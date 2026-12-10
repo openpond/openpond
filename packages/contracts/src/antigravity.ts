@@ -25,5 +25,6 @@ export type AntigravitySetupState = {
   status: "missing" | "needs_login" | "ready" | "unavailable";
   error: string | null;
   login: AntigravityLoginState | null;
+  accountEmail?: string;
   settings?: ProviderSettings;
 };

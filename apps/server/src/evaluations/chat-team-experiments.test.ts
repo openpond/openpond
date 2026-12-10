@@ -7,11 +7,11 @@ import { createChatTeamExperiments } from "./chat-team-experiments.js";
 test("team CLI attachment preserves canonical replies and revalidates owner access", async () => {
   const record = {
     id:"run",kind:"target",teamId:"team-a",ownerActorId:"actor-a",configurationHash:"a".repeat(64),
-    configuration:{request:{name:"RFQ evaluation",taskset:{id:"rfq",revision:3,contentHash:"b".repeat(64)},population:[{taskId:"quote"}]}},
+    configuration:{request:{name:"Example evaluation",taskset:{id:"example-dataset",revision:3,contentHash:"b".repeat(64)},population:[{taskId:"example-case"}]}},
     model:{providerId:"codex",modelId:"model"},status:"completed",counts:{failed:0,unknown:0},usage:{costUsd:null},
     graders:[{id:"accuracy",version:"v2",contentHash:"c".repeat(64),name:"Accuracy"}],
   } as unknown as LocalExperimentRecord;
-  const evidence = {execution:record,contentHash:"d".repeat(64),cases:[{receiptId:"case",taskId:"quote",seed:"0",status:"completed",error:null,output:"answer",grade:{gradingStatus:"scored",score:1,passed:true}}]} as unknown as LocalExperimentResult;
+  const evidence = {execution:record,contentHash:"d".repeat(64),cases:[{receiptId:"case",taskId:"example-case",seed:"0",status:"completed",error:null,output:"answer",grade:{gradingStatus:"scored",score:1,passed:true}}]} as unknown as LocalExperimentResult;
   let admitted = true, readable = true;
   const request=vi.fn(async()=>record);
   const read=vi.fn(async()=>{if(!readable)throw new Error("account changed");return record;});
@@ -23,7 +23,7 @@ test("team CLI attachment preserves canonical replies and revalidates owner acce
   expect(request).toHaveBeenCalledWith({teamId:"team-a",action:"run",payload:{}});
   const resources=attach.mock.calls[0]![1];
   expect(resources).toMatchObject([
-    {kind:"dataset",id:"rfq",revision:3,contentHash:"b".repeat(64),owner:{teamId:"team-a",actorId:"actor-a"}},
+    {kind:"dataset",id:"example-dataset",revision:3,contentHash:"b".repeat(64),owner:{teamId:"team-a",actorId:"actor-a"}},
     {kind:"grader",graderId:"accuracy",contentHash:"c".repeat(64),rows:[]},
     {kind:"experiment",id:"run",datasetRevision:3,owner:{teamId:"team-a",actorId:"actor-a"},costUsd:null,score:1},
   ]);

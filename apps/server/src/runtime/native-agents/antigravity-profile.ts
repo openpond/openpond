@@ -1,18 +1,20 @@
 import { createHash } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
+import { access, mkdir, open, readdir, rm, writeFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import type { AcpInitializeResult } from "@openpond/agent-runtime/acp/types";
 import type { ProviderConfig } from "@openpond/contracts";
+import { withFileLock } from "@openpond/persistence";
+import { z } from "zod";
 
 export const ANTIGRAVITY_INTEGRATION = "google-antigravity-cli";
 export const isAntigravityConfig = (config?: Partial<ProviderConfig>) =>
   config?.acp?.registryId === ANTIGRAVITY_INTEGRATION;
 
-export function antigravityVersionSupported(version: string | undefined): boolean {
+export function antigravityVersionSupported(version: string | undefined, minimumPatch = 12): boolean {
   const parts = /^(?:v|agy_acp_server_)?(\d+)\.(\d+)\.(\d+)$/.exec(version ?? "");
   if (!parts) return false;
   const [major = 0, minor = 0, patch = 0] = parts.slice(1).map(Number);
-  return major > 1 || (major === 1 && (minor > 5 || (minor === 5 && patch >= 12)));
+  return major > 1 || (major === 1 && (minor > 5 || (minor === 5 && patch >= minimumPatch)));
 }
 
 function validateAgentInfo(info: AcpInitializeResult["agentInfo"]) {
@@ -38,6 +40,7 @@ const removedKeys = new Set([
   "AGY_ACP_ENABLE_OAUTH",
   "GEMINI_HOME",
   "AGY_ACP_FORCE_FILE_STORAGE",
+  "AGY_CLI_FORCE_FILE_TOKEN_STORAGE",
   "AGY_CLI_DISABLE_AUTO_UPDATE",
   "BROWSER",
   "DISPLAY",
@@ -47,12 +50,61 @@ const removedKeys = new Set([
   "SSH_CONNECTION",
 ]);
 
+export const antigravityDataDirectory = (profile: string) => join(profile, "antigravity-acp");
+const loginFiles = ["antigravity-oauth-token", "acp_token.json"];
+export const withAntigravityLoginLock = <T>(profile: string, operation: () => Promise<T>) =>
+  withFileLock(join(profile, "login"), operation, 15_000);
+
+export async function hasAntigravityLogin(profile: string): Promise<boolean> {
+  const directory = antigravityDataDirectory(profile);
+  return (await Promise.all(loginFiles.map((file) =>
+    access(join(directory, file)).then(() => true, (error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return false;
+      throw error;
+    }),
+  ))).some(Boolean);
+}
+
+const accountEmailSchema = z.email().max(254);
+
+export async function readAntigravityAccountEmail(profile: string): Promise<string | undefined> {
+  // The native runtime logs the verified identity when it applies the Google login.
+  // Only display the email from that event, without reading the OAuth token store.
+  const logDirectory = join(antigravityDataDirectory(profile), "log");
+  const entries = await readdir(logDirectory, { withFileTypes: true }).catch(() => []);
+  const logs = entries.flatMap(entry => {
+    const name = /^acp-(?:login|server)-(\d{8}_\d{6})-\d+\.log$/.exec(entry.name);
+    return name && entry.isFile() ? [{ path: join(logDirectory, entry.name), time: name[1]! }] : [];
+  }).sort((left, right) => right.time.localeCompare(left.time));
+  const buffer = Buffer.alloc(64 * 1024);
+  for (const { path } of logs.slice(0, 8)) {
+    const file = await open(path, "r").catch(() => null);
+    if (!file) continue;
+    try {
+      const { bytesRead } = await file.read(buffer, 0, buffer.length, 0);
+      const email = /\bapplyAuthResult: email=([^,\s]+),/.exec(buffer.toString("utf8", 0, bytesRead))?.[1];
+      const parsed = accountEmailSchema.safeParse(email);
+      if (parsed.success) return parsed.data;
+    } finally {
+      await file.close();
+    }
+  }
+}
+
+export async function removeAntigravityLogin(profile: string): Promise<void> {
+  await withAntigravityLoginLock(profile, async () => {
+    await Promise.all(loginFiles.map((file) =>
+      rm(join(antigravityDataDirectory(profile), file), { force: true }),
+    ));
+  });
+}
+
 export async function prepareAntigravityProfile(profile: string): Promise<void> {
   if (!isAbsolute(profile)) throw new Error("Antigravity requires an absolute profile directory.");
-  await mkdir(join(profile, "antigravity-acp"), { recursive: true, mode: 0o700 });
+  await mkdir(antigravityDataDirectory(profile), { recursive: true, mode: 0o700 });
   await mkdir(join(profile, "tmp"), { recursive: true, mode: 0o700 });
   await writeFile(
-    join(profile, "antigravity-acp", "settings.json"),
+    join(antigravityDataDirectory(profile), "settings.json"),
     `${JSON.stringify({ auth: { type: "oauth-personal" } })}\n`,
     { mode: 0o600 },
   );
@@ -70,6 +122,7 @@ export function antigravityLaunch(provider: string, config: Partial<ProviderConf
     GEMINI_HOME: profile,
     AGY_CLI_DISABLE_AUTO_UPDATE: "true",
     AGY_ACP_FORCE_FILE_STORAGE: "1",
+    AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "true",
     // The native CLI's SSH flow stores the Google login in this profile instead of a shared OS keyring.
     SSH_CONNECTION: "127.0.0.1 0 127.0.0.1 0",
     PYTHONUNBUFFERED: "1",

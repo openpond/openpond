@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   ANTIGRAVITY_PROVIDER_ID,
   type AntigravitySetupState,
+  type ProviderPlanUsage as PlanUsage,
   type ProviderSettings,
 } from "@openpond/contracts";
 import { apiFetch, type ClientConnection } from "../../api/api-client";
@@ -9,6 +11,8 @@ import { AppDialog } from "../dialogs/AppDialog";
 import { ErrorToast } from "../common/ErrorToast";
 import { DropdownSelect } from "../DropdownSelect";
 import { Loader2, X } from "../icons";
+import { providerPlanUsageQueryKey } from "../../hooks/useProviderPlanUsage";
+import { ProviderPlanUsage, ProviderPlanUsageRefresh } from "./ProviderPlanUsage";
 
 type Props = {
   visible: boolean;
@@ -24,6 +28,7 @@ const installing = (state: AntigravitySetupState | null) =>
   Boolean(state && ["checking", "downloading", "installing"].includes(state.runtime.phase));
 
 export function AntigravityProviderCard({ visible, connection, providers, onChanged }: Props) {
+  const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [state, setState] = useState<AntigravitySetupState | null>(null);
   const [busy, setBusy] = useState(false);
@@ -90,6 +95,18 @@ export function AntigravityProviderCard({ visible, connection, providers, onChan
       try {
         const next = await request(action, extra);
         if (next && action === "install" && !installing(next)) await request("refresh");
+        if (next && ["refresh", "sign-out", "enable"].includes(action)) {
+          const queryKey = providerPlanUsageQueryKey(connection, "antigravity");
+          await queryClient.cancelQueries({ queryKey });
+          if (action === "sign-out") {
+            const time = new Date().toISOString();
+            queryClient.setQueryData<PlanUsage>(queryKey, {
+              provider: "antigravity", status: "signed_out", windows: [],
+              message: "Sign in with Google to see Antigravity usage.", fetchedAt: time, refreshAfter: time,
+            });
+          }
+          void queryClient.invalidateQueries({ queryKey });
+        }
         if (next?.error) setError(next.error);
         if (["respond", "login", "cancel", "sign-out"].includes(action)) setCode("");
       } catch (failure) {
@@ -102,7 +119,7 @@ export function AntigravityProviderCard({ visible, connection, providers, onChan
         if (current === generation.current) setBusy(false);
       }
     },
-    [request],
+    [connection, queryClient, request],
   );
 
   useEffect(() => {
@@ -160,6 +177,7 @@ export function AntigravityProviderCard({ visible, connection, providers, onChan
   const registered = Boolean(config?.acp);
   const enabled = config?.enabled ?? state?.enabled ?? false;
   const ready = status?.credential.connected || state?.status === "ready";
+  const accountEmail = ready ? state?.accountEmail : undefined;
   const label = working
     ? "Installing Antigravity…"
     : signingIn
@@ -221,19 +239,24 @@ export function AntigravityProviderCard({ visible, connection, providers, onChan
       <div className="provider-connection-card" role="listitem">
         <div className="provider-connection-identity">
           <strong>Google Antigravity</strong>
-          <label className="provider-toggle" aria-label="Enable Google Antigravity">
-            <input
-              type="checkbox"
-              checked={enabled}
-              disabled={blocked || !registered || !state?.runtime.version}
-              onChange={(event) => void act(event.target.checked ? "enable" : "disable")}
-            />
-            <span />
-          </label>
+          <div className="provider-connection-controls">
+            <ProviderPlanUsageRefresh connection={connection} provider="antigravity" />
+            <label className="provider-toggle" aria-label="Enable Google Antigravity">
+              <input
+                type="checkbox"
+                checked={enabled}
+                disabled={blocked || !registered || !state?.runtime.version}
+                onChange={(event) => void act(event.target.checked ? "enable" : "disable")}
+              />
+              <span />
+            </label>
+          </div>
         </div>
         <div className={`provider-connection-status ${ready ? "ready" : "muted"}`}>
           <span>{label}</span>
+          {accountEmail ? <span className="provider-account-email">{accountEmail}</span> : null}
         </div>
+        <ProviderPlanUsage connection={connection} provider="antigravity" />
         <button
           type="button"
           className="settings-secondary"
@@ -279,6 +302,7 @@ export function AntigravityProviderCard({ visible, connection, providers, onChan
                   <Loader2 size={16} className="settings-spin" />
                 ) : null}
                 <span>{label}</span>
+                {accountEmail ? <span className="provider-account-email">{accountEmail}</span> : null}
               </div>
               <button
                 type="button"
