@@ -183,8 +183,7 @@ export function RightChatPanelStack({
   const sideProject = projectTarget.options.find(option => option.value === sideProjectKey);
   const scopedProjectTarget = {
     ...projectTarget,
-    projectScopeKey: sideProject?.value,
-    projectScopeName: sideProject?.label,
+    projectScopeKey: sideProjectKey ?? undefined,
     value: sideProjectKey ?? "none",
     label: sideProject?.label ?? sideSession?.workspaceName ?? (sideProjectKey ? "Project unavailable" : "Home"),
     detail: sideProject?.detail ?? sideSession?.cwd ?? "",

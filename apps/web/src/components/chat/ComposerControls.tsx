@@ -41,7 +41,6 @@ export type ComposerProjectTargetState = {
   options: ComposerProjectTargetOption[];
   busy: boolean;
   projectScopeKey?: string;
-  projectScopeName?: string;
   resourceFolder?: { sessionId: string; path: string } | null;
 };
 

@@ -740,9 +740,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
     if (openedProjectOwner === workspaceOwner && selectedProjectId) workspaceSelection.selectProject(selectedProjectId);
   }, [openedProjectOwner, workspaceOwner, selectedProjectId, workspaceSelection.selectProject]);
   const membershipProject = workspaceSelection.project;
-  const composerProjectKey = selectedSessionId ? chatProjectKey : workspaceSelection.projectKey;
-  const composerProjectName = composerProjectKey && (hostedProjects.find(project => `training:${project.id}` === composerProjectKey)?.name ??
-    visibleWorkspaceProjects.find(project => project.id === composerProjectKey)?.project.name);
+  const composerProjectKey = workspaceSelection.projectKey ?? workspaceSelection.pendingProjectKey ?? chatProjectKey;
   const pairedSource = membershipProject?.kind === "local"
     ? hostedFolders.find(folder => folder.localProjectKey === membershipProject.id) : undefined;
   const pairedProject = hostedProjects.find(project => `training:${project.id}` === pairedSource?.projectKey);
@@ -1730,8 +1728,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
           activeWorkspaceAppId: viewWorkspaceAppId,
           activeWorkspaceId: viewWorkspaceId,
           activeWorkspaceKind: viewWorkspaceKind,
-          projectTarget: composerProjectName && composerProjectKey ? { ...projectTarget,
-            projectScopeKey: composerProjectKey, projectScopeName: composerProjectName } : projectTarget,
+          projectTarget: composerProjectKey ? { ...projectTarget, projectScopeKey: composerProjectKey } : projectTarget,
           actionCatalog: selectedActionCatalog,
           workspaceTarget,
           connection,
