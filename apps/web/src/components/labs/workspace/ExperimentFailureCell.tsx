@@ -1,4 +1,4 @@
-import { ChevronRight } from "lucide-react";
+import { ChevronRight } from "../../icons";
 
 /** Compact failure label in a history row; the full reason and diagnostics expand in place. */
 export function ExperimentFailureCell({

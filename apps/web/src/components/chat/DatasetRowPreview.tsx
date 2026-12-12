@@ -34,7 +34,7 @@ export function DatasetRowPreview({ connection, dataset }: { connection: ClientC
   const pages = Math.max(1, Math.ceil(tasks.length / 5));
   const currentPage = Math.min(page, pages - 1);
   return <section className="dataset-row-preview" aria-label={`Examples from ${dataset.name}, revision ${dataset.revision}`}>
-    <ErrorToast error={query.error?.message}>{query.error ? <button type="button" className="training-button secondary" onClick={() => void query.refetch()}>Retry rows</button> : null}</ErrorToast>
+    <ErrorToast error={query.error?.message} />
     <div className="training-table-wrap"><table className="training-data-table evaluation-workspace-table">
       <TechnicalTableHead><tr><th>Example</th><th>Input</th><th>Split</th></tr></TechnicalTableHead>
       <tbody>{tasks.slice(currentPage * 5, currentPage * 5 + 5).map((task) => <tr key={task.id}>

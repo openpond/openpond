@@ -1,8 +1,10 @@
 import { sandboxRequestPayload } from "../openpond/sandboxes.js";
 import { createHtmlPreviewService } from "./html-preview.js";
+import { randomUUID } from "node:crypto";
 import { constants, promises as fs } from "node:fs";
 import path from "node:path";
 import { loadLocalOutputFile, loadLocalOutputImage } from "./local-output-files.js";
+import { readLocalExperimentArtifacts, readLocalRunReceipts } from "./local-run-receipts.js";
 import { fileContentVersion, workspaceFileVersion } from "./workspace-file-version.js";
 import { resolveChatFile } from "./resolve-chat-file.js";
 import {
@@ -46,6 +48,7 @@ import {
   appWorkspacePaths,
   createAndCheckoutBranch,
   createAndCheckoutBranchAtPath,
+  isGitRepo,
   isUnavailableWorkspacePath,
   loadWorkspaceDiff,
   loadWorkspaceDiffAtPath,
@@ -73,12 +76,15 @@ import {
 } from "./local-projects.js";
 import { subagentIsolatedWorkspaceRepoPath } from "./subagent-workspace.js";
 import { normalizeWorkspacePath, resolveForRead, resolveForWrite } from "../workspace-tools/workspace-tool-file-system.js";
-import { loadWorkspaceImageFileAtPath } from "./workspace-diff.js";
+import { loadGitWorkspaceDiffAtPath, loadWorkspaceImageFileAtPath, plainWorkspaceDiffSummary } from "./workspace-diff.js";
 import type { SqliteStore } from "../store/store.js";
 import { now, textFromUnknown } from "../utils.js";
 import { WorkspaceLspManager } from "./workspace-lsp.js";
+import { createPlainWorkspaceFileCache } from "./plain-workspace-file-cache.js";
 
 export type ServerWorkspacePayloads = ReturnType<typeof createServerWorkspacePayloads>;
+
+type WorkspaceDiffResource = { summary: WorkspaceDiffSummary; etag?: string };
 
 export function createServerWorkspacePayloads(deps: {
   store: SqliteStore;
@@ -90,6 +96,8 @@ export function createServerWorkspacePayloads(deps: {
 }) {
   const { store, storeDir, findOpenPondApp, loadAppPreferences, bootstrapPayload } = deps;
   const workspaceLspManager = new WorkspaceLspManager();
+  const plainWorkspaceFiles = createPlainWorkspaceFileCache();
+  const plainDiffs = new WeakMap<string[], Map<string, WorkspaceDiffResource>>();
 
   async function findLocalWorkspace(projectId: string): Promise<LocalProject | null> {
     return findLocalProject(store, projectId);
@@ -337,24 +345,46 @@ export function createServerWorkspacePayloads(deps: {
 
   async function workspaceDiffPayload(
     appId: string,
-    options: { includeFileDetails?: boolean } = {}
+    options: { includeFileDetails?: boolean; refreshPlainFiles?: boolean } = {}
   ): Promise<WorkspaceDiffSummary> {
+    return (await workspaceDiffResource(appId, options)).summary;
+  }
+
+  async function workspaceDiffResource(
+    appId: string,
+    options: { includeFileDetails?: boolean; refreshPlainFiles?: boolean } = {},
+  ): Promise<WorkspaceDiffResource> {
     const linkedFolder = await linkedProjectFolder(appId);
-    if (linkedFolder) return WorkspaceDiffSummarySchema.parse(await loadWorkspaceDiffAtPath(linkedFolder, appId));
+    if (linkedFolder) {
+      if (await isGitRepo(linkedFolder)) return {
+        summary: WorkspaceDiffSummarySchema.parse(await loadGitWorkspaceDiffAtPath(linkedFolder, appId, options)),
+      };
+      const files = await plainWorkspaceFiles.files(linkedFolder, options.refreshPlainFiles);
+      let resources = plainDiffs.get(files);
+      if (!resources) plainDiffs.set(files, resources = new Map());
+      const cached = resources.get(appId);
+      if (cached) return cached;
+      const resource = {
+        summary: WorkspaceDiffSummarySchema.parse(plainWorkspaceDiffSummary(linkedFolder, appId, files, true)),
+        etag: `"${randomUUID()}"`,
+      };
+      resources.set(appId, resource);
+      return resource;
+    }
     const localPathWorkspace = await localPathWorkspaceForId(appId);
     if (localPathWorkspace) {
-      return WorkspaceDiffSummarySchema.parse(
+      return { summary: WorkspaceDiffSummarySchema.parse(
         await loadWorkspaceDiffAtPath(localPathWorkspace.paths.repoPath, appId, options)
-      );
+      ) };
     }
     const localProject = await findLocalWorkspace(appId);
     if (localProject) {
-      return WorkspaceDiffSummarySchema.parse(
+      return { summary: WorkspaceDiffSummarySchema.parse(
         await loadWorkspaceDiffAtPath(localProjectWorkspacePaths(localProject).repoPath, localProject.id, options)
-      );
+      ) };
     }
     const app = await findOpenPondApp(appId);
-    return WorkspaceDiffSummarySchema.parse(await loadWorkspaceDiff(storeDir, app, options));
+    return { summary: WorkspaceDiffSummarySchema.parse(await loadWorkspaceDiff(storeDir, app, options)) };
   }
 
   const htmlPreviews = createHtmlPreviewService();
@@ -612,6 +642,17 @@ export function createServerWorkspacePayloads(deps: {
     createWorkspaceBranchPayload,
     checkoutWorkspaceBranchPayload,
     workspaceDiffPayload,
+    workspaceDiffResource,
+    async workspaceLocalRunsPayload(appId: string) {
+      const folder = await linkedProjectFolder(appId);
+      if (!folder) throw new WorkspaceAccessError(404, "Choose a linked project folder.");
+      return readLocalRunReceipts(folder);
+    },
+    async workspaceLocalExperimentArtifactsPayload(appId: string) {
+      const folder = await linkedProjectFolder(appId);
+      if (!folder) throw new WorkspaceAccessError(404, "Choose a linked project folder.");
+      return readLocalExperimentArtifacts(folder);
+    },
     workspaceFilePayload,
     workspaceFileVersionPayload,
     resolveWorkspaceFilePayload,
@@ -625,7 +666,10 @@ export function createServerWorkspacePayloads(deps: {
     workspaceLspSettingsStatusPayload,
     workspaceLspRuntimeStatusPayload,
     restartWorkspaceLspPayload,
-    closeWorkspaceLsp: async () => { await Promise.all([workspaceLspManager.shutdown(), htmlPreviews.close()]); },
+    closeWorkspaceLsp: async () => {
+      plainWorkspaceFiles.close();
+      await Promise.all([workspaceLspManager.shutdown(), htmlPreviews.close()]);
+    },
     createLocalProjectPayload,
     changeLocalProjectFolderPayload,
     deleteLocalProjectPayload,

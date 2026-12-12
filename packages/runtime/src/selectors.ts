@@ -97,25 +97,6 @@ export function findActiveAccount(
   return null;
 }
 
-export function fallbackProfilesFromConfig(config: RuntimeLocalConfig): ConfiguredProfile[] {
-  const accounts = Array.isArray(config.accounts) ? (config.accounts as RuntimeLocalAccount[]) : [];
-  const activeProfile = normalizeActiveProfile(config.activeProfile) ?? (accounts[0] ? selectorFromAccount(accounts[0]) : null);
-  return normalizeProfiles(
-    accounts.map((account) => ({
-      handle: account.handle,
-      baseUrl: normalizeBaseUrl(account.baseUrl),
-      apiBaseUrl: normalizeBaseUrl(account.apiBaseUrl),
-      chatApiBaseUrl: normalizeBaseUrl(account.chatApiBaseUrl),
-      environment: deriveEnvironment(account.environment),
-      isActive: activeProfile ? accountMatchesSelector(account, activeProfile) : false,
-      hasApiKey: Boolean(account.apiKey?.trim()),
-      hasSessionToken: Boolean(account.session?.token?.trim() || account.token?.trim()),
-      sessionAppId: account.session?.appId ?? null,
-      sessionConversationId: account.session?.conversationId ?? null,
-    }))
-  );
-}
-
 export function normalizeProfiles(profiles: ConfiguredProfile[]): ConfiguredProfile[] {
   const result = new Map<string, ConfiguredProfile>();
   for (const profile of profiles) {

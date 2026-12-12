@@ -74,13 +74,7 @@ export function DatasetTrainingPlanFields({
   return (
     <div className="dataset-training-plan">
       {catalog.error ? (
-        <ErrorToast error={catalog.error.message}><button
-            type="button"
-            className="training-button secondary"
-            onClick={() => void catalog.refetch()}
-          >
-            Retry
-          </button></ErrorToast>
+        <ErrorToast error={catalog.error.message} />
       ) : null}
       <TrainingRunSizeControl method={method} methods={(methods.length ? methods : ["grpo"]) as TrainingRunMethod[]}
         onMethodChange={value => {

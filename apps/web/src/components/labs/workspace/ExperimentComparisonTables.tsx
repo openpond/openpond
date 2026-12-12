@@ -21,7 +21,6 @@ export function ExperimentComparisonTables({
   data,
   loading,
   error,
-  retry,
   graders,
   onOpenGrader,
   feedbackKey,
@@ -31,7 +30,6 @@ export function ExperimentComparisonTables({
   data?: Comparison;
   loading: boolean;
   error?: string | null;
-  retry: () => void;
   graders: ExperimentGraderPin[];
   onOpenGrader?: (release: NonNullable<ExperimentGraderPin["release"]>) => void;
   feedbackKey: string;
@@ -57,7 +55,7 @@ export function ExperimentComparisonTables({
         </TechnicalTableHead>
         <tbody>
           {!data?.metrics.length ? (
-            <EvaluationTableState columns={7} loading={loading} error={error} empty retry={retry}>
+            <EvaluationTableState columns={7} loading={loading} error={error} empty>
               Choose completed Experiments and compare their retained results to see Grader scores.
             </EvaluationTableState>
           ) : null}
@@ -104,7 +102,7 @@ export function ExperimentComparisonTables({
         </TechnicalTableHead>
         <tbody>
           {!data?.cases.length ? (
-            <EvaluationTableState columns={6} loading={loading} error={error} empty retry={retry}>
+            <EvaluationTableState columns={6} loading={loading} error={error} empty>
               Compare retained Experiments to inspect matching task and seed results.
             </EvaluationTableState>
           ) : null}
@@ -137,9 +135,7 @@ export function ExperimentComparisonTables({
         </tbody>
       </table>
       {data && error ? (
-        <ErrorToast error={error}><button type="button" onClick={retry}>
-            Retry comparison
-          </button></ErrorToast>
+        <ErrorToast error={error} />
       ) : null}
       {human?.context.location==="local"&&data?.cases[0]?human.selections(data.cases[0].identity).map(selection=><LocalPublishedHumanResults key={selection.executionId} context={human.context} executionId={selection.executionId} onOpenReview={setReview}/>):null}
       {human&&review?<WorkspacePanel action="human-review" label={review.title} onRequestClose={()=>setReview(null)}><HumanReviewInspector context={review.evidence?.publication&&review.evidence.attempts.some(attempt=>attempt.localSource)?{...human.context,location:"hosted"}:human.context} record={review} onChanged={setReview} onClose={()=>setReview(null)}/></WorkspacePanel>:null}

@@ -1,7 +1,7 @@
 import type { PlanUsageProvider, ProviderPlanUsage } from "@openpond/contracts";
 
 export const planUsageProviders = {
-  antigravity: { name: "Antigravity", icon: "/model-brands/gemini.svg" },
+  antigravity: { name: "Gemini", icon: "/model-brands/gemini.svg" },
   "claude-code": { name: "Claude", icon: "/agent-sources/claude-code.svg" },
   codex: { name: "Codex", icon: "/agent-sources/codex.svg" },
 } satisfies Record<PlanUsageProvider, { name: string; icon: string }>;

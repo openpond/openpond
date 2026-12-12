@@ -1,6 +1,6 @@
 import { ErrorToast } from "../../../common/ErrorToast";
 import { useRef, useState, type ReactNode } from "react";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight } from "../../../icons";
 import {
   diagnosticAnalysisPrompt,
   diagnosticSpans,

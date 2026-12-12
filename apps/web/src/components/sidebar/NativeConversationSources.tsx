@@ -1,12 +1,13 @@
 import { ErrorToast } from "../common/ErrorToast";
-import { NativeSetupTerminal } from "../terminal/NativeSetupTerminal";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import type { Session } from "@openpond/contracts";
 import { apiFetch, type ClientConnection } from "../../api/api-client";
 import { RefreshCw, Loader2, CircleAlert } from "../icons";
 import type { CollectorStatus, NativeBranchChoice, NativeBranchInspection } from "@openpond/evals/native-conversations";
 import { NativeImporterStatus, type ImporterControl, type ImporterConnectionControl } from "./NativeImporterStatus";
-import { NativeBranchPicker } from "./NativeBranchPicker";
+
+const NativeBranchPicker = lazy(() => import("./NativeBranchPicker").then(module => ({ default: module.NativeBranchPicker })));
+const NativeSetupTerminal = lazy(() => import("../terminal/NativeSetupTerminal").then(module => ({ default: module.NativeSetupTerminal })));
 
 type HistoryPayload = {
   items: Array<{ id: string; source: string; title: string; cwd: string | null; updatedAt: string }>;
@@ -163,8 +164,10 @@ export function NativeConversationControls({ history: state }: { history: Return
   if (!connection) return null;
   return <section className="sidebar-section native-conversations" aria-label="Conversation import controls">
     <div className="sidebar-section-heading"><button type="button" onClick={() => setExpanded((value) => !value)} aria-expanded={expanded}>Import conversations</button><button type="button" className="sidebar-icon" aria-label="Refresh saved conversation history" disabled={busy !== null} onClick={() => void refresh()}>{busy === "refresh" ? <Loader2 size={14} /> : <RefreshCw size={14} />}</button></div>
-    {command ? <NativeSetupTerminal connection={connection} command={command} onClose={() => { setCommand(null); void refresh(); }} /> : null}
-    {branchSelection ? <NativeBranchPicker title={history?.items.find(item => item.id === branchSelection.id)?.title ?? ""} inspection={branchSelection.inspection} busy={busy !== null} onSelect={branch => void open(branchSelection.id, branch, branchSelection.originSessionId ?? null)} onRefresh={() => void inspectBranches(branchSelection.id, branchSelection.originSessionId ?? null)} onClose={() => setBranchSelection(null)} /> : null}
+    <Suspense fallback={null}>
+      {command ? <NativeSetupTerminal connection={connection} command={command} onClose={() => { setCommand(null); void refresh(); }} /> : null}
+      {branchSelection ? <NativeBranchPicker title={history?.items.find(item => item.id === branchSelection.id)?.title ?? ""} inspection={branchSelection.inspection} busy={busy !== null} onSelect={branch => void open(branchSelection.id, branch, branchSelection.originSessionId ?? null)} onRefresh={() => void inspectBranches(branchSelection.id, branchSelection.originSessionId ?? null)} onClose={() => setBranchSelection(null)} /> : null}
+    </Suspense>
     {expanded ? <>
       <button type="button" disabled={busy !== null} onClick={() => void connect()}>Connect an import source</button>
       {branchHistoryId ? <button type="button" disabled={busy !== null} onClick={() => void inspectBranches(branchHistoryId)}>View conversation branches</button> : null}

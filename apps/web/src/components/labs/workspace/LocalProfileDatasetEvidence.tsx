@@ -7,11 +7,10 @@ import { EvaluationTableState } from "./EvaluationTableState";
 
 type ProfileDataset = LocalExperimentSourceChoices["profiles"][number];
 
-export function LocalProfileDatasetGraders({ population, loading, error, retry }: {
+export function LocalProfileDatasetGraders({ population, loading, error }: {
   population: DatasetPopulationPage | undefined;
   loading: boolean;
   error?: string;
-  retry: () => void;
 }) {
   return <>
     <p>These immutable grader pins belong to the released Dataset on this computer.</p>
@@ -32,7 +31,7 @@ export function LocalProfileDatasetGraders({ population, loading, error, retry }
         <td>{grader.release ? `${grader.release.id}, Revision ${grader.release.revision}` : "Dataset-owned"}</td>
       </tr>)}
         <EvaluationTableState columns={4} loading={loading} error={error}
-          empty={!population?.graders.length} retry={retry}>
+          empty={!population?.graders.length}>
           This released Dataset has no available grader pins.
         </EvaluationTableState>
       </tbody>
@@ -40,7 +39,7 @@ export function LocalProfileDatasetGraders({ population, loading, error, retry }
   </>;
 }
 
-export function LocalProfileDatasetVersions({ source, sources, population, route, navigate, loading, error, retry }: {
+export function LocalProfileDatasetVersions({ source, sources, population, route, navigate, loading, error }: {
   source: ProfileDataset | undefined;
   sources: ProfileDataset[];
   population: DatasetPopulationPage | undefined;
@@ -48,7 +47,6 @@ export function LocalProfileDatasetVersions({ source, sources, population, route
   navigate: (route: ModelsRoute) => void;
   loading: boolean;
   error?: string;
-  retry: () => void;
 }) {
   const versions = source ? [...new Map(sources.filter((item) => item.taskset.id === source.taskset.id)
     .map((item) => [`${item.taskset.revision}:${item.taskset.contentHash}`, item])).values()]
@@ -66,7 +64,7 @@ export function LocalProfileDatasetVersions({ source, sources, population, route
         <td>{item.taskset.contentHash}</td><td>{item.sourceRevision}</td>
       </tr>)}
         <EvaluationTableState columns={3} loading={loading} error={error}
-          empty={!versions.length} retry={retry}>
+          empty={!versions.length}>
           No authorized released versions are available on this computer.
         </EvaluationTableState>
       </tbody>

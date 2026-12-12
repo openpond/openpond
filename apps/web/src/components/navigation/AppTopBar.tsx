@@ -11,10 +11,11 @@ import type {
 } from "@openpond/contracts";
 import { lazy, Suspense, type ReactNode } from "react";
 import { DesktopNewMenu } from "../chat/DesktopNewMenu";
-import { ArrowLeft, Search, Settings, SquareTerminal } from "../icons";
+import { ArrowLeft, Search, Settings } from "../icons";
 import { useWorkspaceCommands } from "../workspace/ui/workspace-commands";
 import type { ToolbarAction } from "../workspace/ui/WorkspaceFrame";
 import { WindowControls } from "./WindowControls";
+import { DesktopUpdateButton } from "./DesktopUpdateButton";
 import type { CommitNextStep } from "../workspace/WorkspaceGitDialogs";
 import type { ClientConnection } from "../../api";
 
@@ -42,12 +43,11 @@ export function AppTopBar({
   defaultTeamId,
   creditsScope,
   trainingActivity,
+  hasRunningWork = false,
   showDiffControls,
   diffPanelOpen,
-  terminalOpen,
   onToggleDiffPanel,
   onOpenSearch,
-  onToggleTerminal,
   onRunTerminalCommand,
   onWorkspaceToolAction,
   onOpenCommitDialog,
@@ -77,13 +77,14 @@ export function AppTopBar({
   defaultTeamId?: string | null;
   creditsScope?: WorkspaceCreditsScope | null;
   trainingActivity?: ReactNode;
+  hasRunningWork?: boolean;
   showDiffControls: boolean;
   diffPanelOpen: boolean;
-  terminalOpen: boolean;
+  terminalOpen?: boolean;
   onToggleDiffPanel: () => void;
   onOpenSearch: () => void;
   projectActions?: { addFolder: () => void; createCloud?: () => void; manage: () => void };
-  onToggleTerminal: () => void;
+  onToggleTerminal?: () => void;
   onRunTerminalCommand: (command: string) => void;
   onWorkspaceToolAction: (
     action: WorkspaceToolRequest["action"],
@@ -155,30 +156,22 @@ export function AppTopBar({
               </Suspense>
               <button
                 type="button"
-                className="titlebar-icon"
-                title="Search chats and projects"
+                className="titlebar-icon app-tooltip"
+                data-tooltip="Search chats and projects"
+                data-tooltip-placement="bottom"
                 aria-label="Search chats and projects"
                 onClick={onOpenSearch}
               >
                 <Search size={16} />
               </button>
-              <button
-                type="button"
-                className={`titlebar-icon ${terminalOpen ? "active" : ""}`}
-                title={`${terminalOpen ? "Hide" : "Show"} terminal`}
-                aria-label={`${terminalOpen ? "Hide" : "Show"} terminal`}
-                aria-pressed={terminalOpen}
-                onClick={onToggleTerminal}
-              >
-                <SquareTerminal size={16} />
-              </button>
             </div>
           )}
           <DesktopNewMenu />
-          {commands && <button type="button" className="titlebar-icon" aria-label="Settings" title="Settings"
+          {commands && <button type="button" className="titlebar-icon app-tooltip" aria-label="Settings" data-tooltip="Settings" data-tooltip-placement="bottom"
             onClick={() => void commands.open({ kind: "route", route: { kind: "settings", section: "account" } })}>
             <Settings size={16} />
           </button>}
+          <DesktopUpdateButton hasRunningWork={hasRunningWork} />
           <WindowControls platform={platform} />
       </div>
     </header>

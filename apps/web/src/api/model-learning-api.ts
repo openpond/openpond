@@ -6,6 +6,7 @@ import { api, type ClientConnection } from "../api";
 import { fetchApiResponse } from "./api-client";
 import { connectionQueryScope, scopeLearningClient } from "../lib/query-scope";
 
+const StatusSchema = z.object({ policy: z.object({ enabled: z.boolean() }).nullable() });
 const OverviewSchema = z.object({
   project: HostedModelProjectSummarySchema,
   policies: z.object({ items: z.array(LearningPolicySchema), nextCursor: z.string().nullable() }),
@@ -29,6 +30,10 @@ export function createHostedModelLearningApi(connection: ClientConnection, model
     },
     async sources(afterId?: string) {
       return SourcesSchema.parse(await api.trainingRequest<unknown>(connection, `${path}/sources?${new URLSearchParams({ profileId, ...(afterId ? { afterId } : {}) })}`, undefined, "GET"));
+    },
+    async status() {
+      const params = new URLSearchParams({ profileId, view: "status" });
+      return StatusSchema.parse(await api.trainingRequest<unknown>(connection, `${path}?${params}`, undefined, "GET")).policy;
     },
     async overview(query: { policyId?: string; afterId?: string } = {}) {
       const params = new URLSearchParams({ profileId, ...(query.policyId ? { policyId: query.policyId } : {}), ...(query.afterId ? { afterId: query.afterId } : {}) });

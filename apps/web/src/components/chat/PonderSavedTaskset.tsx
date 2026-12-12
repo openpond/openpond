@@ -43,7 +43,7 @@ export function PonderSavedTaskset({ taskset, tab, connection }: { connection: C
     </> : <>
       {grader ? <><DropdownSelect label="Grader" floating searchable value={grader.id} options={taskset.graders.map(item => ({ value: item.id, label: item.id, description: item.kind }))} onChange={setGrader} />
         <MarkdownCodeBlock language="json" content={JSON.stringify(grader, null, 2)} />
-        <ErrorToast error={source.error}>{source.error ? <button type="button" className="training-button secondary" onClick={() => void source.refetch()}>Retry grader source</button> : null}</ErrorToast>
+        <ErrorToast error={source.error} />
         {source.isFetching ? <p role="status">Loading grader source…</p> : null}
         {source.data?.sources.filter(item => item.graderId === grader.id).map(item => <section key={item.path}><h3>{item.path}</h3><MarkdownCodeBlock language={item.language} content={item.content.slice(0, 24_000)} /><small>{item.integrity}, SHA-256 {item.sha256}{item.content.length > 24_000 ? ", Preview truncated" : ""}</small></section>)}
         </> : <p>No graders attached.</p>}

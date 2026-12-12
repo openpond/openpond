@@ -4,6 +4,23 @@ import { asRecord } from "./chat-message-utils";
 
 export type NativeAssistantMessage = { message: ChatMessage; finalized: boolean };
 
+// Only a native row at the very end can be extended without replaying the turn.
+// Track final snapshots by row identity so a late delta cannot overwrite one.
+const nativeFinality = new WeakMap<ChatMessage, boolean>();
+
+export function extendNativeTail(previous: ChatMessage, events: readonly RuntimeEvent[]): ChatMessage | null {
+  const finalized = nativeFinality.get(previous);
+  if (finalized === undefined || previous.finalAnswer) return null;
+  const message = { ...previous };
+  const byId = new Map([[message.id, { message, finalized }]]);
+  const tail = [message];
+  for (const event of events) {
+    if (event.turnId !== message.turnId || asRecord(event.data)?.chatResource ||
+        appendNativeAssistantMessage(tail, byId, event) !== message) return null;
+  }
+  return message;
+}
+
 /** Show native commentary as text while keeping it addressable for replacement
  * by the authoritative final answer. Actual thinking remains separate. */
 export function appendNativeAssistantMessage(
@@ -36,6 +53,7 @@ export function appendNativeAssistantMessage(
     if (data.phase === "commentary") message.content = `${message.content ?? ""}${item.output}`;
     else message.reasoningContent = `${message.reasoningContent ?? ""}${item.output}`;
   }
+  nativeFinality.set(message, entry.finalized);
   message.timestamp = item.timestamp;
   return message;
 }

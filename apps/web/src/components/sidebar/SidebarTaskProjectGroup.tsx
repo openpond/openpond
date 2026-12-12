@@ -26,6 +26,7 @@ export function SidebarTaskProjectGroup({
   onRemoveProject,
   project,
   actions,
+  onRevealActions,
   icon,
   showInlineCaret = true,
   selected,
@@ -43,6 +44,7 @@ export function SidebarTaskProjectGroup({
   onRemoveProject?: () => void;
   project?: SidebarProjectItem | null;
   actions?: ReactNode;
+  onRevealActions?: () => void;
   icon?: ReactNode;
   showInlineCaret?: boolean;
   selected?: boolean;
@@ -56,7 +58,8 @@ export function SidebarTaskProjectGroup({
 
   return (
     <section className="sidebar-task-project-group">
-      <div className={`sidebar-task-project-group-header-shell${menuOpen ? " menu-open" : ""}`}>
+      <div className={`sidebar-task-project-group-header-shell${menuOpen ? " menu-open" : ""}`}
+        onPointerEnter={onRevealActions} onFocus={onRevealActions}>
         <button
           type="button"
           className={`sidebar-task-project-group-header${selected ? " is-selected" : ""}`}

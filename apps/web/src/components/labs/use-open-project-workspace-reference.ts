@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useEventCallback } from "../../hooks/useEventCallback";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ProjectWorkspaceReferenceSchema, type ProjectWorkspaceReference, type Session } from "@openpond/contracts";
 import { readSessionProjectOrigin } from "@openpond/contracts/requests";
 import { useProjectMemberships } from "../../hooks/useProjectMemberships";
@@ -96,11 +97,14 @@ export function useOpenProjectWorkspaceReference(pane: MainPaneProps, sessionId:
   }, [pane.runtimeEventStore, sessionId]);
 
   const origin = readSessionProjectOrigin(session);
-  const chatTarget = project.projectKey && !memberships.authorityLost && !memberships.inventoryBlock &&
+  const reveal = useEventCallback(() => dock.reveal("chat"));
+  const targetKey = project.projectKey && !memberships.authorityLost && !memberships.inventoryBlock &&
     (!pane.selectedSessionId || (sessionId && !session?.metadata?.nativeReadOnlyReason && (pane.projectTarget.projectScopeKey === project.projectKey ||
       origin?.projectKey === project.projectKey ||
       project.ownsProject("local", session?.localProjectId) || project.ownsProject("hosted", session?.cloudProjectId))))
-    ? { projectKey: project.projectKey, sessionId, reveal: () => dock.reveal("chat") } : null;
+    ? project.projectKey : null;
+  const chatTarget = useMemo(() => targetKey ? { projectKey: targetKey, sessionId, reveal } : null,
+    [targetKey, sessionId, reveal]);
   return { chatTarget, clearSelection: () => select(null),
     selection: selection?.owner === memberships.owner && selection.reference.projectKey === project.projectKey ? selection : null,
     modelScope: modelScope?.owner === memberships.owner && modelScope.reference.projectKey === project.projectKey ? modelScope : null };

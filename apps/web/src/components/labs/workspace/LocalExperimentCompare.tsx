@@ -183,7 +183,6 @@ export function LocalExperimentCompare({
         data={data}
         loading={comparison.isFetching}
         error={comparison.error?.message}
-        retry={() => void comparison.refetch()}
         graders={candidate?.graders ?? graders}
         onOpenGrader={onOpenGrader}
         feedbackKey={feedbackKey}

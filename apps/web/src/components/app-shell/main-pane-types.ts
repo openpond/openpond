@@ -155,6 +155,7 @@ export type MainPaneProps = {
   ) => void;
   training: ReturnType<typeof useTraining>;
   trainingSessions: Session[];
+  runningChats: readonly Pick<Session, "id" | "title">[];
   trainingChatHandoff: TrainingModelChatHandoff | null;
   trainingDetailTasksetId: string | null;
   onTrainingDetailTasksetIdChange: (tasksetId: string | null) => void;
@@ -204,7 +205,7 @@ export type MainPaneProps = {
   onOpenProviderSettings: () => void;
   onOpenTrainingSettings: () => void;
   onOpenDatasetStorageSettings: () => void;
-  changeDraftProvider: (provider: ChatProvider, model?: string) => void;
+  changeDraftProvider: (provider: ChatProvider, model?: string, sessionId?: string | null) => void;
   changeProjectTarget: (target: string) => void;
   changeWorkspaceTarget: (target: WorkspaceTargetValue) => Promise<void>;
   setDraftProvider: (provider: ChatProvider) => void;

@@ -94,8 +94,6 @@ export function ModelSetupDecisionParent({ api, owner, value, disabled, onChange
       options={[{ value: "", label: "Start from the Decision base" }, ...options]} onChange={id => void choose(id)} />
     {catalog.isPending && <p role="status">Reading saved Decision adapters…</p>}
     {catalog.isSuccess && options.length === 0 && <p>No saved Decision adapters in this workspace.</p>}
-    <ErrorToast error={error ?? catalog.error}>
-      {catalog.error && <button type="button" className="training-text-button" onClick={() => void catalog.refetch()}>Retry saved adapters</button>}
-    </ErrorToast>
+    <ErrorToast error={error ?? catalog.error} />
   </div>;
 }

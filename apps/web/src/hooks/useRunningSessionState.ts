@@ -128,3 +128,24 @@ export function useRunningSessionState({
     selectedSessionRunning,
   };
 }
+
+/** The chat toolbar tracks executing turns, independent of background goals,
+ * retained session status and other sidebar activity. */
+export function useRunningChats(
+  sessions: readonly Session[],
+  childSessionsByParentId: Record<string, Session[]>,
+  runtimeIndexes: RuntimeIndexes,
+  localCodexTurns: ReadonlySet<string>,
+) {
+  return useMemo(() => {
+    const chats = new Map<string, { id: string; title: string }>();
+    for (const session of [...sessions, ...Object.values(childSessionsByParentId).flat()]) {
+      if (session.systemKind) continue;
+      const hasLiveTurn = session.status === "active" &&
+        latestTurnCompletionState(runtimeEventsForSession(runtimeIndexes, session.id)) === "pending";
+      if (hasLiveTurn || localCodexTurns.has(session.id))
+        chats.set(session.id, { id: session.id, title: session.title || "Untitled chat" });
+    }
+    return [...chats.values()];
+  }, [childSessionsByParentId, localCodexTurns, runtimeIndexes, sessions]);
+}

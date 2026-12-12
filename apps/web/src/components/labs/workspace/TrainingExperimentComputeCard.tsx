@@ -12,11 +12,11 @@ const usd = (value: number) => new Intl.NumberFormat("en-US", {
 const duration = (seconds: number) => seconds < 60 ? `${Math.ceil(seconds)} sec` : `${Math.ceil(seconds / 60)} min`;
 
 export function TrainingExperimentComputeCard({ compute, selection, onChange, locked, method, budget, onBudgetChange,
-  actualUsage, actualUsageAvailable, onBillingModeChange, customerCapUsd, onCustomerCapChange, prepared, startAttempted, busy, children }: {
+  actualUsage, actualUsageAvailable, actualUsageRequired, onBillingModeChange, customerCapUsd, onCustomerCapChange, prepared, startAttempted, busy, children }: {
   compute: Compute; selection: TrainingGpuSelection; onChange(value: TrainingGpuSelection): void;
   locked: boolean; method: "sft" | "grpo"; budget: string; onBudgetChange(value: string): void;
   actualUsage: boolean; customerCapUsd: string; onCustomerCapChange(value: string): void;
-  actualUsageAvailable: boolean; onBillingModeChange(value: "prepaid_only" | "actual_usage"): void;
+  actualUsageAvailable: boolean; actualUsageRequired: boolean; onBillingModeChange(value: "prepaid_only" | "actual_usage"): void;
   prepared: boolean; startAttempted: boolean; busy: boolean;
   children?: ReactNode;
 }) {
@@ -56,20 +56,21 @@ export function TrainingExperimentComputeCard({ compute, selection, onChange, lo
       <label>Billing
         <DropdownSelect label="Training billing" floating value={actualUsage ? "actual_usage" : "prepaid_only"}
           options={[
-            { value: "prepaid_only", label: "Reserved budget" },
+            { value: "prepaid_only", label: "Reserved budget", disabled: actualUsageRequired },
             { value: "actual_usage", label: actualUsageAvailable ? "Actual usage" : "Actual usage, runtime qualification required", disabled: !actualUsageAvailable },
           ]}
           onChange={value => { if (value === "prepaid_only" || value === "actual_usage") onBillingModeChange(value); }} />
       </label>
-      {actualUsage ? <label>Spending limit ($, optional)
+      {actualUsage ? <label>{actualUsageRequired ? "Spending limit ($)" : "Spending limit ($, optional)"}
         <input type="number" min="0.000001" max="1000000" step="any" value={customerCapUsd}
-          placeholder="Use available credits" onChange={event => onCustomerCapChange(event.target.value)} />
+          required={actualUsageRequired} placeholder={actualUsageRequired ? undefined : "Use available credits"}
+          onChange={event => onCustomerCapChange(event.target.value)} />
       </label> : null}
       <label>{actualUsage ? "Planning budget ($)" : "Maximum spend ($)"}
         <input type="number" min="0.000001" max="1000000" step="any" value={budget}
           onChange={event => onBudgetChange(event.target.value)} />
       </label>
-      {actualUsage ? <p>The planning budget configures the training plan. The optional spending limit above caps actual usage across all components.</p> : null}
+      {actualUsage ? <p>The planning budget configures the training plan. The spending limit caps actual usage across all components.</p> : null}
     </fieldset>
     {!prepared ? <>
       {compute.catalog.isFetching ? <p role="status">Checking GPU availability…</p> : null}

@@ -1,0 +1,66 @@
+/* One spec for the bars under a panel's tabs (toolbars, Results tabs, chat tabs, cost summaries):
+   40px tall, 12px side padding, 28px controls and 6px of vertical padding, with no bottom border. */
+.workspace-dock-host :is(.evaluation-workspace-main, .labs-models-page, .labs-serving-page) > .workspace-collection-toolbar,
+.workspace-dock-host .labs-serving-page .labs-operational-section > .workspace-collection-toolbar {
+  min-height: 40px;
+  gap: 6px;
+  padding-block: 6px;
+}
+
+.workspace-dock-host :is(.results-navigation, .results-tabs, .research-detail-tabs, .chat-tabs).workspace-tabs,
+.workspace-dock-host .results-navigation {
+  min-height: 40px;
+}
+
+.workspace-dock-host .results-navigation {
+  border-bottom: 0;
+  padding-inline: 0;
+  background: var(--surface-raised);
+}
+
+.workspace-dock-host .results-navigation .results-run-controls,
+.workspace-dock-host .evaluation-workspace-main:has(> .results-navigation) > .experiment-catalog-actions {
+  padding-inline: 12px;
+}
+
+.workspace-dock-host .catalog-cost-summary { padding-block: 8px; }
+
+/* Refresh and the overflow menu sit at the right end of a panel toolbar; search, sort and view toggles stay left. */
+.workspace-dock-host .workspace-collection-toolbar > :is([aria-label^="Refresh"], [aria-label="Refresh"]) {
+  margin-inline-start: auto;
+}
+
+/* The cost summary is a footer line under the table instead of a bar above it. */
+.workspace-dock-host .labs-models-page > .catalog-cost-summary:not([role="status"]) {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  margin-top: auto;
+  padding: 8px 0;
+  background: var(--surface-panel);
+}
+
+/* In the evaluation-style panels (Benchmarks, Results) the cost summary also sits at the bottom. */
+.workspace-dock-host .evaluation-workspace-main > .catalog-cost-summary:not([role="status"]) {
+  order: 99;
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  padding: 8px 0;
+  background: var(--surface-panel);
+}
+
+/* One scrollbar per panel: the panel scrolls, tables inside it do not scroll vertically on their own. */
+.workspace-dock-host .results-history-scroll.training-table-wrap { max-height: none; overflow: visible; }
+.workspace-dock-host .labs-panel:has(> .evaluation-workspace) { overflow: hidden; }
+
+/* Results fills the panel edge to edge, like the other tables. */
+.workspace-dock-host .evaluation-workspace-main:has(> .results-inspection-frame) { padding-inline: 0; }
+.workspace-dock-host .evaluation-workspace-main:has(> .results-inspection-frame) > .workspace-collection-toolbar { padding-inline: 12px; }
+
+/* The active dock tab is the panel color, so whatever sits right under it (table headers, toolbars) is too:
+   the header is separated from the rows by its hairline, not by a different fill. */
+.workspace-dock-host table > thead[data-technical-head] > tr > th,
+.workspace-dock-host .dock-collection-table > thead,
+.workspace-dock-host .training-data-table th { background: var(--surface-page); }
+.workspace-dock-host .evaluation-workspace-main:has(> .results-inspection-frame) { padding-block: 0; }

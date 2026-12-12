@@ -93,8 +93,6 @@ export function ChatContextPicker({ context, type, query, disabled, onClose }: {
         <Plus size={14} /><span><strong>More Benchmarks</strong></span>
       </button> : null}
     </div> : null}
-    {issue ? <ErrorToast error={issue}>
-      {context.catalog.error || context.catalog.data?.warning ? <button type="button" onClick={() => void context.catalog.refetch()}>Retry</button> : null}
-    </ErrorToast> : null}
+    {issue ? <ErrorToast error={issue} /> : null}
   </>;
 }

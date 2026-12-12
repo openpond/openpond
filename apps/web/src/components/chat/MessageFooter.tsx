@@ -1,11 +1,14 @@
 import type { UsageTurnCacheSummary } from "@openpond/contracts";
 import { useEffect, useRef, useState } from "react";
-import { Check, Copy } from "../icons";
+import { CalendarClock, Check, Copy } from "../icons";
+import { openAutomationDraft } from "../../lib/automation-draft-intent";
 import { useErrorToast } from "../../app/AppToastContext";
 import { formatMessageTimestamp, formatMessageTimestampTitle } from "../../lib/chat-messages";
 import { copyToClipboard } from "../../lib/clipboard";
 
-export function MessageFooter({ content, timestamp, kvCacheSummary }: {
+export function MessageFooter({ content, timestamp, kvCacheSummary, schedulePrompt, scheduleSessionId }: {
+  schedulePrompt?: string;
+  scheduleSessionId?: string | null;
   content?: string;
   timestamp: string;
   kvCacheSummary?: Pick<UsageTurnCacheSummary, "cacheHitRate"> | null;
@@ -58,6 +61,11 @@ export function MessageFooter({ content, timestamp, kvCacheSummary }: {
       onClick={() => void copyMessage()}>
       {copied ? <Check size={14} /> : <Copy size={14} />}
     </button>
+    {schedulePrompt && scheduleSessionId ? <button type="button" className="message-copy-button"
+      data-tooltip="Schedule this" aria-label="Schedule this"
+      onClick={() => void openAutomationDraft(schedulePrompt, scheduleSessionId, true).catch(setCopyError)}>
+      <CalendarClock size={14} />
+    </button> : null}
   </div>;
 }
 

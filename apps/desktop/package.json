@@ -1,6 +1,6 @@
 {
   "name": "@openpond/desktop",
-  "version": "0.2.84",
+  "version": "0.2.85",
   "openpondReleaseVersioned": true,
   "license": "MIT",
   "private": true,
@@ -11,12 +11,14 @@
     "build": "node ../../scripts/run-typescript.mjs tsc -b"
   },
   "dependencies": {
+    "@bufbuild/protobuf": "2.10.2",
     "@openpond/contracts": "workspace:*",
     "@openpond/logging": "workspace:*",
     "@openpond/persistence": "workspace:*",
     "@openpond/runtime": "workspace:*",
     "electron": "43.8.2",
     "electron-updater": "6.6.2",
+    "fflate": "0.8.3",
     "posthog-node": "^5.69.0",
     "semver": "7.7.4",
     "zod": "^4.1.13"

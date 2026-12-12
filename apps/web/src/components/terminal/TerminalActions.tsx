@@ -1,7 +1,7 @@
 import { usePythonWorkspace, type PythonSelection } from "./PythonWorkspace";
 import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Code, List, Plus, RotateCcw, Square } from "lucide-react";
+import { Code, List, Plus, RotateCcw, Square } from "../icons";
 import { AppDialog } from "../dialogs/AppDialog";
 import { WorkspaceCommandMenu } from "../workspace/ui/WorkspaceFrame";
 import type { TerminalTab } from "./terminal-overlay-types";

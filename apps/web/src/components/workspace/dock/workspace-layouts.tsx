@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { Check, ChevronDown, Code2, Columns2, FlaskConical, Focus, MessageSquare, Maximize2, Pencil, Plus, RotateCcw, Save, Trash2, Undo2, X } from "lucide-react";
+import { Check, ChevronDown, Code2, Columns2, FlaskConical, Focus, MessageSquare, Maximize2, Pencil, Plus, RotateCcw, Save, Trash2, Undo2, X } from "../../icons";
 import { useAppToast } from "../../../app/AppToastContext";
 import { CreationDialog } from "../../dialogs/CreationDialog";
 import { createLayoutStore } from "./layout-store";

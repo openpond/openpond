@@ -236,7 +236,7 @@ export function useAppPrimaryRuntime() {
     setAppPreferences,
     setBootstrap,
     setCodexHistorySessions,
-    setEvents,
+    mergeSessionEvents,
     setSessions,
   } = useAppBootstrap({
     selectedSessionId,
@@ -256,17 +256,13 @@ export function useAppPrimaryRuntime() {
     if (bootstrap)
       setSidebarFileBookmarks(bootstrap.sidebarFileBookmarks ?? []);
   }, [bootstrap?.sidebarFileBookmarks]);
-  const latestSidebarFileToolEvent = useMemo(
-    () =>
-      [...events]
-        .reverse()
-        .find(
-          (item) =>
-            item.name === "tool.completed" &&
-            item.action === "manage_sidebar_file"
-        ) ?? null,
-    [events]
-  );
+  const latestSidebarFileToolEvent = useMemo(() => {
+    for (let index = events.length - 1; index >= 0; index--) {
+      const event = events[index]!;
+      if (event.name === "tool.completed" && event.action === "manage_sidebar_file") return event;
+    }
+    return null;
+  }, [events]);
   const refreshedSidebarFileToolEventRef = useRef<string | null>(null);
   useEffect(() => {
     if (
@@ -349,7 +345,9 @@ export function useAppPrimaryRuntime() {
     connection: bootstrap ? connection : null,
     profileId: trainingProfileId,
     projection: projection ?? "full",
-    enabled: Boolean(projection) || (view === "chat" && Boolean(selectedSessionId && trainingNavigation.data?.creationSessionIds.includes(selectedSessionId))),
+    enabled: Boolean(projection),
+    chatSessionId: view === "chat" && selectedSessionId && trainingNavigation.data?.creationSessionIds.includes(selectedSessionId)
+      ? selectedSessionId : null,
   });
   const {
     diffPanelWidth,
@@ -459,7 +457,6 @@ export function useAppPrimaryRuntime() {
     accountScopeKey,
     teamId: teamChatTeamId,
     currentUserId: account?.profile?.id ?? null,
-    refreshToken: bootstrap?.accountMeta.asOf ?? null,
   });
   const publishTeamProfileAgent = useTeamProfileAgentPublisher({
     connection,
@@ -641,9 +638,9 @@ export function useAppPrimaryRuntime() {
   }, [bootstrap?.server.id]);
 
   const {
-    chatHistoryLoadStates,
+    selectedChatHistoryLoadState,
     loadMoreSelectedChatHistory,
-    selectedPagedSessionEvents,
+    selectedChatHistoryCursor,
     selectedRuntimeIndexes,
   } = useSelectedChatHistory({
     approvals,
@@ -1014,7 +1011,7 @@ export function useAppPrimaryRuntime() {
     startup,
     setAppPreferences,
     setCodexHistorySessions,
-    setEvents,
+    mergeSessionEvents,
     setSessions,
     training,
     trainingNavigation,
@@ -1082,9 +1079,9 @@ export function useAppPrimaryRuntime() {
     trainingChatHandoff,
     prepareTrainingModelChatTurn,
     selectTrainingChatTaskForComposer,
-    chatHistoryLoadStates,
+    selectedChatHistoryLoadState,
     loadMoreSelectedChatHistory,
-    selectedPagedSessionEvents,
+    selectedChatHistoryCursor,
     activeSessions,
     archivedSessions,
     pinnedSessions,

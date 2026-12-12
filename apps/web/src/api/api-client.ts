@@ -65,6 +65,27 @@ export async function apiFetch<T>(
   return performFetch<T>(connection, path, init);
 }
 
+export type RevalidatedApiData<T> = { data: T; etag: string | null };
+
+export async function apiFetchRevalidated<T>(
+  connection: ClientConnection,
+  path: string,
+  previous: RevalidatedApiData<T> | undefined,
+  signal?: AbortSignal,
+): Promise<RevalidatedApiData<T>> {
+  const recovery = connectionStatus(connection).recovery;
+  const response = await fetchApiResponse(connection, path, {
+    cache: "no-store",
+    headers: previous?.etag ? { "If-None-Match": previous.etag } : undefined,
+    signal,
+  });
+  if (response.status === 304 && previous?.etag) return previous;
+  return {
+    data: await readApiJson<T>(response, connection, recovery, signal),
+    etag: response.headers.get("ETag"),
+  };
+}
+
 async function performFetch<T>(connection: ClientConnection, path: string, init?: RequestInit): Promise<T> {
   const order = ++requestOrder;
   if (path === "/v1/preferences" && typeof init?.body === "string") {
@@ -76,6 +97,21 @@ async function performFetch<T>(connection: ClientConnection, path: string, init?
   headers.set("Content-Type", "application/json");
   const recovery = connectionStatus(connection).recovery;
   const response = await fetchApiResponse(connection, path, { ...init, headers });
+  const payload = await readApiJson<T>(response, connection, recovery, init?.signal);
+  const preferences = payload as { configuration?: { rawRevision?: unknown }; rawRevision?: unknown } | undefined;
+  const revision = preferences?.configuration?.rawRevision ?? (path === "/v1/preferences" ? preferences?.rawRevision : undefined);
+  if (typeof revision === "string" && order >= (responseOrders.get(connection) ?? 0)) {
+    preferenceRevisions.set(connection, revision); responseOrders.set(connection, order);
+  }
+  return payload;
+}
+
+async function readApiJson<T>(
+  response: Response,
+  connection: ClientConnection,
+  recovery: ReturnType<typeof connectionStatus>["recovery"],
+  signal?: AbortSignal | null,
+): Promise<T> {
   if (!response.ok) {
     const payload = await response.json().catch(() => ({}));
     const detail = payload && typeof payload === "object" ? payload.error : undefined;
@@ -86,20 +122,14 @@ async function performFetch<T>(connection: ClientConnection, path: string, init?
     throw new ApiRequestError(error, response.status, typeof payload?.code === "string" ? payload.code : undefined, typeof payload?.retryable === "boolean" ? payload.retryable : undefined);
   }
   if (response.status === 204) return undefined as T;
-  let payload;
-  try { payload = await response.json(); }
+  try { return await response.json() as T; }
   catch (error) {
-    if (!init?.signal?.aborted && error instanceof TypeError) {
+    if (!signal?.aborted && error instanceof TypeError) {
       reportConnectionFailure(connection, recovery);
       throw new ConnectionRequestError(error);
     }
     throw error;
   }
-  const revision = payload?.configuration?.rawRevision ?? (path === "/v1/preferences" ? payload?.rawRevision : undefined);
-  if (typeof revision === "string" && order >= (responseOrders.get(connection) ?? 0)) {
-    preferenceRevisions.set(connection, revision); responseOrders.set(connection, order);
-  }
-  return payload as T;
 }
 
 export {

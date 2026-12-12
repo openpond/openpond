@@ -1,4 +1,5 @@
 import { useCollectionWindow } from "../workspace/ui/CollectionNextPage";
+import { useEventCallback } from "../../hooks/useEventCallback";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import type {
   CreateImproveRun,
@@ -6,16 +7,17 @@ import type {
 } from "@openpond/contracts";
 
 import { WorkspaceCollectionSearch } from "../workspace/dock/WorkspaceCollectionSearch";
-import { WorkspaceActionButton } from "../workspace/ui/WorkspaceFrame";
-import { GitCompare, ListFilter } from "lucide-react";
-import { CatalogRefreshButton } from "./workspace/CatalogRefreshButton";
+import { PanelHeaderMenu } from "../workspace/dock/PanelHeaderMenu";
+import { Archive, GitCompare } from "../icons";
+import { useCatalogRefreshAction } from "./workspace/CatalogRefreshButton";
 import { useHostedModelCatalog } from "../../hooks/useHostedModelCatalog";
 import type { ClientConnection } from "../../api";
 import { createWorkspaceApi } from "./workspace/workspace-api";
 import { useCatalogVisible } from "./workspace/catalog-visibility";
+import { sumCosts, trainingSpend } from "./workspace/RunCosts";
+import { catalogAccessDenied } from "./workspace/workspace-transport";
 import { hostedTrainingFirstPageSize, useTrainingHistory } from "./workspace/training-history-catalog";
 import { ResearchResultsFocus } from "./workspace/research-results-focus";
-import { DropdownSelect } from "../DropdownSelect";
 import type { useTraining } from "../../hooks/useTraining";
 import { useProjectLearningScope } from "../../hooks/useProjectLearningScope";
 import { isActiveRunStatus } from "./LabRunStatusBadge";
@@ -27,7 +29,9 @@ import {
   type ModelTableRow,
 } from "./LabsRouteSections";
 import { ModelProjectPageHeader } from "./ModelProjectPageHeader";
-import { CatalogArchiveToggle, useCatalogRowOrganization } from "./CatalogRowOrganization";
+import { useCatalogRowOrganization } from "./CatalogRowOrganization";
+import { LocalExperimentArtifactDetail, useLocalExperimentArtifacts } from "./workspace/LocalExperimentArtifacts";
+import { ErrorToast } from "../common/ErrorToast";
 
 
 export function LabModelsPage({
@@ -48,7 +52,7 @@ export function LabModelsPage({
   onOpened,
   onSelect,
   onOpenRun,
-  onOpenHostedRun,
+  onOpenHostedRun: openHostedRun,
   onUseModel,
   onConfigure,
 }: {
@@ -74,6 +78,7 @@ export function LabModelsPage({
   onUseModel: (modelId: string) => void;
   onConfigure: (modelId: string) => void;
 }) {
+  const onOpenHostedRun = useEventCallback(openHostedRun);
   const projectScope = useProjectLearningScope();
   const research = useContext(ResearchResultsFocus);
   const visibleCatalog = useCatalogVisible();
@@ -85,6 +90,8 @@ export function LabModelsPage({
     return () => { liveScope.current = null; };
   }, [hostedScope]);
   const [profileId, setProfileId] = useState("all");
+  const localArtifacts = useLocalExperimentArtifacts(connection);
+  const [selectedArtifact, setSelectedArtifact] = useState<{ key: string; projectKey: string | null } | null>(null);
   const { hostedCatalog, loadingHosted, failed, retryHosted } =
     useHostedModelCatalog(connection, activeProfileId, hostedScope, expectedTeamId);
   const hostedTeamId = hostedCatalog?.teamId;
@@ -101,16 +108,40 @@ export function LabModelsPage({
     ? createWorkspaceApi(connection, { teamId: expectedTeamId, actorId, accountKey: hostedScope, projectId: deviceProjectId })
     : null, [connection, actorId, expectedTeamId, hostedScope, deviceProjectId, hostedProjectId]);
   const historyOptions = { active: visibleCatalog && !projectScope.loading, search: "", limit: hostedTrainingFirstPageSize, results: true };
-  const trainingHistory = useTrainingHistory(statusApi, historyOptions);
-  const deviceHistory = useTrainingHistory(deviceApi, { ...historyOptions, active: historyOptions.active && Boolean(projectScope.deviceTraining?.jobs.length) });
-  const { hostedRuns, lastHostedActivity } = useMemo(() => {
+  const historyApi = projectScope.projectKey ? statusApi : servingApi;
+  const trainingHistory = useTrainingHistory(historyApi, historyOptions);
+  const deviceActive = historyOptions.active && Boolean(deviceApi && projectScope.deviceTraining?.jobs.length);
+  const deviceHistory = useTrainingHistory(deviceApi, { ...historyOptions, active: deviceActive });
+  // Fetch the first few pages progressively using the same bounded page
+  // size as Results. Larger archives stay under the user's paging control.
+  useEffect(() => {
+    if (!historyOptions.active) return;
+    for (const source of [historyApi && trainingHistory, deviceActive && deviceHistory]) {
+      if (!source) continue;
+      if (source.hasNextPage && !source.isFetching && !source.error && (source.data?.pages.length ?? 0) < 4)
+        void source.fetchNextPage({ cancelRefetch: false });
+    }
+  }, [historyOptions.active, historyApi, deviceActive, trainingHistory, deviceHistory]);
+  const trainingDenied = catalogAccessDenied(trainingHistory.error ?? trainingHistory.failureReason);
+  const deviceDenied = catalogAccessDenied(deviceHistory.error ?? deviceHistory.failureReason);
+  const { hostedRuns, lastHostedActivity, modelCosts } = useMemo(() => {
+    const seen = new Set<string>();
+    const costs = new Map<string, ReturnType<typeof trainingSpend>[]>();
+    const modelCosts = new Map<string, ReturnType<typeof trainingSpend>>();
     const hostedRuns = new Map<string, HostedModelTableRun>();
     const lastHostedActivity = new Map<string, string>();
-    for (const page of [...(trainingHistory.data?.pages ?? []), ...(deviceHistory.data?.pages ?? [])]) {
+    for (const page of [...(trainingDenied ? [] : trainingHistory.data?.pages ?? []),
+      ...(deviceDenied ? [] : deviceHistory.data?.pages ?? [])]) {
       const executionProjectId = page.projectId;
       for (const { job, startedAt } of page.items) {
-        if (!executionProjectId || (executionProjectId !== hostedProjectId &&
-          projectScope.deviceTrainingRunProject(job.id, job.modelProjectId) !== executionProjectId)) continue;
+        if (projectScope.projectKey && (!executionProjectId || (executionProjectId !== hostedProjectId &&
+          projectScope.deviceTrainingRunProject(job.id, job.modelProjectId) !== executionProjectId))) continue;
+        if (seen.has(job.id)) continue;
+        seen.add(job.id);
+        const group = costs.get(job.modelProjectId) ?? [];
+        group.push(trainingSpend(job));
+        costs.set(job.modelProjectId, group);
+        if (!executionProjectId) continue;
         if (job.updatedAt > (lastHostedActivity.get(job.modelProjectId) ?? "")) lastHostedActivity.set(job.modelProjectId, job.updatedAt);
         const previous = hostedRuns.get(job.modelProjectId);
         const active = isActiveRunStatus(job.state);
@@ -122,8 +153,11 @@ export function LabModelsPage({
         }
       }
     }
-    return { hostedRuns, lastHostedActivity };
-  }, [trainingHistory.data?.pages, deviceHistory.data?.pages, hostedProjectId, projectScope, onOpenHostedRun]);
+    for (const [id, group] of costs) {
+      modelCosts.set(id, sumCosts(group, "Training charges or accrued spend for loaded runs."));
+    }
+    return { hostedRuns, lastHostedActivity, modelCosts };
+  }, [trainingDenied, deviceDenied, trainingHistory.data?.pages, deviceHistory.data?.pages, hostedProjectId, projectScope, onOpenHostedRun]);
   const listedModelIds = new Set(hostedCatalog?.projects.map(({ project }) => project.id));
   const missingModelIds = hostedCatalog ? [...hostedRuns.entries()]
     .filter(([id]) => !listedModelIds.has(id))
@@ -216,20 +250,32 @@ export function LabModelsPage({
   }, [profileId, query, rows, selectedHostedRow, state?.modelProjects]);
   const organization = useCatalogRowOrganization("model");
   const focusedModelIds = research?.filterModels ? research.model?.ids : null;
-  const lastLocalActivity = new Map<string, string>();
-  for (const run of state?.modelRuns ?? []) {
-    if (run.updatedAt > (lastLocalActivity.get(run.modelId) ?? "")) lastLocalActivity.set(run.modelId, run.updatedAt);
-  }
-  const organized = filtered.filter(row => organization.includes(row.key) && (!focusedModelIds ||
-    Boolean(row.local && focusedModelIds.includes(row.local.id) || row.hosted && focusedModelIds.includes(row.hosted.project.id))))
-    .map(row => {
-      const localActivity = row.local && lastLocalActivity.get(row.local.id) || "";
-      const hostedActivity = row.hosted && lastHostedActivity.get(row.hosted.project.id) || "";
-      const activity = localActivity > hostedActivity ? localActivity : hostedActivity;
-      return activity > row.updatedAt ? { ...row, updatedAt: activity } : row;
-    }).sort((left, right) => organization.pinOrder(left.key, right.key) ||
-      right.updatedAt.localeCompare(left.updatedAt) || left.key.localeCompare(right.key));
+  const normalizedQuery = query.trim().toLowerCase();
+  const artifactRows = useMemo<ModelTableRow[]>(() => selectedHostedRow || focusedModelIds || profileId !== "all" ? [] : localArtifacts.rows
+    .filter(artifact => artifact.kind === "model" && `${artifact.name} ${artifact.id} ${artifact.method}`.toLowerCase().includes(normalizedQuery))
+    .map(artifact => ({ key: artifact.key, local: null, hosted: null, artifact, updatedAt: artifact.updatedAt })),
+    [selectedHostedRow, focusedModelIds, profileId, localArtifacts.rows, normalizedQuery]);
+  const organized = useMemo(() => {
+    const lastLocalActivity = new Map<string, string>();
+    for (const run of state?.modelRuns ?? []) {
+      if (run.updatedAt > (lastLocalActivity.get(run.modelId) ?? "")) lastLocalActivity.set(run.modelId, run.updatedAt);
+    }
+    return [...filtered.filter(row => !focusedModelIds ||
+      Boolean(row.local && focusedModelIds.includes(row.local.id) || row.hosted && focusedModelIds.includes(row.hosted.project.id))), ...artifactRows]
+      .filter(row => organization.includes(row.key))
+      .map(row => {
+        const localActivity = row.local && lastLocalActivity.get(row.local.id) || "";
+        const hostedActivity = row.hosted && lastHostedActivity.get(row.hosted.project.id) || "";
+        const activity = localActivity > hostedActivity ? localActivity : hostedActivity;
+        return activity > row.updatedAt ? { ...row, updatedAt: activity } : row;
+      }).sort((left, right) => organization.pinOrder(left.key, right.key) ||
+        right.updatedAt.localeCompare(left.updatedAt) || left.key.localeCompare(right.key));
+  }, [state?.modelRuns, filtered, focusedModelIds, artifactRows, organization, lastHostedActivity]);
   const { visible, nextPage } = useCollectionWindow(organized);
+  const costModelId = useMemo(() => {
+    const linkedModels = new Map(state?.modelProjects.map(project => [project.id, project.hosted?.projectId]));
+    return (row: ModelTableRow) => row.hosted?.project.id ?? (row.local && linkedModels.get(row.local.id));
+  }, [state?.modelProjects]);
   const emptyMessage = focusedModelIds ? "The selected model is unavailable in this list." : organization.showArchived ? "No archived models match this view." : rows.length
     ? "No Models match this Profile or search."
     : projectScope.projectKey ? "No models here yet. Open the project menu and choose Manage project to link one."
@@ -249,6 +295,10 @@ export function LabModelsPage({
   }
 
   async function selectModel(key: string) {
+    if (artifactRows.some(row => row.key === key)) {
+      setSelectedArtifact({ key, projectKey: localArtifacts.projectKey });
+      return;
+    }
     const row = rows.find(item => item.key === key);
     if (row?.hosted && projectScope.deviceTraining?.jobs.some(job => job.modelProjectId === row.hosted?.project.id)) {
       await openHostedModel(row.hosted);
@@ -274,6 +324,31 @@ export function LabModelsPage({
     if (saved && liveScope.current === hostedScope) await retryHosted();
   }
 
+  const tableActions = {
+    onPull: useEventCallback(pullHostedProject),
+    onOpenHosted: useEventCallback(openHostedModel),
+    onSyncModel: useEventCallback(syncModel),
+    onSelect: useEventCallback(selectModel),
+    onOpenRun: useEventCallback(onOpenRun),
+    onUseModel: useEventCallback(onUseModel),
+    onConfigure: useEventCallback(onConfigure),
+  };
+  const refreshAction = useCatalogRefreshAction({ label: "hosted models", error: failed || runModels.failed,
+    fetching: loadingHosted || runModels.loadingHosted,
+    snapshots: [hostedCatalog ? { ...hostedCatalog, updatedAt: hostedCatalog.generatedAt, refreshing: hostedCatalog.refreshing ?? false } : undefined],
+    onRefresh: () => {
+      if (statusApi || (!projectScope.projectKey && servingApi)) void trainingHistory.refetch();
+      if (deviceApi && projectScope.deviceTraining?.jobs.length) void deviceHistory.refetch();
+      void retryHosted();
+      void runModels.retryHosted();
+      if (localArtifacts.available) void localArtifacts.retry();
+    } });
+  const artifact = selectedArtifact && selectedArtifact.projectKey === localArtifacts.projectKey
+    ? artifactRows.find(row => row.key === selectedArtifact.key)?.artifact : undefined;
+  if (artifact && connection) return <div className="labs-flat-body labs-models-page">
+    <LocalExperimentArtifactDetail key={artifact.key} artifact={artifact} connection={connection} onBack={() => setSelectedArtifact(null)} />
+  </div>;
+
   return (
     <div className="labs-flat-body labs-models-page">
       <ModelProjectPageHeader
@@ -281,52 +356,37 @@ export function LabModelsPage({
       />
       <div className="workspace-collection-toolbar" role="group" aria-label="Model catalog controls">
         <WorkspaceCollectionSearch label="Search Models" value={query} modelSearch onChange={onSearch} />
-        {profileIds.length || profileId !== "all" ? (
-          <DropdownSelect compact floating topLayer floatingMenuWidth={210}
-            label="Filter Models by Profile"
-            triggerContent={<ListFilter size={14} aria-hidden />}
-            tooltip={profileId === "all" ? "All profiles" : profileId}
-            value={profileId}
-            options={[
-              { value: "all", label: "All profiles" },
-              ...profileIds.map((candidate) => ({
-                value: candidate,
-                label: `${candidate}${candidate === activeProfileId ? " (active)" : ""}`,
-              })),
-            ]}
-            onChange={setProfileId}
-          />
-        ) : null}
-        {comparableRunCount > 0 ? <WorkspaceActionButton label="Compare runs" icon={<GitCompare />} action={onCompare} /> : null}
-        <CatalogArchiveToggle organization={organization} />
-        {selectedHostedModel ? <WorkspaceActionButton label="Open hosted Model"
-          disabled={training.busyAction === `open-hosted-model-project:${selectedHostedModel.project.id}`}
-          action={() => void openHostedModel(selectedHostedModel)} /> : null}
-        {hostedScope ? <CatalogRefreshButton label="hosted models" error={failed || runModels.failed}
-          fetching={loadingHosted || runModels.loadingHosted} snapshots={[hostedCatalog ? { ...hostedCatalog, updatedAt: hostedCatalog.generatedAt,
-            refreshing: hostedCatalog.refreshing ?? false } : undefined]} onRefresh={() => {
-              void retryHosted();
-              void runModels.retryHosted();
-            }} /> : null}
       </div>
+      <PanelHeaderMenu actions={[
+        ...(profileIds.length || profileId !== "all" ? [
+          { id: "profile-all", label: "All profiles", section: "Profile", active: profileId === "all", action: () => setProfileId("all") },
+          ...profileIds.map(candidate => ({ id: `profile-${candidate}`, label: `${candidate}${candidate === activeProfileId ? " (active)" : ""}`,
+            section: "Profile", active: profileId === candidate, action: () => setProfileId(candidate) })),
+        ] : []),
+        ...(comparableRunCount > 0 ? [{ id: "compare", label: "Compare runs", section: "Actions", icon: <GitCompare />, action: onCompare }] : []),
+        ...(organization.showArchived || organization.hasArchived ? [{ id: "archived", label: organization.showArchived ? "Show active items" : "Show archived items",
+          section: "Actions", icon: <Archive size={15} />, active: organization.showArchived, action: organization.toggleArchive }] : []),
+        ...(selectedHostedModel ? [{ id: "open-hosted", label: "Open hosted Model", section: "Actions",
+          disabled: training.busyAction === `open-hosted-model-project:${selectedHostedModel.project.id}`,
+          action: () => void openHostedModel(selectedHostedModel) }] : []),
+        ...(hostedScope ? [{ ...refreshAction, section: "Actions" }] : []),
+      ]} />
+      {localArtifacts.error ? <ErrorToast error={localArtifacts.error} prefix="Local models" /> : null}
+      <ErrorToast error={trainingHistory.error ?? deviceHistory.error} prefix="Training history" />
       <ModelsTable
+        modelCosts={modelCosts}
+        costModelId={costModelId}
         organization={organization}
         busyAction={training.busyAction}
         emptyMessage={emptyMessage}
         rows={visible}
         nextPage={nextPage}
-        loading={loading || waitingForHosted}
+        loading={loading || waitingForHosted || localArtifacts.loading}
         runs={runs}
         state={state}
         servingApi={servingApi}
         hostedRuns={hostedRuns}
-        onPull={(item) => void pullHostedProject(item)}
-        onOpenHosted={(item) => void openHostedModel(item)}
-        onSyncModel={(id) => void syncModel(id)}
-        onSelect={(key) => { void selectModel(key); }}
-        onOpenRun={onOpenRun}
-        onUseModel={onUseModel}
-        onConfigure={onConfigure}
+        {...tableActions}
       />
     </div>
   );

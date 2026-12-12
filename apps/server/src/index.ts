@@ -31,7 +31,7 @@ import { createProfileEvaluationRuntime } from "./harness/profile-evaluation-run
 import { createConfigurationPayloads } from "./api/configuration-payloads.js";
 import { reconcileInterruptedScheduledWork } from "./runtime/scheduled-work-recovery.js";
 import { createRefinerProfileRoutePayloads, initializeRefinerProfile } from "./refiner/refiner-profile-service.js";
-import { initializeHome, resolveEffectiveConfig, captureConfigRun, assertConfigRunCurrent } from "@openpond/persistence";
+import { initializeHome, readConfig, resolveEffectiveConfig, captureConfigRun, assertConfigRunCurrent } from "@openpond/persistence";
 import { onStartupFailure, ownHomeRuntime, publishRuntimeEndpoint } from "./runtime/home-runtime-owner.js";
 import path from "node:path"; import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
@@ -329,7 +329,6 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
   const workQueues = createServerWorkQueues(logger);
   const { browserControlQueue, htmlVisuals, http: desktopVisualHttp } = await createDesktopVisualRuntime({ home: storeDir, store, appendRuntimeEvent });
   const codexSessions = new Map<string, RuntimeCodexSession>();
-  const workspaceLocks = new Map<string, Promise<unknown>>();
   let actualPort = port;
   let closing = false;
   const codexStatusService = createCodexStatusService({
@@ -344,21 +343,6 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
 
   async function upsertApproval(approval: Approval): Promise<void> {
     await store.upsertApproval(approval);
-  }
-
-  async function withWorkspaceLock<T>(
-    appId: string,
-    fn: () => Promise<T>
-  ): Promise<T> {
-    const existing = workspaceLocks.get(appId);
-    if (existing) throw new Error("Workspace is busy");
-    const lock = fn();
-    workspaceLocks.set(appId, lock);
-    try {
-      return await lock;
-    } finally {
-      if (workspaceLocks.get(appId) === lock) workspaceLocks.delete(appId);
-    }
   }
 
   const {
@@ -388,6 +372,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
     updatePersonalizationPayload,
     bootstrapPayload,
     skillSourceFilePayload,
+    subscribeCodexHistoryChanges,
     codexHistoryThreadPayload,
     activeCodexHistoryClient, patchCodexHistorySessionPayload,
     sendCodexHistoryTurnPayload,
@@ -403,7 +388,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
     defaultSessionCwd,
     createWorkspaceBranchPayload,
     checkoutWorkspaceBranchPayload,
-    workspaceDiffPayload,
+    workspaceDiffPayload, workspaceDiffResource, workspaceLocalRunsPayload, workspaceLocalExperimentArtifactsPayload,
     workspaceFilePayload,
     workspaceFileVersionPayload,
     resolveWorkspaceFilePayload,
@@ -533,6 +518,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
     activeWorkspace,
     appendWorkspaceDiffEvent,
     workspaceDiffBaseline,
+    withWorkspaceLock,
     runPostEditChecks,
     runPostEditWorkflow,
   } = createServerWorkspaceWorkflows({
@@ -543,12 +529,13 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
     storeDir,
     workspaceDiffPayload,
   });
-  const reviewIdentity = createCurrentWorkspaceIdentity({
-    defaultTeam: async () => (await loadAppPreferences()).defaultTeamId,
-  });
+  // Workspace checks only need the team selection. Reading the full preference
+  // model here would also open the layout database on every authority check.
+  const readDefaultTeam = async () => (await readConfig(storeDir)).document.defaults?.team_id ?? null;
+  const reviewIdentity = createCurrentWorkspaceIdentity({ defaultTeam: readDefaultTeam });
   const projectMemberships = createDesktopProjectMemberships({
     home: storeDir, store, appendEvent: appendRuntimeEvent, warn: message => logger.warn(message),
-    defaultTeam: async () => (await loadAppPreferences()).defaultTeamId,
+    defaultTeam: readDefaultTeam,
     readHostedModels: () => modelProjectHosting.listProjects({ latest: true }),
   });
   let candidateWorkspaceTool: ReturnType<typeof createCoordinatedEvaluationRuntime>["executeCandidateWorkspaceTool"] | undefined;
@@ -752,7 +739,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
       resolveCatalogAccess: reviewIdentity.catalogAccess,
       resolveWorkspaceActor: reviewIdentity.actorId,
       account: async () => (await bootstrapPayload()).account,
-      defaultTeam: async () => (await loadAppPreferences()).defaultTeamId,
+      defaultTeam: readDefaultTeam,
       resolveReleasedHarness,
       resolveTasksetRelease: taskset => requireReleasedTaskset(benchmarkTasksets, taskset, store),
       gradeTaskAttempt: taskEvaluationService.grade,
@@ -1752,6 +1739,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
       patchLocalAgentSchedulePayload,
       runLocalAgentSchedulePayload,
       listLocalAgentScheduleRunsPayload,
+      subscribeCodexHistoryChanges,
       codexHistoryThreadPayload,
       sendCodexHistoryTurnPayload,
       interruptCodexHistoryTurnPayload,
@@ -1812,7 +1800,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
       workspaceStatePayload,
       createWorkspaceBranchPayload,
       checkoutWorkspaceBranchPayload,
-      workspaceDiffPayload,
+      workspaceDiffResource, workspaceLocalRunsPayload, workspaceLocalExperimentArtifactsPayload,
       workspaceFilePayload,
       workspaceFileVersionPayload,
       resolveWorkspaceFilePayload,

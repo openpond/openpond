@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { ChatNextStepSchema, type ChatNextStep, type RuntimeEvent } from "@openpond/contracts";
 import type { ClientConnection } from "../../api/api-client";
 import { connectionQueryScope } from "../../lib/query-scope";
@@ -17,7 +17,13 @@ export function useComposerNextStep({ connection, sessionId, events, blocked, pr
   const [compositionActive, setCompositionActive] = useState(false);
   const accepting = useRef(false), generation = useRef(0);
   const hidden = useRef(new Set<string>());
-  const turnRevision = [...events].reverse().find(event=>event.sessionId===sessionId && ["turn.started","turn.completed","turn.failed","turn.interrupted","workspace_action_result"].includes(event.name))?.id;
+  const turnRevision = useMemo(() => {
+    for (let index = events.length - 1; index >= 0; index--) {
+      const event = events[index]!;
+      if (event.sessionId === sessionId && (event.name === "turn.started" || event.name === "turn.completed" ||
+        event.name === "turn.failed" || event.name === "turn.interrupted" || event.name === "workspace_action_result")) return event.id;
+    }
+  }, [events, sessionId]);
   const key = `${connectionQueryScope(connection)}:${sessionId}:${selectionKey}:${turnRevision ?? ""}`;
   const latest = useRef({key,blocked,prompt,value,error}); latest.current={key,blocked,prompt,value,error};
   useEffect(() => {

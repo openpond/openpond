@@ -6,6 +6,7 @@ import {
   loadAuthenticatedOpenPondAccountContext,
   type RuntimeAccountContext,
 } from "@openpond/runtime";
+import { isPalDisabled, PAL_DISABLED_RECHECK_MS } from "./ponder-availability.js";
 import { ponderLocalOwner, type PonderLocalOwner } from "./ponder-local-scope.js";
 
 type Activity = {
@@ -148,14 +149,21 @@ export function createPonderActivityBridge(input: {
       await save(owner.file, state);
     });
   });
-  async function flush() {
+  let unavailable: { key: string; until: number } | null = null;
+  async function flush(manual = false) {
     const owner = await scope();
     if (!owner || closed) return;
-    const payload = await input.request(
-      { path: "/ponder/settings" },
-      owner.context,
-      owner.owner.teamId!,
-    );
+    if (!manual && unavailable?.key === owner.key && unavailable.until > Date.now()) return;
+    let payload: Record<string, unknown>;
+    try {
+      payload = await input.request({ path: "/ponder/settings" }, owner.context, owner.owner.teamId!);
+      unavailable = null;
+    } catch (error) {
+      if (!isPalDisabled(error)) throw error;
+      // Keep the durable outbox intact. A different account probes independently.
+      unavailable = { key: owner.key, until: Date.now() + PAL_DISABLED_RECHECK_MS };
+      return;
+    }
     if ((await scope())?.key !== owner.key) return;
     const settings = payload.settings as Settings;
     const bindingId = payload.bindingId;
@@ -230,7 +238,7 @@ export function createPonderActivityBridge(input: {
       return tail;
     },
     flush: () => {
-      queue(flush);
+      queue(() => flush(true));
       return tail;
     },
   };

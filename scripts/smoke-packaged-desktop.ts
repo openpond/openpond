@@ -561,7 +561,9 @@ async function waitForDevtoolsTarget(
     }
     const target = await fetch(`http://127.0.0.1:${port}/json/list`)
       .then((response) => (response.ok ? response.json() : null))
-      .then((targets) => Array.isArray(targets) ? targets.find(isUsableTarget) : null)
+      // The separate data: splash has no app bridge and closes on handoff.
+      .then((targets) => Array.isArray(targets) ? targets.find((candidate) =>
+        isUsableTarget(candidate) && candidate.url.startsWith("http://")) : null)
       .catch(() => null);
     if (target) return target;
     await delay(250);
@@ -603,7 +605,6 @@ function isUsableTarget(target: DevtoolsTarget): target is Required<DevtoolsTarg
 async function waitForRendererBridge(cdp: CdpClient, timeoutMs: number): Promise<void> {
   await waitFor(async () => evaluateValue<boolean>(
     cdp,
-    // The temporary data: startup page also receives the preload bridge.
     `window.location.protocol === "http:" &&
       document.readyState === "complete" &&
       typeof window.openpond === "object" &&
@@ -1001,6 +1002,7 @@ class CdpClient {
   }
 
   async send<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
+    if (this.socket.readyState !== WebSocket.OPEN) throw new Error("CDP socket closed.");
     const id = this.nextId++;
     const result = new Promise<T>((resolve, reject) => {
       this.pending.set(id, {

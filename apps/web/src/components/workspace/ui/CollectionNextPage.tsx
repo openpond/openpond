@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 type PageQuery = {
   hasNextPage: boolean;
@@ -20,14 +20,14 @@ export function collectionRows<Page, Row>(
   return Array.from(unique.values());
 }
 
-/** Observe the end inside the table's scroll container. Stop on error until explicit retry. */
+/** Observe the end inside the table's scroll container. Stop automatic paging after a failed read. */
 export function CollectionNextPage({ query, label, manual = false }: { query: PageQuery; label: string; manual?: boolean }) {
   const { hasNextPage, isFetching, isFetchNextPageError, fetchNextPage } = query;
-  if (!hasNextPage) return null;
+  if (!hasNextPage || (isFetchNextPageError && !manual)) return null;
   return <PageBoundary load={isFetching || isFetchNextPageError || manual ? undefined : fetchNextPage}>
-    {isFetchNextPageError || (manual && !isFetching)
+    {manual && !isFetching
       ? <button type="button" className="training-text-button" disabled={isFetching}
-          onClick={() => void fetchNextPage()}>{isFetchNextPageError ? `Retry loading ${label}` : `Load more ${label}`}</button>
+          onClick={() => void fetchNextPage()}>Load more {label}</button>
       : <span role="status">{isFetching ? `Loading more ${label}…` : null}</span>}
   </PageBoundary>;
 }
@@ -54,7 +54,7 @@ export function useCollectionWindow<T>(rows: T[], minimum = 0) {
   const limit = Math.max(expanded, minimum);
   const more = useCallback(() => setExpanded(limit + 25), [limit]);
   return {
-    visible: rows.slice(0, limit),
-    nextPage: rows.length > limit ? <PageBoundary load={more} /> : null,
+    visible: useMemo(() => rows.slice(0, limit), [rows, limit]),
+    nextPage: useMemo(() => rows.length > limit ? <PageBoundary load={more} /> : null, [rows.length, limit, more]),
   };
 }

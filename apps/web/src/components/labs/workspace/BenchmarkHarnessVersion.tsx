@@ -23,6 +23,7 @@ export function BenchmarkHarnessVersion({ policy, source, policyKind = policy?.k
     const provider = detail?.providerId ?? runtime;
     if (provider === "codex") return <>Codex</>;
     if (provider === "claude-code") return <>Claude Code {detail?.providerId === "claude-code" ? detail.version : ""}</>;
+    if (!provider || provider === "openpond") return <>OpenPond</>;
     return <>None</>;
   }
   return <span className="evaluation-muted">{policyKind === "fixture" ? "None" : "Unrecorded"}</span>;

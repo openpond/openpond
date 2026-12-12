@@ -225,7 +225,6 @@ export function LocalExperimentsPage({
               tokens={[]}
               loading={detail.result.isFetching}
               error={detail.result.error?.message}
-              retry={() => void detail.result.refetch()}
               onSelect={() => navigate({ ...route, detailTab: "cases" })}
               onConfiguration={() => navigate({ ...route, detailTab: "configuration" })}
               tokenNote="This local result contract does not retain token counts. Usage stays unknown; measured spend is shown separately."
@@ -332,7 +331,6 @@ export function LocalExperimentsPage({
               headers={["Task", "Seed", "Status", "Overall score"]}
               loading={detail.result.isFetching}
               error={detail.result.error?.message}
-              retry={() => void detail.result.refetch()}
             />
           ) : null}
         </>

@@ -42,7 +42,7 @@ export function createComposerTaskSubmission(options: SubmissionOptions) {
       const attachments = prepared?.attachments ?? [];
       if (kind === "queued" && !options.inbox.enabled) {
         options.stageLocal(body, contexts, attachments);
-        options.clear();
+        if (promptOverride === undefined) options.clear();
         accepted = true;
         return true;
       }
@@ -61,7 +61,8 @@ export function createComposerTaskSubmission(options: SubmissionOptions) {
         : await options.onSubmit(attachments, null, null, {
             preservePrompt: true, promptOverride: body, turnMetadata: { ...composerResourceMetadata(contexts), interactionKind: "steer" },
           });
-      if (sent && (!options.getCurrentSubmissionScopeKey || options.getCurrentSubmissionScopeKey() === options.scope)) options.clear();
+      if (sent && promptOverride === undefined &&
+        (!options.getCurrentSubmissionScopeKey || options.getCurrentSubmissionScopeKey() === options.scope)) options.clear();
       accepted = sent;
       return sent;
     } catch (error) {

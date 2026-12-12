@@ -37,8 +37,7 @@ export function createSessionEventSync(input: {
           if (!initial && page.hasMore && page.nextSequence <= previousCursor!) {
             throw new Error("Chat history did not advance. Reopen the task to retry.");
           }
-          const knownIds = new Set(input.store.getSessionEvents(input.sessionId).map((event) => event.id));
-          if (page.events.some((entry) => !knownIds.has(entry.event.id))) {
+          if (page.events.some((entry) => !input.store.hasSessionEvent(input.sessionId, entry.event.id))) {
             input.store.mergeBootstrap(page.events.map((entry) => entry.event));
           }
           cursor = page.events.at(-1)?.sequence ?? previousCursor ?? 0;

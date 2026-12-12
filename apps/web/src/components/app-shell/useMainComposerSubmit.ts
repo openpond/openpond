@@ -19,6 +19,7 @@ import type { MainPaneProps } from "./main-pane-types";
 
 type SubmitProps = Pick<
   MainPaneProps,
+  | "activeModel"
   | "activeProvider"
   | "bootstrap"
   | "connectedAppMentions"
@@ -33,6 +34,7 @@ type SubmitProps = Pick<
 > & { setChatSubmissionVersion: React.Dispatch<React.SetStateAction<number>> };
 
 export function useMainComposerSubmit({
+  activeModel,
   activeProvider,
   bootstrap,
   connectedAppMentions,
@@ -68,6 +70,7 @@ export function useMainComposerSubmit({
         if (options.preservePrompt) return;
         if (clearSubmittedDraft()) setMentionedAppId(null);
       };
+      const selection = { provider: activeProvider, model: activeModel };
       if (!action) {
         const command = selectedCommand
           ? { command: selectedCommand.id, args: promptForSubmit.trim() }
@@ -110,6 +113,7 @@ export function useMainComposerSubmit({
             }
             setChatSubmissionVersion((version) => version + 1);
             return sendPrompt([], null, buildSubmitIssueSlashPrompt(command.args), {
+              ...selection,
               clearPrompt: clearMainPrompt,
               usageAttribution: usageAttributionForComposerSlashCommand(
                 command,
@@ -124,6 +128,7 @@ export function useMainComposerSubmit({
                 : promptForAppSlashCommand(command);
             setChatSubmissionVersion((version) => version + 1);
             return sendPrompt([], null, skillPrompt, {
+              ...selection,
               clearPrompt: clearMainPrompt,
               usageAttribution: usageAttributionForComposerSlashCommand(
                 command,
@@ -133,6 +138,7 @@ export function useMainComposerSubmit({
           }
           setChatSubmissionVersion((version) => version + 1);
           return sendPrompt([], null, promptForAppSlashCommand(command), {
+            ...selection,
             clearPrompt: clearMainPrompt,
             usageAttribution: usageAttributionForComposerSlashCommand(
               command,
@@ -143,6 +149,7 @@ export function useMainComposerSubmit({
       }
       setChatSubmissionVersion((version) => version + 1);
       return sendPrompt(attachments, action, options.promptOverride, {
+        ...selection,
         clearPrompt: clearMainPrompt,
         displayPrompt: options.displayPrompt,
         turnMetadata: options.turnMetadata,
@@ -151,6 +158,7 @@ export function useMainComposerSubmit({
       });
     },
     [
+      activeModel,
       activeProvider,
       bootstrap?.profile,
       connectedAppMentions,

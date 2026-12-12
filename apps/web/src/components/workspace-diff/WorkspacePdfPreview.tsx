@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from "pdfjs-dist";
-import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { useErrorToast } from "../../app/AppToastContext";
 
 export default function WorkspacePdfPreview({ contentBase64 }: { contentBase64: string }) {
@@ -22,9 +21,8 @@ export default function WorkspacePdfPreview({ contentBase64 }: { contentBase64: 
     let destroy: (() => void) | undefined;
     setDocument(null);
     setError(null);
-    void import("pdfjs-dist").then(async pdfjs => {
+    void import("./pdf-renderer").then(async pdfjs => {
       if (disposed) return;
-      pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
       const task = pdfjs.getDocument({ data: Uint8Array.from(atob(contentBase64), character => character.charCodeAt(0)) });
       destroy = () => { void task.destroy().catch(() => {}); };
       const pdf = await task.promise;

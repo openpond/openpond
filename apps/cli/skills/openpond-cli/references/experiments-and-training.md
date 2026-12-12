@@ -15,6 +15,52 @@ Use [Compact inline resource presentation](compact-resource-tables.md) as guidan
 - Several datasets and runs can belong to a conversation. Use explicit IDs and revisions for operations; inspecting a candidate must not silently replace a baseline or alter another run's saved inputs.
 - Keep dataset creation and grader creation distinct. A request to add a grader applies to the selected dataset unless the user asks to create another dataset.
 
+### Retain exploratory local runs
+
+Use the supported local experiment workflow when it can run the requested benchmark. It retains an execution and its evidence automatically. For an ad hoc local script, baseline, or scikit-learn model, keep the exact script and measured outputs in the registered project folder. After the run, save one JSON receipt per variant in `.openpond/local-runs/<id>.json`, with the filename matching the ID. Choose the ID once per run, write atomically, and verify the file. Benchmarks and Results read these receipts directly from the linked folders.
+
+```json
+{
+  "schemaVersion": "openpond.local-run.v1",
+  "id": "linear-baseline-01",
+  "name": "Linear baseline",
+  "startedAt": "2026-01-01T11:59:52.000Z",
+  "finishedAt": "2026-01-01T12:00:00.000Z",
+  "method": "Linear regression fit on each training fold",
+  "sampleCount": 60,
+  "split": "Three group-disjoint development folds; final holdout untouched",
+  "metrics": [{ "label": "Development MAE", "value": 3.71, "unit": "USD" }],
+  "sourcePaths": ["evaluations/linear_baseline.py", "evaluations/linear-baseline-01/parameters.json", "evaluations/linear-baseline-01/predictions.jsonl"],
+  "notes": "Exploratory result carried forward as a comparison point."
+}
+```
+
+Capture `startedAt` when computation begins and `finishedAt` on completion. For recovered runs, omit `startedAt` when there is no recorded start. Use actual split counts, metrics, and project-relative paths. Put the primary metric first. Include optional `model` and `harness` names when recorded, and `sourceChatId` when the originating OpenPond chat is known. For comparisons, keep the same data revision and split across variants, and record known limitations in `notes`. Keep raw rows, credentials, model weights, and large logs out of the receipt. Save only measured values from a completed run or retained tool output. This workflow works on-device and does not require uploading the data, publishing a model, or starting another job.
+
+For each fitted variant, preserve the fitted parameters, feature order, preprocessing, data revision, split assignments and per-example predictions in a run-specific directory when permitted. For cross-validation, distinguish fold fits from a final full-data fit. Link only files that exist using `sourcePaths`. Record missing evidence in `notes`. Use the versioned receipt above for fold and checkpoint comparisons too. Keep provider exports outside `.openpond/local-runs`. Reuse a native execution when one already exists so the same cost is counted once.
+
+If a run reports measured usage, add the optional top-level field `"usage": {"costUsd": 0.125, "inputTokens": 1200, "outputTokens": 320}` using the actual amounts. Omit unknown fields. Use zero only for a confirmed zero. Keep errors such as MAE in `metrics` with their units. Never use dollar errors, spending limits, reservations or subscription estimates as a charge. Verify that the run appears in Results with its primary metric, and register reusable fitted predictors in Models.
+
+### Save a reusable local predictor or grader
+
+Keep the runnable source, saved parameters where needed, and outputs in the linked project folder. When asked to save an on-device model or grader for reuse, write a manifest at `.openpond/local-artifacts/<id>.json` with the filename matching the ID. Use `kind: "model"` for a runnable predictor with saved parameters and `kind: "grader"` for a runnable scoring rule. Use the same project folder for its manifest, files, and Results receipts. The Models and Graders tables read the manifests on this device and can preview the listed text files. A manifest only catalogs files. It does not publish, serve, or execute them.
+
+```json
+{
+  "schemaVersion": "openpond.local-experiment-artifact.v1",
+  "id": "linear-baseline",
+  "kind": "model",
+  "name": "Linear baseline",
+  "version": 1,
+  "updatedAt": "2026-01-01T12:00:00.000Z",
+  "method": "Linear regression",
+  "description": "Fit on the development data. Run predictions with the saved parameters.",
+  "sourcePaths": ["evaluations/predict.py", "evaluations/parameters.json"]
+}
+```
+
+List project-relative files with the main script first. Check that the saved predictor runs on known inputs and verify a grader against examples with known scores before cataloging it. Report the real units of its metrics. Keep raw inputs and credentials out of manifests, and keep exact runs in Results using their own receipts.
+
 ### Carry a training request through to its result
 
 For a new Model, prefer a short name with the base model, training method, and
@@ -250,11 +296,19 @@ Take `providerId` and `id` from `experiments models --local --json`; put that
 entry's `id` in `modelId`. Providers are `openpond`,
 `custom-openai-compatible`, `claude-code`, and `codex`; select 1–8 distinct
 models. The saved revision must be positive and pins its Dataset and graders.
-`operationId` is a 1–120 character value inside the JSON. `taskLimit` is 1–100,
+`operationId` is a 1–120 character value inside the JSON. `taskLimit` is 1–1000,
 defaults to 10, and takes the first tasks in the saved package; `seed` records
 the case seed, rather than selecting a random subset. Its range is
 0–2147483647 and its default is 0. `maxOutputTokens` is 1–262144, defaults to
 1024, and is capped by each model's output limit.
+
+For a Claude Code text benchmark, set top-level `"toolMode": "none"` to use
+the lightweight system prompt and disable session persistence. This is the
+default for new runs. Set `"toolMode": "default"` to use the standard isolated
+Claude behavior. Workspace tools and MCP stay disabled in both modes. To set
+structured output for Claude models in this run, add a top-level `jsonSchema`
+object. When omitted, Claude uses the saved Dataset's structured output schema
+if configured. The run keeps the graders from the pinned Dataset revision.
 
 `maximumCostUsd` is the total positive ceiling, at most 10000, divided across
 the selected models and covering metered inference and grading. It may be

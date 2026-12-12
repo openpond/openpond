@@ -1,12 +1,14 @@
 import { useRef } from "react";
-import { CircleAlert, Plug } from "lucide-react";
+import { CircleAlert, Plug } from "../icons";
 import { useConnectionStatus } from "../../hooks/useConnectionStatus";
+import { OPENPOND_ICON_URL } from "../../lib/public-assets";
 import { navigateDesktopRoute } from "../labs/lab-primary-tab-state";
 import { useInboxActionCount } from "../human-review/InboxControl";
 import { DesktopToolsMenu, relatedToolAttention } from "./DesktopToolsMenu";
 import type { DockRailSide } from "../workspace/dock/layout-record";
 import { useWorkspaceDock } from "../workspace/dock/workspace-dock-context";
-import { workspaceTool, type WorkspaceToolId } from "../workspace/dock/workspace-tools";
+import { isConsoleTool, workspaceTool, type WorkspaceToolId } from "../workspace/dock/workspace-tools";
+import { arrangementRailTools } from "../workspace/dock/rail-arrangements";
 import { PlanUsageControl } from "./PlanUsageControl";
 import type { ConnectionsSection } from "../app-shell/WorkspaceConnections";
 import type { SidebarProps } from "../sidebar/Sidebar.types";
@@ -26,7 +28,10 @@ export function DesktopNavigationRail({ sidebar, side = "left", connectionsOpen,
   const count = useInboxActionCount(sidebar.connection && scope && actorId && inboxShortcut
     ? { connection: sidebar.connection, scope, actorId, location: "hosted" } : null, !dock.isVisible("inbox"));
   const hint = useRef<HTMLDivElement>(null);
-  const railTools = dock.tools.filter(id => dock.railSide(id) === side && (dock.pinned(id) || dock.isOpen(id)));
+  // Open tools always show; pinned shortcuts show when the current arrangement is for that kind of work.
+  const arrangementTools = arrangementRailTools[dock.arrangement()];
+  const railTools = dock.tools.filter(id => dock.railSide(id) === side &&
+    (dock.isOpen(id) || (dock.pinned(id) && (arrangementTools.has(id) || isConsoleTool(id)))));
   const utilities = railTools.filter(id => id === "terminal" || id === "logs");
   const shortcuts = railTools.filter(id => id !== "terminal" && id !== "logs");
   const pinned = shortcuts.filter(dock.pinned);
@@ -78,6 +83,7 @@ export function DesktopNavigationRail({ sidebar, side = "left", connectionsOpen,
     </button>;
   }
   return <nav className="desktop-navigation-rail" aria-label={side === "left" ? "Left tools rail" : "Right tools rail"} data-workspace-rail={side}>
+    {side === "left" && <span className="workspace-title-brand workspace-rail-brand"><img src={OPENPOND_ICON_URL} alt="OpenPond" /></span>}
     <div className="desktop-rail-destinations" onScroll={hideHint}>
       {pinned.length > 0 && <div className="desktop-rail-section" role="group" aria-label="Pinned tools">{pinned.map(shortcut)}</div>}
       {Boolean(pinned.length && temporary.length) && <hr className="desktop-rail-divider" />}
@@ -95,8 +101,8 @@ export function DesktopNavigationRail({ sidebar, side = "left", connectionsOpen,
         <Plug size={18} aria-hidden />
       </button>
       {connectionStatus.error ? <button type="button" className="desktop-rail-button desktop-connection-error"
-        aria-label="OpenPond connection interrupted" aria-description={`${connectionStatus.error} Retrying every 5 seconds.`}
-        data-rail-tooltip={`${connectionStatus.error} Retrying every 5 seconds.`}
+        aria-label="OpenPond connection interrupted" aria-description={connectionStatus.error}
+        data-rail-tooltip={connectionStatus.error}
         onClick={() => void navigateDesktopRoute({ kind: "settings", section: "diagnostics" })}>
         <CircleAlert size={18} />
       </button> : null}

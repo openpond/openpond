@@ -1,7 +1,8 @@
 import type { ClientConnection } from "../api";
-import type { DesktopTrainingProject, TrainingNavigationResponse } from "@openpond/contracts";
+import type { DesktopTrainingProject, DesktopTrainingProjectFolder, TrainingNavigationResponse } from "@openpond/contracts";
 import { useModelWorkspaceInputs } from "./useModelWorkspaceInputs";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { clientChoiceStorage, subscribeClientChoices } from "../lib/client-choice-storage";
 import type { RelatedWorkspaceView, VerifiedBenchmarkInputs, WorkspaceInspection } from "../components/labs/workspace/workspace-relations";
 import type { SidebarProjectItem } from "../lib/app-models";
 import { modelsLocation, modelsPath, type ModelsPage, type ModelsRoute } from "../components/labs/models-route";
@@ -19,6 +20,29 @@ type WindowSelection = {
   dismissedInspection?: string;
   verifiedBenchmark?: { receipt: string; inputs: VerifiedBenchmarkInputs };
 };
+
+const DEFAULT_CHAT_PROJECT = "openpond:default-chat-project";
+
+export function useDefaultChatProject() {
+  const key = useSyncExternalStore(subscribeClientChoices, () => clientChoiceStorage.getItem(DEFAULT_CHAT_PROJECT), () => null);
+  return key === "null" ? null : key;
+}
+
+export function setDefaultChatProject(key: string | null) {
+  clientChoiceStorage.setItem(DEFAULT_CHAT_PROJECT, JSON.stringify(key));
+}
+
+export function attachedChatProjects(projectKey: string | null, projects: readonly SidebarProjectItem[], folders: readonly DesktopTrainingProjectFolder[]) {
+  const localKeys = new Set(folders.filter(folder => folder.projectKey === projectKey).map(folder => folder.localProjectKey));
+  return projects.filter(project => project.kind === "local" && localKeys.has(project.id));
+}
+
+export function chatWorkspaceProject(projectKey: string | null, projects: readonly SidebarProjectItem[], folders: readonly DesktopTrainingProjectFolder[], current: string | null, preferred: string | null) {
+  if (!projectKey?.startsWith("training:")) return projectKey;
+  const attached = attachedChatProjects(projectKey, projects, folders);
+  return attached.find(project => project.id === current)?.id ?? attached.find(project => project.id === preferred)?.id ??
+    (attached.length === 1 ? attached[0]!.id : null);
+}
 
 function inspectionKey(route: ModelsRoute | null) {
   if (!route?.resourceId) return null;

@@ -8,7 +8,7 @@ const requestEnvelope = z.object({
   teamId: z.string().optional(),
   payload: z.unknown(),
 }).passthrough();
-const readActions = new Set(["read", "result", "passes", "pass", "case", "compare", "diagnostics", "list"]);
+const readActions = new Set(["read", "result", "passes", "pass", "case", "compare", "diagnostics", "feedbackSummary", "list"]);
 
 export function deviceExperimentReads(
   experiments: Pick<Awaited<ReturnType<typeof createChatExperiments>>, "scope" | "service">,
@@ -16,6 +16,10 @@ export function deviceExperimentReads(
 ) {
   return async (raw: unknown, desktop = false) => {
     const command = requestEnvelope.parse(raw);
+    if (command.action === "deviceList") {
+      if (!desktop || (command.projectId && !z.object({ localDatasetIds: z.array(z.string()).min(1) }).safeParse(command.payload).success)) return { items: [], nextCursor: null };
+      return experiments.service.request({ teamId: experiments.scope, action: "list", payload: command.payload });
+    }
     if (command.action === "deviceOwner") {
       if (!desktop) return { teamId: null };
       const { id } = lookup.parse(command.payload);

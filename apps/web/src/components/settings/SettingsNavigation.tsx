@@ -9,6 +9,7 @@ import {
   FileText,
   MessageSquare,
   HardDrive,
+  Puzzle,
   RadioTower,
   RefreshCw,
   ScrollText,
@@ -58,6 +59,7 @@ const SETTINGS_NAVIGATION_GROUPS: SettingsNavigationGroup[] = [
       { section: "appearance", label: "Appearance", Icon: SlidersHorizontal },
       { section: "configuration", label: "Configuration", Icon: SlidersHorizontal },
       { section: "personalization", label: "Personalization", Icon: SquarePen },
+      { section: "extensions", label: "Browser extensions", Icon: Puzzle },
       { section: "editor", label: "Editor", Icon: Code2 },
       { section: "skills", label: "Skills", Icon: FileText },
     ],
@@ -98,7 +100,7 @@ export function SettingsNavigation({
         {SETTINGS_NAVIGATION_GROUPS.map((group, groupIndex) => (
           <div className="settings-nav-group" key={group.label ?? `settings-${groupIndex}`}>
             {group.label ? <div className="settings-nav-heading">{group.label}</div> : null}
-            {group.items.map(({ section: itemSection, label, Icon }) => (
+            {group.items.filter(item => item.section !== "extensions" || window.openpond?.browser?.extensions).map(({ section: itemSection, label, Icon }) => (
               <button
                 className={`settings-nav-item ${section === itemSection ? "active" : ""}`}
                 key={itemSection}

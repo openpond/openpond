@@ -74,7 +74,36 @@
   -webkit-app-region: no-drag;
 }
 
-.titlebar-right .workspace-training-pill > svg { flex: none; color: var(--status-success); }
+.titlebar-right .workspace-training-pill > span:first-child { flex: none; color: var(--accent-primary); }
 .titlebar-right .workspace-training-pill > span:last-child { overflow: hidden; text-overflow: ellipsis; }
 .chat-training-open-results:hover,
 .titlebar-right .workspace-training-pill:hover { background: var(--state-hover); color: var(--text-primary); }
+
+.workspace-training-pill + .workspace-command-menu { max-height: none; overflow: visible; }
+.workspace-training-pill + .workspace-command-menu .workspace-command-row { display: flex; align-items: flex-start; }
+.workspace-training-pill + .workspace-command-menu .workspace-command-row > button:first-child { flex: 1; min-width: 0; }
+.workspace-training-pill + .workspace-command-menu .workspace-command-copy { min-width: 0; }
+.workspace-training-pill + .workspace-command-menu .workspace-command-label {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.workspace-training-pill + .workspace-command-menu .workspace-command-trailing {
+  flex: 0 0 24px;
+  align-self: start;
+  block-size: 24px;
+  min-height: 24px;
+  margin: 3px 3px 0 0;
+}
+.workspace-training-pill + .workspace-command-menu .workspace-command-trailing svg { width: 12px; height: 12px; }
+.workspace-training-status-dot {
+  display: inline-block;
+  inline-size: 6px;
+  block-size: 6px;
+  margin-inline-end: 6px;
+  vertical-align: 0.1em;
+  border-radius: 50%;
+  background: var(--status-warning);
+}
+.workspace-training-status-dot[data-running="true"] { background: var(--status-success); }

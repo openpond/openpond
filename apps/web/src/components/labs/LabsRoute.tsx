@@ -1,3 +1,4 @@
+import { PanelLoading, PanelMessage } from "../common/PanelState";
 import { modelCatalogWorkspaceKey } from "../../hooks/useHostedModelCatalog";
 import { ResearchCardBack } from "./ResearchCardBack";
 import { ErrorToast } from "../common/ErrorToast";
@@ -32,6 +33,7 @@ import type { LabScorerCreateInput } from "./LabScorerCreateDialog";
 import { LabModelCreateDialog, type LabModelCreateInput } from "./LabModelCreateDialog";
 import { ModelStarterCatalog } from "./ModelStarterCatalog";
 import { LabModelsPage } from "./LabModelsPage";
+import { useCatalogVisible } from "./workspace/catalog-visibility";
 import { useHostedModelRefresh } from "./use-hosted-model-refresh";
 import { LabServingPage } from "./LabServingPage";
 import { LabsView } from "./LabsView";
@@ -102,6 +104,7 @@ export function LabsRoute(props: LabsRouteProps) {
   const location = useModelsRoute();
   const route = props.dockedRoute ?? location;
   const active = props.dockedActive ?? true;
+  const visible = useCatalogVisible();
   const usesWorkspaceInventory = isEvaluationInventoryPage(route);
   // Results and Serving verify each source independently.
   const independentCollection = (route?.page === "serving" && !route.modelId) ||
@@ -110,7 +113,7 @@ export function LabsRoute(props: LabsRouteProps) {
   const modelConnection = usesWorkspaceInventory || inbox || route?.page === "serving" || route?.page === "home"
     ? null : profileView.connection;
   const learningClient = useLearningClient(modelConnection, profileId);
-  const createImprove = useCreateImproveRuns({ connection: modelConnection, profileId });
+  const createImprove = useCreateImproveRuns({ connection: modelConnection, profileId, visible });
   const state = useMemo(() => projectScopedTrainingState(training.training.payload, projectScope),
     [training.training.payload, projectScope]);
   const projectRefs = useMemo(() => projectScope.projectKey ? projectTasksetLearningRefs(state) : null, [projectScope.projectKey, state]);
@@ -188,7 +191,7 @@ export function LabsRoute(props: LabsRouteProps) {
   const refreshModel = route?.resourceId
     ? models.find(model => model.id === modelResourceOwner(route, state)) ?? null
     : selected;
-  const hostedRefreshError = useHostedModelRefresh(state?.modelProjects.find(model => model.id === refreshModel?.id) ?? null,
+  const hostedRefreshError = useHostedModelRefresh(visible ? state?.modelProjects.find(model => model.id === refreshModel?.id) ?? null : null,
     training.workspaceTeamId ?? null, props.account?.apiBaseUrl ?? null, training.training);
   const modelRunSyncKey = useMemo(() => trainingModelRunSyncKey(state), [state]);
   const agentRunSyncKey = useMemo(() => computeProfileAgentRunSyncKey(createImprove.runs), [createImprove.runs]);
@@ -201,7 +204,7 @@ export function LabsRoute(props: LabsRouteProps) {
     void api.bootstrap(modelConnection).then((payload) => { if (active) profileView.onPayload(payload); }).catch((error: unknown) => { if (active) profileView.onError(error instanceof Error ? error.message : String(error)); });
     return () => { active = false; };
   }, [modelConnection, profileView.onPayload, profileView.onError, agentRunSyncKey, workspaceKey]);
-  useEffect(() => { if (modelRunSyncKey) void createImprove.refresh(); }, [modelRunSyncKey, createImprove.refresh]);
+  useEffect(() => { if (visible && modelRunSyncKey) void createImprove.refresh(); }, [visible, modelRunSyncKey, createImprove.refresh]);
   useEffect(() => {
     if (!workspaceReady) return;
     if (!workspaceEstablished.current) { workspaceEstablished.current = true; priorWorkspace.current = workspaceKey; return; }
@@ -330,7 +333,7 @@ export function LabsRoute(props: LabsRouteProps) {
   const unavailable = (message: string, back = () => open(modelsLocation(route?.page ?? "models"))) => <div className="labs-table-empty" role="status"><p>{message}</p><button className="training-button secondary" type="button" onClick={back}>Return to {route ? MODELS_PAGE_LABELS[route.page] : "Models"}</button></div>;
   let page: ReactNode;
   // These collections use the active workspace account directly. Training state belongs to the Models console.
-  if ((projectScope.loading && !independentCollection) || (workspaceChanged && !usesWorkspaceInventory && !inbox)) page = <p role="status">Loading workspace…</p>;
+  if ((projectScope.loading && !independentCollection) || (workspaceChanged && !usesWorkspaceInventory && !inbox)) page = <PanelLoading label="Loading workspace" />;
   else if (route && ["runs", "versions"].includes(route.page) && route.resourceId && (!props.account || !profileView.payload || (!route.resourceId.startsWith("hosted-run:") && training.training.loading))) page = <p role="status">Loading training run…</p>;
   else if (!route) page = unavailable("This Models location is unavailable.");
   else if (route.page === "inbox") page = <InboxRoute connection={profileView.connection} teamId={training.workspaceTeamId ?? null} actorId={props.account?.profile?.id ?? null} route={route} projectName={props.inboxProjectName} onNavigate={open} onSidebarControl={active ? props.onEvaluationSidebarControl : undefined} />;
@@ -374,13 +377,13 @@ export function LabsRoute(props: LabsRouteProps) {
       ? unavailable("This training run is unavailable in the selected project.")
       : profileView.connection && teamId && actorId ? <HostedTrainingRunRoute key={`${workspaceKey}:${projectId}:${route.resourceId}`} connection={profileView.connection} teamId={teamId} actorId={actorId} projectId={projectId} jobId={jobId} accountKey={workspaceKey} loadModel={async id => (await training.training.actions.openHostedModelProject(id, teamId, props.account?.apiBaseUrl ?? "", { includeHistory: true }))?.project.id ?? null} diagnostics={route.detailTab==="diagnostics"} onDiagnostics={value=>open({...route,detailTab:value?"diagnostics":"details"})} onOpenExperiment={id => open(modelsLocation("experiments",null,{resourceId:id,projectId}))} /> : unavailable("Sign in and select a workspace to open this training run.");
   }
-  else if (route.modelId && !state) page = <p role="status">Loading model…</p>;
-  else if (route.modelId && !selected && training.training.loading) page = <p role="status">Loading model…</p>;
+  else if (route.modelId && !state) page = <PanelLoading label="Loading model" />;
+  else if (route.modelId && !selected && training.training.loading) page = <PanelLoading label="Loading model" />;
   else if (route.page === "models" && route.modelId && !selected) page =
     missingModel && checkedModel?.key === missingModel && !checkedModel.ok
-      ? <button type="button" className="training-button secondary" onClick={() => void refreshInventory().then(result => setCheckedModel({ key: missingModel, ok: Boolean(result) }))}>Retry loading models</button>
-      : <p role="status">Loading models…</p>;
-  else if (route.modelId && !selected) page = projectScope.loading ? <p role="status">Loading project models…</p>
+      ? <PanelMessage action={<button type="button" className="training-button secondary" onClick={() => void refreshInventory().then(result => setCheckedModel({ key: missingModel, ok: Boolean(result) }))}>Retry</button>}>This model couldn’t be loaded.</PanelMessage>
+      : <PanelLoading label="Loading models" />;
+  else if (route.modelId && !selected) page = projectScope.loading ? <PanelLoading label="Loading project models" />
     : unavailable(projectScope.projectKey
       ? "This model is unavailable in this project. Choose Manage project to link a model, or Home to browse the workspace."
       : "This model is not available in the active profile and team.");

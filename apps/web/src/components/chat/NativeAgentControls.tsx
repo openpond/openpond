@@ -2,12 +2,17 @@ import { useErrorToast } from "../../app/AppToastContext";
 import { isRegisteredAcpProvider } from "@openpond/contracts/providers";
 import "./native-agent-controls.css";
 import { useEffect, useState } from "react";
-import type { ProviderConfigPatch, ProviderSettings } from "@openpond/contracts";
+import { ANTIGRAVITY_PROVIDER_ID, type ProviderConfigPatch, type ProviderSettings } from "@openpond/contracts";
 import { apiFetch, type ClientConnection } from "../../api/api-client";
-import { acquireNativeAgentCatalog, cachedNativeAgentCatalog, nativeAgentCatalogKey, saveNativeAgentCatalog, type NativeAgentCatalog } from "./native-agent-catalog";
+import { acquireNativeAgentCatalog, cachedNativeAgentCatalog, geminiEffortOption, nativeAgentCatalogKey, saveNativeAgentCatalog, type NativeAgentCatalog } from "./native-agent-catalog";
 import { DropdownSelect } from "../DropdownSelect";
-import { Shield } from "../icons";
+import { PermissionShield } from "./PermissionShield";
 import { useConnectionStatus } from "../../hooks/useConnectionStatus";
+
+const geminiPermissionOptions = [
+  { value: "default", label: "Ask when needed", description: "Use Antigravity’s standard permission prompts." },
+  { value: "full-access", label: "Full access", description: "Approve Gemini’s tool requests automatically." },
+];
 
 /** Vendor-advertised controls are defaults for this configured installation. */
 export function NativeAgentControls({ connection, provider, providerSettings, disabled, placement = "top", onSettings, onSetup }: { connection: ClientConnection | null; provider: string; providerSettings?: ProviderSettings | null; disabled: boolean; placement?: "top" | "bottom"; onSettings(value: { provider: string; settings: ProviderSettings }): void; onSetup?(): void }) {
@@ -39,7 +44,21 @@ export function NativeAgentControls({ connection, provider, providerSettings, di
     return () => { active = false; catalog.release(); };
   }, [connection, provider, supported, onSettings, instance, recovery]);
   if (!supported || !connection) return null;
-  const nativeMode = config?.nativeMode ?? setup?.session?.modes?.currentModeId ?? "";
+  const effortId = geminiEffortOption(provider, setup)?.id;
+  const gemini = provider === ANTIGRAVITY_PROVIDER_ID;
+  const claude = provider === "claude-code";
+  const nativeMode = gemini ? (config?.nativeMode === "full-access" ? "full-access" : "default")
+    : config?.nativeMode ?? setup?.session?.modes?.currentModeId ?? "";
+  const permissionMode = claude && nativeMode === "default" ? "manual" : nativeMode;
+  const permissionOptions = gemini ? geminiPermissionOptions : (setup?.session?.modes?.availableModes ?? []).map(mode => ({
+    value: mode.id,
+    label: claude && mode.id === "manual" ? "Ask" : mode.name,
+    ...(claude ? { description: mode.id === "plan"
+      ? "Inspect and plan before making changes."
+      : mode.id === "bypassPermissions"
+      ? "Run tools and commands without permission prompts."
+      : "Ask before actions that require permission." } : {}),
+  }));
   async function save(patch: ProviderConfigPatch) {
     if (!connection) return;
     setSaving(true);
@@ -56,26 +75,20 @@ export function NativeAgentControls({ connection, provider, providerSettings, di
   }
   return <>
     {config && !config.enabled ? <button type="button" disabled={disabled || saving} onClick={() => void save({ enabled: true })}>Enable agent</button> : null}
-    {setup?.session?.modes ? <DropdownSelect
+    {(gemini && config?.enabled || setup?.session?.modes) ? <DropdownSelect
       compact
       className="permission-select"
-      icon={<Shield size={14} />}
+      icon={<PermissionShield provider={provider} mode={permissionMode} />}
       placement={placement}
-      label={provider === "claude-code" ? "Claude permissions" : "Agent mode"}
+      label={gemini ? "Gemini permissions" : claude ? "Claude permissions" : "Agent mode"}
       disabled={disabled || saving}
-      value={provider === "claude-code" && nativeMode === "default" ? "manual" : nativeMode}
-      options={setup.session.modes.availableModes.map((mode) => ({
-        value: mode.id,
-        label: provider === "claude-code" && mode.id === "manual" ? "Ask" : mode.name,
-        ...(provider === "claude-code" ? { description: mode.id === "plan"
-          ? "Inspect and plan before making changes."
-          : mode.id === "bypassPermissions"
-          ? "Run tools and commands without permission prompts."
-          : "Ask before actions that require permission." } : {}),
-      }))}
+      value={permissionMode}
+      options={gemini || claude ? permissionOptions.map(option => ({
+        ...option, leadingIcon: <PermissionShield provider={provider} mode={option.value} />,
+      })) : permissionOptions}
       onChange={(value) => void save({ nativeMode: value })}
     /> : null}
-    {setup?.session?.configOptions?.filter((option) => option.type === "select" && option.category !== "model" && option.category !== "mode").map((option) => <label className="composer-native-option" key={option.id}><span>{option.name}</span><select title={`Default ${option.name.toLowerCase()} for this agent installation`} disabled={disabled || saving} value={config?.nativeOptions?.[option.id] ?? option.currentValue} onChange={(event) => void save({ nativeOptions: { ...config?.nativeOptions, [option.id]: event.target.value } })}>{option.options?.flatMap((item) => "options" in item ? item.options : [item]).map((item) => <option key={item.value} value={item.value}>{item.name}</option>)}</select></label>)}
+    {setup?.session?.configOptions?.filter((option) => option.type === "select" && option.category !== "model" && option.category !== "mode" && option.id !== effortId).map((option) => <label className="composer-native-option" key={option.id}><span>{option.name}</span><select title={`Default ${option.name.toLowerCase()} for this agent installation`} disabled={disabled || saving} value={config?.nativeOptions?.[option.id] ?? option.currentValue} onChange={(event) => void save({ nativeOptions: { ...config?.nativeOptions, [option.id]: event.target.value } })}>{option.options?.flatMap((item) => "options" in item ? item.options : [item]).map((item) => <option key={item.value} value={item.value}>{item.name}</option>)}</select></label>)}
     {attention ? <span role="status" title="Open agent setup">Agent needs attention{onSetup ? <button type="button" onClick={onSetup}>Open setup</button> : null}</span> : null}
   </>;
 }

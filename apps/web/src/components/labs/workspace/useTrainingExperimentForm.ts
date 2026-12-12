@@ -36,7 +36,7 @@ import { reconcileChangedTrainingPreparation } from "./training-preparation-reco
 import { useTrainingExperimentInputs } from "./useTrainingExperimentInputs";
 import type { WorkspaceApi } from "./workspace-api";
 import { modelsRouteFromLocation } from "../models-route";
-import { useTrainingExperimentCompute } from "./useTrainingExperimentCompute";
+import { useExpired, useTrainingExperimentCompute } from "./useTrainingExperimentCompute";
 import { useTrainingExperimentFunding } from "./useTrainingExperimentFunding";
 import { createTrainingFundingHandoff } from "./training-compute-api";
 import { experimentDraftApi } from "./experiment-draft-api";
@@ -105,7 +105,6 @@ export function useTrainingExperimentForm(
   const [selectedBillingMode, setBillingMode] = useState<"prepaid_only" | "actual_usage" | null>(
     seed?.trainingForm?.billingMode ?? (seed?.training ? seed.training.usageFunding ? "actual_usage" : "prepaid_only" : null),
   );
-  const billingMode = selectedBillingMode ?? (inputs.billingModes?.[1].availability === "requires_preparation" ? "actual_usage" : "prepaid_only");
   const [gpuSelection, setGpuSelection] = useState<TrainingGpuSelection>(
     seed?.trainingForm?.gpuSelection ??
       seed?.training?.settings?.managedGpuSelection ?? {
@@ -139,6 +138,14 @@ export function useTrainingExperimentForm(
     selection: gpuSelection,
     receipt,
   });
+  const actualUsageRequired = compute.catalog.data?.scope?.qualification === "requires_preparation" &&
+    compute.catalog.data.offerings.some(offer => offer.provider === "brev");
+  const actualUsageAvailable = actualUsageRequired || inputs.billingModes?.[1].availability === "requires_preparation";
+  const billingMode = actualUsageRequired ? "actual_usage" :
+    selectedBillingMode ?? (actualUsageAvailable ? "actual_usage" : "prepaid_only");
+  const usageQuote = receipt?.plan.usageQuote;
+  const usageQuoteExpired = useExpired(usageQuote?.expiresAt);
+  const computeCanStart = usageQuote ? !usageQuoteExpired : compute.canStart;
   const funding = useTrainingExperimentFunding(api, receipt?.plan.usageQuote ? receipt.plan.usageQuote.customerCapUsd ?? ""
     : receipt ? String(receipt.plan.request.maximumSpendUsd) : billingMode === "actual_usage" ? customerCapUsd : budget, visible,
     receipt ? Boolean(receipt.plan.usageQuote) : billingMode === "actual_usage");
@@ -589,12 +596,15 @@ export function useTrainingExperimentForm(
             maximumSpendUsd > 1_000_000
           )
             throw new Error("Enter a positive planning budget up to $1,000,000.");
-          if (billingMode === "actual_usage" && inputs.billingModes?.[1].availability !== "requires_preparation")
-            throw new Error("Actual-usage training is not qualified for this runtime. Select the available billing mode before preparing a new run.");
+          if (billingMode === "actual_usage" && !actualUsageAvailable)
+            throw new Error("Select an available billing mode before preparing a new run.");
+          const customerCap = billingMode === "actual_usage" ? canonicalComputeSpendCap(customerCapUsd) : null;
+          if (actualUsageRequired && customerCap === null)
+            throw new Error("Enter a whole-job spending limit for this GPU offering.");
           const usageFunding = billingMode === "actual_usage" ? {
             schemaVersion: "openpond.trainingUsageFundingRequest.v1" as const,
             billingMode: "actual_usage" as const,
-            customerCapUsd: canonicalComputeSpendCap(customerCapUsd),
+            customerCapUsd: customerCap,
           } : undefined;
           const dataset =
             recipe.dataset && typeof recipe.dataset === "object"
@@ -727,7 +737,9 @@ export function useTrainingExperimentForm(
                 "Return from Billing and refresh credits before starting.",
               );
             funding.assertCovered();
-            estimateReview = compute.reviewedEstimate();
+            if (usageQuote && Date.parse(usageQuote.expiresAt) <= Date.now())
+              throw new Error("The usage quote expired. Edit setup and review a new quote.");
+            if (!usageQuote) estimateReview = compute.reviewedEstimate();
           }
           const intent = TrainingExperimentControlIntentSchema.parse({
             draftId: setup.initialExperiment?.id,
@@ -884,6 +896,9 @@ export function useTrainingExperimentForm(
     customerCapUsd,
     setCustomerCapUsd,
     billingMode: receipt ? receipt.plan.usageQuote ? "actual_usage" as const : "prepaid_only" as const : billingMode,
+    actualUsageAvailable,
+    actualUsageRequired,
+    computeCanStart,
     setBillingMode,
     gpuSelection,
     setGpuSelection,

@@ -25,15 +25,20 @@ type CatalogRead = {
   prefetch?: boolean;
   enabled?: boolean;
   results?: boolean;
+  device?: boolean;
+  localDatasetIds?: string[];
 };
 
 const evaluationIsActive = (status: string) => ["queued", "running", "cancelling"].includes(status);
 
-async function readLocalEvaluationPage(api: WorkspaceTransport, { search, datasetHash }: CatalogRead, afterId?: string, signal?: AbortSignal) {
+export async function readLocalEvaluationPage(api: WorkspaceTransport, { search, datasetHash, device, localDatasetIds }: CatalogRead, afterId?: string, signal?: AbortSignal) {
   const [response, { LocalExperimentRecordPageSchema }] = await Promise.all([
-    api.local("list", {
+    api.local(device ? "deviceList" : "list", {
       limit: 30,
-      ...(api.projectId ? { projectId: api.projectId } : {}),
+      newestFirst: true,
+      ...(localDatasetIds ? { localDatasetIds } : {}),
+      includeUsage: true,
+      ...(!device && api.projectId ? { projectId: api.projectId } : {}),
       ...(datasetHash ? { datasetHash } : {}),
       ...(search ? { search } : {}),
       ...(afterId ? { afterId } : {}),
@@ -55,7 +60,7 @@ function readHostedCatalogPage(api: WorkspaceTransport, { search, datasetHash }:
 export function localExperimentCatalogQuery(api: WorkspaceTransport, read: CatalogRead) {
   const { search, datasetHash, prefetch, enabled = true, results } = read;
   return infiniteQueryOptions({
-    queryKey: ["unified-experiments", api.key, datasetHash, search, ...(results ? [resultsHistoryKeyPart] : [])],
+    queryKey: ["unified-experiments", api.key, datasetHash, search, ...(read.device ? ["device", read.localDatasetIds] : []), ...(results ? [resultsHistoryKeyPart] : [])],
     enabled,
     staleTime: 5_000,
     initialPageParam: undefined as string | undefined,

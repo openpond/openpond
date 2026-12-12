@@ -339,7 +339,7 @@
   border-radius: 50%;
   background: var(--accent-info);
   box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent-info) 38%, transparent);
-  animation: right-chat-status-pulse 2.65s ease-out infinite;
+  animation: right-chat-status-pulse 2.65s ease-out 2;
 }
 
 @keyframes right-chat-status-pulse {

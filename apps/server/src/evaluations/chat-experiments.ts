@@ -42,8 +42,11 @@ export const ChatExperimentRun = z.object({datasetId:z.string().min(1),revision:
 }).strict();
 const ChatLocalExperimentRun=ChatExperimentRun.extend({
   maximumCostUsd:ChatExperimentRun.shape.maximumCostUsd.optional(),
+  taskLimit:z.number().int().min(1).max(1000).default(10),
   split:DatasetSplitSchema.optional(),
   datasetWorkspaceHash:z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  toolMode:ClaudeCodeRuntimeSchema.shape.toolMode,
+  jsonSchema:ClaudeCodeRuntimeSchema.shape.outputSchema,
   models:ChatExperimentRun.shape.models.element.extend({configurationHash:z.string().regex(/^[a-f0-9]{64}$/).optional()}).array().min(1).max(8),
 });
 
@@ -172,6 +175,8 @@ export async function createChatExperiments(deps:{store:SqliteStore;home:string;
   async function run(raw:unknown, benchmark?: BenchmarkRunPin) {
     const parsed = ChatLocalExperimentRun.parse(raw);
     if(parsed.models.some(model=>!["codex","claude-code"].includes(model.providerId) && model.reasoningEffort!==undefined))throw new Error("Explicit reasoning effort is supported only for native Codex and Claude experiment models.");
+    if ((parsed.toolMode !== undefined || parsed.jsonSchema !== undefined) && !parsed.models.some(model => model.providerId === "claude-code"))
+      throw new Error("toolMode and jsonSchema require a Claude Code model in this local run.");
     const {record,package:value} = await deps.datasets.packageDataset(parsed.datasetId,parsed.revision);
     if (parsed.datasetWorkspaceHash && parsed.datasetWorkspaceHash !== record.workspace.contentHash)
       throw new Error("The selected Dataset revision no longer matches the Benchmark setup.");
@@ -203,16 +208,34 @@ export async function createChatExperiments(deps:{store:SqliteStore;home:string;
         if (selected.configurationHash && selected.configurationHash !== model.configurationHash)
           throw new Error("The selected model configuration changed. Review the current runtime before running this Benchmark.");
         const operationId = input.operationId+":"+index;
-        const tasks = input.split ? value.taskset.tasks.filter(task => task.split === input.split) : value.taskset.tasks;
-        const population = tasks.slice(0,input.taskLimit).map(task => ({receiptId:"case-"+contentHash([operationId,task.id,input.seed]).slice(0,40),taskId:task.id,seed:String(input.seed),fixtureId:null}));
-        if (!population.length) throw new Error("This saved Dataset has no runnable tasks.");
+        const tasks = (input.split ? value.taskset.tasks.filter(task => task.split === input.split) : value.taskset.tasks).slice(0, input.taskLimit);
+        if (!tasks.length) throw new Error("This saved Dataset has no runnable tasks.");
+        const datasetSplit = tasks.every(task => task.split === tasks[0]!.split) ? tasks[0]!.split : undefined;
+        const population = tasks.map(task => ({receiptId:"case-"+contentHash([operationId,task.id,input.seed]).slice(0,40),taskId:task.id,seed:String(input.seed),fixtureId:null}));
         const requestBudget = Math.floor(perRunBudget*1_000_000/population.length)/1_000_000;
         if (requestBudget < 0.000001) throw new Error("The total budget cannot cover a positive allocation for every selected task.");
-        const outputSchema=record.workspace.draft.output.mode==="structured_json"?record.workspace.draft.output.jsonSchema:undefined;
-        const common = {...(outputSchema && ["codex","claude-code"].includes(selected.providerId)?{outputSchema}:{}),configurationHash:model.configurationHash,maximumRequestCostUsd:requestBudget,requestTimeoutMs:input.requestTimeoutMs};
-        const localRuntime = selected.providerId === "codex" && "accountHash" in model ? {providerId:"codex",...common,accountHash:model.accountHash,reasoningEffort:model.reasoningEffort} : selected.providerId === "claude-code" && "executableHash" in model ? {providerId:"claude-code",...common,executableHash:model.executableHash,capabilityHash:model.capabilityHash,version:model.version,authentication:model.authentication,...("reasoningEffort" in model && model.reasoningEffort?{reasoningEffort:model.reasoningEffort}:{}),maximumTurns:outputSchema?3:1,holdOpen:false} : {providerId:"custom-openai-compatible",...common};
+        const datasetSchema = record.workspace.draft.output.mode === "structured_json" ? record.workspace.draft.output.jsonSchema : undefined;
+        const common = {configurationHash:model.configurationHash,maximumRequestCostUsd:requestBudget,requestTimeoutMs:input.requestTimeoutMs};
+        let localRuntime;
+        if (selected.providerId === "claude-code" && "executableHash" in model) {
+          // Claude admission accepts only text Datasets without tool or MCP authority.
+          const outputSchema = input.jsonSchema ?? datasetSchema;
+          localRuntime = {
+            providerId: "claude-code", ...common, executableHash: model.executableHash,
+            capabilityHash: model.capabilityHash, version: model.version, authentication: model.authentication,
+            ...("reasoningEffort" in model && model.reasoningEffort ? { reasoningEffort: model.reasoningEffort } : {}),
+            toolMode: input.toolMode ?? "none", ...(outputSchema ? { outputSchema } : {}),
+            maximumTurns: outputSchema ? 3 : 1, holdOpen: false,
+          };
+        } else if (selected.providerId === "codex" && "accountHash" in model) {
+          localRuntime = {providerId:"codex",...common,accountHash:model.accountHash,reasoningEffort:model.reasoningEffort,
+            ...(datasetSchema ? { outputSchema: datasetSchema } : {})};
+        } else {
+          localRuntime = {providerId:"custom-openai-compatible",...common};
+        }
         return LocalExperimentRunSchema.shape.configuration.parse({operationId,maximumCostUsd:perRunBudget,request:{schemaVersion:"openpond.modelTasksetRunRequest.v1",operationId,teamId:scope,modelProjectId:null,
           name:`${record.workspace.draft.name}, ${selected.modelId}`,taskset:{id:value.taskset.id,revision:value.taskset.revision,contentHash:value.taskset.contentHash},population,
+          ...(datasetSplit ? { datasetSplit } : {}),
           policy:{kind:"hosted_chat",modelId:selected.modelId,maxOutputTokens:Math.min(input.maxOutputTokens,model.outputLimit!),temperature:0,topP:1,...selected.providerId==="openpond" ? {} : {localRuntime}}}});
       }));
       retained = await deps.store.prepareChatExperimentGroup(input.operationId,requestHash,{packageHash:value.contentHash,hosted,configurations,
@@ -246,6 +269,7 @@ export async function createChatExperiments(deps:{store:SqliteStore;home:string;
             schemaVersion: "openpond.modelTasksetRunRequest.v1", operationId: id,
             teamId: scope, modelProjectId: null, name: `${name}, Version ${selected.version.version}`.slice(0, 191),
             taskset: { id: value.taskset.id, revision: value.taskset.revision, contentHash: value.taskset.contentHash },
+            datasetSplit: setup.split,
             population: tasks.map(task => ({
               receiptId: "case-" + contentHash([id, task.id, setup.seed]).slice(0, 40),
               taskId: task.id, seed: String(setup.seed), fixtureId: null,

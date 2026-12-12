@@ -95,6 +95,7 @@ export type SandboxRequestAction =
   | { type: "project_sync"; projectId: string; payload: unknown }
   | { type: "project_source_upload"; projectId: string; payload: unknown }
   | { type: "project_archive"; projectId: string; payload: unknown }
+  | { type: "agent_history"; agentId: string; payload: unknown }
   | { type: "agent_list"; payload: unknown }
   | { type: "agent_upsert"; payload: unknown }
   | { type: "agent_run"; agentId: string; payload: unknown }
@@ -547,6 +548,29 @@ export async function sandboxRequestPayload(
       })),
       account,
     };
+  }
+  if (action.type === "agent_history") {
+    const { teamId } = normalizeSandboxListInput(action.payload);
+    if (!teamId) throw new Error("Select a workspace to view agent history.");
+    const response = await requestSandboxPublicApiRoot({
+      apiKey, sandboxApiUrl,
+      path: sandboxScopedCollectionPath(
+        "/agents/" + encodeURIComponent(action.agentId) + "/runs", { teamId }
+      ),
+    });
+    if (!Array.isArray(response.runs)) throw new Error("Agent history unavailable.");
+    // Activity needs execution identity and timing only. Leave inputs, metadata
+    // and raw outputs behind their owning detail permission checks.
+    return { runs: response.runs.map(value => {
+      const run = asRecord(value);
+      if (run.teamId !== teamId || run.agentId !== action.agentId || typeof run.id !== "string" ||
+          typeof run.status !== "string" || typeof run.createdAt !== "string") {
+        throw new Error("Agent history did not match the selected workspace.");
+      }
+      return { id: run.id, agentId: run.agentId, teamId, projectId: run.projectId, status: run.status,
+        createdAt: run.createdAt, completedAt: run.completedAt, triggerType: run.triggerType,
+        conversationId: run.conversationId, runtimeId: run.runtimeId };
+    }) };
   }
   if (action.type === "agent_list") {
     return {

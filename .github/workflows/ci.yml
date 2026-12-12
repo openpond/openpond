@@ -132,9 +132,7 @@ jobs:
 
       - name: Build affected CLI distribution
         if: needs.scope.outputs.build == 'true'
-        run: |
-          pnpm exec tsc -b apps/server
-          pnpm run cli:build
+        run: pnpm run cli:build
 
       - name: Record package size
         if: needs.scope.outputs.build == 'true'
@@ -276,31 +274,9 @@ jobs:
             apps/desktop/dist
             apps/cli/dist
             apps/cli/build/runtime-outputs.json
+            apps/cli/build/cli-runtime-outputs.json
             packages/*/dist
           if-no-files-found: error
-
-  distribution:
-    name: CLI distribution
-    needs: [scope, verified_build]
-    if: needs.scope.outputs.full == 'true' && (needs.scope.outputs.distribution == 'true' || needs.scope.outputs.release == 'true' || github.event_name != 'pull_request')
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
-      - uses: pnpm/action-setup@0e279bb959325dab635dd2c09392533439d90093 # v6.0.8
-        with:
-          version: "11.13.0"
-          cache: true
-          cache_dependency_path: pnpm-lock.yaml
-      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
-        with:
-          node-version: "24.18.0"
-          package-manager-cache: false
-      - run: pnpm install --frozen-lockfile
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
-        with:
-          name: verified-build-${{ github.sha }}
-          path: .
-      - run: pnpm run cli:distribution:check
 
   test_build:
     name: Prepare test runtime
@@ -368,7 +344,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ["1/2", "2/2"]
+        shard: ["1/3", "2/3", "3/3"]
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
       - uses: pnpm/action-setup@0e279bb959325dab635dd2c09392533439d90093 # v6.0.8
@@ -411,9 +387,24 @@ jobs:
         with:
           name: verified-build-${{ github.sha }}
           path: .
-      - run: pnpm run test:integration
+      # Both consumers use the same immutable build. Share the install and download.
+      - name: Run integration and selected CLI distribution checks
+        shell: bash
         env:
           OPENPOND_TEST_REUSE_BUILD: "1"
+          CHECK_DISTRIBUTION: ${{ needs.scope.outputs.distribution == 'true' || needs.scope.outputs.release == 'true' || github.event_name != 'pull_request' }}
+        run: |
+          set -eu
+          if [[ "$CHECK_DISTRIBUTION" != true ]]; then
+            pnpm run test:integration
+            exit 0
+          fi
+          pnpm run cli:distribution:check &
+          distribution_pid=$!
+          status=0
+          pnpm run test:integration || status=1
+          wait "$distribution_pid" || status=1
+          exit "$status"
 
   image:
     name: Image integration tests
@@ -498,7 +489,6 @@ jobs:
         package_release,
         quality,
         verified_build,
-        distribution,
         test_build,
         unit,
         system,
@@ -518,8 +508,6 @@ jobs:
           TARGETED: ${{ needs.targeted.result }}
           QUALITY: ${{ needs.quality.result }}
           VERIFIED_BUILD: ${{ needs.verified_build.result }}
-          DISTRIBUTION: ${{ needs.distribution.result }}
-          DISTRIBUTION_REQUIRED: ${{ needs.scope.outputs.distribution == 'true' || needs.scope.outputs.release == 'true' || github.event_name != 'pull_request' }}
           TEST_BUILD: ${{ needs.test_build.result }}
           UNIT: ${{ needs.unit.result }}
           SYSTEM: ${{ needs.system.result }}
@@ -534,7 +522,7 @@ jobs:
           if test -n "${RELEASE_PACKAGE}"; then
             test "${PACKAGE_RELEASE}" = "success"
             test "${FULL}" = "false"
-            results=("${TARGETED}" "${QUALITY}" "${VERIFIED_BUILD}" "${DISTRIBUTION}" "${TEST_BUILD}" "${UNIT}" "${SYSTEM}" "${INTEGRATION}" "${IMAGE}" "${PYTHON}" "${CONTRACT}")
+            results=("${TARGETED}" "${QUALITY}" "${VERIFIED_BUILD}" "${TEST_BUILD}" "${UNIT}" "${SYSTEM}" "${INTEGRATION}" "${IMAGE}" "${PYTHON}" "${CONTRACT}")
             for result in "${results[@]}"; do test "${result}" = "skipped"; done
             exit 0
           fi
@@ -547,14 +535,9 @@ jobs:
             else
               test "${IMAGE}" = "skipped"
             fi
-            if test "${DISTRIBUTION_REQUIRED}" = "true"; then
-              test "${DISTRIBUTION}" = "success"
-            else
-              test "${DISTRIBUTION}" = "skipped"
-            fi
           else
             test "${TARGETED}" = "success"
-            results=("${QUALITY}" "${VERIFIED_BUILD}" "${DISTRIBUTION}" "${TEST_BUILD}" "${UNIT}" "${SYSTEM}" "${INTEGRATION}" "${IMAGE}" "${PYTHON}" "${CONTRACT}")
+            results=("${QUALITY}" "${VERIFIED_BUILD}" "${TEST_BUILD}" "${UNIT}" "${SYSTEM}" "${INTEGRATION}" "${IMAGE}" "${PYTHON}" "${CONTRACT}")
             for result in "${results[@]}"; do test "${result}" = "skipped"; done
             exit 0
           fi

@@ -1,3 +1,5 @@
+import { AntigravityProviderCard } from "../settings/AntigravityProviderCard";
+import "../../styles/settings/provider-connections.css";
 import { ErrorToast } from "../common/ErrorToast";
 import { useRef, useState, type FormEvent } from "react";
 import type { BootstrapPayload, ProviderSettings } from "@openpond/contracts";
@@ -67,6 +69,7 @@ export function GettingStartedDialog({ connection, payload, onPayload, onClose }
         </li>
         <OnboardingAgentCard providerId="codex" connection={connection} config={payload.providers.providers.codex} onProviders={applyProviders} />
         <OnboardingAgentCard providerId="claude-code" connection={connection} config={payload.providers.providers["claude-code"]} onProviders={applyProviders} />
+        <AntigravityProviderCard visible onboarding connection={connection} providers={payload.providers} onChanged={applyProviders} />
       </ol>
     </AppDialog>
     {connectingAccount ? <AppDialog ariaLabel="Connect OpenPond account" backdropClassName="git-dialog-backdrop getting-started-account-backdrop" className="git-dialog getting-started-account-dialog" onClose={() => setConnectingAccount(false)} dismissDisabled={accountSettings.saving}>

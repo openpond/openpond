@@ -1,7 +1,7 @@
 import { useCollectionWindow } from "../workspace/ui/CollectionNextPage";
 import { WorkspaceCollectionSearch } from "../workspace/dock/WorkspaceCollectionSearch";
 import { WorkspaceActionButton } from "../workspace/ui/WorkspaceFrame";
-import { RefreshCw } from "lucide-react";
+import { RefreshCw } from "../icons";
 import { TechnicalTableHead } from "../common/TechnicalTableHead";
 import { CollectionDetailCell, CollectionDetailsHeading, CollectionDetailsToggle } from "../common/CollectionRowDetails";
 import { useMemo, useState } from "react";
@@ -38,7 +38,7 @@ export function HostedServingModels({ connection, teamId, actorId, accountKey, m
   return <section className="labs-operational-section" aria-label="Serving models">
     <header className="workspace-collection-toolbar" aria-label="Serving catalog controls">
       <WorkspaceCollectionSearch modelSearch label="Search serving models" value={search} onChange={setSearch} />
-      <WorkspaceActionButton label={failed || status.error ? "Retry serving catalog" : "Refresh serving catalog"}
+      <WorkspaceActionButton label="Refresh serving catalog"
         icon={<RefreshCw />} disabled={loadingHosted || status.isFetching} action={() => {
           void retryHosted();
           if (status.data || status.error) void status.refetch();

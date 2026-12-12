@@ -423,7 +423,8 @@ export function TrainingExperimentSetupPanel({
           budget={form.budget}
           onBudgetChange={form.setBudget}
           actualUsage={form.funding.allocationAdmission}
-          actualUsageAvailable={inputs.billingModes?.[1].availability === "requires_preparation"}
+          actualUsageAvailable={form.actualUsageAvailable}
+          actualUsageRequired={form.actualUsageRequired}
           onBillingModeChange={form.setBillingMode}
           customerCapUsd={form.customerCapUsd}
           onCustomerCapChange={form.setCustomerCapUsd}
@@ -553,7 +554,7 @@ export function TrainingExperimentSetupPanel({
             (receipt?.state === "prepared" &&
               form.pendingAction !== "cancel" &&
               !form.startAttempted &&
-              (!form.compute.canStart ||
+              (!form.computeCanStart ||
                 !form.funding.canStart ||
                 form.billingReturnPending))
           }

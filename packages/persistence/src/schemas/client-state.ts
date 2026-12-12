@@ -1,14 +1,21 @@
 import { z } from "zod";
 import { ChatProviderSchema } from "./settings.js";
 
+export const CHAT_SESSION_SELECTION_LIMIT = 100;
+const chatModelSelectionSchema = z.strictObject({
+  provider: ChatProviderSchema,
+  // Native providers may use an empty selection for their runtime default.
+  model: z.string().max(500),
+});
+
 export const ClientChoicesSchema = z.strictObject({
-  chatSelection: z.strictObject({
-    provider: ChatProviderSchema,
-    // Native providers may use an empty selection for their runtime default.
-    model: z.string().max(500),
+  chatSelection: chatModelSelectionSchema.extend({
     modelsByProvider: z.record(ChatProviderSchema, z.string().max(500)).optional(),
+    bySession: z.record(z.string().min(1).max(200), chatModelSelectionSchema)
+      .refine(value => Object.keys(value).length <= CHAT_SESSION_SELECTION_LIMIT).optional(),
   }).optional(),
   chatMode: z.enum(["chat", "work"]).optional(),
+  defaultChatProject: z.string().max(200).regex(/^(local|cloud):.+$/).nullable().optional(),
   sidebarWorkflowCollapsedIds: z.array(z.string().min(1).max(200)).max(200).optional(),
   sidebarPresentation: z.enum(["grouped", "inbox"]).optional(),
   notificationMode: z.enum(["all", "direct_mentions", "none"]).optional(),
@@ -24,6 +31,7 @@ export type ClientChoices = z.infer<typeof ClientChoicesSchema>;
 export const CLIENT_CHOICE_KEYS = {
   "openpond:last-chat-selection": "chatSelection",
   "openpond:last-chat-task-mode": "chatMode",
+  "openpond:default-chat-project": "defaultChatProject",
   "openpond.sidebar.workflow-collapse.v1": "sidebarWorkflowCollapsedIds",
   "openpond.sidebar.presentation.v1": "sidebarPresentation",
   "openpond.team-chat.notification-mode": "notificationMode",

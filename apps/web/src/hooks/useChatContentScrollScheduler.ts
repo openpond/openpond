@@ -22,44 +22,20 @@ export function useChatContentScrollScheduler(input: {
     const element = threadElement ?? threadRef.current;
     if (!enabled || !element || typeof window === "undefined") return undefined;
     let animationFrame: number | null = null;
-    let remainingSettleFrames = 0;
-    let lastScrollHeight = element.scrollHeight;
-    const schedule = (resetSettleFrames = true) => {
-      // A streamed message can change its rendered height after React has
-      // committed it (for example, while markdown is laid out or an image
-      // finishes loading). Keep the viewport pinned through that short layout
-      // window instead of correcting it only once on the next frame.
-      if (resetSettleFrames)
-        remainingSettleFrames = Math.max(remainingSettleFrames, 4);
+    const schedule = () => {
       if (animationFrame !== null) return;
       animationFrame = window.requestAnimationFrame(() => {
         animationFrame = null;
         if (threadRef.current === element) callbackRef.current(element);
-        const scrollHeightChanged =
-          Math.abs(element.scrollHeight - lastScrollHeight) > 1;
-        lastScrollHeight = element.scrollHeight;
-        remainingSettleFrames -= 1;
-        if (remainingSettleFrames > 0 || scrollHeightChanged) schedule(false);
       });
     };
-    scheduleRef.current = () => schedule();
-    const mutationObserver = typeof MutationObserver === "undefined"
-      ? null
-      : new MutationObserver((changes) => {
-        // Elapsed time and progress repaint independently of the transcript.
-        // ResizeObserver handles actual size changes to the training stack.
-        if (changes.every(change =>
-          (change.target instanceof Element ? change.target : change.target.parentElement)?.closest(".chat-training-stack")
-        )) return;
-        syncObservedChildren();
-        schedule();
-      });
-    const resizeObserver = typeof ResizeObserver === "undefined"
-      ? null
-      : new ResizeObserver(() => schedule());
+    scheduleRef.current = schedule;
+    // Text and tool progress can change repeatedly without moving any rows.
+    // Observe the rendered sizes and only resubscribe when a row is added or removed.
+    const resizeObserver = new ResizeObserver(schedule);
+    resizeObserver.observe(element, { box: "border-box" });
     const observedChildren = new Set<HTMLElement>();
     const syncObservedChildren = () => {
-      if (!resizeObserver) return;
       const currentChildren = new Set(
         Array.from(element.children).filter(
           (child): child is HTMLElement => child instanceof HTMLElement,
@@ -73,24 +49,23 @@ export function useChatContentScrollScheduler(input: {
       }
       for (const child of currentChildren) {
         if (!observedChildren.has(child)) {
-          resizeObserver.observe(child);
+        resizeObserver.observe(child, { box: "border-box" });
           observedChildren.add(child);
         }
       }
     };
-    mutationObserver?.observe(element, {
-      childList: true,
-      characterData: true,
-      subtree: true,
+    const mutationObserver = new MutationObserver(() => {
+      syncObservedChildren();
+      schedule();
     });
+    mutationObserver.observe(element, { childList: true });
     syncObservedChildren();
-    const handleLoad = () => schedule();
-    element.addEventListener("load", handleLoad, true);
+    element.addEventListener("load", schedule, true);
     return () => {
       scheduleRef.current = null;
-      mutationObserver?.disconnect();
-      resizeObserver?.disconnect();
-      element.removeEventListener("load", handleLoad, true);
+      mutationObserver.disconnect();
+      resizeObserver.disconnect();
+      element.removeEventListener("load", schedule, true);
       if (animationFrame !== null) window.cancelAnimationFrame(animationFrame);
     };
   }, [enabled, threadElement, threadRef]);

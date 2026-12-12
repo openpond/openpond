@@ -45,16 +45,6 @@ export function ManagedAlphaEditDetail({ api, id }: { api: WorkspaceApi; id: str
           {!source.error && !client.error && (source.isPending || client.isPending) ? (
             <p role="status">Loading execution scope…</p>
           ) : null}
-          <button
-            type="button"
-            className="training-button secondary"
-            onClick={() => {
-              void client.refetch();
-              void source.refetch();
-            }}
-          >
-            Retry execution read
-          </button>
         </>
       )}
     </>

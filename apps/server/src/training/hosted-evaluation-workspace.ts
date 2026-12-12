@@ -1,4 +1,4 @@
-import { createTrainingClient, TrainingExecutionListQuerySchema } from "openpond-sdk/training";
+import { createTrainingClient, OpenPondTrainingApiError, TrainingExecutionListQuerySchema, TrainingOperationListQuerySchema, TrainingOperationStatusSchema } from "openpond-sdk/training";
 import { readHostedWeightSpace } from "./hosted-weight-space-read.js";
 import { DesktopCorrectionsRequestSchema, DesktopCorrectionsStateSchema } from "@openpond/contracts";
 import {EvaluationOperationRecoveryPageSchema,RecoverableEvaluationActionSchema} from "@openpond/contracts";
@@ -27,13 +27,14 @@ import { OpenPondDatasetPopulationClient, DatasetPopulationQuerySchema, OpenPond
 import { OpenPondDatasetMarketplaceClient, CatalogBrowse, CatalogCategoriesQuerySchema, AdoptCatalogDataset, PublishCatalogDataset, CatalogVisibilityChange } from "openpond-sdk/dataset-marketplace";
 import { OpenPondTasksetCatalogClient } from "openpond-sdk/taskset-catalog";
 import { OpenPondTasksetPackageClient, inspectDatasetTrainingReviewPackage } from "openpond-sdk/taskset-packages";
-import { catalogReadFetch, DesktopCatalogAccessError, type DesktopCatalogCache } from "./desktop-catalog-cache.js";
+import { catalogReadFetch, DesktopCatalogAccessError, DesktopCatalogReadError, type DesktopCatalogCache } from "./desktop-catalog-cache.js";
 import { evaluationCatalogInvalidation, readDesktopEvaluationCatalog } from "./desktop-evaluation-catalog.js";
+import { readProjectTrainingRequestIds } from "./project-training-requests.js";
 
 const Id = z.string().trim().min(1).max(240);
 const Envelope = z.object({ teamId: Id, projectId: Id.nullable().default(null), operation: z.enum([
   ...connectedWorkspaceOperations, "workspaceIdentity", "connectedSummary", "recordedExecution", "toolConnections", "datasets", "datasetReviewSource", "desktopCorrections",
-  "prepareOperation", "acknowledgeOperation", "retainOperation", "pendingOperations", "feedbackSummary", "harnessSources", "profileEvaluationDiscovery", "diagnostics",
+  "prepareOperation", "acknowledgeOperation", "retainOperation", "pendingOperations", "trainingRequests", "stopTrainingRequest", "feedbackSummary", "harnessSources", "profileEvaluationDiscovery", "diagnostics",
   "modelNativeRuns", "datasetExperiments", "experiments", "trainingExecutions", "projects", "marketplaceCategories", "marketplaceVisibility", "marketplacePublish", "marketplaceChangeVisibility", "marketplaceBrowse", "marketplaceDetail", "marketplacePreview", "marketplaceAdopt", "marketplaceRetained", "marketplaceChecks", "resolveDataset", "datasetPopulation", "catalogDatasets", "catalogDataset", "attachDatasetGrader", "createDraft", "saveDraft", "saveDraftFile", "draftFiles", "draftFile", "publishDraft", "uploadFolder", "caseUsage", "case", "graderModels", "graderCatalog", "graderVersions", "graderUsage", "modelChoices", "learningRelay", "inventory", "dataset", "datasetVersions", "datasetVersion", "beginDatasetVersion", "saveDataset", "validateDataset", "publishDataset", "run", "prepareHarness", "experiment", "duplicate", "result", "cancel", "score", "passes", "pass", "passResult", "cancelPass", "compare",
 ]), value: z.unknown().optional(), catalog: z.enum(["snapshot", "fresh", "latest"]).optional() }).strict();
 const Identity = z.object({ id: Id }).passthrough();
@@ -42,12 +43,13 @@ type Access = { apiBaseUrl: string; token: string; teamId: string; actorId?: str
 /** The Desktop process owns credentials; the hosted service owns all dispatch,
  * accounting, immutable evidence and authorization. A transport retry carries
  * its original operation ID and never becomes another execution locally. */
-export function createHostedEvaluationWorkspace(input: { store:Pick<SqliteStore,"prepareEvaluationOperation"|"acknowledgeEvaluationOperation"|"retainEvaluationOperation"|"pendingEvaluationOperations"|"readPendingEvaluationOperation">;
+export function createHostedEvaluationWorkspace(input: { store:Pick<SqliteStore,"prepareEvaluationOperation"|"acknowledgeEvaluationOperation"|"retainEvaluationOperation"|"pendingEvaluationOperations"|"readPendingEvaluationOperation"|"readChatTrainingCardMetadata">;
   resolveAccess: () => Promise<Access>;resolveActorId?:()=>Promise<string>; fetch?: typeof fetch; catalogCache?: DesktopCatalogCache }) {
   const readFeedback=createFeedbackSummaryReader();
   const readCatalogFetch = catalogReadFetch(input.fetch);
   return { async request(value: unknown, signal?: AbortSignal) {
     const request = Envelope.parse(value);
+    if (request.catalog && request.operation === "stopTrainingRequest") throw new DesktopCatalogAccessError();
     const affected = !request.catalog && evaluationCatalogInvalidation(request.operation, request.value);
     const invalidate = affected ? input.catalogCache?.captureInvalidation(affected) : undefined;
     const scopedRead = request.catalog || request.operation === "diagnostics";
@@ -99,8 +101,12 @@ export function createHostedEvaluationWorkspace(input: { store:Pick<SqliteStore,
         throw new Error("The signed-in account or workspace changed. Refresh before continuing.");
       return result;
     }
-    const options = { baseUrl: access.apiBaseUrl, apiKey: access.token, teamId: access.teamId, fetch:
-      request.catalog ? signal ? catalogReadFetch(input.fetch, signal) : readCatalogFetch : input.fetch };
+    // A shared project or page read has a server-owned timeout. One tab
+    // closing must not cancel a second tab's request.
+    const sharedOperations = request.operation === "trainingRequests" ? input.catalogCache : undefined;
+    const catalogFetch = request.catalog && signal ? catalogReadFetch(input.fetch, signal) : readCatalogFetch;
+    const options = { baseUrl: access.apiBaseUrl, apiKey: access.token, teamId: access.teamId,
+      fetch: sharedOperations || request.catalog ? catalogFetch : input.fetch };
     if (request.operation === "modelNativeRuns") {
       const query = z.object({ modelProjectId: z.string().trim().min(1).max(500), limit: z.number().int().min(1).max(100).optional(), cursor: z.string().min(1).max(2048).optional() }).strict().parse(request.value);
       const { modelProjectId, ...pagination } = query;
@@ -155,7 +161,11 @@ export function createHostedEvaluationWorkspace(input: { store:Pick<SqliteStore,
         :await input.store.acknowledgeEvaluationOperation({...scope,id:z.uuid().parse("id" in data?data.id:undefined),...("expectedPhase" in data&&data.expectedPhase!==undefined?{expectedPhase:z.literal("reviewed").parse(data.expectedPhase)}:{})});
       await fence();return result;
     }
-    const selectedProject = knownProject !== undefined ? knownProject : request.projectId ? await projects.get(request.projectId) : null;
+    const selectedProjectId = request.projectId;
+    const selectedProject = knownProject !== undefined ? knownProject : !selectedProjectId ? null
+      : sharedOperations
+        ? await sharedOperations.readProject(access, selectedProjectId, () => projects.get(selectedProjectId))
+        : await projects.get(selectedProjectId);
     if (selectedProject) {
       const project = selectedProject;
       if (project.archived) throw new Error("This Project is archived. Select an available Project or All projects.");
@@ -214,6 +224,63 @@ export function createHostedEvaluationWorkspace(input: { store:Pick<SqliteStore,
       const query = ExperimentListQuerySchema.pick({ datasetHash: true, afterId: true, search: true, limit: true }).extend({ datasetHash: ExperimentListQuerySchema.shape.datasetHash.unwrap() }).strict().parse(request.value);
       return experiments.list({ ...query, ...(request.projectId ? { projectId: request.projectId } : {}) });
     }
+    if (request.operation === "trainingRequests") {
+      const query = TrainingOperationListQuerySchema.omit({ projectId: true }).strict().parse(request.value ?? {});
+      const actorId = access.actorId ?? await input.resolveActorId?.();
+      if (!actorId) throw new DesktopCatalogAccessError();
+      const client = createTrainingClient({
+        baseUrl: access.apiBaseUrl, headers: { Authorization: `Bearer ${access.token}`, "X-OpenPond-Team-Id": access.teamId },
+        fetch: sharedOperations || !signal ? options.fetch : catalogReadFetch(input.fetch, signal),
+      });
+      const projectId = request.projectId;
+      const load = () => client.listOperations(access.teamId, { ...query, ...(projectId ? { projectId } : {}) });
+      const scope = { kind: "trainingRequests", projectId, revision: selectedProject && contentHash(selectedProject), query };
+      const [page, linkedIds] = await Promise.all([
+        sharedOperations ? sharedOperations.sharePage(access, scope, load) : load(),
+        projectId && !query.afterId ? readProjectTrainingRequestIds(input.store, { ...access, actorId, projectId }) : undefined,
+      ]);
+      const items = page.items.filter(item => !projectId || item.request.projectId === projectId);
+      const listed = new Set(items.map(item => item.id));
+      const linked = await Promise.all((linkedIds ?? []).filter(id => !listed.has(id)).slice(0, 100 - items.length).map(async id => {
+        try { return await client.getOperation(access.teamId, id); }
+        catch (error) {
+          if ((error instanceof OpenPondTrainingApiError || error instanceof DesktopCatalogReadError) &&
+              [403, 404].includes(error.status)) return null;
+          throw error;
+        }
+      }));
+      const current = await input.resolveAccess();
+      if (contentHash(current) !== contentHash(access) || (current.actorId ?? await input.resolveActorId?.()) !== actorId)
+        throw new DesktopCatalogAccessError();
+      return { ...page, items: [...items, ...linked.filter(operation => operation && (!operation.request.projectId || operation.request.projectId === projectId))] };
+    }
+    if (request.operation === "stopTrainingRequest") {
+      const { id, requestHash, actorId } = TrainingOperationStatusSchema.pick({ id: true, requestHash: true })
+        .extend({ actorId: Id }).strict().parse(request.value);
+      const fence = async () => {
+        signal?.throwIfAborted();
+        if (await input.resolveActorId?.() !== actorId || contentHash(await input.resolveAccess()) !== contentHash(access))
+          throw new DesktopCatalogAccessError();
+      };
+      const client = createTrainingClient({
+        baseUrl: access.apiBaseUrl, headers: { Authorization: `Bearer ${access.token}`, "X-OpenPond-Team-Id": access.teamId },
+        fetch: async (url, init) => {
+          await fence();
+          const timeout = AbortSignal.timeout(20_000);
+          return (input.fetch ?? fetch)(url, { ...init, redirect: "error",
+            signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+        },
+      });
+      const current = await client.getOperation(access.teamId, id);
+      const projectId = request.projectId;
+      const belongs = !projectId || current.request.projectId === projectId ||
+        (!current.request.projectId && (await readProjectTrainingRequestIds(input.store, { ...access, actorId, projectId })).includes(id));
+      if (!belongs || current.requestHash !== requestHash) throw new DesktopCatalogAccessError();
+      const result = current.canStop ? await client.stopOperation(id, { teamId: access.teamId, expectedRevision: current.revision }) : current;
+      await fence();
+      if (result.requestHash !== requestHash) throw new DesktopCatalogAccessError();
+      return result;
+    }
     if (request.operation === "trainingExecutions") return createTrainingClient({
       baseUrl: access.apiBaseUrl, headers: { Authorization: `Bearer ${access.token}`, "X-OpenPond-Team-Id": access.teamId }, fetch: options.fetch,
     }).listExecutions(access.teamId, { ...TrainingExecutionListQuerySchema.parse(request.value ?? {}), ...(request.projectId ? { projectId: request.projectId } : {}) });
@@ -232,6 +299,10 @@ export function createHostedEvaluationWorkspace(input: { store:Pick<SqliteStore,
       if(!run.summary.resultAvailable)throw new Error("This Experiment has no retained result yet.");
       return readFeedback(contentHash({origin:access.apiBaseUrl,teamId:access.teamId,projectId:request.projectId,credentialHash:contentHash(access.token),id:data.id,manifestHash:run.summary.manifestHash}),async()=> {
         const evidence=await experiments.result(data.id);
+        const execution = evidence.manifest.lineage?.execution;
+        if (evidence.executionId !== data.id || evidence.manifest.teamId !== access.teamId ||
+            execution?.id !== data.id || execution.contentHash !== run.summary.manifestHash)
+          throw new Error("Result evidence belongs to another Experiment manifest.");
         return experimentFeedbackSummary({experimentId:data.id,executionManifestHash:run.summary.manifestHash,total:run.summary.totalCount,graders:run.configuration.graders,evidence});
       });
     }

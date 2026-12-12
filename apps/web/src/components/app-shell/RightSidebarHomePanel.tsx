@@ -124,7 +124,7 @@ export function RightSidebarHomeActions({
     },
   ];
 
-  if (onOpenAgents) actions.push({id:"agents",label:"Agents",icon:MessageSquare,onSelect:onOpenAgents});
+  if (onOpenAgents) actions.push({id:"agents",label:"All activity",icon:MessageSquare,onSelect:onOpenAgents});
   if (onOpenExperiments) actions.unshift({id:"experiments",label:"Ponder",meta:"Models and Benchmarks",icon:ChartColumnStacked,onSelect:onOpenExperiments});
   if (onOpenFile) actions.splice(onOpenExperiments?3:2, 0, { id: "open-file", label: "Open file", icon: FolderOpen, onSelect: onOpenFile });
   return (

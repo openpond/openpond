@@ -36,7 +36,7 @@ export function PonderHostedDataset({ api, release, tab, hostedEditor }: {
     } });
   return <>
     <p>Published dataset, revision {release.revision}, {page.data?.taskCount ?? "—"} tasks</p>
-    <ErrorToast error={page.error ?? definition.error}>{page.error ? <button type="button" onClick={() => void page.refetch()}>Retry tasks</button> : definition.error ? <button type="button" onClick={() => void definition.refetch()}>Retry grader</button> : null}</ErrorToast>
+    <ErrorToast error={page.error ?? definition.error} />
     {page.isPending ? <p role="status">Loading published tasks…</p> : null}
     {tab === "dataset" ? <>
       <div className="training-table-wrap"><table className="training-data-table evaluation-workspace-table ponder-task-table"><TechnicalTableHead><tr><th>Task</th><th>Input</th><th>Split</th></tr></TechnicalTableHead><tbody>

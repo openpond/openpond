@@ -1,5 +1,5 @@
 import { createContext, useContext } from "react";
-import { Box, Database, FlaskConical, ListChecks, MessageCircle, Plus } from "lucide-react";
+import { Box, Database, FlaskConical, ListChecks, MessageCircle, Plus } from "../icons";
 import { projectWorkspaceReferenceHref, type ProjectWorkspaceReference } from "@openpond/contracts";
 import { addResourceRequestToChat } from "../chat/composer-resource-request";
 import { useRunEvidenceTooltip } from "../training/useRunEvidenceTooltip";

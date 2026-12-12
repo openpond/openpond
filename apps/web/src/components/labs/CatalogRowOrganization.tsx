@@ -1,5 +1,5 @@
-import { useCallback, useState, useSyncExternalStore } from "react";
-import { Archive, EllipsisVertical, Pin } from "lucide-react";
+import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
+import { Archive, EllipsisVertical, Pin } from "../icons";
 import { useAppToast } from "../../app/AppToastContext";
 import { useProjectMemberships } from "../../hooks/useProjectMemberships";
 import { WorkspaceActionButton, WorkspaceCommandMenu } from "../workspace/ui/WorkspaceFrame";
@@ -36,27 +36,29 @@ export function useCatalogRowOrganization(kind: "dataset" | "model") {
     catch { return empty; }
   }, [key]);
   const rows = useSyncExternalStore(subscribe, snapshot);
-  const states = readStates(rows);
-  function setState(id: string, state?: RowState) {
-    const next = readStates(snapshot());
-    if (state) next[id] = state;
-    else delete next[id];
-    try {
-      window.localStorage.setItem(key, JSON.stringify(next));
-      window.dispatchEvent(new Event(changeEvent));
-    } catch {
-      toast?.("Could not save the list preference on this device.", "error");
+  return useMemo(() => {
+    const states = readStates(rows);
+    function setState(id: string, state?: RowState) {
+      const next = readStates(snapshot());
+      if (state) next[id] = state;
+      else delete next[id];
+      try {
+        window.localStorage.setItem(key, JSON.stringify(next));
+        window.dispatchEvent(new Event(changeEvent));
+      } catch {
+        toast?.("Could not save the list preference on this device.", "error");
+      }
     }
-  }
-  return {
-    showArchived,
-    toggleArchive: () => setArchiveScope(showArchived ? null : key),
-    hasArchived: Object.values(states).includes("archived"),
-    includes: (id: string) => (states[id] === "archived") === showArchived,
-    pinOrder: (left: string, right: string) => Number(states[right] === "pinned") - Number(states[left] === "pinned"),
-    state: (id: string) => states[id],
-    setState,
-  };
+    return {
+      showArchived,
+      toggleArchive: () => setArchiveScope(showArchived ? null : key),
+      hasArchived: Object.values(states).includes("archived"),
+      includes: (id: string) => (states[id] === "archived") === showArchived,
+      pinOrder: (left: string, right: string) => Number(states[right] === "pinned") - Number(states[left] === "pinned"),
+      state: (id: string) => states[id],
+      setState,
+    };
+  }, [rows, showArchived, key, snapshot, toast]);
 }
 
 export type CatalogRowOrganization = ReturnType<typeof useCatalogRowOrganization>;

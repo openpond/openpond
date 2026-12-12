@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import { X } from "lucide-react";
+import { Pin, X } from "../../icons";
 import { useRunEvidenceTooltip } from "../../training/useRunEvidenceTooltip";
 
 type WorkspaceTab<Value extends string> = {
@@ -11,15 +11,20 @@ type WorkspaceTab<Value extends string> = {
   title?: string;
 };
 
-export function WorkspaceTabs<Value extends string>({ label, value, tabs, onSelect, onClose, idPrefix, className }: {
+export function WorkspaceTabs<Value extends string>({ label, value, tabs, onSelect, onClose, onTogglePin, idPrefix, className, trailing }: {
   label: string;
   value: Value;
   tabs: readonly WorkspaceTab<Value>[];
   onSelect: (value: Value) => void;
   onClose?: (value: Value) => void;
+  onTogglePin?: (value: Value) => void;
   idPrefix?: string;
   className?: string;
+  /** Controls that belong to the tab strip itself, such as the add button, shown after the last tab. */
+  trailing?: ReactNode;
 }) {
+  const canPin = Boolean(onTogglePin);
+  const selectedIndex = tabs.findIndex(tab => tab.value === value);
   const tabList = useRef<HTMLDivElement | null>(null);
   function close(tab: Value) {
     onClose?.(tab);
@@ -29,17 +34,23 @@ export function WorkspaceTabs<Value extends string>({ label, value, tabs, onSele
     const list = tabList.current;
     const selected = list?.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]');
     if (!list || !selected) return;
-    const pinned = list.querySelector<HTMLButtonElement>('[role="tab"][data-pinned]');
-    if (pinned === selected) {
-      list.scrollLeft = 0;
-      return;
-    }
-    const { left, right } = (selected.closest(".workspace-tab-with-close") ?? selected).getBoundingClientRect();
-    const bounds = list.getBoundingClientRect();
-    const start = pinned?.getBoundingClientRect().right ?? bounds.left;
-    if (left < start) list.scrollLeft += left - start;
-    else if (right > bounds.right) list.scrollLeft += right - bounds.right;
-  }, [value]);
+    const revealSelection = () => {
+      const pinned = canPin ? null : list.querySelector<HTMLButtonElement>('[role="tab"][data-pinned]');
+      if (pinned === selected) {
+        list.scrollLeft = 0;
+        return;
+      }
+      const { left, right } = (selected.closest(".workspace-tab-with-close") ?? selected).getBoundingClientRect();
+      const bounds = list.getBoundingClientRect();
+      const start = pinned?.getBoundingClientRect().right ?? bounds.left;
+      if (left < start) list.scrollLeft += left - start;
+      else if (right > bounds.right) list.scrollLeft += right - bounds.right;
+    };
+    revealSelection();
+    const observer = new ResizeObserver(revealSelection);
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [value, tabs.length, selectedIndex, canPin]);
 
   return <div ref={tabList} role="tablist" aria-label={label}
     className={["workspace-tabs", className].filter(Boolean).join(" ")}
@@ -68,14 +79,22 @@ export function WorkspaceTabs<Value extends string>({ label, value, tabs, onSele
       const active = tab.value === value;
       const button = <WorkspaceTabButton key={tab.value} tab={tab} active={active} idPrefix={idPrefix}
         closable={closable} onSelect={() => onSelect(tab.value)} />;
-      return closable ? <div className="workspace-tab-with-close" role="presentation" key={tab.value}>
+      const pinnable = onTogglePin && tab.value !== "";
+      const pinLabel = tab.pinned ? "Unpin" : "Pin";
+      return closable || pinnable ? <div className="workspace-tab-with-close" role="presentation" key={tab.value}>
         {button}
-        <button type="button" className="workspace-tab-close" tabIndex={-1}
+        {pinnable && <button type="button" className="workspace-tab-pin" tabIndex={active ? 0 : -1}
+          aria-label={`${pinLabel} ${tab.label}`} title={`${pinLabel} tab`} aria-pressed={Boolean(tab.pinned)}
+          onClick={() => onTogglePin(tab.value)}>
+          <Pin size={13} fill={tab.pinned ? "currentColor" : "none"} aria-hidden />
+        </button>}
+        {closable && <button type="button" className="workspace-tab-close" tabIndex={-1}
           aria-label={`Close ${tab.label}`} title="Close tab" onClick={() => close(tab.value)}>
           <X size={13} aria-hidden="true" />
-        </button>
+        </button>}
       </div> : button;
     })}
+    {trailing ? <div className="workspace-tabs-trailing" role="presentation">{trailing}</div> : null}
   </div>;
 }
 

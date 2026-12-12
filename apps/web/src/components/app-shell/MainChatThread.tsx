@@ -1,13 +1,19 @@
-import { lazy, Suspense, useMemo, type ComponentProps, type Ref, type UIEvent, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useMemo, useRef, useLayoutEffect, type ComponentProps, type Ref, type UIEvent, type ReactNode } from "react";
 import type { TaskCreationSnapshot } from "@openpond/contracts";
 import type { ClientConnection } from "../../api";
 import { useNewMessageIds } from "../../hooks/useNewMessageIds";
 import { useSessionTurnCache } from "../../hooks/useSessionTurnCache";
 import { buildChatTimelineRows, chatTimelineMessages, type ChatTimelineMessageRow } from "../../lib/chat-timeline-rows";
-import { ConversationFormalReview } from "../human-review/ConversationFormalReview";
+import { WindowedChatEntry } from "../chat/WindowedChatEntry";
+import { RenderCommitBoundary } from "../../lib/render-commit-metrics";
 import { ChatTimelineEntry } from "../chat/ChatTimelineEntry";
 import { MessageRow } from "../chat/Messages";
+import { reusableInstructions } from "../../lib/automation-draft-intent";
 import { ChatTrainingStack } from "../chat/ChatTrainingStack";
+
+const ConversationFormalReview = lazy(() =>
+  import("../human-review/ConversationFormalReview").then(module => ({ default: module.ConversationFormalReview })),
+);
 
 const TrainingStatusReceipt = lazy(() =>
   import("../training/TrainingCreationPanel").then((module) => ({
@@ -83,6 +89,15 @@ export function MainChatThread({
   usageSessionId?: string | null;
 }) {
   const messages = useMemo(() => chatTimelineMessages(rows), [rows]);
+  const previousPrompts = useRef<Map<string, string> | null>(null);
+  const prompts = useMemo(() => {
+    const previous = previousPrompts.current;
+    const next = reusableInstructions(messages);
+    if (!previous || previous.size !== next.size) return next;
+    for (const [id, prompt] of next) if (previous.get(id) !== prompt) return next;
+    return previous;
+  }, [messages]);
+  useLayoutEffect(() => { previousPrompts.current = prompts; }, [prompts]);
   const newMessageIds = useNewMessageIds(messages, conversationKey);
   const latestTurnId = latestMessageTurnId(messages);
   const turnCache = useSessionTurnCache({
@@ -92,8 +107,44 @@ export function MainChatThread({
     turnRunning,
   });
 
+  const renderRow = useCallback((row: ChatTimelineMessageRow) => renderMessage?.(row) ?? (
+    <MessageRow
+      activeWorkspaceAppId={activeWorkspaceAppId}
+      accountBaseUrl={accountBaseUrl}
+      billingOrganizationSlug={billingOrganizationSlug}
+      billingTeamId={billingTeamId}
+      connection={connection}
+      animateInitialContent={
+        row.message.role === "assistant" && newMessageIds.has(row.message.id)
+      }
+      key={row.id}
+      kvCacheSummary={
+        row.message.footerCacheSummary ?? (row.showFooter && row.message.turnId
+          ? (turnCache.get(row.message.turnId) ?? null)
+          : null)
+      }
+      message={row.message}
+      schedulePrompt={connection && sessionId && row.message.turnId ? prompts.get(row.message.turnId) : undefined}
+      scheduleSessionId={sessionId}
+      codexRecoveryEnabled={row.message.turnId === latestTurnId}
+      onOpenAttachmentInSidebar={onOpenAttachmentInSidebar}
+      onOpenFileInSidebar={onOpenFileInSidebar}
+      onOpenBrowserLink={onOpenBrowserLink}
+      onOpenProfileSettings={onOpenProfileSettings}
+      onResolveUserQuestion={onResolveUserQuestion}
+      onOpenSession={onOpenSession}
+      onOpenPonder={onOpenPonder}
+      userAttachmentDisplay={userAttachmentDisplay}
+      workspaceRootPath={workspaceRootPath}
+      showFooter={row.showFooter}
+    />
+  ), [renderMessage, activeWorkspaceAppId, accountBaseUrl, billingOrganizationSlug, billingTeamId,
+    connection, newMessageIds, turnCache, latestTurnId, onOpenAttachmentInSidebar, onOpenFileInSidebar,
+    onOpenBrowserLink, onOpenProfileSettings, onResolveUserQuestion, onOpenSession, onOpenPonder,
+    userAttachmentDisplay, workspaceRootPath, prompts, sessionId]);
+
   return (
-    <>
+    <RenderCommitBoundary id="chat-thread">
       <section
         className="chat-thread"
         aria-label={label}
@@ -102,42 +153,16 @@ export function MainChatThread({
         onScroll={onScroll}
       >
         {beforeMessages}
-        {rows.map((row) => (
-          <ChatTimelineEntry
-            key={row.id}
-            row={row}
-            renderMessage={(row) => renderMessage?.(row) ?? (
-              <MessageRow
-                activeWorkspaceAppId={activeWorkspaceAppId}
-                accountBaseUrl={accountBaseUrl}
-                billingOrganizationSlug={billingOrganizationSlug}
-                billingTeamId={billingTeamId}
-                connection={connection}
-                animateInitialContent={
-                  row.message.role === "assistant" && newMessageIds.has(row.message.id)
-                }
-                key={row.id}
-                kvCacheSummary={
-                  row.message.footerCacheSummary ?? (row.showFooter && row.message.turnId
-                    ? (turnCache.get(row.message.turnId) ?? null)
-                    : null)
-                }
-                message={row.message}
-                codexRecoveryEnabled={row.message.turnId === latestTurnId}
-                onOpenAttachmentInSidebar={onOpenAttachmentInSidebar}
-                onOpenFileInSidebar={onOpenFileInSidebar}
-                onOpenBrowserLink={onOpenBrowserLink}
-                onOpenProfileSettings={onOpenProfileSettings}
-                onResolveUserQuestion={onResolveUserQuestion}
-                onOpenSession={onOpenSession}
-                onOpenPonder={onOpenPonder}
-                userAttachmentDisplay={userAttachmentDisplay}
-                workspaceRootPath={workspaceRootPath}
-                showFooter={row.showFooter}
-              />
-            )}
-          />
-        ))}
+        {rows.map((row, index) => {
+          // Keep user anchors, interactive surfaces and custom renderers mounted.
+          const windowable = !renderMessage && (row.type === "work" || (row.type === "message" &&
+            !row.message.userQuestion && !row.message.createImproveRun &&
+            ["assistant", "task_message", "activity_group"].includes(row.message.role)));
+          return windowable
+            ? <WindowedChatEntry key={conversationKey + ":" + row.id} row={row} renderMessage={renderRow}
+                offscreenAllowed={index < rows.length - 12} />
+            : <ChatTimelineEntry key={row.id} row={row} renderMessage={renderRow} />;
+        })}
         {afterMessages}
         {connection &&
         formalReviewTeamId &&
@@ -145,16 +170,18 @@ export function MainChatThread({
         formalReviewScopeKey &&
         sessionId &&
         onFormalReviewOpen ? (
-          <ConversationFormalReview
-            key={formalReviewScopeKey + sessionId}
-            connection={connection}
-            teamId={formalReviewTeamId}
-            actorId={formalReviewActorId}
-            scopeKey={formalReviewScopeKey}
-            sessionId={sessionId}
-            running={turnRunning}
-            onOpen={onFormalReviewOpen}
-          />
+          <Suspense fallback={null}>
+            <ConversationFormalReview
+              key={formalReviewScopeKey + sessionId}
+              connection={connection}
+              teamId={formalReviewTeamId}
+              actorId={formalReviewActorId}
+              scopeKey={formalReviewScopeKey}
+              sessionId={sessionId}
+              running={turnRunning}
+              onOpen={onFormalReviewOpen}
+            />
+          </Suspense>
         ) : null}
         {creation ? (
           <Suspense fallback={null}>
@@ -163,7 +190,7 @@ export function MainChatThread({
         ) : null}
         <ChatTrainingStack connection={connection} sessionId={sessionId} />
       </section>
-    </>
+    </RenderCommitBoundary>
   );
 }
 

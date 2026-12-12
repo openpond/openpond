@@ -12,6 +12,12 @@ export function projectEditorKey(root: ProjectEditorRoot, path: string): string 
   return target ? projectEditorPath(root.value, target.path) : null;
 }
 
+export function projectEditorRootForPath<T extends ProjectEditorRoot>(path: string, roots: readonly T[]): T | undefined {
+  const absolute = path.replace(/\\/g, "/");
+  if (!absolutePath.test(absolute)) return;
+  return roots.filter(root => projectEditorKey(root, absolute)).sort((a, b) => b.folder.length - a.folder.length)[0];
+}
+
 export function isProjectEditorPath(path: string): boolean {
   return path.startsWith(prefix);
 }

@@ -4,6 +4,8 @@ import {
   useContext,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
+  useState,
   useRef,
   type ReactNode,
   type Ref,
@@ -58,7 +60,23 @@ export function DraftNavigationBoundary({
   return <Context.Provider value={register}>{children}</Context.Provider>;
 }
 
+// Keep editor owners alive while a card is detached. Nested draft boundaries
+// scope leave decisions independently, but all pin their containing card.
+const RetainEditor = createContext<(() => () => void) | null>(null);
+
+export function ResearchPanelLifetime({ open, children }: { open: boolean; children: ReactNode }) {
+  const [editors, setEditors] = useState(0);
+  const retain = useCallback(() => {
+    setEditors(count => count + 1);
+    return () => setEditors(count => count - 1);
+  }, []);
+  if (!open && !editors) return null;
+  return <RetainEditor.Provider value={retain}>{children}</RetainEditor.Provider>;
+}
+
 export function useScopedDraftNavigation(guard: Guard) {
+  const retain = useContext(RetainEditor);
+  useLayoutEffect(() => retain?.(), [retain]);
   const register = useContext(Context);
   const current = useRef(guard);
   current.current = guard;

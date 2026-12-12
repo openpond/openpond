@@ -28,7 +28,14 @@ export class SqliteTrainingOverviewStore extends SqliteStoreDomain {
           [profileId],
         ),
         this.all<TrainingActivityState["tasksets"][number]>(
-          "SELECT id, json_extract(payload, '$.revision') AS revision, json_extract(payload, '$.contentHash') AS contentHash, updated_at AS updatedAt FROM tasksets WHERE profile_id = ?",
+          // The current pointer advances with the newest immutable revision.
+          // Only a taskset without a revision row needs its task body decoded.
+          `SELECT t.id, coalesce(r.revision, json_extract(t.payload, '$.revision')) AS revision,
+             coalesce(r.content_hash, json_extract(t.payload, '$.contentHash')) AS contentHash,
+             t.updated_at AS updatedAt
+           FROM tasksets t LEFT JOIN taskset_revisions r ON r.taskset_id = t.id AND r.profile_id = t.profile_id
+             AND r.revision = (SELECT max(revision) FROM taskset_revisions WHERE taskset_id = t.id)
+           WHERE t.profile_id = ?`,
           [profileId],
         ),
         // Model projects form one account-wide library, matching the full state read.
@@ -45,6 +52,8 @@ export class SqliteTrainingOverviewStore extends SqliteStoreDomain {
   async readTrainingNavigation(profileId: string): Promise<TrainingNavigationResponse> {
     await this.ready;
     await this.writeQueue;
+    // Expand each creation once. A correlated EXISTS reparses the whole snapshot
+    // (including generated tasks) for every candidate conversation source.
     const [projects, runs, jobs, sources] = await Promise.all([
       this.all<TrainingNavigationResponse["projects"][number]>(
         `SELECT id, json_extract(payload, '$.name') AS name, profile_id AS profileId,
@@ -84,10 +93,10 @@ export class SqliteTrainingOverviewStore extends SqliteStoreDomain {
         FROM training_jobs j JOIN training_plans p ON p.id = j.plan_id
         WHERE j.status IN ${ACTIVE_JOBS} AND j.destination_id = 'openpond_managed' ORDER BY j.updated_at DESC, j.id DESC`),
       this.all<{ sessionId: string }>(
-        `SELECT DISTINCT json_extract(s.payload, '$.sessionId') AS sessionId FROM training_sources s
-        WHERE s.profile_id = ? AND json_extract(s.payload, '$.sessionId') IS NOT NULL AND EXISTS (
-          SELECT 1 FROM task_creation_snapshots c, json_each(c.payload, '$.request.sourceIds') source
-          WHERE c.profile_id = ? AND source.value = s.id
+        `SELECT DISTINCT s.session_id AS sessionId FROM training_sources s
+        WHERE s.profile_id = ? AND s.session_id IS NOT NULL AND s.id IN (
+          SELECT source.value FROM task_creation_snapshots c, json_each(c.payload, '$.request.sourceIds') source
+          WHERE c.profile_id = ?
         )`,
         [profileId, profileId],
       ),
@@ -103,8 +112,10 @@ export class SqliteTrainingOverviewStore extends SqliteStoreDomain {
     const linkedJobs = new Set(runs.map(run => run.jobId));
     for (const item of [...runs, ...jobs.filter(job => !linkedJobs.has(job.jobId))]) {
       if (!item.modelId) continue;
+      const activeKey = item.jobId ? `job:${item.jobId}` : item.runKey;
       const current = activityByProjectId[item.modelId];
       if (current) {
+        current.activeRunKeys?.push(activeKey);
         current.activeRuns++;
         continue;
       }
@@ -113,6 +124,7 @@ export class SqliteTrainingOverviewStore extends SqliteStoreDomain {
         label: labels[item.status] ?? "Active",
         runKey: item.runKey,
         activeRuns: 1,
+        activeRunKeys: [activeKey],
         gpuCount: typeof item.gpuCount === "number" && Number.isSafeInteger(item.gpuCount) && item.gpuCount > 0 ? item.gpuCount : null,
         gpuType: typeof item.gpuType === "string" ? item.gpuType : null,
       };

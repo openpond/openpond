@@ -23,6 +23,7 @@ import { DismissProjectWorkspaceSelection, ProjectChatAttachmentCell, ProjectCha
 import { matchesResearchRevision, ResearchResultsFocus } from "./research-results-focus";
 import { useCatalogVisible } from "./catalog-visibility";
 import { GraderTypeIcon } from "./grader-presentation";
+import { LocalExperimentArtifactDetail, useLocalExperimentArtifacts } from "./LocalExperimentArtifacts";
 
 type GraderPage = z.infer<typeof GraderCatalogPageSchema>;
 type AuthoredGrader = NonNullable<z.infer<typeof AuthoredDatasetSourcesSchema>["entries"][number]["graders"]>[number];
@@ -33,10 +34,10 @@ export type HostedGrader = Omit<GraderRow, "reward"> & {
   reward: Pick<Reward, "id" | "name" | "revision" | "contentHash"> & { implementation: Pick<Reward["implementation"], "kind"> };
 };
 export type HostedGraderCatalog = Omit<GraderPage, "items"> & { items: HostedGrader[] };
-export function UnifiedGraderCollection({ nextPage, api, inventory, route, navigate, items, loading, error, retry, kind, sort, onSelectHosted }: {
+export function UnifiedGraderCollection({ nextPage, api, inventory, route, navigate, items, loading, error, kind, sort, onSelectHosted }: {
   nextPage: React.ReactNode;
   api: WorkspaceApi; inventory?: Inventory | null; route: ModelsRoute; navigate: (value: ModelsRoute) => void;
-  items: HostedGrader[]; loading: boolean; error?: string; retry: () => void; kind: string; sort: string;
+  items: HostedGrader[]; loading: boolean; error?: string; kind: string; sort: string;
   onSelectHosted: (reward: HostedGrader["reward"] | undefined) => void;
 }) {
   const local = useLocalLearningCatalog(api);
@@ -46,6 +47,8 @@ export function UnifiedGraderCollection({ nextPage, api, inventory, route, navig
   const visibleCatalog = useCatalogVisible();
   const hasChat = useProjectChatAttachment();
   const [detailsKey, setDetailsKey] = useState<string | null>(null);
+  const localArtifacts = useLocalExperimentArtifacts(api.connection);
+  const [selectedArtifact, setSelectedArtifact] = useState<{ key: string; projectKey: string | null } | null>(null);
   const requested = useContext(ProjectWorkspaceSelection);
   const dismissSelection = useContext(DismissProjectWorkspaceSelection);
   const [datasetGrader, setDatasetGrader] = useState<{ pin: DatasetGraderPin; projectKey: string | null } | null>(null);
@@ -111,6 +114,11 @@ export function UnifiedGraderCollection({ nextPage, api, inventory, route, navig
       name: matchedGrader.label || matchedGrader.id, projectKey: scope.projectKey, request: requested });
   }, [requested, matchedFolder, matchedGrader, scope.projectKey]);
   const rows = [
+    ...(filterGraders || kind && kind !== "local_metric" ? [] : localArtifacts.rows
+      .filter(artifact => artifact.kind === "grader" && `${artifact.name} ${artifact.id} ${artifact.method}`.toLowerCase().includes(route.query.trim().toLowerCase()))
+      .map(artifact => ({ key: artifact.key, name: artifact.name, kind: "local_metric", version: String(artifact.version),
+        profile: "—", workflow: "—", dataset: "—", checks: "—", location: "local" as const, id: artifact.id,
+        projects: 1, datasets: null, runs: null, revision: null, hash: "", updatedAt: artifact.updatedAt, artifact }))),
     ...hostedRows
       .map(({ reward, projects, datasets, runs }) => ({ key: `hosted:${reward.id}`, name: reward.name, kind: reward.implementation.kind, version: String(reward.revision),
       profile: "—", workflow: "—", dataset: "—", checks: "Published", location: "hosted" as const, id: reward.id,
@@ -142,6 +150,10 @@ export function UnifiedGraderCollection({ nextPage, api, inventory, route, navig
   const profiles = rows.some(row => row.profile !== "—");
   const workflows = rows.some(row => row.workflow !== "—");
   const open = (row: typeof rows[number]) => {
+    if ("artifact" in row) {
+      setSelectedArtifact({ key: row.key, projectKey: localArtifacts.projectKey });
+      return;
+    }
     if ("datasetPin" in row && row.datasetPin) {
       setDatasetGrader({ pin: row.datasetPin, projectKey: scope.projectKey });
       return;
@@ -160,6 +172,10 @@ export function UnifiedGraderCollection({ nextPage, api, inventory, route, navig
       grader.configurationHash === row.hash && dataset.summary.revision === row.revision);
     if (target && row.revision) selectLocalGrader(target.dataset.summary.id, row.revision, target.grader);
   };
+  const localArtifact = selectedArtifact && selectedArtifact.projectKey === localArtifacts.projectKey
+    ? rows.find(row => "artifact" in row && row.key === selectedArtifact.key) : undefined;
+  if (localArtifact && "artifact" in localArtifact) return <LocalExperimentArtifactDetail key={localArtifact.key}
+    artifact={localArtifact.artifact} connection={api.connection} onBack={() => setSelectedArtifact(null)} />;
   if (filterGraders && datasetGrader && datasetGrader.projectKey === scope.projectKey && datasetGraders.some(pin =>
     (pin.release?.contentHash ?? pin.contentHash) === (datasetGrader.pin.release?.contentHash ?? datasetGrader.pin.contentHash))) return <>
     <ResearchCardBackButton label="Back to graders" onBack={() => setDatasetGrader(null)} />
@@ -170,20 +186,17 @@ export function UnifiedGraderCollection({ nextPage, api, inventory, route, navig
       if (selectedGrader.request) dismissSelection?.();
       setAuthoredGrader(null);
     }} />
-    {authoredDetail.error ? <ErrorToast error={authoredDetail.error} prefix="Attached grader">
-      <button type="button" className="training-text-button" onClick={() => void authoredDetail.refetch()}>Retry</button>
-    </ErrorToast> : authoredDetail.isPending ?
+    {authoredDetail.error ? <ErrorToast error={authoredDetail.error} prefix="Attached grader" /> : authoredDetail.isPending ?
       <p role="status">Loading grader…</p> : authoredDefinition ?
         <WorkspaceCodeViewer fillCard title={selectedGrader.name} source={JSON.stringify(authoredDefinition, null, 2)} /> :
         <p>The grader definition changed on disk. Refresh Graders to view it.</p>}
   </>;
   return <>
-    {associations.error ? <ErrorToast error={associations.error} prefix="Desktop Profile associations"><button className="training-text-button" onClick={() => void associations.refetch()}>Retry</button></ErrorToast> : null}
-    {error ? <ErrorToast error={error} prefix="Hosted graders"><button className="training-text-button" onClick={retry}>Retry</button></ErrorToast> : null}
-    {local.error ? <ErrorToast error={local.error} prefix="Desktop graders"><button className="training-text-button" onClick={() => void local.refetch()}>Retry</button></ErrorToast> : null}
-    {folderCatalog.enabled && folderCatalog.query.error ? <ErrorToast error={folderCatalog.query.error} prefix="Attached graders">
-      <button type="button" className="training-text-button" onClick={() => void folderCatalog.query.refetch()}>Retry</button>
-    </ErrorToast> : null}
+    {associations.error ? <ErrorToast error={associations.error} prefix="Desktop Profile associations" /> : null}
+    {error ? <ErrorToast error={error} prefix="Hosted graders" /> : null}
+    {local.error ? <ErrorToast error={local.error} prefix="Desktop graders" /> : null}
+    {localArtifacts.error ? <ErrorToast error={localArtifacts.error} prefix="Local graders" /> : null}
+    {folderCatalog.enabled && folderCatalog.query.error ? <ErrorToast error={folderCatalog.query.error} prefix="Attached graders" /> : null}
     <div className="evaluation-table-scroll evaluation-table-frame dock-collection-frame"><table className="training-data-table evaluation-workspace-table evaluation-resource-table dock-collection-table grader-collection-table" role="table">
       <TechnicalTableHead><tr>
         <ProjectChatAttachmentHeading />
@@ -200,7 +213,7 @@ export function UnifiedGraderCollection({ nextPage, api, inventory, route, navig
         const expanded = detailsKey === row.key;
         return <tr key={row.key} data-collection-expanded={expanded || undefined} tabIndex={0} onClick={() => open(row)}
           onKeyDown={event => { if (event.key === "Enter" && event.currentTarget === event.target) open(row); }}>
-          <ProjectChatAttachmentCell label={row.name || row.id} reference={"datasetPin" in row ? undefined : { kind: "grader", id: "authoredSource" in row ? row.hash : row.id,
+          <ProjectChatAttachmentCell label={row.name || row.id} reference={"datasetPin" in row || "artifact" in row ? undefined : { kind: "grader", id: "authoredSource" in row ? row.hash : row.id,
               location: "authoredSource" in row ? "folder" : row.location, revision: row.revision ?? undefined, contentHash: row.hash,
               sourceId: row.location === "local" ? localRows.find(({ grader }) => grader.configurationHash === row.hash && grader.id === row.id)?.dataset.summary.id : undefined }} />
           <td data-row-column="name"><div className="catalog-named-cell"><CatalogSourceIcon location={row.location} />
@@ -214,7 +227,7 @@ export function UnifiedGraderCollection({ nextPage, api, inventory, route, navig
           <CollectionDetailCell label="Dataset"><span className="evaluation-cell-text" title={row.dataset}>{row.dataset}</span></CollectionDetailCell>
           <CollectionDetailCell label="Checks" column="checks" priority="wide" className="evaluation-numeric">{row.checks}</CollectionDetailCell>
         </tr>;
-      })}<EvaluationTableState columns={6 + Number(hasChat) + Number(profiles) + Number(workflows)} loading={!rows.length && (scope.loading || scope.evidencePending || loading || local.isPending || (folderCatalog.enabled && folderCatalog.query.isPending) || Boolean(api.projectId && associations.isPending) || datasetQueries.some(query => query.isPending))} empty={!rows.length}>{filterGraders ? "No graders could be verified for the selected inputs." : scope.projectKey ? "No graders linked to this project match this view." : "No graders associated with this selection."}</EvaluationTableState></tbody>
+      })}<EvaluationTableState columns={6 + Number(hasChat) + Number(profiles) + Number(workflows)} loading={!rows.length && (scope.loading || scope.evidencePending || loading || local.isPending || localArtifacts.loading || (folderCatalog.enabled && folderCatalog.query.isPending) || Boolean(api.projectId && associations.isPending) || datasetQueries.some(query => query.isPending))} empty={!rows.length}>{filterGraders ? "No graders could be verified for the selected inputs." : scope.projectKey ? "No graders linked to this project match this view." : "No graders yet. Create one from the panel menu."}</EvaluationTableState></tbody>
     </table>{moreLoadedRows ?? nextPage}</div>
   </>;
 }

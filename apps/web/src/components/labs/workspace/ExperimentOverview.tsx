@@ -88,14 +88,12 @@ export function ExperimentOverview({
   tokens,
   loading,
   error,
-  retry,
   tokenNote,
 }: {
   runs: OverviewExecution[];
   tokens: OverviewMetricPoint[];
   loading: boolean;
   error?: string;
-  retry: () => void;
   onSelect: (id: string) => void;
   onConfiguration: (id: string) => void;
   tokenNote: string;
@@ -105,7 +103,7 @@ export function ExperimentOverview({
     <section className="evaluation-experiment-overview">
       {loading ? <p role="status">Loading retained measurements…</p> : null}
       {error ? (
-        <ErrorToast error={error}><button onClick={retry}>Retry measurements</button></ErrorToast>
+        <ErrorToast error={error} />
       ) : null}
       <div className="evaluation-experiment-charts">
         <MetricChart

@@ -141,7 +141,7 @@ type UseChatActionsInput = {
   ) => void;
   onCodexHistoryTurnPayload?: (payload: CodexHistoryTurnPayload) => void;
   onPendingUserMessage?: (message: PendingChatUserMessage) => void;
-  setEvents: Dispatch<SetStateAction<RuntimeEvent[]>>;
+  mergeSessionEvents: (events: readonly RuntimeEvent[]) => void;
   setSelectedAppId: Dispatch<SetStateAction<string | null>>;
   setSelectedProjectId: Dispatch<SetStateAction<string | null>>;
   setSelectedSessionId: Dispatch<SetStateAction<string | null>>;
@@ -341,7 +341,7 @@ export function useChatActions({
   onCodexHistoryTurnActivityChange,
   onCodexHistoryTurnPayload,
   onPendingUserMessage,
-  setEvents,
+  mergeSessionEvents,
   setSelectedAppId,
   setSelectedProjectId,
   setSelectedSessionId,
@@ -396,9 +396,9 @@ export function useChatActions({
     );
   }
 
-  function changeDraftProvider(provider: ChatProvider, selectedModel?: string) {
+  function changeDraftProvider(provider: ChatProvider, selectedModel?: string, sessionId?: string | null) {
     const model = selectedModel ?? preferredChatModel(provider, providerSettings);
-    rememberChatSelection(provider, model);
+    rememberChatSelection(provider, model, sessionId);
     setDraftProvider(provider);
     setDraftModel(model);
     setView("chat");
@@ -642,7 +642,7 @@ export function useChatActions({
     setSessions((current) =>
       upsertSessionPreservingLocalSidebarState(current, payload.session)
     );
-    setEvents((current) => mergeLiveRuntimeEventLists(current, payload.events));
+    mergeSessionEvents(payload.events);
     return true;
   }
 
@@ -847,17 +847,12 @@ export function useChatActions({
           const payload = await api.bootstrap(connection);
           applyBootstrapPayload(payload);
           clearPromptForTurn();
-          setEvents((current) =>
-            mergeLiveRuntimeEventLists(
-              current,
-              directActionRunEvents({
-                action: selectedActionForTurn,
-                prompt: displayPromptForTurn,
-                runPayload,
-                sessionId: session!.id,
-              })
-            )
-          );
+          mergeSessionEvents(directActionRunEvents({
+            action: selectedActionForTurn,
+            prompt: displayPromptForTurn,
+            runPayload,
+            sessionId: session!.id,
+          }));
           return true;
         }
 
@@ -976,21 +971,19 @@ export function useChatActions({
         );
         const payload = await api.bootstrap(connection);
         applyBootstrapPayload(payload);
-        setEvents((current) =>
-          mergeLiveRuntimeEventLists(
-            current,
-            directActionRunEvents({
-              action: selectedActionForTurn,
-              prompt: displayPromptForTurn,
-              runPayload,
-              sessionId: session!.id,
-            })
-          )
-        );
+        mergeSessionEvents(directActionRunEvents({
+          action: selectedActionForTurn,
+          prompt: displayPromptForTurn,
+          runPayload,
+          sessionId: session!.id,
+        }));
         return true;
       }
       let session = selectedSessionForTurn;
       if (session && isCodexHistorySessionId(session.id)) {
+        if (providerForTurn !== "codex") {
+          throw new Error("Choose Codex to continue a chat from Codex history.");
+        }
         pendingUserMessage = createPendingUserChatMessage({
           afterMessageId: turnChatMessages.at(-1)?.id ?? null,
           attachments,
@@ -1196,10 +1189,18 @@ export function useChatActions({
             expandProject(projectSelectionKey("cloud", cloudProject.id));
         }
       }
+      const turnModelPayload = sendTurnModelSelectionPayload({
+        provider: providerForTurn,
+        model: modelForTurnValue,
+        providerSettings,
+      });
+      if (!turnModelPayload.modelRef && providerForTurn !== (session.modelRef?.providerId ?? session.provider)) {
+        throw new Error("Choose a model from the selected provider before sending a message.");
+      }
       if (
         sessionUsesRepositoryWork(session) &&
         isCloudWorkspaceKind(session.workspaceKind) &&
-        session.provider !== "openpond" &&
+        providerForTurn !== "openpond" &&
         !isHybridWorkspaceSession(session)
       ) {
         throw new Error(
@@ -1249,11 +1250,6 @@ export function useChatActions({
         )
       );
       const turnProvider = providerForTurn;
-      const turnModelPayload = sendTurnModelSelectionPayload({
-        provider: turnProvider,
-        model: modelForTurnValue,
-        providerSettings,
-      });
       const turnSupportsReasoningEffort = providerModelSupportsReasoning(
         turnProvider,
         turnModelPayload.model ?? modelForTurnValue,

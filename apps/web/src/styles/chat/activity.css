@@ -155,30 +155,15 @@
   font-size: 11px;
 }
 
-.activity-summary.working .activity-summary-text > span {
-  background: linear-gradient(90deg, var(--state-hover) 0%, var(--action-primary) 42%, var(--state-hover) 84%);
-  background-size: 220% 100%;
-  color: transparent;
-  background-clip: text;
-  -webkit-background-clip: text;
-  animation: thinking-text-shimmer 2.4s linear infinite;
-}
-
-@keyframes thinking-text-shimmer {
-  from {
-    background-position: 110% 0;
-  }
-
-  to {
-    background-position: -110% 0;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
+@media (prefers-reduced-motion: no-preference) {
   .activity-summary.working .activity-summary-text > span {
-    animation: none;
-    color: var(--text-muted);
+    animation: thinking-text-pulse 2.4s ease-in-out 2;
   }
+}
+
+@keyframes thinking-text-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.72; }
 }
 
 .activity-summary-image {

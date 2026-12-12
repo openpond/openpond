@@ -292,7 +292,7 @@ async function readRenderEvidence(cdp: CdpClient) {
   }>(cdp, `(() => {
     const api = window.__OPENPOND_RENDER_COMMITS__;
     if (!api) throw new Error("Renderer commit instrumentation is missing.");
-    return { now: performance.now(), metrics: api.get(), trace: api.getTrace() };
+    return { now: performance.now(), metrics: api.get(), trace: api.getTrace(), performance: api.getPerformance() };
   })()`);
 }
 

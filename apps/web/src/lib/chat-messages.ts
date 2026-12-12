@@ -4,7 +4,6 @@ import { HtmlVisualReferenceSchema } from "@openpond/contracts/html-visuals";
 import { attachChatResources } from "./chat-resources";
 import {
   ChatAttachmentSummarySchema,
-  TaskInputSchema,
   CreateImproveRunSchema,
   SessionUserQuestionResolutionSchema,
   SessionUserQuestionSchema,
@@ -30,7 +29,7 @@ import { classifyChatError, displayChatErrorMessage } from "./chat-errors";
 import { attachTurnDeliverables } from "./chat-deliverables";
 import { asRecord, findLast } from "./chat-message-utils";
 import { mergeChatSources, webSearchSourcesFromEvent } from "./chat-sources";
-import { taskMessageFromEvent } from "./chat-task-messages";
+import { taskInputFromEvent, taskMessageFromEvent } from "./chat-task-messages";
 import { projectNativeHistoryTool } from "./chat-native-history";
 import { appendNativeAssistantMessage, type NativeAssistantMessage } from "./chat-native-message-stream";
 
@@ -48,6 +47,7 @@ export function buildCachedChatMessages(items: RuntimeEvent[]): ChatMessage[] {
 
 export function buildChatMessages(items: RuntimeEvent[]): ChatMessage[] {
   const messages: ChatMessage[] = [];
+  const runningGroups = new Set<ChatMessage>();
   const displayedTaskInputIds = new Set<string>();
   const peerMessages = new Map<string, ChatMessage>();
   const pendingSourcesByTurnId = new Map<string, ChatMessage["sources"]>();
@@ -66,7 +66,7 @@ export function buildChatMessages(items: RuntimeEvent[]): ChatMessage[] {
     if (item.name === "visual.published") {
       const parsed = HtmlVisualReferenceSchema.safeParse(asRecord(item.data)?.visual);
       if (parsed.success && parsed.data.sessionId === item.sessionId && !messages.some(message => message.id === parsed.data.publicationId)) {
-        settleRunningActivityGroups(messages, item);
+        settleRunningActivityGroups(runningGroups, item);
         messages.push({ id: parsed.data.publicationId, role: "visual", visual: parsed.data, timestamp: item.timestamp, turnId: item.turnId });
       }
       continue;
@@ -82,7 +82,7 @@ export function buildChatMessages(items: RuntimeEvent[]): ChatMessage[] {
         }
         continue;
       }
-      const parsed = TaskInputSchema.safeParse(asRecord(item.data)?.input);
+      const parsed = taskInputFromEvent(item);
       if (parsed.success && parsed.data.senderKind === "user" && parsed.data.kind === "steer" && !displayedTaskInputIds.has(parsed.data.id)) {
         displayedTaskInputIds.add(parsed.data.id);
         messages.push({ id: `task-input:${parsed.data.id}`, role: "user", content: parsed.data.body,
@@ -93,7 +93,7 @@ export function buildChatMessages(items: RuntimeEvent[]): ChatMessage[] {
     }
     if (item.name === "turn.started") {
       if (item.turnId) turnStarts.set(item.turnId, item.timestamp);
-      settleRunningActivityGroups(messages, item);
+      settleRunningActivityGroups(runningGroups, item);
       removeSupersededSteerInterruption(messages, item);
       const prompt = extractPrompt(item.args);
       if (prompt) {
@@ -123,7 +123,7 @@ export function buildChatMessages(items: RuntimeEvent[]): ChatMessage[] {
               ...asRecord(item.data),
               kind: marker.kind,
             },
-          });
+          }, runningGroups);
           continue;
         }
         messages.push({
@@ -173,7 +173,7 @@ export function buildChatMessages(items: RuntimeEvent[]): ChatMessage[] {
 
     const nativeMessage = appendNativeAssistantMessage(messages, nativeMessagesById, item);
     if (nativeMessage) {
-      settleRunningActivityGroups(messages, item);
+      settleRunningActivityGroups(runningGroups, item);
       nativeMessage.sources = mergeChatSources(nativeMessage.sources, takePendingSources(pendingSourcesByTurnId, item.turnId) ?? []);
       continue;
     }
@@ -181,7 +181,7 @@ export function buildChatMessages(items: RuntimeEvent[]): ChatMessage[] {
     if (item.name === "assistant.delta") {
       const content = item.output ?? "";
       if (!content) continue;
-      settleRunningActivityGroups(messages, item);
+      settleRunningActivityGroups(runningGroups, item);
       const retainedData = asRecord(item.data);
       if (retainedData?.retainedHistory === true && typeof retainedData.nativeMessageId === "string") {
         const nativeMessageId = retainedData.nativeMessageId;
@@ -215,7 +215,7 @@ export function buildChatMessages(items: RuntimeEvent[]): ChatMessage[] {
     if (item.name === "assistant.reasoning.delta") {
       const reasoningChunk = item.output ?? "";
       if (!reasoningChunk) continue;
-      settleRunningActivityGroups(messages, item);
+      settleRunningActivityGroups(runningGroups, item);
       const previous = messages[messages.length - 1];
       if (
         previous?.role === "assistant" &&
@@ -350,7 +350,7 @@ export function buildChatMessages(items: RuntimeEvent[]): ChatMessage[] {
       if (webSources.length > 0) {
         appendSourcesToTurn(messages, pendingSourcesByTurnId, item.turnId, webSources);
       }
-      appendActivityMessage(messages, item);
+      appendActivityMessage(messages, item, runningGroups);
     }
 
     if (item.name === "workspace.diff") {

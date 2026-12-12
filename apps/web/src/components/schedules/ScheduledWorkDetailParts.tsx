@@ -55,6 +55,7 @@ export function ScheduleRunRow({
       <span className="scheduled-run-trigger">
         {capitalize(run.triggerKind)} <ExternalLink size={11} />
       </span>
+      <small>Delivery {runStatusLabel(run.deliveryStatus)}, notification {runStatusLabel(run.notificationStatus)}</small>
       {run.deliveryError ? <p>{run.deliveryError}</p> : null}
     </button>
   );
@@ -71,7 +72,7 @@ export function ScheduleDetailPanel({
 }: {
   children: ReactNode;
   detailExpanded: boolean;
-  kind?: "schedule" | "workflow";
+  kind?: "schedule" | "workflow" | "activity";
   label: string;
   onClose: () => void;
   onDetailResizeStart: (event: ReactPointerEvent<HTMLDivElement>) => void;
@@ -92,7 +93,7 @@ export function ScheduleDetailPanel({
         />
       ) : null}
       <div className="workspace-diff-topbar">
-        <div className="workspace-diff-tabs" role="tablist" aria-label={`${kind === "workflow" ? "Workflow" : "Schedule"} details`}>
+        <div className="workspace-diff-tabs" role="tablist" aria-label={`${capitalize(kind)} details`}>
           <button
             aria-selected="true"
             className="workspace-diff-tab active"
@@ -100,7 +101,7 @@ export function ScheduleDetailPanel({
             type="button"
           >
             <CalendarClock size={14} />
-            <span>{kind === "workflow" ? "Workflow" : "Schedule"}</span>
+            <span>{capitalize(kind)}</span>
           </button>
         </div>
         <div className="workspace-diff-toolbar-actions">

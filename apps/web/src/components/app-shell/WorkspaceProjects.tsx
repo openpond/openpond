@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ComponentProps } from "react";
-import { X } from "lucide-react";
+import { X } from "../icons";
 import { ProjectManagementMemberships } from "../../hooks/useProjectMemberships";
 import { hostedModelScope } from "../../lib/hosted-model-scope";
 import { CreationDialog } from "../dialogs/CreationDialog";

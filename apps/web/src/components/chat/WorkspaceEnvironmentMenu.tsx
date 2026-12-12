@@ -13,6 +13,7 @@ import type {
 import { OPENPOND_MANIFEST_FILE_NAME, sandboxTemplateExecutableEntries } from "@openpond/contracts";
 import {
   Boxes,
+  CalendarClock,
   Check,
   ChevronDown,
   GitBranch,
@@ -24,6 +25,8 @@ import {
 } from "../icons";
 import { api, type ClientConnection } from "../../api";
 import { normalizeOpenPondOrganization } from "../../lib/cloud-project-utils";
+import { useErrorToast } from "../../app/AppToastContext";
+import { openAutomationDraft } from "../../lib/automation-draft-intent";
 import { resolveProjectAgentSetup } from "../../lib/project-agent-setup";
 import type { OpenPondOrganization } from "../../lib/organization-types";
 import { projectWorkspaceOrganization, requireProjectWorkspaceAccess } from "../../lib/project-workspace";
@@ -46,10 +49,8 @@ import {
   AgentConfigDialog,
   ConfirmAgentSetupDialog,
   ConnectProjectDialog,
-  CreateAgentDialog,
   type AgentConfigDialogInput,
   type ConnectProjectDialogInput,
-  type CreateAgentDialogInput,
   type ProjectAgentDialogKind,
 } from "./AgentSetupDialogs";
 import {
@@ -208,6 +209,8 @@ export function WorkspaceEnvironmentMenu({
   const [branchQuery, setBranchQuery] = useState("");
   const [sandboxCreateDialogOpen, setSandboxCreateDialogOpen] = useState(false);
   const [sandboxRunActionDialogOpen, setSandboxRunActionDialogOpen] = useState(false);
+  const [automationError, setAutomationError] = useState<unknown>();
+  useErrorToast(automationError, { prefix: "New automation" });
   const [agentSetupDialog, setAgentSetupDialog] = useState<ProjectAgentDialogKind | null>(null);
   const [agentSetupBusy, setAgentSetupBusy] = useState(false);
   const [agentSetupLoading, setAgentSetupLoading] = useState(false);
@@ -695,58 +698,6 @@ export function WorkspaceEnvironmentMenu({
     }
   }
 
-  async function submitCreateAgent(input: CreateAgentDialogInput) {
-    if (!connection || !selectedProject || !agentSetup.project || !onBootstrap) return;
-    const project = agentSetup.project;
-    setAgentSetupBusy(true);
-    setAgentSetupError(null);
-    try {
-      await requireProjectWorkspaceAccess(connection, project.teamId);
-      if (setupScopeRef.current !== setupScope) return;
-      const agent = (
-        await api.upsertSandboxAgent(connection, {
-          teamId: project.teamId,
-          projectId: project.id,
-          name: input.agentName,
-          selectedEntrypoint: { scope: "entire_manifest", name: null },
-          triggerType: "manual",
-          backgroundTaskPolicy: {},
-          defaultWorkflowMode: "attempt",
-          defaultResourcePolicy: {},
-          metadata: { source: "openpond-app-local-project-agent-setup" },
-        })
-      ).agent;
-      let sandbox: SandboxRecord | null = null;
-      let sandboxId: string | null = null;
-      if (input.createTestRun && setupScopeRef.current === setupScope) {
-        const runPayload = await api.runSandboxAgent(connection, agent.id, {
-          teamId: project.teamId,
-          triggerType: "manual",
-          metadata: { source: "openpond-app-local-project-agent-setup" },
-        });
-        sandbox = runPayload.sandbox ?? null;
-        sandboxId = sandbox?.id ?? runPayload.run.sandboxId ?? null;
-      }
-      const payload = await api.updateLocalProjectAgentSetup(connection, selectedProject.id, {
-        preferredSandboxAgentId: agent.id,
-      });
-      if (setupScopeRef.current !== setupScope) return;
-      onBootstrap(payload.bootstrap);
-      await refreshAgentSetup(project.teamId);
-      setAgentSetupDialog(null);
-      if (sandboxId) {
-        await onOpenSandboxWorkspace?.({
-          sandboxId,
-          name: sandboxNameFromRecord(sandbox) ?? `${agent.name} sandbox`,
-        });
-      }
-    } catch (caught) {
-      setAgentSetupError(errorMessage(caught));
-    } finally {
-      setAgentSetupBusy(false);
-    }
-  }
-
   async function submitRunAgent() {
     if (!connection || !agentSetup.agent || !activeCatalog || setupScopeRef.current !== setupScope) return;
     setAgentSetupBusy(true);
@@ -843,24 +794,34 @@ export function WorkspaceEnvironmentMenu({
               <span>Environment</span>
             </div>
             {isProjectWorkspace && selectedProject ? (
+              <button type="button" className="environment-row" disabled={!connection}
+                onClick={() => {
+                  setOpen(false);
+                  setAutomationError(undefined);
+                  void openAutomationDraft("").catch(setAutomationError);
+                }}>
+                <CalendarClock size={15} />
+                <span><strong>New automation</strong><small>Schedule a Work prompt</small></span>
+              </button>
+            ) : null}
+            {isProjectWorkspace && selectedProject && agentSetup.state !== "needs_agent" ? (
               <button
                 type="button"
                 className="environment-row"
                 disabled={agentSetupLoading || !agentSetup.canAct || agentSetupBusy}
-                title={agentSetupLoading ? "Loading Agent setup state" : (agentSetup.reason ?? "Set up this project as an Agent")}
+                title={agentSetupLoading ? "Loading Agent setup state" : (agentSetup.reason ?? "Manage the project configuration")}
                 onClick={() => {
                   if (agentSetupLoading || !agentSetup.canAct) return;
                   if (agentSetup.state === "missing_config") setAgentSetupDialog("config");
                   if (agentSetup.state === "needs_project") setAgentSetupDialog("connect");
                   if (agentSetup.state === "needs_sync") setAgentSetupDialog("sync");
-                  if (agentSetup.state === "needs_agent") setAgentSetupDialog("agent");
                   if (agentSetup.state === "ready") setAgentSetupDialog("run");
                   setOpen(false);
                 }}
               >
                 <Boxes size={15} />
                 <span>
-                  <strong>Agent setup</strong>
+                  <strong>{agentSetup.state === "ready" ? "Run Profile agent" : "Project setup"}</strong>
                   <small>{agentSetupLoading ? "Loading setup state" : agentSetupStatusLabel(agentSetup.state, agentSetup.reason)}</small>
                 </span>
                 <span className="environment-row-action">
@@ -1068,15 +1029,6 @@ export function WorkspaceEnvironmentMenu({
           summary={`${agentSetup.project.name}, ${agentSetup.project.sandboxManifestPath ?? OPENPOND_MANIFEST_FILE_NAME}`}
           onClose={() => !agentSetupBusy && setAgentSetupDialog(null)}
           onSubmit={() => void submitSyncProject()}
-        />
-      ) : null}
-      {agentSetupDialog === "agent" && agentSetup.project ? (
-        <CreateAgentDialog
-          busy={agentSetupBusy}
-          error={agentSetupError}
-          defaultName={`${selectedProject?.name ?? agentSetup.project.name} Agent`}
-          onClose={() => !agentSetupBusy && setAgentSetupDialog(null)}
-          onSubmit={(input) => void submitCreateAgent(input)}
         />
       ) : null}
       {agentSetupDialog === "run" && agentSetup.agent ? (

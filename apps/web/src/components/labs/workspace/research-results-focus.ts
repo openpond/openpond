@@ -10,14 +10,16 @@ export function matchesResearchRevision(pins: readonly ResearchRevisionPin[], id
 export type BenchmarkResultsFocus = {
   id: string;
   name: string;
-  location: "local" | "hosted" | "retained";
+  location: "local" | "hosted" | "retained" | "local-run";
 };
+
+export type LocalHistoryFocus = BenchmarkResultsFocus & { location: "retained" | "local-run" };
 
 export const ResearchResultsFocus = createContext<{
   model: { ids: readonly string[]; name: string } | null;
   benchmark: BenchmarkResultsFocus | null;
-  retainedBenchmark: BenchmarkResultsFocus | null;
-  selectRetainedBenchmark: (focus: BenchmarkResultsFocus | null) => void;
+  localHistoryBenchmark: LocalHistoryFocus | null;
+  selectLocalHistoryBenchmark: (focus: LocalHistoryFocus | null) => void;
   reportBenchmarkName: (id: string, name: string) => void;
   clearModel: () => void;
   clearBenchmark: () => void;

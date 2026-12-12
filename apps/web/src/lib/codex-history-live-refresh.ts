@@ -1,7 +1,9 @@
+import { recordQuery } from "./runtime-performance";
 import type { Session } from "@openpond/contracts";
 import type { ClientConnection } from "../api";
 import {
   cachedCodexHistoryThreadPayload,
+  isCodexHistoryWatched,
   loadCodexHistoryThreadPayload,
   type CodexHistoryThreadPayload,
 } from "./codex-history-thread-cache";
@@ -51,6 +53,9 @@ type RefreshTimer = ReturnType<typeof globalThis.setTimeout>;
 type RefreshEntry = {
   connection: ClientConnection;
   disposed: boolean;
+  unchangedCount: number;
+  dirty?: boolean;
+  goalActive?: boolean;
   inFlight: Promise<CodexHistoryThreadPayload> | null;
   latestPayload: CodexHistoryThreadPayload | null;
   nextRefreshAt: number | null;
@@ -109,6 +114,7 @@ export function createCodexHistoryLiveRefreshCoordinator(
       entry = {
         connection: input.connection,
         disposed: false,
+        unchangedCount: 0,
         inFlight: null,
         latestPayload: deps.cachedPayload(input.connection, input.sessionId),
         nextRefreshAt: null,
@@ -168,6 +174,8 @@ export function createCodexHistoryLiveRefreshCoordinator(
       return;
     }
     if (speculative) sidebarReading = true;
+    const started = performance.now();
+    entry.dirty = false;
     const request = deps.loadPayload(entry.connection, entry.sessionId, {
       force: Boolean(entry.latestPayload),
       // Only speculative sidebar reads yield to the visible workspace.
@@ -177,16 +185,23 @@ export function createCodexHistoryLiveRefreshCoordinator(
     try {
       const payload = await request;
       if (entry.disposed) return;
-      if (payload === entry.latestPayload) return;
+      recordQuery("history", started, payload === entry.latestPayload);
+      if (payload === entry.latestPayload) {
+        entry.unchangedCount++;
+        return;
+      }
+      entry.unchangedCount = 0;
       entry.latestPayload = payload;
+      entry.goalActive = undefined;
       for (const subscriber of entry.subscribers.values()) subscriber.onPayload(payload);
     } catch (error) {
       if (entry.disposed) return;
+      entry.unchangedCount++;
       for (const subscriber of entry.subscribers.values()) subscriber.onError?.(error);
     } finally {
       if (speculative) sidebarReading = false;
       if (entry.inFlight === request) entry.inFlight = null;
-      if (!entry.disposed) schedule(entry, refreshDelayForEntry(entry));
+      if (!entry.disposed) schedule(entry, entry.dirty ? 100 : refreshDelayForEntry(entry));
     }
   }
 
@@ -200,11 +215,24 @@ export function createCodexHistoryLiveRefreshCoordinator(
     const active =
       subscribers.some((subscriber) => subscriber.locallyActive || subscriber.reportedActive) ||
       entry.latestPayload?.session.status === "active" ||
-      latestGoalRuntimeFromEvents(entry.latestPayload?.events ?? [])?.tone === "active";
+      (entry.goalActive ??= latestGoalRuntimeFromEvents(entry.latestPayload?.events ?? [])?.tone === "active");
     const surface = subscribers.some((subscriber) => subscriber.surface === "thread")
       ? "thread"
       : "sidebar";
-    return codexHistoryRefreshDelayMs({ active, surface });
+    // A file notification wakes the reader immediately. Reconcile periodically
+    // for missed changes, server restarts and status-only transitions.
+    if (isCodexHistoryWatched(entry.connection, entry.sessionId) && entry.unchangedCount >= 1) {
+      if (surface === "thread") return active ? 3_000 : 30_000;
+      return active && entry.unchangedCount < 4 ? 10_000 : 90_000;
+    }
+    if (surface === "sidebar" && entry.unchangedCount >= 8 && !subscribers.some(sub => sub.locallyActive)) {
+      return active ? 30_000 : 90_000;
+    }
+    const delay = codexHistoryRefreshDelayMs({ active, surface });
+    // Active output keeps its normal cadence. After repeated unchanged
+    // revisions, cap foreground waits at 2s (active) or 10s (idle).
+    const step = surface === "thread" && active ? 6 : 3;
+    return delay * (entry.unchangedCount >= step * 2 ? 4 : entry.unchangedCount >= step ? 2 : 1);
   }
 
   function clearScheduledRefresh(entry: RefreshEntry): void {
@@ -213,10 +241,32 @@ export function createCodexHistoryLiveRefreshCoordinator(
     entry.nextRefreshAt = null;
   }
 
-  return { subscribe };
+  function changed(connection: ClientConnection, sessionId: string) {
+    const entry = entries.get(refreshKey(connection, sessionId));
+    if (!entry || entry.disposed) return;
+    entry.dirty = true;
+    entry.unchangedCount = 0;
+    schedule(entry, 100);
+  }
+
+  function connected(connection: ClientConnection) {
+    // File watches belong to the stream lifetime. Renew them after reconnect,
+    // including changes made while the event stream was unavailable.
+    for (const entry of entries.values()) {
+      if (entry.connection.serverUrl !== connection.serverUrl || entry.connection.token !== connection.token) continue;
+      if (!entry.latestPayload && !entry.inFlight) continue;
+      entry.dirty = true;
+      schedule(entry, isSpeculative(entry) ? SIDEBAR_STARTUP_DELAY_MS : 0);
+    }
+  }
+
+  return { subscribe, changed, connected };
 }
 
 const codexHistoryLiveRefreshCoordinator = createCodexHistoryLiveRefreshCoordinator();
+
+export const codexHistoryConnected = codexHistoryLiveRefreshCoordinator.connected;
+export const codexHistoryChanged = codexHistoryLiveRefreshCoordinator.changed;
 
 export function subscribeCodexHistoryLiveRefresh(
   input: CodexHistoryLiveRefreshSubscription,

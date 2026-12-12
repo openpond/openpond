@@ -734,16 +734,18 @@ export class SqliteStoreCore {
     return (row?.sequence ?? 0) + 1;
   }
 
-  protected async upsertSessionShellProjection(session: Session, sortIndex: number): Promise<void> {
+  protected async upsertSessionShellProjection(session: Session, storedPosition?: number): Promise<void> {
+    // Positions are persistent ordering keys, not offsets into data.sessions.
+    // Only a full rebuild already has the canonical position in hand.
     await this.run(
       `INSERT INTO projection_session_shells (id, sort_index, payload, updated_at)
-       VALUES (?, ?, ?, ?)
+       VALUES (?, COALESCE(?, (SELECT sort_index FROM sessions WHERE id = ?)), ?, ?)
        ON CONFLICT(id)
        DO UPDATE SET
          sort_index = excluded.sort_index,
          payload = excluded.payload,
          updated_at = excluded.updated_at`,
-      [session.id, sortIndex, JSON.stringify(session), session.updatedAt],
+      [session.id, storedPosition ?? null, session.id, JSON.stringify(session), session.updatedAt],
     );
   }
 

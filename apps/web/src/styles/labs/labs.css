@@ -519,9 +519,11 @@
 }
 
 .labs-compact-button {
-  min-height: 28px;
-  padding: 5px 8px;
-  font-size: 11px;
+  flex: none;
+  min-height: 26px;
+  padding: 3px 8px;
+  font-size: var(--ui-caption);
+  white-space: nowrap;
 }
 
 .labs-workproduct-actions {

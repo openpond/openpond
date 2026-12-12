@@ -1,3 +1,4 @@
+import { performanceSnapshot, resetPerformance } from "./runtime-performance";
 import { Profiler, useEffect, type ProfilerOnRenderCallback, type ReactNode } from "react";
 import { retainDevPerformanceMeasures } from "./dev-performance-retention";
 
@@ -15,6 +16,7 @@ type RenderCommitTrace = {
 };
 
 type RenderCommitMetricsApi = {
+  getPerformance: typeof performanceSnapshot;
   getTrace(): RenderCommitTrace[];
   get(): Record<string, RenderCommitMetric>;
   reset(): void;
@@ -45,15 +47,17 @@ const onRender: ProfilerOnRenderCallback = (id, phase, actualDuration, _baseDura
 
 export function RenderCommitBoundary({ children, id }: { children: ReactNode; id: string }) {
   useEffect(() => import.meta.env.DEV ? retainDevPerformanceMeasures() : undefined, []);
+  if (!import.meta.env.DEV) return children;
   return <Profiler id={id} onRender={onRender}>{children}</Profiler>;
 }
 
-if (typeof window !== "undefined") {
+if (import.meta.env.DEV && typeof window !== "undefined") {
   window.__OPENPOND_RENDER_COMMITS__ = {
     get: () => Object.fromEntries(
       [...metrics.entries()].map(([id, metric]) => [id, { ...metric }]),
     ),
+    getPerformance: performanceSnapshot,
     getTrace: () => trace.map((entry) => ({ ...entry })),
-    reset: () => { metrics.clear(); trace.length = 0; },
+    reset: () => { metrics.clear(); trace.length = 0; resetPerformance(); },
   };
 }

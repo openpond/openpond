@@ -1,6 +1,6 @@
 import { WorkspaceTabs } from "../workspace/ui/WorkspaceTabs";
 import type { AppView } from "../../lib/app-models";
-import { Globe2 } from "../icons";
+import { Globe2, MessageSquare } from "../icons";
 import "../../styles/collaboration/collaboration-tabs.css";
 
 export function CollaborationTabs({
@@ -12,6 +12,6 @@ export function CollaborationTabs({
 }) {
   return (
     <WorkspaceTabs label="Collaboration" className="collaboration-tabs" value={view} onSelect={onSelect}
-      tabs={[{ value: "team", label: "Team chat" }, { value: "community", label: "Communities", icon: <Globe2 size={15} /> }]} />
+      tabs={[{ value: "team", label: "Team chat", icon: <MessageSquare size={15} /> }, { value: "community", label: "Communities", icon: <Globe2 size={15} /> }]} />
   );
 }

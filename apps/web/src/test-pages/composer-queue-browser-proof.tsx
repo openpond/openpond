@@ -25,7 +25,9 @@ const connection = { serverUrl: "http://proof.invalid", token: "synthetic", plat
 const localQueue = new URLSearchParams(window.location.search).has("local");
 const params = new URLSearchParams(window.location.search);
 const correctionsProof = params.has("corrections");
-const idleProof = params.has("idle");
+const voiceSendProof = params.has("voice-send");
+const steerWhileSendingProof = params.has("steer-while-sending");
+const idleProof = params.has("idle") || voiceSendProof || steerWhileSendingProof;
 const newChatProof = params.has("new-chat");
 const historyProof = params.has("history");
 let correctionDataset = { id: "proof-corrections", name: "Corrections", revision: 1 };
@@ -42,9 +44,13 @@ const initialDraft = {
 const inputs = new Map<string, TaskInput>();
 let finishTranscription: (() => void) | undefined;
 let acceptQueue: (() => void) | undefined;
+let acceptInitialSend: (() => void) | undefined;
+let voiceMessage: string | undefined;
+let running = !idleProof && !historyProof;
 let holdInitialInbox = params.has("hold-inbox");
 let changed = () => {};
 let failed = false;
+const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 const originals = {
   taskInbox: sessionApi.taskInbox,
   queue: sessionApi.queueTaskInput,
@@ -84,8 +90,8 @@ sessionApi.taskInbox = async (_connection, sessionId) => {
   if (holdInitialInbox) await new Promise<void>(() => {});
   return {
     sessionId,
-    activeTurnId: idleProof ? null : "running-turn",
-    acceptingInput: !idleProof,
+    activeTurnId: running ? "running-turn" : null,
+    acceptingInput: running,
     paused: false,
     inputs: [...inputs.values()].filter((input) => input.sessionId === sessionId),
     waits: [],
@@ -232,6 +238,9 @@ function Proof() {
                 <button disabled={!acceptQueue} onClick={() => acceptQueue?.()}>
                   Accept input
                 </button>
+                {steerWhileSendingProof && <button disabled={!acceptInitialSend} onClick={() => acceptInitialSend?.()}>
+                  Finish initial send
+                </button>}
                 <button
                   onClick={() =>
                     setAttachmentRequest({
@@ -298,12 +307,15 @@ function Proof() {
                 {correctionsProof ? <div aria-label="Issue message preview">
                   {[...inputs.values()].map(input => <UserMessageContent key={input.id} content={input.body} />)}
                 </div> : null}
+                {voiceSendProof && voiceMessage ? <div aria-label="Sent voice message">
+                  <UserMessageContent content={voiceMessage} />
+                </div> : null}
                 <DraftBoundComposer
                   draftStore={draftStore}
                   composerDraftStore={draftStore}
                   mode={newChatProof ? "start" : "dock"}
-                  busy={!idleProof && !historyProof}
-                  running={!idleProof && !historyProof}
+                  busy={running}
+                  running={running}
                   attachmentRequest={attachmentRequest}
                   connection={localQueue ? null : connection}
                   provider={provider}
@@ -347,6 +359,27 @@ function Proof() {
                   onOpenPondCommandAccessModeChange={() => {}}
                   showToast={showToast}
                   onSubmit={async (_attachments, _action, _command, options) => {
+                    if (steerWhileSendingProof) {
+                      if (!options?.preservePrompt) draftStore.set("");
+                      running = true;
+                      await new Promise<void>(resolve => {
+                        acceptInitialSend = resolve;
+                        changed();
+                        void queryClient.invalidateQueries({ queryKey: ["task-inbox"] });
+                      });
+                      acceptInitialSend = undefined;
+                      changed();
+                      return true;
+                    }
+                    if (voiceSendProof) {
+                      if (!options?.promptOverride) throw new Error("Missing dictated prompt.");
+                      voiceMessage = options.promptOverride;
+                      await new Promise<void>(resolve => { acceptQueue = resolve; changed(); });
+                      acceptQueue = undefined;
+                      if (failed) voiceMessage = undefined;
+                      changed();
+                      return !failed;
+                    }
                     if (correctionsProof && (idleProof || historyProof)) {
                       if (!options?.preservePrompt || !options.promptOverride) throw new Error("Issue logging consumed the draft.");
                       const timestamp = new Date().toISOString();
@@ -376,7 +409,7 @@ function Proof() {
 }
 const root = createRoot(document.getElementById("root")!);
 root.render(
-  <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+  <QueryClientProvider client={queryClient}>
     <Proof />
   </QueryClientProvider>,
 );

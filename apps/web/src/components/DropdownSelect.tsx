@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { ChevronDown, ChevronRight, Plus } from "./icons";
+import { ChevronDown, ChevronRight, Plus } from "./startup-icons";
 import type { DropdownOption } from "../lib/app-models";
 import { useRunEvidenceTooltip } from "./training/useRunEvidenceTooltip";
 
@@ -106,7 +106,13 @@ export function DropdownSelect({
       const above = rect.top - 12;
       const upward = below < 180 && above > below;
       const width = Math.min(floatingMenuWidth ?? rect.width, window.innerWidth - 24);
-      setMenuStyle({ position: "fixed", left: Math.max(12, Math.min(rect.left, window.innerWidth - width - 12)), width, minWidth: 0, maxWidth: "calc(100vw - 24px)", right: "auto", top: upward ? "auto" : rect.bottom + 5, bottom: upward ? window.innerHeight - rect.top + 5 : "auto", maxHeight: Math.max(80, Math.min(floatingMenuMaxHeight, upward ? above - 5 : below - 5)), overflowY: "auto", zIndex: 1000 });
+      const left = Math.max(12, Math.min(rect.left, window.innerWidth - width - 12));
+      // The requested width is a minimum: long labels widen the menu up to a cap instead of being clipped.
+      const cap = floatingMenuWidth === undefined ? width : Math.min(Math.max(width, 340), window.innerWidth - 24);
+      // Near the right edge the menu grows leftwards from the trigger's right edge.
+      const alignRight = cap > width && rect.left + cap > window.innerWidth - 12 && rect.right - cap >= 12;
+      const maxWidth = alignRight ? cap : Math.max(width, Math.min(cap, window.innerWidth - left - 12));
+      setMenuStyle({ position: "fixed", ...(alignRight ? { left: "auto", right: Math.max(12, window.innerWidth - rect.right) } : { left, right: "auto" }), width: "max-content", minWidth: width, maxWidth, top: upward ? "auto" : rect.bottom + 5, bottom: upward ? window.innerHeight - rect.top + 5 : "auto", maxHeight: Math.max(80, Math.min(floatingMenuMaxHeight, upward ? above - 5 : below - 5)), overflowY: "auto", zIndex: 1000 });
     }
     position();
     window.addEventListener("resize", position);

@@ -2,7 +2,6 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { WorkspaceDiffFile } from "@openpond/contracts";
 import { FileText } from "../icons";
 import { isPresentationFile } from "./workspace-diff-panel-model";
-import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { queueThumbnailPreview } from "./preview-work-queue";
 
 export default function FilePagePreview({ file, thumbnail = true }: { file: WorkspaceDiffFile; thumbnail?: boolean }) {
@@ -34,16 +33,15 @@ export default function FilePagePreview({ file, thumbnail = true }: { file: Work
     const render = async () => {
       const bytes = Uint8Array.from(atob(file.content!), value => value.charCodeAt(0));
       if (isPresentationFile(file)) {
-        const { PptxViewer, RECOMMENDED_ZIP_LIMITS } = await import("@aiden0z/pptx-renderer");
+        const { PptxViewer, RECOMMENDED_ZIP_LIMITS } = await import("@aiden0z/pptx-renderer/browser");
         if (controller.signal.aborted) return;
         stage.style.width = "320px";
         const viewer = new PptxViewer(stage, { width: 320, zipLimits: RECOMMENDED_ZIP_LIMITS, lazySlides: true, lazyMedia: true, pdfjs: false });
         disposers.push(() => viewer.destroy());
         await viewer.open(bytes, { signal: controller.signal, renderMode: "slide" });
       } else if (/\.pdf$/i.test(file.path)) {
-        const pdfjs = await import("pdfjs-dist");
+        const pdfjs = await import("./pdf-renderer");
         if (controller.signal.aborted) return;
-        pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
         const task = pdfjs.getDocument({ data: bytes });
         disposers.push(() => { void task.destroy().catch(() => {}); });
         const pdf = await task.promise;
@@ -60,7 +58,7 @@ export default function FilePagePreview({ file, thumbnail = true }: { file: Work
         await rendering.promise;
       } else {
         const [{ renderAsync }, { parseZipLazyMedia, RECOMMENDED_ZIP_LIMITS }] = await Promise.all([
-          import("docx-preview"), import("@aiden0z/pptx-renderer"),
+          import("docx-preview"), import("@aiden0z/pptx-renderer/browser"),
         ]);
         // OOXML uses the same ZIP container. Check its expansion limits before
         // handing the Word archive to a renderer without its own ZIP limits.

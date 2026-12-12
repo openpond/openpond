@@ -22,13 +22,11 @@ export function DatasetRunProgress({
   view,
   loading,
   error,
-  onRefresh,
 }: {
   run: ChatResourceSummary;
   view?: ChatExperimentView;
   loading: boolean;
   error: Error | null;
-  onRefresh: () => void;
 }) {
   const live = activeRun(run.state);
   const cases = view?.cases ?? [],
@@ -98,9 +96,7 @@ export function DatasetRunProgress({
     <section className="dataset-workspace-run" aria-label="Selected experiment progress">
       <RunFlowDiagram nodes={nodes} live={live && !error} />
       {error ? (
-        <ErrorToast error={error.message}><button className="training-text-button" onClick={onRefresh}>
-            Retry
-          </button></ErrorToast>
+        <ErrorToast error={error} />
       ) : loading ? (
         <p role="status">Loading retained run evidence…</p>
       ) : null}

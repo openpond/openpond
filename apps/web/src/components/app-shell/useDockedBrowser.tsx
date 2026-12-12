@@ -163,10 +163,8 @@ export function useDockedBrowser(
           : undefined
       }
       active={!workspaceHidden && dock.isVisible("browser") && !dock.drag}
-      onHide={() => dock.close("browser")}
       onToggleExpanded={() => dock.toggleFocus("browser")}
       expanded={dock.focused}
-      onResizeStart={ignoreDockCallback}
     />
   ) : null;
   const hasSideConversation = (conversationId: string) =>
@@ -202,5 +200,3 @@ export function useDockedBrowser(
     showSideBrowser,
   };
 }
-
-function ignoreDockCallback() {}

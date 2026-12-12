@@ -44,7 +44,17 @@
     flex-wrap: wrap;
     gap: 8px;
   }
-  .labs-workproduct-detail :is(.model-project-page-header, .model-project-page-heading, .model-project-page-metrics, .labs-model-kpi-grid) {
+  .labs-workproduct-detail :is(.model-project-page-header, .labs-model-kpi-grid) {
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
+  }
+  /* Metric cards pair up instead of stacking, which keeps the first screen of a narrow card useful. */
+  .labs-workproduct-detail .model-project-page-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    min-width: 0;
+    gap: 8px;
+  }
+  .labs-workproduct-detail .model-project-page-heading:not(:has(.model-header-tools)) {
     grid-template-columns: minmax(0, 1fr);
     min-width: 0;
   }

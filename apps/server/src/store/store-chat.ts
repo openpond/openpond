@@ -71,7 +71,7 @@ export class SqliteChatStore extends SqliteStoreCore implements RuntimeHistorySt
       catch(error) {this.database.exec("ROLLBACK");throw error;}
       const index=this.data.sessions.findIndex(session=>session.id===result.session.id);
       if(index>=0) this.data.sessions[index]=result.session;
-      await this.upsertSessionShellProjection(result.session,index);
+      await this.upsertSessionShellProjection(result.session);
       await this.rebuildThreadDetailProjectionForSession(result.session.id);
       return result;
     });
@@ -87,7 +87,7 @@ export class SqliteChatStore extends SqliteStoreCore implements RuntimeHistorySt
       catch(error) {this.database.exec("ROLLBACK");throw error;}
       const index=this.data.sessions.findIndex(session=>session.id===sessionId);
       if(index>=0) this.data.sessions[index]=result.session;
-      await this.upsertSessionShellProjection(result.session,index);
+      await this.upsertSessionShellProjection(result.session);
       await this.rebuildThreadDetailProjectionForSession(sessionId);
       return result;
     });
@@ -133,11 +133,17 @@ export class SqliteChatStore extends SqliteStoreCore implements RuntimeHistorySt
     return readStoreData({ allPayloadRows: (sql, params) => this.all<PayloadRow>(sql, params) });
   }
 
-  async sessionShells(): Promise<Session[]> {
+  async sessionShells(filter?: { localOwnerOnly: true } | { parentSessionId: string }): Promise<Session[]> {
     await this.ready;
     await this.writeQueue;
+    // Candidate selection only. The relay still verifies the full owner and
+    // visibility of each session before sharing it with a device.
+    const parent = filter && "parentSessionId" in filter ? filter.parentSessionId : undefined;
+    const where = parent !== undefined ? "WHERE json_extract(payload, '$.parentSessionId') = ?"
+      : filter ? "WHERE json_type(payload, '$.metadata.ponderLocalOwner') = 'object'" : "";
     const rows = await this.all<PayloadRow>(
-      "SELECT payload FROM projection_session_shells ORDER BY sort_index ASC",
+      `SELECT payload FROM projection_session_shells ${where} ORDER BY sort_index ASC`,
+      parent !== undefined ? [parent] : [],
     );
     const runtimeBySessionId = this.sessionRuntimeSummaries();
     return rows.map((row) => {
@@ -319,6 +325,20 @@ export class SqliteChatStore extends SqliteStoreCore implements RuntimeHistorySt
     return row?.sequence ?? 0;
   }
 
+  /** One indexed maximum per requested task, without counting or decoding events. */
+  async latestEventSequencesForSessions(sessionIds: string[]): Promise<Map<string, number>> {
+    if (!sessionIds.length) return new Map();
+    await this.ready;
+    await this.writeQueue;
+    const rows = await this.all<{ id: string; sequence: number | null }>(
+      `SELECT requested.value AS id,
+              (SELECT MAX(sequence) FROM events WHERE session_id = requested.value) AS sequence
+       FROM json_each(?) AS requested`,
+      [JSON.stringify(sessionIds)],
+    );
+    return new Map(rows.map(row => [row.id, row.sequence ?? 0]));
+  }
+
   async threadDetailProjection(sessionId: string): Promise<ThreadDetailProjection | null> {
     await this.ready;
     await this.writeQueue;
@@ -328,61 +348,43 @@ export class SqliteChatStore extends SqliteStoreCore implements RuntimeHistorySt
     );
     return row ? threadDetailProjectionFromRow(row) : null;
   }
-  async runtimeEventPageRows(query: RuntimeEventPageQuery): Promise<RuntimeEventPageRows> {
+
+  async runtimeEventPageRows(query: RuntimeEventPageQuery & { entriesOnly: true }): Promise<Pick<RuntimeEventPageRows, "entries">>;
+  async runtimeEventPageRows(query: RuntimeEventPageQuery): Promise<RuntimeEventPageRows>;
+  async runtimeEventPageRows(query: RuntimeEventPageQuery & { entriesOnly?: true }) {
     await this.ready;
     await this.writeQueue;
     const publicGlobal = query.publicOnly && !query.sessionId;
     const whereSession = [query.sessionId ? "session_id = ?" : "1 = 1", query.publicOnly ? publicSessionPredicate("session_id") : null].filter(Boolean).join(" AND ");
     const sessionParams = query.sessionId ? [query.sessionId] : [];
+    const older = query.beforeSequence !== null;
+    const window = older ? "sequence < ?" : "sequence > ?";
+    const params = [...sessionParams, query.beforeSequence ?? query.afterSequence];
+    const rows = await this.all<EventPagePayloadRow>(
+      `SELECT sequence, payload FROM events
+       WHERE ${whereSession} AND ${window}
+       ORDER BY sequence ${older ? "DESC" : "ASC"}
+       LIMIT ?`,
+      [...params, query.limit],
+    );
+    if (older) rows.reverse();
+    const entries = rows.map(row => ({
+      sequence: row.sequence,
+      event: runtimeEventWithSequence(row.payload, row.sequence),
+    }));
+    // Stream catch-up and relay cursors use the returned entries only.
+    // The paginated API still reports exact totals for its selected window.
+    if (query.entriesOnly) return { entries };
     const total = await this.get<{ count: number }>(
       publicGlobal ? publicEventCount() : `SELECT COUNT(*) AS count FROM events WHERE ${whereSession}`,
       sessionParams,
     );
-    if (query.beforeSequence !== null) {
-      const remainingParams = [...sessionParams, query.beforeSequence];
-      const remaining = await this.get<{ count: number }>(
-        publicGlobal ? publicEventCount("older") : `SELECT COUNT(*) AS count FROM events WHERE ${whereSession} AND sequence < ?`,
-        remainingParams,
-      );
-      const rows = await this.all<EventPagePayloadRow>(
-        `SELECT sequence, payload FROM events
-         WHERE ${whereSession} AND sequence < ?
-         ORDER BY sequence DESC
-         LIMIT ?`,
-        [...remainingParams, query.limit],
-      );
-      return {
-        entries: rows
-          .map((row) => ({
-            sequence: row.sequence,
-            event: runtimeEventWithSequence(row.payload, row.sequence),
-          }))
-          .reverse(),
-        totalMatchingEvents: total?.count ?? 0,
-        remainingMatchingEvents: remaining?.count ?? 0,
-      };
-    }
-
-    const remainingParams = [...sessionParams, query.afterSequence];
     const remaining = await this.get<{ count: number }>(
-      publicGlobal ? publicEventCount("newer") : `SELECT COUNT(*) AS count FROM events WHERE ${whereSession} AND sequence > ?`,
-      remainingParams,
+      publicGlobal ? publicEventCount(older ? "older" : "newer")
+        : `SELECT COUNT(*) AS count FROM events WHERE ${whereSession} AND ${window}`,
+      params,
     );
-    const rows = await this.all<EventPagePayloadRow>(
-      `SELECT sequence, payload FROM events
-       WHERE ${whereSession} AND sequence > ?
-       ORDER BY sequence ASC
-       LIMIT ?`,
-      [...remainingParams, query.limit],
-    );
-    return {
-      entries: rows.map((row) => ({
-        sequence: row.sequence,
-        event: runtimeEventWithSequence(row.payload, row.sequence),
-      })),
-      totalMatchingEvents: total?.count ?? 0,
-      remainingMatchingEvents: remaining?.count ?? 0,
-    };
+    return { entries, totalMatchingEvents: total?.count ?? 0, remainingMatchingEvents: remaining?.count ?? 0 };
   }
 
   async latestLocalPonderActivity(sessionId:string):Promise<RuntimeEvent|null> {
@@ -621,18 +623,14 @@ export class SqliteChatStore extends SqliteStoreCore implements RuntimeHistorySt
             null,
             localSessionOwnershipRevision(session, null),
           );
-        db.run("UPDATE sessions SET sort_index = sort_index + 1", []);
-        db.run("UPDATE projection_session_shells SET sort_index = sort_index + 1", []);
-        db.run("INSERT INTO sessions (id, sort_index, payload, updated_at) VALUES (?, ?, ?, ?)", [
-          session.id,
-          0,
-          JSON.stringify(session),
-          session.updatedAt,
-        ]);
-        db.run(
-          "INSERT INTO projection_session_shells (id, sort_index, payload, updated_at) VALUES (?, 0, ?, ?)",
-          [session.id, JSON.stringify(session), session.updatedAt],
-        );
+        // A position before the first row preserves ordering without rewriting
+        // both copies of every existing session. BEGIN IMMEDIATE serializes writers.
+        const first = db.get<{ position: number }>(
+          "SELECT COALESCE(MIN(sort_index) - 1, 0) AS position FROM sessions", [],
+        )!;
+        const values = [session.id, first.position, JSON.stringify(session), session.updatedAt];
+        db.run("INSERT INTO sessions (id, sort_index, payload, updated_at) VALUES (?, ?, ?, ?)", values);
+        db.run("INSERT INTO projection_session_shells (id, sort_index, payload, updated_at) VALUES (?, ?, ?, ?)", values);
         const detail = {
           sessionId: session.id,
           eventCount: 0,
@@ -678,7 +676,7 @@ export class SqliteChatStore extends SqliteStoreCore implements RuntimeHistorySt
         updated.updatedAt,
         sessionId,
       ]);
-      await this.upsertSessionShellProjection(updated, index);
+      await this.upsertSessionShellProjection(updated);
       await this.rebuildThreadDetailProjectionForSession(sessionId);
       this.data.sessions[index] = updated;
     });
@@ -707,7 +705,7 @@ export class SqliteChatStore extends SqliteStoreCore implements RuntimeHistorySt
             update.session.updatedAt,
             update.session.id,
           ]);
-          await this.upsertSessionShellProjection(update.session, update.index);
+          await this.upsertSessionShellProjection(update.session);
           await this.rebuildThreadDetailProjectionForSession(update.session.id);
         }
         await this.exec("COMMIT");
@@ -939,7 +937,7 @@ export class SqliteChatStore extends SqliteStoreCore implements RuntimeHistorySt
             JSON.stringify(session),
             session.id,
           ]);
-          await this.upsertSessionShellProjection(session, sessionIndex);
+          await this.upsertSessionShellProjection(session);
         }
         await this.exec("COMMIT");
         if (session && session !== currentSession) this.data.sessions[sessionIndex] = session;

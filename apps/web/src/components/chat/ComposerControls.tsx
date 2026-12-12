@@ -489,6 +489,7 @@ export function ComposerModelMenu({
   providerSettings,
   reasoningEffort,
   showReasoning,
+  nativeEffort,
   onOpen,
   onModelSelectionChange,
   onReasoningEffortChange,
@@ -501,6 +502,7 @@ export function ComposerModelMenu({
   providerSettings?: ProviderSettings | null;
   reasoningEffort: CodexReasoningEffort;
   showReasoning: boolean;
+  nativeEffort?: { value: string; options: Array<{ value: string; name: string }>; disabled: boolean; onChange(value: string): Promise<void> };
   onOpen?: () => void;
   onModelSelectionChange: (provider: ChatProvider, model: string) => void;
   onReasoningEffortChange: (value: CodexReasoningEffort) => void;
@@ -518,8 +520,13 @@ export function ComposerModelMenu({
     ) ??
     modelGroups.find((group) => group.provider === provider);
   const selectedModel = selectedGroup?.options.find((option) => option.value === model);
-  const reasoningOptions = reasoningEffortOptionsForModel(provider, model, providerSettings);
-  const effectiveReasoningEffort = effectiveReasoningEffortForModel(
+  const reasoningOptions = nativeEffort
+    ? nativeEffort.options.map(option => ({ value: option.value, label: option.name, shortLabel: undefined,
+        select: () => void nativeEffort.onChange(option.value) }))
+    : reasoningEffortOptionsForModel(provider, model, providerSettings).map(option => ({
+        ...option, select: () => onReasoningEffortChange(option.value),
+      }));
+  const effectiveReasoningEffort = nativeEffort?.value ?? effectiveReasoningEffortForModel(
     provider,
     model,
     reasoningEffort,
@@ -739,10 +746,11 @@ export function ComposerModelMenu({
                   key={option.value}
                   type="button"
                   role="menuitemradio"
+                  disabled={nativeEffort?.disabled}
                   aria-checked={option.value === effectiveReasoningEffort}
                   className={option.value === effectiveReasoningEffort ? "selected" : ""}
                   onClick={() => {
-                    onReasoningEffortChange(option.value);
+                    option.select();
                     setPanel("root");
                   }}
                 >

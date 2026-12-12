@@ -1,6 +1,7 @@
 import { ZodError } from "zod";
 import { readJson, sendJson } from "../http.js";
 import type { HttpRouteContext } from "../http-route-types.js";
+import { isPalDisabled } from "../../openpond/ponder-availability.js";
 import { handleProjectAgentRoutes } from "./project-agent-routes.js";
 
 export async function handlePonderRoutes(context: HttpRouteContext): Promise<boolean> {
@@ -16,13 +17,13 @@ export async function handlePonderRoutes(context: HttpRouteContext): Promise<boo
       }
       if(path === "/v1/ponder/local/hosted-inputs" && hosted && request.method==="POST"){const local=await deps.localPonder.readSnapshot();if(!local.session)throw new Error("local_ponder_unavailable");sendJson(response,201,await hosted.stageInput(local.session.id,await readJson(request)));return true;}
       if(path === "/v1/ponder/local/hosted-agents" && hosted){
-        if(request.method==="GET"){sendJson(response,200,await hosted.list());return true;}
+        if(request.method==="GET"){sendJson(response,200,await hosted.snapshot());return true;}
         if(request.method==="POST"){const local=await deps.localPonder.readSnapshot();if(!local.session)throw new Error("local_ponder_unavailable");sendJson(response,201,await hosted.start(local.session.id,await readJson(request)));return true;}
       }
       const hostedOutput=/^\/v1\/ponder\/local\/hosted-agents\/([^/]+)\/outputs\/([^/]+)$/.exec(path);
       if(hostedOutput&&hosted&&request.method==="GET"){sendJson(response,200,await hosted.output(decodeURIComponent(hostedOutput[1]!),decodeURIComponent(hostedOutput[2]!)));return true;}
       const hostedAgent=/^\/v1\/ponder\/local\/hosted-agents\/([^/]+)(\/cancel)?$/.exec(path);
-      if(hostedAgent&&hosted){if(request.method==="GET"&&!hostedAgent[2]){sendJson(response,200,await hosted.detail(decodeURIComponent(hostedAgent[1]!)));return true;}if(request.method==="POST"&&hostedAgent[2]){sendJson(response,200,await hosted.cancel(decodeURIComponent(hostedAgent[1]!)));return true;}}
+      if(hostedAgent&&hosted){if(request.method==="GET"&&!hostedAgent[2]){sendJson(response,200,await hosted.snapshotDetail(decodeURIComponent(hostedAgent[1]!)));return true;}if(request.method==="POST"&&hostedAgent[2]){sendJson(response,200,await hosted.cancel(decodeURIComponent(hostedAgent[1]!)));return true;}}
 
       if (path === "/v1/ponder/local" && ["GET","POST"].includes(request.method ?? "")) {
         sendJson(response,200,request.method === "POST" ? await deps.localPonder.configure(await readJson(request)) : requestUrl.searchParams.get("catalog") === "0" ? await deps.localPonder.readSnapshot() : await deps.localPonder.read()); return true;
@@ -93,7 +94,12 @@ export async function handlePonderRoutes(context: HttpRouteContext): Promise<boo
     return true;
   }
   if (path === "/v1/ponder/work" && request.method === "GET") {
-    sendJson(response, 200, await deps.ponderRequestPayload({ path: "/ponder/work" }));
+    try {
+      sendJson(response, 200, await deps.ponderRequestPayload({ path: "/ponder/work" }));
+    } catch (error) {
+      if (!isPalDisabled(error)) throw error;
+      sendJson(response, 503, { code: error.message, error: error.message, retryable: false });
+    }
     return true;
   }
   if (["/v1/ponder/handoffs/cancel", "/v1/ponder/handoffs/edit"].includes(path) && request.method === "POST") {

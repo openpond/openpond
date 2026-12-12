@@ -259,6 +259,7 @@ export function createServerPayloads(deps: ServerPayloadDependencies) {
   });
   const {
     activeCodexHistoryClient, codexHistorySessionsWithLiveStatus,
+    subscribeCodexHistoryChanges,
     codexHistoryThreadPayload,
     interruptCodexHistoryTurnPayload,
     patchCodexHistorySessionPayload,
@@ -925,87 +926,70 @@ export function createServerPayloads(deps: ServerPayloadDependencies) {
   async function bootstrapPayload(
     bootstrapOptions: BootstrapOptions = {}
   ): Promise<BootstrapPayload> {
+    // Start each branch as soon as its own inputs are ready. A slow account
+    // read must not serialize local history, skills or session hydration.
+    const sessions = store.sessionShells().then(rows => rows.filter(row => !isProjectAgentSessionId(row.id)));
+    const account = loadOpenPondData({
+      force: bootstrapOptions.forceOpenPond, resolveAccountProfile: bootstrapOptions.resolveAccountProfile,
+    });
+    const settings = loadAppPreferences();
+    const history = sessions.then(async sessionShells => {
+      const excludeThreadIds = new Set(sessionShells.flatMap(session => session.codexThreadId ? [session.codexThreadId] : []));
+      const [recent, preferences] = await Promise.all([
+        loadCodexHistorySessions({ excludeThreadIds, metadataLimit: BOOTSTRAP_CODEX_HISTORY_LIMIT }).catch(() => []),
+        loadCodexHistorySidebarPreferences(store),
+      ]);
+      // Explicitly promoted workers stay visible outside the recent history window.
+      const recentIds = new Set(recent.map(session => session.codexThreadId));
+      const onlyThreadIds = new Set(Object.entries(preferences)
+        .filter(([id, preference]) => preference.hiddenFromDefaultSidebar === false && !recentIds.has(id) && !excludeThreadIds.has(id))
+        .map(([id]) => id));
+      const promoted = onlyThreadIds.size
+        ? await loadCodexHistorySessions({ onlyThreadIds, metadataLimit: onlyThreadIds.size }) : [];
+      return { retained: [...recent, ...promoted], preferences };
+    });
+    const providerRead = Promise.all([account, settings]).then(async ([openPond, preferences]) => {
+      const codex = getCodexStatus();
+      const providers = providerSettingsBootstrapSummary(await loadProviderSettings({
+        account: openPond.account, codex,
+        refreshCatalog: !bootstrapOptions.deferProviderDiscovery,
+        discover: !bootstrapOptions.deferProviderDiscovery,
+        workspaceTeamId: preferences.defaultTeamId,
+      }));
+      return { codex, providers, providerPlanUsage: await cachedProviderPlanUsage(providers.providers) };
+    });
     const [
-      sessionShells,
-      eventWindow,
-      diagnostics,
-      pendingApprovals,
-      openPond,
-      preferences,
-      personalization,
-      localProjects,
-      profile,
-      profileLibrary,
-      codexPersonalSkills,
-      builtInSkills,
-      extensionCatalog,
+      sessionShells, eventWindow, diagnostics, pendingApprovals, openPond, preferences,
+      personalization, linkedLocalProjects, profile, profileLibrary, codexPersonalSkills,
+      builtInSkills, extensionCatalog, { codex, providers, providerPlanUsage }, cloudProjects,
+      { retained: retainedCodexHistorySessions, preferences: codexHistorySidebarPreferences },
+      namedSessionShells, sidebarAppPreferences, sidebarFileBookmarks,
     ] = await Promise.all([
-      store.sessionShells().then(sessions => sessions.filter(session => !isProjectAgentSessionId(session.id))),
+      sessions,
       store.recentRuntimeEventWindow(BOOTSTRAP_EVENT_WINDOW_LIMIT, true),
       store.recentDiagnostics(BOOTSTRAP_DIAGNOSTIC_LIMIT, true),
       store.pendingApprovals().then(approvals => approvals.filter(approval => !isProjectAgentSessionId(approval.sessionId))),
-      loadOpenPondData({ force: bootstrapOptions.forceOpenPond, resolveAccountProfile: bootstrapOptions.resolveAccountProfile }),
-      loadAppPreferences(),
+      account,
+      settings,
       loadPersonalizationSettings(store, storeDir),
-      listLocalProjects(store),
+      Promise.all([listLocalProjects(store), account]).then(([local, data]) => inferLocalProjectOpenPondLinks(local, data.apps)),
       loadBootstrapProfile(Boolean(bootstrapOptions.ensureProfile)),
       loadOpenPondProfileLibrary(),
       loadCodexPersonalSkills(),
       loadBuiltInSkillCatalog(),
       extensionManager.list(),
-    ]);
-    const codex = getCodexStatus();
-    const openPondCodexThreadIds = new Set(
-      sessionShells
-        .map((session) => session.codexThreadId)
-        .filter((threadId): threadId is string => Boolean(threadId))
-    );
-    const scope = openPondCacheScope(openPond.account);
-    // These reads depend on the initial snapshot, but not on each other. In
-    // particular, provider discovery must not delay history or workspace reads.
-    const [
-      providers,
-      cloudProjects,
-      codexHistorySessions,
-      codexHistorySidebarPreferences,
-      linkedLocalProjects,
-      namedSessionShells,
-      sidebarAppPreferences,
-      sidebarFileBookmarks,
-    ] = await Promise.all([
-      loadProviderSettings({
-        account: openPond.account,
-        codex,
-        refreshCatalog: !bootstrapOptions.deferProviderDiscovery,
-        discover: !bootstrapOptions.deferProviderDiscovery,
-        workspaceTeamId: preferences.defaultTeamId,
-      })
-        .then(providerSettingsBootstrapSummary),
-      loadCloudProjectsForBootstrap(openPond.account, {
+      providerRead,
+      account.then(data => loadCloudProjectsForBootstrap(data.account, {
         force: bootstrapOptions.refreshCloudProjects === true,
         refreshIfMissing: bootstrapOptions.refreshCloudProjects !== false,
-      }),
-      loadCodexHistorySessions({
-        excludeThreadIds: openPondCodexThreadIds,
-        metadataLimit: BOOTSTRAP_CODEX_HISTORY_LIMIT,
-      }).catch(() => []),
-      loadCodexHistorySidebarPreferences(store),
-      inferLocalProjectOpenPondLinks(localProjects, openPond.apps),
-      sessionsWithTasksetNames(sessionShells, (tasksetId) => store.getTaskset(tasksetId)),
-      store.getSidebarAppPreferences(scope),
-      listSidebarFileBookmarksForScope(scope),
+      })),
+      history,
+      sessions.then(rows => sessionsWithTasksetNames(rows, id => store.getTasksetName(id))),
+      account.then(data => store.getSidebarAppPreferences(openPondCacheScope(data.account))),
+      account.then(data => listSidebarFileBookmarksForScope(openPondCacheScope(data.account))),
     ]);
-    // Explicitly promoted workers remain visible even outside the recent history window.
-    const recentCodexIds = new Set(codexHistorySessions.map(session => session.codexThreadId));
-    const promotedCodexIds = new Set(Object.entries(codexHistorySidebarPreferences)
-      .filter(([id, preference]) => preference.hiddenFromDefaultSidebar === false && !recentCodexIds.has(id) && !openPondCodexThreadIds.has(id))
-      .map(([id]) => id));
-    const retainedCodexHistorySessions = promotedCodexIds.size ? [...codexHistorySessions, ...await loadCodexHistorySessions({
-      onlyThreadIds: promotedCodexIds, metadataLimit: promotedCodexIds.size,
-    })] : codexHistorySessions;
-    // Provider catalog refresh may persist configuration; return its final revision.
+    // Profile setup and provider discovery may persist a new revision.
     const configuration = await resolveEffectiveConfig(storeDir);
-    const providerPlanUsage = await cachedProviderPlanUsage(providers.providers);
     const payload: BootstrapPayload = {
       configuration: { rawRevision: configuration.sources.find((source) => source.layer === "user")!.revision, effectiveRevision: configuration.effectiveRevision, sources: configuration.sources, provenance: configuration.provenance },
       server: {
@@ -1964,6 +1948,7 @@ export function createServerPayloads(deps: ServerPayloadDependencies) {
     readExtensionSkill: extensionManager.readSkill,
     skillSourceFilePayload,
     findOpenPondApp,
+    subscribeCodexHistoryChanges,
     codexHistoryThreadPayload,
     activeCodexHistoryClient, patchCodexHistorySessionPayload,
     sendCodexHistoryTurnPayload,

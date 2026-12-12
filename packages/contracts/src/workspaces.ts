@@ -1,5 +1,59 @@
 import { z } from "zod";
 
+export const LOCAL_RUN_RECEIPT_DIRECTORY = ".openpond/local-runs";
+export const LOCAL_EXPERIMENT_ARTIFACT_DIRECTORY = ".openpond/local-artifacts";
+
+const localRunText = (limit: number) => z.string().trim().min(1).max(limit);
+const localRecordId = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,119}$/);
+const localRunSourcePath = localRunText(1024).refine(value =>
+  !value.includes("\\") && !value.includes(":") && !value.includes("\0") &&
+  value.split("/").every(segment => segment && segment !== "." && segment !== ".."));
+
+export const LocalRunReceiptSchema = z.object({
+  schemaVersion: z.literal("openpond.local-run.v1"),
+  id: localRecordId,
+  name: localRunText(180),
+  startedAt: z.iso.datetime().optional(),
+  finishedAt: z.iso.datetime(),
+  method: localRunText(280),
+  model: localRunText(280).optional(),
+  harness: localRunText(280).optional(),
+  usage: z.object({
+    costUsd: z.number().finite().nonnegative().optional(),
+    inputTokens: z.number().int().nonnegative().optional(),
+    outputTokens: z.number().int().nonnegative().optional(),
+  }).strict().optional(),
+  sampleCount: z.number().int().positive().optional(),
+  split: localRunText(500),
+  metrics: z.array(z.object({ label: localRunText(100), value: z.number().finite(), unit: localRunText(24).optional() }).strict()).min(1).max(24),
+  notes: localRunText(1600).optional(),
+  sourcePaths: z.array(localRunSourcePath).max(12).default([]),
+  sourceChatId: localRunText(200).optional(),
+}).strict().refine(run => !run.startedAt || Date.parse(run.startedAt) <= Date.parse(run.finishedAt), {
+  path: ["startedAt"], message: "A run must start at or before its finish time.",
+});
+export type LocalRunReceipt = z.infer<typeof LocalRunReceiptSchema>;
+export const LocalRunReceiptListSchema = z.object({
+  items: z.array(LocalRunReceiptSchema),
+  invalidCount: z.number().int().nonnegative(),
+}).strict();
+
+export const LocalExperimentArtifactSchema = z.object({
+  schemaVersion: z.literal("openpond.local-experiment-artifact.v1"),
+  id: localRecordId,
+  kind: z.enum(["model", "grader"]),
+  name: localRunText(180),
+  version: z.number().int().positive(),
+  updatedAt: z.iso.datetime(),
+  method: localRunText(120),
+  description: localRunText(1600),
+  sourcePaths: z.array(localRunSourcePath).min(1).max(12),
+}).strict();
+export type LocalExperimentArtifact = z.infer<typeof LocalExperimentArtifactSchema>;
+export const LocalExperimentArtifactListSchema = LocalRunReceiptListSchema.extend({
+  items: z.array(LocalExperimentArtifactSchema),
+});
+
 export type WorkspaceFileResolution =
   | { status: "resolved"; path: string; kind: "file" | "directory" }
   | { status: "ambiguous" | "missing"; candidates: string[]; truncated: boolean };

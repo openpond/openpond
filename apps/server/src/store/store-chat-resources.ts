@@ -11,15 +11,28 @@ import { publicSessionPredicate } from "../openpond/project-agent-origin.js";
 const LocalDatasetListingSchema=LocalDatasetRecordSchema.omit({workspace:true}).extend({workspace:LocalDatasetRecordSchema.shape.workspace.omit({files:true})});
 export type LocalDatasetListing=ReturnType<typeof LocalDatasetListingSchema.parse>;
 
+type LocalDatasetSyncCandidate = {
+  id: string;
+  apiOrigin: string;
+  actorId: string;
+  teamId: string;
+  status: NonNullable<LocalDatasetRecord["sync"]>["status"];
+  error: string | null;
+  needsSync: 0 | 1;
+};
+
 /** This installation owns local resources independently of account/workspace
  * selection. Hosted destinations retain their own explicit authorization. */
 export class SqliteChatResourceStore extends SqliteStoreDomain {
   async readChatTrainingCardMetadata() {
     await this.ready;
     await this.writeQueue;
-    return this.database.all<{ id: string; cards: string }>(
-      `SELECT session_id AS id, cards FROM (
-         SELECT id AS session_id, json_extract(payload, '$.metadata.chatTrainingCards') AS cards FROM projection_session_shells
+    return this.database.all<{ id: string; cards: string; projectOrigin: string | null }>(
+      `SELECT session_id AS id, cards, projectOrigin FROM (
+         SELECT id AS session_id, json_extract(payload, '$.metadata.chatTrainingCards') AS cards,
+                CASE WHEN json_type(payload, '$.metadata.desktopProjectOrigin') = 'object'
+                     THEN json_extract(payload, '$.metadata.desktopProjectOrigin') END AS projectOrigin
+           FROM projection_session_shells
          WHERE json_type(payload, '$.metadata.chatTrainingCards') = 'array'
        ) WHERE ${publicSessionPredicate("session_id")}`,
       [],
@@ -42,8 +55,8 @@ export class SqliteChatResourceStore extends SqliteStoreDomain {
     );
   }
 
-  private datasetListings = new Map<string,{stamp:string;value:LocalDatasetListing}>();
-  private datasetListingDataVersion: number | null = null;
+  private datasetListings = new Map<string,{hash:string;value:LocalDatasetListing}>();
+  private datasetSyncCandidates = new Map<string, { hash: string; value: LocalDatasetSyncCandidate | null }>();
   async listChatHostedExperiments():Promise<unknown[]> {await this.ready;await this.writeQueue;return this.database.all<{payload:string}>("SELECT payload FROM chat_hosted_experiments ORDER BY id",[]).map(row=>JSON.parse(row.payload) as unknown);}
   async readChatHostedExperiment(id:string):Promise<unknown|null> {
     await this.ready;await this.writeQueue;
@@ -143,24 +156,53 @@ export class SqliteChatResourceStore extends SqliteStoreDomain {
       .map(row=>hydrateLocalDatasetRecord(this.database,row.payload));
   }
 
+  async listLocalDatasetSyncCandidates(): Promise<LocalDatasetSyncCandidate[]> {
+    await this.ready;
+    await this.writeQueue;
+    const rows = this.database.all<{ id: string; record_hash: string }>(
+      "SELECT id, record_hash FROM local_dataset_workspaces ORDER BY updated_at DESC",
+    );
+    const cache = new Map<string, { hash: string; value: LocalDatasetSyncCandidate | null }>();
+    const candidates: LocalDatasetSyncCandidate[] = [];
+    for (const { id, record_hash: hash } of rows) {
+      const cached = this.datasetSyncCandidates.get(id);
+      // Immutable record hashes keep discovery cheap across unrelated SQLite writes.
+      const value = cached?.hash === hash ? cached.value : this.database.get<LocalDatasetSyncCandidate>(`
+        SELECT ? AS id,
+          json_extract(payload, '$.sync.apiOrigin') AS apiOrigin,
+          json_extract(payload, '$.sync.actorId') AS actorId,
+          json_extract(payload, '$.sync.teamId') AS teamId,
+          json_extract(payload, '$.sync.status') AS status,
+          json_extract(payload, '$.sync.error') AS error,
+          (json_extract(payload, '$.sync.acknowledgedHash') IS NOT json_extract(payload, '$.workspace.contentHash')
+            OR json_type(payload, '$.sync.pendingWorkspace') IS 'object'
+            OR json_type(payload, '$.sync.publicationIntent') IS 'object'
+            OR json_type(payload, '$.sync.beginVersionOperationId') IS 'text') AS needsSync
+        FROM local_dataset_records WHERE record_hash = ?
+          AND json_type(payload, '$.sync') = 'object'
+          AND json_extract(payload, '$.sync.paused') = 0
+          AND json_extract(payload, '$.sync.status') != 'conflict'
+      `, [id, hash]);
+      cache.set(id, { hash, value });
+      if (value) candidates.push(value);
+    }
+    this.datasetSyncCandidates = cache;
+    return candidates;
+  }
+
   async listLocalDatasetListings():Promise<LocalDatasetListing[]> {
     // Catalog polling needs authored metadata, never every PDF's base64 bytes.
     await this.ready;await this.writeQueue;
-    // Even SQLite JSON projection must scan every base64 byte. Poll small row
-    // stamps and hydrate metadata once per edit, rather than once per UI poll.
-    const version=this.database.get<{data_version:number}>("PRAGMA data_version",[])!.data_version;
-    if(this.datasetListingDataVersion!==version)this.datasetListings.clear();
-    this.datasetListingDataVersion=version;
-    const rows=this.database.all<{id:string;revision:number;updated_at:string}>("SELECT id,revision,updated_at FROM local_dataset_workspaces ORDER BY updated_at DESC",[]);
+    // Sync metadata can change independently of the authored revision and timestamp.
+    const rows=this.database.all<{id:string;record_hash:string}>("SELECT id,record_hash FROM local_dataset_workspaces ORDER BY updated_at DESC",[]);
     const ids=new Set(rows.map(row=>row.id));
     for(const id of this.datasetListings.keys())if(!ids.has(id))this.datasetListings.delete(id);
     return rows.map(row=>{
-      const stamp=`${row.revision}:${row.updated_at}`;
       const cached=this.datasetListings.get(row.id);
-      if(cached?.stamp===stamp)return structuredClone(cached.value);
-      const payload=this.database.get<{payload:string}>("SELECT json_remove(r.payload,'$.workspace.files') AS payload FROM local_dataset_workspaces w JOIN local_dataset_records r ON r.record_hash=w.record_hash WHERE w.id=?",[row.id])!.payload;
+      if(cached?.hash===row.record_hash)return structuredClone(cached.value);
+      const payload=this.database.get<{payload:string}>("SELECT json_remove(payload,'$.workspace.files') AS payload FROM local_dataset_records WHERE record_hash=?",[row.record_hash])!.payload;
       const value=LocalDatasetListingSchema.parse(hydrateLocalDatasetMetadata(this.database,payload));
-      this.datasetListings.set(row.id,{stamp,value});return structuredClone(value);
+      this.datasetListings.set(row.id,{hash:row.record_hash,value});return structuredClone(value);
     });
   }
 
@@ -238,19 +280,28 @@ export class SqliteChatResourceStore extends SqliteStoreDomain {
     this.writeQueue = write.then(() => undefined, () => undefined); return write;
   }
 
-  /** Check/sync metadata CAS does not change the authored revision or bytes. */
-  async updateLocalDatasetMetadata(id: string, expectedHash: string, update: (current: LocalDatasetRecord) => LocalDatasetRecord): Promise<LocalDatasetRecord> {
+  /** Apply metadata against the current record. Callers with a prior read can require its exact hash. */
+  async updateLocalDatasetMetadata(id: string, expectedHash: string | null, update: (current: LocalDatasetRecord) => LocalDatasetRecord | null): Promise<LocalDatasetRecord> {
     await this.ready;
     const write = this.writeQueue.then(() => {
       this.database.exec("BEGIN IMMEDIATE");
       try {
-        const row = this.database.get<{payload:string}>("SELECT r.payload FROM local_dataset_workspaces w JOIN local_dataset_records r ON r.record_hash=w.record_hash WHERE w.id=?", [id]);
+        const row = this.database.get<{record_hash:string;payload:string}>("SELECT r.record_hash,r.payload FROM local_dataset_workspaces w JOIN local_dataset_records r ON r.record_hash=w.record_hash WHERE w.id=?", [id]);
         if (!row) throw new Error("Local Dataset was not found.");
         const current = hydrateLocalDatasetRecord(this.database,row.payload);
-        if (contentHash(current) !== expectedHash) throw new Error("Dataset state changed. Retry against its latest saved state.");
-        const next = LocalDatasetRecordSchema.parse(update(current));
+        if (expectedHash !== null && contentHash(current) !== expectedHash) throw new Error("Dataset state changed. Retry against its latest saved state.");
+        const updated = update(current);
+        if (updated === null) {
+          this.database.exec("COMMIT");
+          return current;
+        }
+        const next = LocalDatasetRecordSchema.parse(updated);
         if (next.ownerId !== current.ownerId || next.projectId !== current.projectId || next.workspace.contentHash !== current.workspace.contentHash) throw new Error("Metadata updates cannot edit Dataset bytes or ownership.");
         const hash=retainLocalDatasetRecord(this.database,next);
+        if (hash === row.record_hash) {
+          this.database.exec("COMMIT");
+          return next;
+        }
         this.database.run("UPDATE local_dataset_workspaces SET record_hash=? WHERE id=?", [hash, id]);
         this.database.run("UPDATE local_dataset_versions SET record_hash=? WHERE id=? AND revision=?", [hash, id, next.workspace.draft.revision]);
         this.database.exec("COMMIT"); this.datasetListings.delete(id); return next;

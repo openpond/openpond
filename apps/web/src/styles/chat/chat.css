@@ -1729,7 +1729,7 @@ button.user-message-attachment {
 .status-divider.running::before,
 .status-divider.running::after {
   background-size: 220% 100%;
-  animation: status-divider-shimmer 1.15s linear infinite;
+  animation: status-divider-shimmer 1.15s linear 2;
 }
 
 .status-divider.running::before {

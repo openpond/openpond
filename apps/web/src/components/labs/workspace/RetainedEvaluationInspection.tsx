@@ -45,9 +45,7 @@ export function RetainedEvaluationInspection({ run, api, openLogs, compare }: {
       { label: "Role", value: run.kind === "candidate" ? "Candidate" : "Baseline" },
       ...(run.model ? [{ label: "Model", value: <CatalogText label={run.model.name} /> }] : []),
     ]} actions={compare ? <button className="training-text-button" type="button" onClick={compare}>Matching tests</button> : undefined} />
-    <ErrorToast error={evidence.error} prefix="Retained evaluation">
-      <button type="button" className="training-text-button" onClick={() => void evidence.refetch()}>Retry loading tasks</button>
-    </ErrorToast>
+    <ErrorToast error={evidence.error} prefix="Retained evaluation" />
     {run.pages.length > 1 && <DropdownSelect compact floating label="Task page" value={String(page.offset)}
       onChange={value => setPageOffset(Number(value))} options={run.pages.map(item => ({
         value: String(item.offset), label: `Tasks from ${item.offset + 1}`,

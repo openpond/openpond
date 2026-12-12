@@ -6,6 +6,11 @@ import type { RuntimeEventStore } from "../lib/runtime-event-store";
 import type { RuntimeIndexes } from "../lib/runtime-indexes";
 import { ThreadNotificationProjector } from "../lib/thread-notifications";
 
+const THREAD_PANE = ".main-pane, .right-chat-pane";
+const THREAD_PANE_WITH_SESSION = ".main-pane[data-thread-session], .right-chat-pane[data-thread-session]";
+const MODAL = 'dialog[open], [role="dialog"][aria-modal="true"]';
+const VISIBILITY_ROOT = `${THREAD_PANE_WITH_SESSION}, ${MODAL}`;
+
 export function useThreadNotifications(input: {
   scope: string;
   afterSequence: number | null;
@@ -27,18 +32,77 @@ export function useThreadNotifications(input: {
   const [focused, setFocused] = useState(() => document.hasFocus() && document.visibilityState !== "hidden");
 
   useEffect(() => {
-    const update = () => {
-      const obscured = Boolean(document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]'));
-      const ids = obscured ? [] : [...document.querySelectorAll<HTMLElement>(".main-pane[data-thread-session], .right-chat-pane[data-thread-session]")]
-        .filter(node => node.getClientRects().length > 0 && !node.closest("[inert]"))
-        .map(node => node.dataset.threadSession!).sort();
-      setVisibleDomIds(previous => previous.join("\0") === ids.join("\0") ? previous : ids);
+    const panes = new Map<HTMLElement, boolean>();
+    let obscured = false;
+    const publish = () => {
+      const ids: string[] = [];
+      if (!obscured) {
+        for (const [pane, hasSize] of panes) {
+          if (hasSize && !pane.closest("[inert], [hidden]")) ids.push(pane.dataset.threadSession!);
+        }
+        ids.sort();
+      }
+      setVisibleDomIds(previous => previous.length === ids.length && previous.every((id, index) => id === ids[index]) ? previous : ids);
     };
-    const observer = new MutationObserver(update);
+    const resized = new ResizeObserver(entries => {
+      let changed = false;
+      for (const { target, borderBoxSize } of entries) {
+        if (!(target instanceof HTMLElement) || !panes.has(target)) continue;
+        const hasSize = borderBoxSize.some(box => box.inlineSize > 0 || box.blockSize > 0);
+        if (panes.get(target) === hasSize) continue;
+        panes.set(target, hasSize);
+        changed = true;
+      }
+      if (changed) publish();
+    });
+    const update = () => {
+      const current = new Set(document.querySelectorAll<HTMLElement>(THREAD_PANE_WITH_SESSION));
+      for (const pane of panes.keys()) {
+        if (current.has(pane)) continue;
+        resized.unobserve(pane);
+        panes.delete(pane);
+      }
+      for (const pane of current) {
+        if (panes.has(pane)) continue;
+        panes.set(pane, false);
+        resized.observe(pane, { box: "border-box" });
+      }
+      obscured = Boolean(document.querySelector(MODAL));
+      publish();
+    };
+    const changesVisibility = (record: MutationRecord): boolean => {
+      if (!(record.target instanceof HTMLElement)) return false;
+      const target = record.target;
+      if (record.type === "childList") {
+        // Chat content can update without adding or removing a pane or modal.
+        for (const nodes of [record.addedNodes, record.removedNodes]) {
+          for (const node of nodes) {
+            if (node instanceof HTMLElement && (node.matches(VISIBILITY_ROOT) || node.querySelector(VISIBILITY_ROOT))) return true;
+          }
+        }
+        return false;
+      }
+      switch (record.attributeName) {
+        case "data-thread-session": return target.matches(THREAD_PANE);
+        case "open": return target.matches("dialog");
+        case "aria-modal": return target.matches('[role="dialog"]');
+        case "role": return target.matches('[aria-modal="true"]');
+        case "hidden":
+        case "inert":
+          for (const pane of panes.keys()) if (target.contains(pane)) return true;
+      }
+      return false;
+    };
+    const observer = new MutationObserver(records => {
+      if (records.some(changesVisibility)) update();
+    });
     observer.observe(document.body, { childList: true, subtree: true, attributes: true,
-      attributeFilter: ["data-thread-session", "open", "aria-modal", "inert"] });
+      attributeFilter: ["data-thread-session", "open", "aria-modal", "role", "hidden", "inert"] });
     update();
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      resized.disconnect();
+    };
   }, []);
 
   useEffect(() => {
@@ -61,8 +125,7 @@ export function useThreadNotifications(input: {
       const current = latest.current;
       if (current.scope !== input.scope || current.afterSequence === null) return;
       if (!engine.current) engine.current = { scope: current.scope, projector: new ThreadNotificationProjector(current.afterSequence) };
-      engine.current.projector.ingest(events, Date.now());
-      setRevision(value => value + 1);
+      if (engine.current.projector.ingest(events, Date.now())) setRevision(value => value + 1);
     });
   }, [input.scope, input.store, input.dispatch]);
 

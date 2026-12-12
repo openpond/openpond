@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
 import { WorkspaceCreditsSchema } from "@openpond/contracts";
-import { Plus } from "../icons";
 import { apiFetch, type ClientConnection } from "../../api/api-client";
 import { useAppToast } from "../../app/AppToastContext";
 import { connectionQueryScope } from "../../lib/query-scope";
@@ -32,18 +31,14 @@ export function WorkspaceCreditsControl({ connection, scope }: { connection: Cli
   href.searchParams.set("workspace", teamId);
   href.searchParams.set("addCredits", "1");
   const label = currency.format(Number(balance.data));
-  return <div className="workspace-credits-control">
-    <span className="workspace-credits-amount" aria-label={`Workspace credit balance ${label}`}>
-      {label}
-    </span>
-    <a href={href.href} target="_blank" rel="noopener noreferrer" aria-label="Add credits" title="Add credits"
-      onClick={(event) => {
-        const browser = window.openpond?.browser;
-        if (!browser?.openExternal) return;
-        event.preventDefault();
-        void browser.openExternal({ conversationId: "workspace-credits", url: href.href })
-          .then(result => { if (!result.ok) toast?.("Could not open Add credits.", "error"); })
-          .catch(() => toast?.("Could not open Add credits.", "error"));
-      }}><Plus size={15} aria-hidden="true" /></a>
-  </div>;
+  return <a className="workspace-credits-control app-tooltip" href={href.href} target="_blank" rel="noopener noreferrer"
+    data-tooltip="Add credits" data-tooltip-placement="bottom" aria-label={`Workspace credit balance ${label}. Add credits`}
+    onClick={(event) => {
+      const browser = window.openpond?.browser;
+      if (!browser?.openExternal) return;
+      event.preventDefault();
+      void browser.openExternal({ conversationId: "workspace-credits", url: href.href })
+        .then(result => { if (!result.ok) toast?.("Could not open Add credits.", "error"); })
+        .catch(() => toast?.("Could not open Add credits.", "error"));
+    }}>{label}</a>;
 }

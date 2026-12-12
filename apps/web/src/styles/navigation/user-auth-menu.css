@@ -63,11 +63,11 @@
     calc((var(--sidebar-width, 332px) - 12px) * 0.625),
     calc(100vw - 12px)
   );
-  border: 0;
-  border-radius: 12px;
+  border: 1px solid var(--border-floating);
+  border-radius: var(--radius-card);
   background: var(--surface-floating);
-  box-shadow: 0 14px 36px var(--shadow-color);
-  padding: 6px;
+  box-shadow: 0 10px 28px var(--shadow-color);
+  padding: 4px;
 }
 
 .user-auth-menu-header {
@@ -132,8 +132,8 @@
 
 .user-auth-menu-divider {
   height: 1px;
-  margin: 4px 6px;
-  background: var(--state-hover);
+  margin: 4px 0;
+  background: var(--border-subtle);
 }
 
 .user-auth-menu-link {
@@ -141,15 +141,15 @@
   align-items: center;
   gap: 8px;
   width: 100%;
-  min-height: 32px;
+  min-height: 28px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--text-secondary);
-  padding: 0 9px;
+  padding: 4px 8px;
   text-align: left;
   text-decoration: none;
-  font-size: var(--ui-label);
+  font-size: var(--ui-row);
   cursor: pointer;
 }
 

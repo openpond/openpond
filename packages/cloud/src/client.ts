@@ -249,6 +249,7 @@ export {
 } from "./cache.js";
 export {
   getConfigPath,
+  configuredProfilesFromConfig,
   listConfiguredProfiles,
   loadConfig,
   loadGlobalConfig,

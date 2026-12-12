@@ -64,6 +64,8 @@ export function localExperimentAdmissions(definition:LocalExperimentDefinition,r
   return request.population.map(member=> {
     const task=value.taskset.tasks.find(task=>task.id===member.taskId);
     if(!task)throw new LocalExperimentError("local_population_unavailable","The selected task is absent from this immutable Dataset release.",422);
+    if (request.datasetSplit && task.split !== request.datasetSplit)
+      throw new LocalExperimentError("local_population_split_conflict", "The selected task is outside the retained Dataset split.", 422);
     const policy=policyTaskView(task);
     if((policy.artifactRefs.length||task.requiredOutputs?.length)&&!(profileAdmitted&&request.policy.kind==="hosted_harness"))throw new LocalExperimentError("local_work_target_not_qualified","This Dataset requires document input or Work output capabilities not supplied by this local model target.",422);
     const module=execution?.assets.find(asset=>asset.id===execution.execution.javascript.module.id);

@@ -146,7 +146,8 @@ export async function launchPackagedDesktopHarness(input: {
     const target = resolvePackagedLaunchTarget(input.repoRoot, input.appPath);
     const startDesktop = async () => {
       desktop = launchPackagedElectron({target,appHome,userData,devtoolsPort,repoRoot:input.repoRoot});
-      const devtoolsTarget=await waitForDevtoolsTarget(devtoolsPort,input.timeoutMs,()=>true);
+      const devtoolsTarget = await waitForDevtoolsTarget(devtoolsPort, input.timeoutMs,
+        candidate => candidate.url.startsWith("http://"));
       cdp=await CdpClient.connect(devtoolsTarget.webSocketDebuggerUrl);
       await waitForRendererBridge(cdp,input.timeoutMs);
       const connection=await rendererConnection(cdp);

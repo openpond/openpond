@@ -1,4 +1,43 @@
 .workspace-command-menu [data-command-group] { justify-content: space-between; }
+.desktop-update-button { position: relative; flex: 0 0 auto; }
+.desktop-update-button[aria-disabled="true"] { opacity: 0.45; }
+.desktop-update-button[data-update-available] { color: var(--accent-primary); }
+.desktop-update-button[data-update-available]::after {
+  position: absolute;
+  inset: 3px 3px auto auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-primary);
+  content: "";
+}
+
+.desktop-about-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: var(--backdrop);
+}
+.desktop-about-dialog {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  width: min(100%, 320px);
+  padding: 24px;
+  border: 1px solid var(--border-default);
+  border-radius: 10px;
+  background: var(--surface-panel);
+  color: var(--text-primary);
+  box-shadow: 0 16px 48px var(--shadow-color);
+}
+.desktop-about-dialog h2, .desktop-about-dialog p, .desktop-about-dialog dl, .desktop-about-dialog dd { margin: 0; }
+.desktop-about-dialog h2 { font-size: 19px; }
+.desktop-about-dialog dl { display: grid; gap: 6px; width: 100%; padding-block: 8px; }
+.desktop-about-dialog dl > div { display: flex; justify-content: space-between; gap: 16px; }
+.desktop-about-dialog dt, .desktop-about-dialog p { color: var(--text-muted); }
 .workspace-command-menu .workspace-command-chevron { color: var(--text-muted); }
 .workspace-command-menu .workspace-command-back {
   border-bottom: 1px solid var(--border-subtle);

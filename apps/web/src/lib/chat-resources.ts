@@ -1,3 +1,4 @@
+import { CreateSessionResourceDraftRequestSchema } from "@openpond/contracts/requests";
 import { ChatResourceSummarySchema, type RuntimeEvent, type ChatResourceSummary } from "@openpond/contracts";
 import type { ChatMessage } from "./app-models";
 import {asRecord,stringValue} from "./chat-message-utils";
@@ -31,15 +32,16 @@ export function attachChatResources(messages:ChatMessage[],events:RuntimeEvent[]
   const turns = new Map<string,{sessionId:string;timestamp:string;resources:Map<string,{summary:ChatResourceSummary;timestamp:string}>}>();
   for (const event of events) {
     if (event.source !== "server" || !event.sessionId || !event.turnId || !event.data || typeof event.data !== "object") continue;
-    if ((event.data as Record<string, unknown>).chatResourcePresentation === "context") continue;
+    if (!("chatResource" in event.data) || (event.data as Record<string, unknown>).chatResourcePresentation === "context") continue;
     const parsed = ChatResourceSummarySchema.safeParse((event.data as Record<string,unknown>).chatResource);
-    if (!parsed.success) continue;
+    if (!parsed.success || parsed.data.kind === "experiment") continue;
     const summary = parsed.data;
     const turn = turns.get(event.turnId) ?? {sessionId:event.sessionId,timestamp:event.timestamp,resources:new Map()};
     const key = `${summary.kind}:${summary.id}`, previous = turn.resources.get(key);
     if (previous && (summary.revision < previous.summary.revision || summary.revision === previous.summary.revision && (event.timestamp < previous.timestamp || ["Creating","Importing"].includes(summary.state) && !["Creating","Importing"].includes(previous.summary.state)))) continue;
     turn.resources.set(key,{summary,timestamp:event.timestamp}); turns.set(event.turnId,turn);
   }
+  if (!turns.size) return messages;
   const output:ChatMessage[] = [];
   const lastIndexes = new Map<string,number>();
   messages.forEach((message,index)=>{if (message.turnId) lastIndexes.set(message.turnId,index);});
@@ -53,4 +55,13 @@ export function attachChatResources(messages:ChatMessage[],events:RuntimeEvent[]
   });
   for (const [turnId,turn] of turns) output.push({id:`chat-resources:${turnId}`,role:"resources",turnId,resourceSessionId:turn.sessionId,timestamp:turn.timestamp,resources:[...turn.resources.values()].map(r=>r.summary)});
   return output;
+}
+
+export function pendingResourceDraft(previewKey: string) {
+  try {
+    const key = window.localStorage.getItem(previewKey);
+    return key ? CreateSessionResourceDraftRequestSchema.safeParse(JSON.parse(window.localStorage.getItem(key) ?? "null")).data : undefined;
+  } catch {
+    return undefined;
+  }
 }

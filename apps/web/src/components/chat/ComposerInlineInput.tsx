@@ -16,6 +16,7 @@ import { resizeComposerTextarea } from "./ComposerLayout";
 import { readComposerEditorState } from "./composer-editor-state";
 import { requestComposerAppStatus } from "../../hooks/useConnectedAppStatusRows";
 import { parseProjectWorkspaceReference } from "@openpond/contracts";
+import { parseChatFileBadgeHref } from "../../lib/chat-file-links";
 
 const INLINE_TOKEN_SELECTOR = "[data-inline-token='true']";
 const INLINE_REPO_LINK_SELECTOR = "[data-inline-repo-link='true']";
@@ -320,12 +321,12 @@ function inlineVisualRanges(
   invocationTokenPosition: number | null,
   connectedAppMentions: ConnectedAppMentionOption[],
 ): ComposerInlineVisualRange[] {
-  const workspaceReferences = Array.from(prompt.matchAll(/\[([^\]\r\n]{1,500})\]\((openpond-workspace:\/\/resource\/[^)\s]{1,5000})\)/g))
+  const workspaceReferences = Array.from(prompt.matchAll(/\[([^\]\r\n]{1,500})\]\(((?:openpond-workspace:\/\/resource\/|(?:workspace|sandbox):file:)[^)\s]{1,6000})\)/g))
     .flatMap(match => {
       const [text, label, href] = match;
       const start = match.index;
       const end = start + text.length;
-      if (!label || !href || !parseProjectWorkspaceReference(href) ||
+      if (!label || !href || !(parseProjectWorkspaceReference(href) || parseChatFileBadgeHref(href)) ||
         (invocationTokenPosition !== null && invocationTokenPosition > start && invocationTokenPosition < end)) return [];
       return [{ start, end, kind: "workspace" as const, label, text }];
     });

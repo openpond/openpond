@@ -72,7 +72,6 @@ export function CaseUsage({
             loading={accounting.isPending}
             error={accounting.error?.message}
             empty={!accounting.data}
-            retry={() => void accounting.refetch()}
           >
             Open a case with retained accounting to inspect its recorded usage.
           </EvaluationTableState>

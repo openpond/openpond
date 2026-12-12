@@ -62,7 +62,7 @@
 }
 
 .catalog-indicator .labs-status-dot[data-live] {
-  animation: catalog-live-pulse 1.8s ease-out infinite;
+  animation: catalog-live-pulse 1.8s ease-out 2;
 }
 
 .catalog-indicator-button {

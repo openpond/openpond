@@ -11,15 +11,14 @@ import { projectFolderWorkspaceId } from "@openpond/contracts";
 import { sha256 } from "@openpond/harness/common";
 import type { useLabCandidateReview } from "../../hooks/useLabCandidateReview";
 import type { useTrainingSidebarContext } from "../../hooks/useTrainingSidebarContext";
-import type {
-  resolveRightSidebarFileSource,
-  RightSidebarFileSource,
-} from "../../lib/right-sidebar-file-source";
+import type { resolveRightSidebarFileSource } from "../../lib/right-sidebar-file-source";
 import type { ComposerCreateImproveRuntime } from "../chat/ComposerCreateImproveStrip";
 import { PythonFileContext, usePythonWorkspace } from "../terminal/PythonWorkspace";
 import { navigateDesktopRoute } from "../labs/lab-primary-tab-state";
 import type { TrainingSidebarSummary } from "../training/TrainingRunSidebarSummary";
 import { useProjectFileSources } from "../workspace-diff/useProjectFileSources";
+import { useEditorFolderList } from "../workspace-diff/useEditorFolderList";
+import { projectEditorRootForPath } from "../workspace-diff/project-editor-path";
 import {
   workspaceSnapshotPath,
   type WorkspaceDiffOpenFileRequest,
@@ -30,7 +29,7 @@ import { WorkspaceDockBody } from "../workspace/dock/WorkspaceDock";
 import { useWorkspaceDock } from "../workspace/dock/workspace-dock-context";
 import { toolForRoute } from "../workspace/dock/workspace-tools";
 import { WorkspaceFrame } from "../workspace/ui/WorkspaceFrame";
-import { WorkspaceTabs } from "../workspace/ui/WorkspaceTabs";
+import { ProjectFolderAddButton } from "../projects/ProjectFolders";
 import type { ProjectFileActions } from "./WorkspaceProjects";
 import { skillPackageSourceOwner } from "./skill-package-source";
 import { useProjectMemberships } from "../../hooks/useProjectMemberships";
@@ -49,7 +48,6 @@ type FilePaneState = {
   rightSidebarSourceState: ReturnType<typeof resolveRightSidebarFileSource>;
   rightSidebarSandboxId: string | null;
   rightSidebarSourceSwitcher: WorkspaceFileSourceSwitcher | null;
-  setRightSidebarSourceOverride: Dispatch<SetStateAction<RightSidebarFileSource | null>>;
   showLabCandidateDiffPanel: boolean;
   labCandidateReview: ReturnType<typeof useLabCandidateReview>;
   trainingTasksetRootPath: string | null;
@@ -70,7 +68,6 @@ export function useDockedFilePanes({
   rightSidebarSourceState,
   rightSidebarSandboxId,
   rightSidebarSourceSwitcher,
-  setRightSidebarSourceOverride,
   showLabCandidateDiffPanel,
   labCandidateReview,
   trainingTasksetRootPath,
@@ -119,7 +116,6 @@ export function useDockedFilePanes({
   } = pane;
   const dock = useWorkspaceDock();
   const generated = dock.resume["files.section"] === "outputs";
-  const editorSection = dock.resume["editor.section"] === "changes" ? "changes" : "files";
   const editorActive = !workspaceHidden && dock.isVisible("editor");
   const rightSidebarSource = rightSidebarSourceState.source;
   const rightSidebarUsesSandbox = rightSidebarSource === "sandbox";
@@ -138,9 +134,9 @@ export function useDockedFilePanes({
   );
   const fileSourceChangeGuard = useRef<(() => boolean) | null>(null);
   const refusedRequest = useRef<number | null>(null);
-  const [allowedRequest, allowRequest] = useState<WorkspaceDiffOpenFileRequest | null>(null);
+  const [allowedRequest, allowRequest] = useState<{ original: WorkspaceDiffOpenFileRequest; request: WorkspaceDiffOpenFileRequest } | null>(null);
   const requestNeedsOwner = Boolean(openDiffFileRequest?.projectFolderWorkspaceId || openDiffFileRequest?.workingSource);
-  const fileRequest = requestNeedsOwner ? allowedRequest : openDiffFileRequest;
+  const fileRequest = requestNeedsOwner ? (allowedRequest?.original === openDiffFileRequest ? allowedRequest.request : null) : openDiffFileRequest;
   const requestedProjectFolder = fileRequest?.projectFolderWorkspaceId;
   const workingSource = fileRequest?.workingSource;
   const requestedChatSource = workingSource && workingSource.workspaceId === (workingSource.kind === "sandbox" ? rightSidebarSandboxId : activeWorkspaceAppId)
@@ -154,9 +150,9 @@ export function useDockedFilePanes({
     projectFolders,
     fileSource,
     activeProjectFolder,
-    reviewProjectFolder,
     folderDiff,
-    reviewFolderDiff,
+    refreshFolderFiles,
+    defaultProjectFolder,
     filesSourceSwitcher,
   } = useProjectFileSources({
     connection,
@@ -173,20 +169,60 @@ export function useDockedFilePanes({
     requestedFolder: requestedProjectFolder,
     requestedChatSource,
     candidateReview: showLabCandidateDiffPanel,
-    hasSession: Boolean(selectedSessionId),
     filesVisible:
-      !workspaceHidden && (editorActive && editorSection === "files" || (!generated && dock.isVisible("files"))),
-    changesVisible: editorActive && editorSection === "changes",
+      !workspaceHidden && (editorActive || (!generated && dock.isVisible("files"))),
     clearRequest: () => setOpenDiffFileRequest(null),
-    selectChatSource: setRightSidebarSourceOverride,
   });
-  const { projectKey: fileScopeProject, unavailableFolders } = useProjectMemberships();
-  const editorRoots = activeProjectFolder && !unavailableFolders.has(activeProjectFolder.folder)
-    ? projectFolders.filter(source => (fileScopeProject || source.projectKey === activeProjectFolder.projectKey) && !unavailableFolders.has(source.folder))
+  const { projectKey: fileScopeProject, recheckFolders } = useProjectMemberships();
+  const editorRoots = activeProjectFolder
+    ? projectFolders.filter(source => !source.unavailable)
     : undefined;
+  const editorFolderIdentities = editorRoots?.map(root => {
+    const registration = projects.find(item => item.id === root.projectKey);
+    return JSON.stringify([root.value, registration?.kind === "local" ? registration.project.createdAt : null]);
+  }).sort() ?? [];
+  const editorFolderSignature = JSON.stringify(editorFolderIdentities);
+  const [editorFolderOwner, setEditorFolderOwner] = useState({
+    scope: fileProjectOwner, signature: editorFolderSignature, roots: editorFolderIdentities, key: editorFolderIdentities,
+  });
+  if (editorFolderOwner.scope !== fileProjectOwner || editorFolderOwner.signature !== editorFolderSignature) {
+    const onlyAdded = editorFolderOwner.scope === fileProjectOwner && editorFolderOwner.roots.length > 0 &&
+      editorFolderOwner.roots.every(root => editorFolderIdentities.includes(root));
+    setEditorFolderOwner({ scope: fileProjectOwner, signature: editorFolderSignature, roots: editorFolderIdentities,
+      key: onlyAdded ? editorFolderOwner.key : editorFolderIdentities });
+  }
   const remainsInProjectEditor = (source: string) => editorRoots?.some(root => root.value === source);
-  const openFolder = projectFolders.find(option => option.value === openDiffFileRequest?.projectFolderWorkspaceId && !unavailableFolders.has(option.folder));
+  const changeProjectFolder: MainPaneProps["onChangeProjectFolder"] = onChangeProjectFolder
+    ? async (project, folder, action) => {
+        if (action === "remove" && editorRoots?.some(root => root.projectKey === project.id && root.folder === folder) &&
+          fileSourceChangeGuard.current?.() === false) return false;
+        return onChangeProjectFolder(project, folder, action);
+      }
+    : undefined;
+  const editorList = useEditorFolderList(fileProjectOwner, defaultProjectFolder?.value);
+  const editorSwitcher = filesSourceSwitcher ? {
+    ...filesSourceSwitcher,
+    options: filesSourceSwitcher.options.filter(option => editorList.folders.includes(option.value)).map(option => ({
+      ...option,
+      removeFromEditor: () => {
+        const remaining = editorList.change(option.value, "remove");
+        const next = filesSourceSwitcher.options.find(root => remaining.includes(root.value) && !root.unavailable);
+        if (option.value === fileSource && next) filesSourceSwitcher.onChange(next.value);
+      },
+    })),
+  } : null;
+  const nextEditorFolder = editorSwitcher?.options.find(option => !option.unavailable)?.value;
+  useEffect(() => {
+    if (editorActive && !fileRequest && nextEditorFolder && !editorList.folders.includes(fileSource ?? "")) {
+      filesSourceSwitcher?.onChange(nextEditorFolder);
+    }
+  }, [editorActive, editorList.folders, fileRequest, fileSource, filesSourceSwitcher, nextEditorFolder]);
   const openOwner = openDiffFileRequest?.workingSource;
+  const availableFolders = projectFolders.filter(option => !option.unavailable);
+  const openFolder = openDiffFileRequest?.projectFolderWorkspaceId
+    ? availableFolders.find(option => option.value === openDiffFileRequest.projectFolderWorkspaceId)
+    : openOwner?.kind === "local" && openDiffFileRequest && !openDiffFileRequest.file
+      ? projectEditorRootForPath(openDiffFileRequest.path, availableFolders) : undefined;
   const openTarget = openFolder?.value ?? (openOwner && openOwner.workspaceId === (openOwner.kind === "sandbox" ? rightSidebarSandboxId : activeWorkspaceAppId) ? openOwner.kind : null);
   const canRetainOpenTarget = Boolean(openTarget && remainsInProjectEditor(openTarget));
   useEffect(() => {
@@ -194,14 +230,15 @@ export function useDockedFilePanes({
       allowRequest(null);
       return;
     }
-    if (!openTarget || allowedRequest === openDiffFileRequest || refusedRequest.current === openDiffFileRequest.id) return;
+    if (!openTarget || allowedRequest?.original === openDiffFileRequest || refusedRequest.current === openDiffFileRequest.id) return;
     if (openTarget !== fileSource && !canRetainOpenTarget && fileSourceChangeGuard.current?.() === false) {
       refusedRequest.current = openDiffFileRequest.id;
       return;
     }
     if (openTarget !== fileSource) setFileSourceOverride({ owner: fileProjectOwner, value: openTarget });
-    allowRequest(openDiffFileRequest);
-  }, [allowedRequest, canRetainOpenTarget, fileProjectOwner, fileSource, openDiffFileRequest, openTarget, requestNeedsOwner]);
+    allowRequest({ original: openDiffFileRequest,
+      request: openFolder ? { ...openDiffFileRequest, projectFolderWorkspaceId: openFolder.value } : openDiffFileRequest });
+  }, [allowedRequest, canRetainOpenTarget, fileProjectOwner, fileSource, openDiffFileRequest, openFolder, openTarget, requestNeedsOwner]);
   const openedTrace = useRef<typeof traceFrame>(undefined);
   useEffect(() => {
     if (!traceFrame || !localPythonFiles || openedTrace.current === traceFrame) return;
@@ -217,30 +254,18 @@ export function useDockedFilePanes({
     showLabCandidateDiffPanel ? candidateSidebarId : activeWorkspaceAppId,
     rightSidebarSandboxId,
   ]);
-  const changesOwner = reviewProjectFolder ? JSON.stringify([fileProjectOwner, reviewProjectFolder.value]) : fileOwner;
   const [explorerTarget, setExplorerTarget] = useState<HTMLDivElement | null>(null);
   const [editorTarget, setEditorTarget] = useState<HTMLDivElement | null>(null);
-  const revealEditor = () => {
-    dock.setResume("editor", { section: "files" });
-    dock.reveal("editor");
-  };
-  const revealExplorer = () => {
-    dock.setResume("files", { section: "files" });
-    dock.reveal("files");
-  };
+  const revealEditor = () => dock.reveal("editor");
+  const revealExplorer = onShowFilesPanel;
   const showFileTool = (
-    id: "files" | "changes" | "details",
+    id: "files" | "details",
     tabRequest?: DiffPanelProps["tabRequest"],
     renderOutputs?: DiffPanelProps["renderOutputs"],
   ) => {
-    const requested = id === "details" ? tabRequest : id === "files" ? null : defaultChangesRequest;
-    const projectFolder =
-      id === "files" ? activeProjectFolder : id === "changes" ? reviewProjectFolder : undefined;
-    const projectDiff = id === "changes" ? reviewFolderDiff : folderDiff;
-    const folderOwner = id === "files" && editorRoots ? editorRoots.map(root => {
-      const registration = projects.find(item => item.id === root.projectKey);
-      return JSON.stringify([root.value, registration?.kind === "local" ? registration.project.createdAt : null]);
-    }).sort() : projectFolder?.value;
+    const projectFolder = id === "files" ? activeProjectFolder : undefined;
+    const projectDiff = folderDiff;
+    const folderOwner = id === "files" && editorRoots ? editorFolderOwner.key : projectFolder?.value;
     const recoveryKey =
       projectFolder &&
       localFileProject &&
@@ -258,8 +283,8 @@ export function useDockedFilePanes({
         key={toolOwner}
         visible={
           id === "files"
-            ? editorActive && editorSection === "files" || (dock.isVisible("files") && !generated)
-            : id === "changes" ? editorActive && editorSection === "changes" : dock.isVisible("details")
+            ? editorActive || (dock.isVisible("files") && !generated)
+            : dock.isVisible("details")
         }
         dockTool={id}
         dockSurfaces={
@@ -267,7 +292,20 @@ export function useDockedFilePanes({
             ? {
                 explorer: explorerTarget,
                 editor: editorTarget,
-                editorVisible: editorActive && editorSection === "files",
+                editorVisible: editorActive,
+                explorerVisible: dock.isVisible("files") && !generated,
+                editorSwitcher,
+                editorAddFolder: (fileProject || fileScopeProject) && localFileProject?.kind === "local" && onChangeProjectFolder
+                  ? <ProjectFolderAddButton compact project={localFileProject} onChange={async (project, folder, action) => {
+                      const updated = await onChangeProjectFolder(project, folder, action);
+                      if (updated && typeof updated === "object" && project.kind === "local") {
+                        const previous = project.project.sourceFolders ?? [project.project.workspacePath];
+                        const root = updated.sourceFolders?.find(path => path === folder) ??
+                          updated.sourceFolders?.find(path => !previous.includes(path));
+                        if (root) editorList.change(projectFolderWorkspaceId(updated.id, root), "add");
+                      }
+                      return updated;
+                    }} /> : undefined,
                 owner: toolOwner,
                 projectRoots: editorRoots,
                 returnToOrigin: (origin) => {
@@ -278,9 +316,9 @@ export function useDockedFilePanes({
                     else pane.showToast("The skill source for this file is no longer selected.", "info");
                     return;
                   }
-                  if (origin.kind === "changes") {
-                    if (origin.owner === changesOwner) dock.setResume("editor", { section: "changes" });
-                    else pane.showToast("The Changes source for this file is no longer selected.", "info");
+                  if (origin.kind === "candidate-review") {
+                    if (showLabCandidateDiffPanel && origin.owner === fileOwner) dock.reveal("details");
+                    else pane.showToast("The review for this file is no longer selected.", "info");
                     return;
                   }
                   void navigateDesktopRoute(origin).then((allowed) => {
@@ -288,7 +326,6 @@ export function useDockedFilePanes({
                     if (allowed && tool) dock.reveal(tool);
                   });
                 },
-                revealExplorer,
                 revealEditor,
                 sourceChangeGuard: fileSourceChangeGuard,
                 ...(recoveryKey
@@ -324,9 +361,7 @@ export function useDockedFilePanes({
         runtimeEvents={runtimeEvents}
         diff={
           projectFolder
-            ? projectDiff.isError
-              ? null
-              : (projectDiff.data ?? null)
+            ? (projectDiff.data ?? null)
             : showLabCandidateDiffPanel
               ? labCandidateReview.diff
               : usesSandbox
@@ -343,16 +378,16 @@ export function useDockedFilePanes({
                 : trainingTasksetRootPath
         }
         scopedProjectFolder={Boolean(projectFolder)}
-        onManageProject={
-          id === "files" && fileProject && onOpenProjectResources
-            ? () => onOpenProjectResources(fileProject.id)
+        addProjectFolder={
+          id === "files" && (fileProject || fileScopeProject) && localFileProject?.kind === "local" && onChangeProjectFolder
+            ? <ProjectFolderAddButton compact project={localFileProject} onChange={onChangeProjectFolder} />
             : undefined
         }
         filesWithPreview={id !== "files" && showLabCandidateDiffPanel}
         editorPreferences={bootstrap?.preferences.editor ?? null}
         loading={
           projectFolder
-            ? projectDiff.isFetching
+            ? projectDiff.isPending
             : showLabCandidateDiffPanel
               ? labCandidateReview.loading
               : usesSandbox
@@ -373,7 +408,7 @@ export function useDockedFilePanes({
         sidebarFileBookmarks={sidebarFileBookmarks}
         sidebarFileSourceSessionId={selectedSessionId}
         onSetSidebarFileStatus={onSetSidebarFileStatus}
-        readOnly={showLabCandidateDiffPanel || id === "changes"}
+        readOnly={showLabCandidateDiffPanel}
         sideChatTabs={
           id === "files"
             ? []
@@ -392,7 +427,7 @@ export function useDockedFilePanes({
                 ? null
                 : rightSidebarSourceSwitcher
         }
-        tabRequest={requested}
+        tabRequest={id === "details" ? tabRequest : undefined}
         additionalTabs={id !== "files" && view === "chat" ? browserTabs : undefined}
         renderOutputs={renderOutputs}
         outputsLabel={trainingLabel}
@@ -425,51 +460,33 @@ export function useDockedFilePanes({
         }
         expanded={false}
         onResizeStart={ignoreDockCallback}
-        onRefresh={(options) =>
-          projectFolder
-            ? projectDiff.refetch().then(() => undefined)
-            : void (showLabCandidateDiffPanel
-                ? labCandidateReview.refresh(options)
-                : refreshWorkspaceDiff(options))
-        }
-        onToggleExpanded={() => dock.toggleFocus(id === "changes" ? "editor" : id)}
-        onOpenBrowser={onShowBrowserPanel}
+        onRefresh={(options) => {
+          if (id === "files" && projectFolders.some(folder => folder.unavailable)) recheckFolders();
+          if (projectFolder) {
+            return options?.silent ? projectDiff.refetch({ cancelRefetch: false }).then(() => undefined) : refreshFolderFiles();
+          }
+          return void (showLabCandidateDiffPanel ? labCandidateReview.refresh(options) : refreshWorkspaceDiff(options));
+        }}
+        onToggleExpanded={() => dock.toggleFocus(id)}
+        onOpenBrowser={id === "details" ? onShowBrowserPanel : undefined}
         onOpenSource={
-          id === "changes"
+          id === "details" && showLabCandidateDiffPanel
             ? (path, line) => {
-                const origin = { kind: "changes", owner: changesOwner } as const;
-                if (line || showLabCandidateDiffPanel) {
-                  const review = showLabCandidateDiffPanel ? labCandidateReview.selection : null;
-                  const retained = line?.file ?? labCandidateReview.diff?.files.find(file => file.path === path);
-                  if ((showLabCandidateDiffPanel && !review) || retained?.content == null || retained.content.endsWith(FILE_TRUNCATED_MARKER)) {
-                    pane.showToast("Complete source is unavailable for this change.", "error");
-                    return;
-                  }
-                  const contentRevision = sha256(retained.content);
-                  const revision = review?.revision ?? line?.revision ?? contentRevision;
-                  const identity = review
-                    ? [accountTeamScopeKey, "candidate-review", review.runId, review.candidateId]
-                    : [accountTeamScopeKey, "changes", changesOwner];
-                  const documentPath = workspaceSnapshotPath([...identity, revision, contentRevision], path);
-                  setOpenDiffFileRequest({
-                    id: Date.now(), path: documentPath,
-                    file: { ...retained, path: documentPath, patch: line ? "" : retained.patch }, source: true,
-                    origin, documentLabel: path, documentRevision: revision, range: line ? { line: line.line } : undefined,
-                  });
+                const review = labCandidateReview.selection;
+                const retained = line?.file ?? labCandidateReview.diff?.files.find(file => file.path === path);
+                if (!review || retained?.content == null || retained.content.endsWith(FILE_TRUNCATED_MARKER)) {
+                  pane.showToast("Complete source is unavailable for this change.", "error");
+                  return;
                 }
-                else {
-                  setOpenDiffFileRequest({
-                    id: Date.now(),
-                    path,
-                    source: true,
-                    exactPath: true,
-                    origin,
-                    projectFolderWorkspaceId: projectFolder?.value,
-                    workingSource: !projectFolder && rightSidebarUsesSandbox && rightSidebarSandboxId
-                      ? { kind: "sandbox", workspaceId: rightSidebarSandboxId }
-                      : !projectFolder && activeWorkspaceAppId ? { kind: "local", workspaceId: activeWorkspaceAppId } : undefined,
-                  });
-                }
+                const contentRevision = sha256(retained.content);
+                const revision = review.revision ?? line?.revision ?? contentRevision;
+                const documentPath = workspaceSnapshotPath([accountTeamScopeKey, "candidate-review", review.runId, review.candidateId, revision, contentRevision], path);
+                setOpenDiffFileRequest({
+                  id: Date.now(), path: documentPath,
+                  file: { ...retained, path: documentPath, patch: line ? "" : retained.patch }, source: true,
+                  origin: { kind: "candidate-review", owner: fileOwner }, documentLabel: path,
+                  documentRevision: revision, range: line ? { line: line.line } : undefined,
+                });
                 revealEditor();
               }
             : undefined
@@ -507,9 +524,9 @@ export function useDockedFilePanes({
     );
   };
   const browseProjectFolder = (project: MainPaneProps["projects"][number], folder: string) => {
-    if (project.kind !== "local" || unavailableFolders.has(folder)) return "unavailable";
+    if (project.kind !== "local") return "unavailable";
     const value = projectFolderWorkspaceId(project.project.id, folder);
-    if (!projectFolders.some(source => source.value === value)) return checkoutLoading ? "loading" : "unavailable";
+    if (!availableFolders.some(source => source.value === value)) return checkoutLoading ? "loading" : "unavailable";
     if (value !== fileSource) {
       if (!remainsInProjectEditor(value) && fileSourceChangeGuard.current?.() === false) return "blocked";
       setOpenDiffFileRequest(null);
@@ -533,18 +550,7 @@ export function useDockedFilePanes({
     canChangeCheckout: (association) =>
       fileProject?.id !== association.cloudProjectKey ||
       fileSourceChangeGuard.current?.() !== false,
-    onChangeProjectFolder: onChangeProjectFolder
-      ? async (project, folder, action) => {
-          if (
-            action === "remove" &&
-            project.id === localFileProject?.id &&
-            folder === activeProjectFolder?.folder &&
-            fileSourceChangeGuard.current?.() === false
-          )
-            return false;
-          return onChangeProjectFolder(project, folder, action);
-        }
-      : undefined,
+    onChangeProjectFolder: changeProjectFolder,
     onBrowseProjectFolder: (project, folder) => {
       const status = browseProjectFolder(project, folder);
       if (status === "opened") pane.onCloseProjectsDialog();
@@ -565,10 +571,7 @@ export function useDockedFilePanes({
             <div className="inspection-actions" role="group" aria-label="File views">
               <button
                 aria-pressed={!generated}
-                onClick={() => {
-                  dock.setResume("files", { section: "files" });
-                  onShowFilesPanel();
-                }}
+                onClick={revealExplorer}
               >
                 Workspace
               </button>
@@ -650,20 +653,12 @@ export function useDockedFilePanes({
         ) : null}
         <WorkspaceDockBody tool="editor">
           <div className="workspace-integrated-tool">
-            <WorkspaceTabs className="workspace-integrated-tabs" label="Editor views" value={editorSection} onSelect={section => dock.setResume("editor", { section })}
-              tabs={[{ value: "files", label: "Files" }, { value: "changes", label: "Changes" }]} />
-            <div className="workspace-integrated-body workspace-editor-surface" ref={setEditorTarget}
-              hidden={editorSection !== "files"} inert={editorSection !== "files"} />
-            <div className="workspace-integrated-body workspace-editor-surface" hidden={editorSection !== "changes"} inert={editorSection !== "changes"}>
-              <Suspense fallback={null}>{showFileTool("changes")}</Suspense>
-            </div>
+            <div className="workspace-integrated-body workspace-editor-surface" ref={setEditorTarget} />
           </div>
         </WorkspaceDockBody>
       </>
     ),
   };
 }
-
-const defaultChangesRequest = { id: 0, tab: "summary" } as const;
 
 function ignoreDockCallback() {}

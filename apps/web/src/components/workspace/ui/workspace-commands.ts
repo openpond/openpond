@@ -3,7 +3,7 @@ import { createContext, useContext } from "react";
 import { navigateDesktopRoute, type DesktopRoute, type ModelsRoute } from "../../labs/lab-primary-tab-state";
 import type { SidebarProps } from "../../sidebar/Sidebar.types";
 
-export type LiveTool = "files" | "browser" | "agents" | "changes" | "terminal";
+export type LiveTool = "files" | "browser" | "agents" | "terminal";
 export type WorkspaceTarget =
   | { kind: "route"; route: DesktopRoute }
   | { kind: "tool"; tool: LiveTool }

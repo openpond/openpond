@@ -49,7 +49,7 @@ export function LocalSavedDatasetPage({ api, experimentsApi, route, navigate }: 
   const draftName = draft ? displayLocalName(draft.name) : null;
   useWorkspaceResourceName(draftName);
   if (query.isPending) return <p role="status">Loading saved Dataset…</p>;
-  if (query.error) return <ErrorToast error={query.error.message}><button className="training-text-button" onClick={() => void query.refetch()}>Retry</button></ErrorToast>;
+  if (query.error) return <ErrorToast error={query.error.message} />;
   if (!record || !draft) return <ErrorToast error={"This saved Dataset is unavailable."} />;
   if (route.contentHash && route.contentHash !== record.workspace.contentHash) return <ErrorToast error={"The saved Dataset differs from the selected revision."} />;
   const graders = localMetadataGraders(record);

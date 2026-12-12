@@ -32,7 +32,7 @@ export function PonderDatasetTasks({ connection, dataset, onSaved }: {
       return LocalDatasetRecordSchema.parse(result.record);
     } });
   return <>
-    <ErrorToast error={query.error}>{query.error ? <button type="button" onClick={() => void query.refetch()}>Retry tasks</button> : null}</ErrorToast>
+    <ErrorToast error={query.error} />
     {query.isPending ? <p role="status">Loading tasks…</p> : query.data ? <TaskEditor key={`${dataset.id}:${dataset.revision}`} record={query.data}
       connection={connection} onSaved={onSaved} /> : null}
   </>;

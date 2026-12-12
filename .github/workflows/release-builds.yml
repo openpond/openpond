@@ -254,9 +254,9 @@ jobs:
           echo "Timed out waiting for the required Checks result on ${RELEASE_SHA}." >&2
           exit 1
 
-  source_artifacts:
-    name: Build release source artifacts once
-    needs: [meta, ci_gate]
+  compile:
+    name: Build server, web and CLI
+    needs: meta
     if: needs.meta.outputs.should_release == 'true'
     runs-on: ubuntu-24.04
     steps:
@@ -281,15 +281,58 @@ jobs:
         if: needs.meta.outputs.target == 'desktop'
         run: pnpm exec tsx scripts/prepare-release.ts --channel "${{ needs.meta.outputs.channel }}" --version "${{ needs.meta.outputs.version }}"
 
+      - run: pnpm run bundle:server && pnpm run build:web
+      - run: pnpm run cli:build:from-web
+      - run: pnpm run cli:distribution:check
       - if: needs.meta.outputs.target == 'desktop'
-        run: pnpm run build:artifacts
+        run: pnpm run agent-sdk:build
+
+      - name: Stage release source artifacts
+        run: pnpm run release:source-artifacts:stage
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: compiled-source
+          path: release-source-artifacts
+          if-no-files-found: error
+
+  source_artifacts:
+    name: Complete release build after CI
+    needs: [meta, ci_gate, compile]
+    if: needs.meta.outputs.should_release == 'true' && needs.meta.outputs.target == 'desktop'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          ref: ${{ needs.meta.outputs.ref }}
+
+      - uses: pnpm/action-setup@0e279bb959325dab635dd2c09392533439d90093 # v6.0.8
+        with:
+          version: "11.13.0"
+          cache: true
+          cache_dependency_path: pnpm-lock.yaml
+
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: "24.18.0"
+          package-manager-cache: false
+
+      - run: pnpm install --frozen-lockfile
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          name: compiled-source
+          path: .
+
+      - name: Prepare release build config
+        if: needs.meta.outputs.target == 'desktop'
+        run: pnpm exec tsx scripts/prepare-release.ts --channel "${{ needs.meta.outputs.channel }}" --version "${{ needs.meta.outputs.version }}"
+
+      - if: needs.meta.outputs.target == 'desktop'
+        run: pnpm run build:desktop
         env:
           OPENPOND_POSTHOG_TOKEN: ${{ secrets.OPENPOND_POSTHOG_TOKEN }}
           OPENPOND_POSTHOG_HOST: ${{ vars.OPENPOND_POSTHOG_HOST }}
-      - if: needs.meta.outputs.target == 'cli'
-        run: pnpm run bundle:server && pnpm run build:web
-      - run: pnpm run cli:build:from-web
-      - run: pnpm run cli:distribution:check
 
       - name: Stage release source artifacts
         run: pnpm run release:source-artifacts:stage
@@ -311,20 +354,20 @@ jobs:
         include:
           - name: linux-x64-appimage
             os: ubuntu-24.04
-            package_script: package:linux:release
+            package_args: --linux AppImage deb
           - name: linux-arm64-appimage
             os: ubuntu-24.04-arm
-            package_script: package:linux:release
+            package_args: --linux AppImage deb
           - name: mac-arm64-zip
             os: macos-15
-            package_script: package:mac:release
+            package_args: --mac zip
           - name: mac-x64-zip
             os: macos-15-intel
-            package_script: package:mac:release
+            package_args: --mac zip
           # Temporarily disabled while Windows release builds are unstable.
           # - name: windows-nsis
           #   os: windows-latest
-          #   package_script: package:win:release
+          #   package_args: --win nsis
 
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
@@ -358,9 +401,13 @@ jobs:
           npm_config_build_from_source: "true"
         run: pnpm --dir apps/server rebuild node-pty
 
+      # Platform-specific staging needs the rebuilt PTY, but the JS and SDK are shared.
+      - name: Stage verified desktop runtime
+        run: pnpm exec tsx scripts/stage-desktop-runtime.ts
+
       - name: Package non-macOS desktop
         if: runner.os != 'macOS'
-        run: pnpm run ${{ matrix.package_script }}
+        run: pnpm exec electron-builder --config apps/desktop/electron-builder.release.json ${{ matrix.package_args }} --publish never
 
       - name: Use HTTPS over TCP for macOS notarization
         if: runner.os == 'macOS'
@@ -398,7 +445,7 @@ jobs:
           printf '%s' "${APPLE_API_KEY_P8}" | base64 -D > "${APPLE_API_KEY}"
           chmod 600 "${APPLE_API_KEY}"
 
-          pnpm run "${{ matrix.package_script }}"
+          pnpm exec electron-builder --config apps/desktop/electron-builder.release.json ${{ matrix.package_args }} --publish never
 
       - name: Verify macOS Developer ID signature and notarization ticket
         if: runner.os == 'macOS'
@@ -492,7 +539,7 @@ jobs:
   npm_publish:
     name: Publish stable CLI package to npm
     # CLI-only publication keeps the existing npm trusted-publisher identity.
-    needs: [meta, source_artifacts]
+    needs: [meta, ci_gate, compile]
     if: needs.meta.outputs.should_release == 'true' && needs.meta.outputs.channel == 'stable' && needs.meta.outputs.target == 'cli'
     runs-on: ubuntu-latest
     environment: npm-production
@@ -510,7 +557,7 @@ jobs:
 
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
         with:
-          name: release-source-artifacts
+          name: compiled-source
           path: .
 
       - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
@@ -548,13 +595,48 @@ jobs:
           RELEASE_NAME: ${{ needs.meta.outputs.release_name }}
         run: node scripts/publish-cli-github-release.mjs
 
+  sbom:
+    name: Generate source SBOM
+    needs: [meta, source_artifacts]
+    if: needs.meta.outputs.target == 'desktop' && needs.meta.outputs.should_release == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          ref: ${{ needs.meta.outputs.ref }}
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          name: release-source-artifacts
+          path: .
+
+      - uses: pnpm/action-setup@0e279bb959325dab635dd2c09392533439d90093 # v6.0.8
+        with:
+          version: "11.13.0"
+          cache: true
+          cache_dependency_path: pnpm-lock.yaml
+
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: "24.18.0"
+          package-manager-cache: false
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: mkdir -p release-assets && pnpm run release:sbom
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: release-sbom
+          path: release-assets/openpond-sbom.cdx.json
+          if-no-files-found: error
+
   release:
     name: Publish GitHub Release
-    needs: [meta, build]
+    needs: [meta, build, sbom]
     if: >-
       always()
       && needs.meta.outputs.should_release == 'true'
       && needs.build.result == 'success'
+      && needs.sbom.result == 'success'
       && needs.meta.outputs.target == 'desktop'
     runs-on: ubuntu-latest
     permissions:
@@ -603,8 +685,10 @@ jobs:
       - name: Validate desktop updater metadata and artifacts
         run: pnpm exec tsx scripts/check-desktop-update-assets.ts --dir release-assets --channel "${{ needs.meta.outputs.channel }}" --version "${{ needs.meta.outputs.version }}"
 
-      - name: Generate SBOM
-        run: pnpm run release:sbom
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          name: release-sbom
+          path: release-assets
 
       - name: Generate release inventory
         run: pnpm run release:inventory --release-assets release-assets --channel "${{ needs.meta.outputs.channel }}" --version "${{ needs.meta.outputs.version }}"

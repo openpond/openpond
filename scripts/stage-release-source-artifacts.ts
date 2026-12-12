@@ -45,6 +45,14 @@ export async function stageReleaseSourceArtifacts(
     throw new Error("No application or workspace dist directories were available to stage.");
   }
 
+  // Keep the exact entry point closure produced by the shared CLI bundle.
+  // Desktop staging verifies it before copying any chunks on each platform.
+  if (stagedOutputs.includes("apps/cli/dist")) {
+    const graph = "apps/cli/build/cli-runtime-outputs.json";
+    await mkdir(path.join(outputDirectory, "apps/cli/build"), { recursive: true });
+    await cp(path.join(root, graph), path.join(outputDirectory, graph));
+    stagedOutputs.push(graph);
+  }
   return stagedOutputs;
 }
 

@@ -127,11 +127,7 @@ export function VoiceInputButton({
   }, [clearStopTimer]);
 
   const transcribe = useCallback(
-    async (
-      audio: RecordedVoiceAudio,
-      signal: AbortSignal,
-      submitRequested: () => boolean,
-    ) => {
+    async (audio: RecordedVoiceAudio, signal: AbortSignal) => {
       const currentConnection = connectionRef.current;
       if (!currentConnection) throw new Error("Voice input is still connecting.");
       const status = await api.voiceTranscriptionStatus(currentConnection, {
@@ -148,10 +144,9 @@ export function VoiceInputButton({
       }, {
         signal,
       });
-      if (signal.aborted) return;
-      await onTranscript(response.text, { submit: submitRequested() });
+      return response.text;
     },
-    [language, onTranscript],
+    [language],
   );
 
   const cancelTranscription = useCallback(() => {
@@ -168,17 +163,18 @@ export function VoiceInputButton({
     setWaveformLevels(emptyVoiceWaveformLevels());
     void startVoiceTranscription(
       transcriptionChannelKey,
-      async (signal, submitRequested) => {
+      async (signal) => {
         const audio = await recorder.stop();
         if (signal.aborted) return;
-        await transcribe(audio, signal, submitRequested);
+        return transcribe(audio, signal);
       },
+      (text, shouldSubmit) => onTranscript(text, { submit: shouldSubmit }),
       { submit },
     ).catch((error) => {
       if (error instanceof DOMException && error.name === "AbortError") return;
       showToast(voiceErrorMessage(error), "error");
     });
-  }, [clearStopTimer, showToast, transcribe, transcriptionChannelKey]);
+  }, [clearStopTimer, onTranscript, showToast, transcribe, transcriptionChannelKey]);
 
   const beginRecording = useCallback(async () => {
     if (!mountedRef.current || disabledRef.current) return;

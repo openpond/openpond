@@ -15,21 +15,26 @@ import type {ClaudeProcessAuthentication} from "./claude-process-auth.js";
 export type ClaudeProcessScope=LocalModelStreamScope&{actorId:string;authorize():Promise<void>;control(input:{sessionId:string;operationId:string;action:"message"|"seal";text?:string;phase:"prepare"|"acknowledge"}):Promise<{replay:boolean;state:"prepared"|"acknowledged"}>};
 export type ClaudeLiveSession={sessionId:string;validate(action:"message"|"seal",text?:string):Promise<void>;send(action:"message"|"seal",text?:string,operationId?:string):Promise<void>};
 function fail(message:string):never{throw new LocalExperimentError("claude_process_boundary",message,422);}
+const evaluationSystemPrompt = "Complete the evaluation task and return only the requested answer.";
 export function createClaudeProcessStream(input:{scope:ClaudeProcessScope;executable:string;authentication:ClaudeProcessAuthentication;modelId:string;runtime:ClaudeCodeRuntime;setActive(session:ClaudeLiveSession|null):void}):typeof streamOpenPondHostedChatTurn{
  return async function*(request){
   if(request.tools?.length)fail("This Claude adapter has no admitted Dataset tool owner.");if(!request.requestId||request.model!==input.modelId)fail("Claude dispatch must retain its exact request/model identity.");
   const subscription=input.authentication.kind==="subscription";
   if(subscription!==(input.runtime.authentication?.kind==="subscription"))fail("Claude dispatch authentication differs from its retained runtime.");
   const system=request.messages.filter(message=>message.role==="system").map(message=>message.content).join("\n\n");
-  const prompt=JSON.stringify(subscription?request.messages.filter(message=>message.role!=="system"):request.messages);if(Buffer.byteLength(prompt)+Buffer.byteLength(system)>1048576)fail("Claude policy-visible input exceeds its retained input limit.");
+  const lightweight = input.runtime.toolMode === "none";
+  const systemPrompt = lightweight ? [evaluationSystemPrompt, system].filter(Boolean).join("\n\n") : system;
+  const explicitSystemPrompt = lightweight || subscription;
+  const prompt=JSON.stringify(explicitSystemPrompt?request.messages.filter(message=>message.role!=="system"):request.messages);if(Buffer.byteLength(prompt)+Buffer.byteLength(systemPrompt)>1048576)fail("Claude policy-visible input exceeds its retained input limit.");
   const redact=(value:string)=>input.authentication.kind==="api_key"?value.split(input.authentication.apiKey).join("[redacted credential]"):value;
   await input.scope.authorize();request.signal?.throwIfAborted();
   const encodedSchema=input.runtime.outputSchema?claudeOutputSchema(input.runtime.outputSchema):undefined;
   const hash=contentHash([input.scope.executionId,input.scope.caseId,request.requestId]),sessionId=`${hash.slice(0,8)}-${hash.slice(8,12)}-4${hash.slice(13,16)}-a${hash.slice(17,20)}-${hash.slice(20,32)}`;
   const directory=await mkdtemp(path.join(tmpdir(),"openpond-claude-"));await mkdir(path.join(directory,"config"),{mode:0o700});
   const record=(type:string,payload:unknown)=>input.scope.store.appendLocalExperimentEvent({...input.scope,id:input.scope.executionId,type,payload});
-  const isolation=subscription?["--safe-mode","--setting-sources","","--disable-slash-commands","--no-session-persistence","--system-prompt",system]:["--bare"];
-  const args=[...isolation,...input.runtime.reasoningEffort?["--effort",input.runtime.reasoningEffort]:[],...input.runtime.outputSchema?["--json-schema",JSON.stringify(encodedSchema)]:[],"-p","--input-format","stream-json","--output-format","stream-json","--verbose","--include-partial-messages","--session-id",sessionId,"--model",input.modelId,"--permission-mode","dontAsk","--tools","","--disallowedTools","mcp__*","--strict-mcp-config","--mcp-config",'{"mcpServers":{}}',"--max-turns",String(input.runtime.maximumTurns),"--max-budget-usd",String(input.runtime.maximumRequestCostUsd)];
+  const isolation=subscription?["--safe-mode","--setting-sources","","--disable-slash-commands"]:["--bare"];
+  const promptArgs = explicitSystemPrompt ? ["--no-session-persistence", "--system-prompt", systemPrompt] : [];
+  const args=[...isolation,...promptArgs,...input.runtime.reasoningEffort?["--effort",input.runtime.reasoningEffort]:[],...encodedSchema?["--json-schema",JSON.stringify(encodedSchema)]:[],"-p","--input-format","stream-json","--output-format","stream-json","--verbose","--include-partial-messages","--session-id",sessionId,"--model",input.modelId,"--permission-mode","dontAsk","--tools","","--disallowedTools","mcp__*","--strict-mcp-config","--mcp-config",'{"mcpServers":{}}',"--max-turns",String(input.runtime.maximumTurns),"--max-budget-usd",String(input.runtime.maximumRequestCostUsd)];
   const formattingTool=(name:unknown)=>Boolean(input.runtime.outputSchema)&&name==="StructuredOutput";
   let worker:ChildProcess|undefined,done=false,closed=false,failure:Error|undefined,initialized=false,sealing=false,pendingInputs=1,resultText:string|undefined,usage:HostedChatUsage|undefined,retainedBytes=0,eventCount=0,turns=0,line="",cliPid:number|undefined,cleanupRecorded=false,outputLimitStops=0;
   const decoder=new StringDecoder("utf8"),queue:{type:string;[key:string]:unknown}[]=[];let wake:(()=>void)|undefined;

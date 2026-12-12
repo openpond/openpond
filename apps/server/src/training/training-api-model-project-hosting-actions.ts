@@ -38,6 +38,7 @@ export async function runModelProjectHostingAction(
     if (action === "hosted_model_learning_review") return service.learning.review({ ...scope, request: input.command });
     if (action === "hosted_model_learning_sources") return service.learning.sources({ ...scope, afterId: typeof input.afterId === "string" ? input.afterId : undefined });
     if (action === "hosted_model_learning_command") return service.learning.command({ ...scope, command: LearningCommandSchema.parse(input.command) });
+    if (input.view === "status") return service.learning.status(scope);
     return service.learning.overview({ ...scope, policyId: typeof input.policyId === "string" ? input.policyId : undefined, afterId: typeof input.afterId === "string" ? input.afterId : undefined });
   }
   if (["hosted_taskset_runs", "hosted_taskset_run", "cancel_hosted_taskset_run", "hosted_taskset_run_result"].includes(action)) {

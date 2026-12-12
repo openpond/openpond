@@ -177,8 +177,8 @@ describe("server HTTP route table", () => {
       await expect(
         expectJsonRequest(origin, "GET", "/v1/workspaces/app-1/diff", 200)
       ).resolves.toMatchObject({
-        name: "workspaceDiffPayload",
-        args: ["app-1"],
+        name: "workspaceDiffResource",
+        args: ["app-1", { refreshPlainFiles: false }],
       });
       await expect(
         expectJsonRequest(origin, "GET", "/v1/lsp/status", 200)
@@ -276,7 +276,7 @@ describe("server HTTP route table", () => {
         "createLocalProjectPayload",
         "listProviderModelsPayload",
         "recordClientDiagnosticPayload",
-        "workspaceDiffPayload",
+        "workspaceDiffResource",
         "workspaceLspRuntimeStatusPayload",
         "restartWorkspaceLspPayload",
         "sendTurn",
@@ -504,7 +504,7 @@ function routeTableDeps(calls: RecordedCall[]): HttpRouteDeps {
           args: args.map((arg) => (arg instanceof URL ? arg.toString() : arg)),
         };
         calls.push(call);
-        return call;
+        return property === "workspaceDiffResource" ? { summary: call } : call;
       };
     },
   }) as unknown as HttpRouteDeps;

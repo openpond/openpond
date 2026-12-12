@@ -37,8 +37,6 @@ export function StoredExperimentDraftEntry({ api, route, webBaseUrl }: { api: Wo
       {webUrl && ["https:", "http:"].includes(webUrl.protocol) ? <a className="training-button secondary"
         href={webUrl.href} target="_blank" rel="noopener noreferrer">Edit in Sandbox</a> : null}
     </section> : null}
-    {query.error ? <ErrorToast error={query.error}>
-      <button type="button" className="training-button secondary" onClick={() => void query.refetch()}>Retry draft</button>
-    </ErrorToast> : null}
+    {query.error ? <ErrorToast error={query.error} /> : null}
   </>;
 }

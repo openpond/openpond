@@ -1,4 +1,6 @@
-import { ArrowLeft, ArrowRight, ExternalLink, MoreHorizontal, RefreshCw, Square } from "../icons";
+import { WorkspaceCommandMenu } from "../workspace/ui/WorkspaceFrame";
+import { BrowserExtensions, StoreListingAction, useBrowserExtensions, WEB_STORE_URL } from "./BrowserExtensions";
+import { ArrowLeft, ArrowRight, ExternalLink, MoreHorizontal, RefreshCw, Square, Trash2 } from "../icons";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 
 export function BrowserToolbar({
@@ -10,6 +12,7 @@ export function BrowserToolbar({
   onClearData,
   onForward,
   onNavigate,
+  onNewTab,
   onOpenExternal,
   onReload,
   onStop,
@@ -22,12 +25,13 @@ export function BrowserToolbar({
   onClearData: () => void;
   onForward: () => void;
   onNavigate: (url: string) => void;
+  onNewTab?: (url: string) => void;
   onOpenExternal: () => void;
   onReload: () => void;
   onStop: () => void;
 }) {
+  const extensions = useBrowserExtensions();
   const [draftUrl, setDraftUrl] = useState("");
-  const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
     setDraftUrl(documentName ?? activeTab?.url ?? "");
@@ -39,7 +43,7 @@ export function BrowserToolbar({
     onNavigate(draftUrl);
   }
 
-  return (
+  return (<>
     <div className="browser-toolbar">
       <div className="browser-nav-actions">
         <button type="button" title="Back" aria-label="Back" disabled={!activeTab?.canGoBack} onClick={onBack}>
@@ -71,34 +75,15 @@ export function BrowserToolbar({
       </form>
       <div className="browser-panel-actions">
         {snapshotActions}
+        <BrowserExtensions controls={extensions} onOpenStore={() => (onNewTab ?? onNavigate)(WEB_STORE_URL)} />
         <button type="button" title="Open external" aria-label="Open external" disabled={!activeTab || Boolean(documentName)} onClick={onOpenExternal}>
           <ExternalLink size={14} />
         </button>
-        <div className="browser-menu-anchor">
-          <button
-            type="button"
-            title="Browser actions"
-            aria-label="Browser actions"
-            onClick={() => setMenuOpen((open) => !open)}
-          >
-            <MoreHorizontal size={15} />
-          </button>
-          {menuOpen && (
-            <div className="browser-options-menu" role="menu">
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setMenuOpen(false);
-                  onClearData();
-                }}
-              >
-                Clear Browser Data...
-              </button>
-            </div>
-          )}
-        </div>
+        <WorkspaceCommandMenu label="Browser actions" icon={<MoreHorizontal size={15} />} actions={[
+          { id: "clear", label: "Clear browser data…", icon: <Trash2 size={15} />, action: onClearData },
+        ]} />
       </div>
     </div>
-  );
+    <StoreListingAction controls={extensions} url={activeTab?.url} />
+  </>);
 }

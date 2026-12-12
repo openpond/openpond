@@ -41,7 +41,7 @@ function RecordedResult({ run }: { run: ModificationExperimentCollectionRecord }
     },
   });
   return <section aria-label="Modification evidence">
-    <ErrorToast error={result.error}><button type="button" onClick={() => void result.refetch()}>Retry evidence</button></ErrorToast>
+    <ErrorToast error={result.error} />
     {result.isLoading ? <p role="status">Loading observation…</p> : null}
     {result.data && !result.error ? <>
       <p>Ungraded observation supplied by an external runtime.</p>
@@ -65,10 +65,7 @@ function ManagedResult({ run, onOpenControls }: { run: ManagedRun; onOpenControl
   });
   const verified = visible && !client.error && !evidence.error ? evidence.data : undefined;
   return <section aria-label="Modification evidence">
-    <ErrorToast error={client.error ?? evidence.error}><button type="button" onClick={() => {
-      if (client.error) void client.refetch();
-      else void evidence.refetch();
-    }}>Retry evidence</button></ErrorToast>
+    <ErrorToast error={client.error ?? evidence.error} />
     {client.isLoading || evidence.isLoading ? <p role="status">Loading modification evidence…</p> : null}
     {verified && <>
       <div className="inspection-actions">

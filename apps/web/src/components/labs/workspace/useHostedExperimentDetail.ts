@@ -1,3 +1,4 @@
+import { useCatalogVisible } from "./catalog-visibility";
 import { queryOptions, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { verifyExperimentRunDetails, verifyExperimentScoringPass, type ExperimentScoringPass } from "openpond-sdk/experiments";
 import type { ConnectedRecordedExecution } from "openpond-sdk/connected-evidence";
@@ -22,10 +23,12 @@ export function hostedExperimentExecutionQuery(api: WorkspaceApi | null, executi
 
 /** Resolve the selected pass's exact owner kind before requesting its source. */
 export function useHostedExperimentDetail(api: WorkspaceApi, route: ModelsRoute, options: { enabled?: boolean; passes?: boolean; manifestHash?: string } = {}) {
-  const { enabled = true, passes: includePasses = false, manifestHash } = options;
+  const visible = useCatalogVisible();
+  const enabled = visible && options.enabled !== false;
+  const { passes: includePasses = false, manifestHash } = options;
   const readPasses = includePasses || route.detailTab === "graders";
   const executionId = route.resourceId;
-  const selectedPass = useQuery({
+  const selectedPass = useQuery({ subscribed: visible,
     queryKey: ["evaluation-workspace", api.key, "selectedPass", executionId, route.passId, route.executionKind, manifestHash],
     enabled: enabled && Boolean(executionId && route.passId),
     queryFn: async ({ signal }) => {
@@ -40,12 +43,12 @@ export function useHostedExperimentDetail(api: WorkspaceApi, route: ModelsRoute,
     refetchInterval: query => query.state.data && active(query.state.data.status) ? 2_000 : false,
   });
   const recordedKind = route.executionKind === "recorded_evidence" || selectedPass.data?.request.executionKind === "recorded_evidence";
-  const execution = useQuery({
+  const execution = useQuery({ subscribed: visible,
     ...hostedExperimentExecutionQuery(api, executionId, manifestHash ?? selectedPass.data?.request.execution.contentHash),
     enabled: enabled && Boolean(executionId && !recordedKind && (!route.passId || selectedPass.isSuccess)),
     refetchInterval: query => query.state.data && active(query.state.data.summary.status) ? 2_000 : false,
   });
-  const recorded = useQuery({
+  const recorded = useQuery({ subscribed: visible,
     queryKey:["evaluation-workspace",api.key,"recordedExecution",executionId,selectedPass.data?.request.execution.contentHash],
     enabled:enabled&&Boolean(executionId && recordedKind),
     queryFn:async({signal})=>{
@@ -54,7 +57,7 @@ export function useHostedExperimentDetail(api: WorkspaceApi, route: ModelsRoute,
       return source;
     },
   });
-  const passes = useInfiniteQuery({
+  const passes = useInfiniteQuery({ subscribed: visible,
     queryKey: ["evaluation-workspace", api.key, "scoringPassPages", executionId, recordedKind, manifestHash],
     enabled: enabled && Boolean(recordedKind ? recorded.data : readPasses && execution.data),
     initialPageParam: undefined as string | undefined, getNextPageParam: (page: Passes) => page.nextCursor ?? undefined,
@@ -69,7 +72,7 @@ export function useHostedExperimentDetail(api: WorkspaceApi, route: ModelsRoute,
     refetchInterval: query => query.state.data?.pages.some(page => page.items.some(pass => active(pass.status))) ? 2_000 : false,
   });
   const passItems = [...new Map([...(passes.data?.pages.flatMap(page => page.items) ?? []), ...(selectedPass.data ? [selectedPass.data] : [])].map(pass => [pass.id, pass])).values()];
-  const evidence = useQuery({
+  const evidence = useQuery({ subscribed: visible,
     queryKey: ["evaluation-workspace", api.key, "result", executionId, route.passId],
     enabled: enabled && Boolean(route.passId ? selectedPass.data?.resultAvailable && (recordedKind ? recorded.data : execution.data) : execution.data?.summary.resultAvailable),
     queryFn: ({ signal }) => api.request<ExperimentEvidence>(route.passId ? "passResult" : "result", { id: route.passId ?? executionId }, signal),

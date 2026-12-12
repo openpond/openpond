@@ -37,7 +37,7 @@ import { CreateImproveStatusReceipt } from "./CreatePipelineStatusReceipt";
 import { MessageAttachments } from "./MessageAttachments";
 import { CodexOwnershipRecovery } from "./CodexOwnershipRecovery";
 
-type MessageRowProps = {
+export type MessageRowProps = {
   activeWorkspaceAppId?: string | null;
   animateInitialContent?: boolean;
   accountBaseUrl?: string | null;
@@ -46,6 +46,8 @@ type MessageRowProps = {
   connection?: ClientConnection | null;
   conversationLinks?: readonly { conversationId: string; title: string }[];
   message: ChatMessage;
+  schedulePrompt?: string;
+  scheduleSessionId?: string | null;
   codexRecoveryEnabled?: boolean;
   kvCacheSummary?: Pick<UsageTurnCacheSummary, "cacheHitRate"> | null;
   onOpenBrowserLink?: (
@@ -77,6 +79,8 @@ export const MessageRow = memo(function MessageRow({
   connection = null,
   conversationLinks,
   message,
+  schedulePrompt,
+  scheduleSessionId,
   codexRecoveryEnabled = true,
   kvCacheSummary = null,
   onOpenBrowserLink,
@@ -181,7 +185,8 @@ export const MessageRow = memo(function MessageRow({
         onOpenBrowserLink={onOpenBrowserLink}
         onOpenFileInSidebar={onOpenFileInSidebar}
         workspaceRootPath={workspaceRootPath}
-        footer={showFooter && message.finalAnswer ? <MessageFooter content={message.content} timestamp={message.timestamp} kvCacheSummary={kvCacheSummary} /> : null}
+        footer={showFooter && message.finalAnswer ? <MessageFooter content={message.content} timestamp={message.timestamp}
+          schedulePrompt={schedulePrompt} scheduleSessionId={scheduleSessionId} kvCacheSummary={kvCacheSummary} /> : null}
       >
       {message.sources?.length ? (
         <MessageSources
@@ -265,7 +270,8 @@ function areMessageRowPropsEqual(
     previous.onOpenAttachmentInSidebar === next.onOpenAttachmentInSidebar &&
     previous.onOpenFileInSidebar === next.onOpenFileInSidebar &&
     previous.onOpenProfileSettings === next.onOpenProfileSettings &&
-    previous.onResolveUserQuestion === next.onResolveUserQuestion &&
+    (previous.message.userQuestion?.status !== "pending" ||
+      previous.onResolveUserQuestion === next.onResolveUserQuestion) &&
     previous.onOpenSession === next.onOpenSession &&
     previous.showFooter === next.showFooter &&
     previous.userAttachmentDisplay === next.userAttachmentDisplay &&

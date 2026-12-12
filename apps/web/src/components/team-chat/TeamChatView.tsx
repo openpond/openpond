@@ -21,6 +21,7 @@ import type {
   TeamChatMember,
   TeamChatMessage,
   TeamChatThreadDetail,
+  TeamChatThread,
 } from "@openpond/contracts";
 import type { ClientConnection } from "../../api";
 import type { ShowAppToast } from "../../app/app-state";
@@ -44,6 +45,7 @@ import type { ComposerProjectTargetState } from "../chat/ComposerControls";
 import { MarkdownText } from "../chat/MarkdownText";
 import { ConfirmDialog, useConfirmDialog } from "../common/ConfirmDialog";
 import { Bot, MessageSquare, X } from "../icons";
+import { TeamDirectory } from "./TeamDirectory";
 import { TeamChatMessageRow } from "./TeamChatMessageRow";
 import {
   TeamChatComposerReply,
@@ -98,6 +100,13 @@ export function restoreFailedTeamChatPrompt(
 }
 
 export type TeamChatViewProps = {
+  threads: TeamChatThread[];
+  selectedThreadId: string | null;
+  onSelectThread: (id: string) => Promise<void>;
+  onOpenDm: (userId: string) => Promise<unknown>;
+  onViewed: (id: string, sequence: number) => void;
+  drafts: Map<string, string>;
+  active?: boolean;
   currentUserId: string | null;
   members: TeamChatMember[];
   agents: SandboxActionCatalogEntry[];
@@ -169,7 +178,24 @@ export function TeamChatProView() {
 
 export function TeamChatView(props: TeamChatViewProps) {
   useErrorToast(props.error);
-  const [prompt, setPrompt] = useState("");
+  return (
+    <section className="team-chat-view">
+      <TeamDirectory {...props} />
+      <TeamChatConversation key={JSON.stringify([props.teamId, props.currentUserId, props.selectedThreadId])} {...props} />
+    </section>
+  );
+}
+
+function TeamChatConversation(props: TeamChatViewProps) {
+  const [prompt, updatePrompt] = useState(() => props.drafts.get(props.selectedThreadId ?? "") ?? "");
+  function setPrompt(value: string | ((current: string) => string)) {
+    const id = props.selectedThreadId;
+    if (!id) return;
+    const next = typeof value === "string" ? value : value(props.drafts.get(id) ?? "");
+    if (next) props.drafts.set(id, next);
+    else props.drafts.delete(id);
+    updatePrompt(next);
+  }
   const [useModel, setUseModel] = useState(false);
   const [replySelection, setReplySelection] = useState<{
     threadId: string;
@@ -214,7 +240,21 @@ export function TeamChatView(props: TeamChatViewProps) {
       }),
     [props.agents, props.profile, props.teamId],
   );
-  const lastMessageSequence = props.detail?.messages.at(-1)?.sequence ?? 0;
+  const lastMessageSequence = props.detail?.thread.lastMessageSequence ?? 0;
+  const unread = props.threads.find(thread => thread.id === currentThreadId)?.unreadCount ?? 0;
+  useEffect(() => {
+    if (!props.active || !currentThreadId || !unread || !lastMessageSequence) return;
+    const acknowledge = () => {
+      if (document.visibilityState === "visible" && document.hasFocus()) props.onViewed(currentThreadId, lastMessageSequence);
+    };
+    acknowledge();
+    window.addEventListener("focus", acknowledge);
+    document.addEventListener("visibilitychange", acknowledge);
+    return () => {
+      window.removeEventListener("focus", acknowledge);
+      document.removeEventListener("visibilitychange", acknowledge);
+    };
+  }, [currentThreadId, lastMessageSequence, unread, props.active, props.onViewed]);
   useEffect(() => {
     if (!stickToLatestRef.current) return;
     const element = messagesRef.current;
@@ -267,6 +307,7 @@ export function TeamChatView(props: TeamChatViewProps) {
   async function submitTeamMessage(
     attachments: ChatAttachment[] = [],
     action: SandboxActionCatalogEntry | null = null,
+    options?: { promptOverride?: string; preservePrompt?: boolean },
   ): Promise<boolean> {
     if (
       attachments.some(
@@ -318,12 +359,14 @@ export function TeamChatView(props: TeamChatViewProps) {
       if (!approved) return false;
       approvalId = crypto.randomUUID();
     }
-    const submittedPrompt = prompt;
+    const submittedPrompt = options?.promptOverride ?? prompt;
     const submittedThreadId = props.detail?.thread.id ?? null;
     const submittedReply = replyMessage;
     const restorePrompt = () => {
       if (activeThreadIdRef.current !== submittedThreadId) return;
-      setPrompt((current) => restoreFailedTeamChatPrompt(current, submittedPrompt));
+      if (!options?.preservePrompt) {
+        setPrompt((current) => restoreFailedTeamChatPrompt(current, submittedPrompt));
+      }
       if (submittedReply) {
         setReplySelection((current) =>
           current ?? {
@@ -333,7 +376,7 @@ export function TeamChatView(props: TeamChatViewProps) {
         );
       }
     };
-    setPrompt("");
+    if (!options?.preservePrompt) setPrompt("");
     if (submittedReply) setReplySelection(null);
     try {
       const sent = await props.onSendMessage({
@@ -360,8 +403,11 @@ export function TeamChatView(props: TeamChatViewProps) {
   }
 
   return (
-    <section className="team-chat-view">
+    <>
       <div className="team-chat-main conversation-surface-main">
+        <div className="team-thread-heading">
+          <strong>{title}</strong>
+        </div>
         <div
           className="team-chat-messages conversation-message-scroll"
           role="log"
@@ -461,8 +507,8 @@ export function TeamChatView(props: TeamChatViewProps) {
             onOpenPondCommandAccessModeChange={props.onOpenPondCommandAccessModeChange}
             onPromptChange={setPrompt}
             showToast={props.showToast}
-            onSubmit={async (attachments, action) => {
-              return submitTeamMessage(attachments ?? [], action ?? null);
+            onSubmit={async (attachments, action, _command, options) => {
+              return submitTeamMessage(attachments ?? [], action ?? null, options);
             }}
             onStop={() => false}
           />
@@ -474,7 +520,7 @@ export function TeamChatView(props: TeamChatViewProps) {
         onReply={beginReply}
       />
       <ConfirmDialog state={confirmDialog} onResolve={resolveConfirmDialog} />
-    </section>
+    </>
   );
 }
 

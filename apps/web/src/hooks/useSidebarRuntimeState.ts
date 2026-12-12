@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type Dispatch,
   type SetStateAction,
@@ -12,7 +13,6 @@ import {
   activeGoalRuntimeFromSessionMetadata,
   latestGoalRuntimeFromEvents,
   latestKnownActiveGoalRuntimeFromEvents,
-  projectGoalRuntimeTo,
 } from "../lib/goal-runtime";
 import { latestCreateImproveRuntimeFromEvents } from "../lib/create-pipeline-runtime";
 import { isCodexHistorySessionId } from "../lib/sidebar-session-projects";
@@ -26,7 +26,24 @@ import {
   codexHistoryPayloadWithLiveStatus,
   subscribeCodexHistoryLiveRefresh,
 } from "../lib/codex-history-live-refresh";
-import { useGoalRuntimeClock } from "./useGoalRuntimeClock";
+
+type HistoryGoals = {
+  current: ReturnType<typeof latestGoalRuntimeFromEvents>;
+  active: ReturnType<typeof latestKnownActiveGoalRuntimeFromEvents>;
+};
+
+// Sidebar rows outlive the thread cache. Keep only their status and let
+// evicted transcripts be collected, even after visiting many sessions.
+const goalsByHistory = new WeakMap<RuntimeEvent[], HistoryGoals>();
+
+function historyGoals(events: RuntimeEvent[]): HistoryGoals {
+  const cached = goalsByHistory.get(events);
+  if (cached) return cached;
+  const current = latestCreateImproveRuntimeFromEvents(events) ?? latestGoalRuntimeFromEvents(events);
+  const goals = { current, active: current ?? latestKnownActiveGoalRuntimeFromEvents(events) };
+  goalsByHistory.set(events, goals);
+  return goals;
+}
 
 export function useSidebarRuntimeState(input: {
   codexHistoryEvents: RuntimeEvent[];
@@ -75,12 +92,12 @@ export function useSidebarRuntimeState(input: {
     visibleChatRows,
     visibleProjectRows,
   } = input;
-  const [codexHistorySidebarEvents, setCodexHistorySidebarEvents] = useState<
-    Record<string, RuntimeEvent[]>
+  const [sidebarGoals, setSidebarGoals] = useState<
+    Record<string, HistoryGoals>
   >({});
 
   useEffect(() => {
-    setCodexHistorySidebarEvents({});
+    setSidebarGoals({});
   }, [serverId]);
 
   const codexHistoryPrefetchSessionKey = useMemo(() => {
@@ -129,10 +146,9 @@ export function useSidebarRuntimeState(input: {
     for (const session of savedForLaterSessions) addSession(session);
     for (const session of visibleChatRows) addSession(session);
 
-    return [
-      ...ids.slice(0, activeCount),
-      ...ids.slice(activeCount, activeCount + 8),
-    ].join("\n");
+    // Recency changes reorder rows during a turn. Preserve the poll timers
+    // and their backoff when the set of subscribed sessions is unchanged.
+    return ids.slice(0, activeCount + 8).sort().join("\n");
   }, [
     codexHistorySessions,
     expandedProjectIds,
@@ -146,10 +162,11 @@ export function useSidebarRuntimeState(input: {
   ]);
   const applySidebarCodexHistoryPayload = useCallback(
     (payload: { session: Session; events: RuntimeEvent[] }) => {
-      setCodexHistorySidebarEvents((current) =>
-        current[payload.session.id] === payload.events
+      const goals = historyGoals(payload.events);
+      setSidebarGoals((current) =>
+        current[payload.session.id] === goals
           ? current
-          : { ...current, [payload.session.id]: payload.events }
+          : { ...current, [payload.session.id]: goals }
       );
       setCodexHistorySessions((current) =>
         upsertSessionPreservingLocalSidebarStateAndRecency(
@@ -171,6 +188,7 @@ export function useSidebarRuntimeState(input: {
           prefetchedIds.has(session.id) && session.status === "active"
       )
       .map((session) => session.id)
+      .sort()
       .join("\n");
   }, [codexHistoryPrefetchSessionKey, sidebarSessions]);
   const codexHistoryPrefetchLocallyActiveSessionKey = useMemo(() => {
@@ -199,36 +217,41 @@ export function useSidebarRuntimeState(input: {
     selectedSession,
     selectedSessionId,
   ]);
+  // Reconcile individual subscriptions. A single status change or sidebar
+  // reorder must not restart every other thread's polling and revision backoff.
+  const historySubscriptions = useRef(new Map<string, {
+    locallyActive: boolean;
+    reportedActive: boolean;
+    unsubscribe: () => void;
+  }>());
   useEffect(() => {
-    if (!connection || !codexHistoryPrefetchSessionKey) return undefined;
-    const prefetchConnection = connection;
-    const sessionIds = codexHistoryPrefetchSessionKey
-      .split("\n")
-      .filter(Boolean);
-    const reportedActiveSessionIds = new Set(
-      codexHistoryPrefetchActiveSessionKey.split("\n").filter(Boolean)
-    );
-    const locallyActiveSessionIds = new Set(
-      codexHistoryPrefetchLocallyActiveSessionKey.split("\n").filter(Boolean)
-    );
-
-    const unsubscribers = sessionIds.map((sessionId) =>
-      subscribeCodexHistoryLiveRefresh({
-        connection: prefetchConnection,
-        locallyActive: locallyActiveSessionIds.has(sessionId),
-        onPayload: (payload) =>
-          applySidebarCodexHistoryPayload(
-            codexHistoryPayloadWithLiveStatus(
-              payload,
-              locallyActiveSessionIds.has(sessionId)
-            )
-          ),
-        reportedActive: reportedActiveSessionIds.has(sessionId),
-        sessionId,
-        surface: "sidebar",
-      })
-    );
-    return () => unsubscribers.forEach((unsubscribe) => unsubscribe());
+    const subscriptions = historySubscriptions.current;
+    return () => {
+      for (const item of subscriptions.values()) item.unsubscribe();
+      subscriptions.clear();
+    };
+  }, [connection, applySidebarCodexHistoryPayload]);
+  useEffect(() => {
+    if (!connection) return;
+    const subscriptions = historySubscriptions.current;
+    const wanted = new Set(codexHistoryPrefetchSessionKey.split("\n").filter(Boolean));
+    const reported = new Set(codexHistoryPrefetchActiveSessionKey.split("\n"));
+    const local = new Set(codexHistoryPrefetchLocallyActiveSessionKey.split("\n"));
+    for (const [id, item] of subscriptions) {
+      if (wanted.has(id) && item.locallyActive === local.has(id) && item.reportedActive === reported.has(id)) continue;
+      item.unsubscribe();
+      subscriptions.delete(id);
+    }
+    for (const sessionId of wanted) {
+      if (subscriptions.has(sessionId)) continue;
+      const locallyActive = local.has(sessionId);
+      const reportedActive = reported.has(sessionId);
+      const unsubscribe = subscribeCodexHistoryLiveRefresh({
+        connection, sessionId, locallyActive, reportedActive, surface: "sidebar",
+        onPayload: payload => applySidebarCodexHistoryPayload(codexHistoryPayloadWithLiveStatus(payload, locallyActive)),
+      });
+      subscriptions.set(sessionId, { locallyActive, reportedActive, unsubscribe });
+    }
   }, [
     applySidebarCodexHistoryPayload,
     codexHistoryPrefetchActiveSessionKey,
@@ -240,7 +263,7 @@ export function useSidebarRuntimeState(input: {
     () => new Map(sidebarSessions.map((session) => [session.id, session])),
     [sidebarSessions]
   );
-  const baseSidebarGoalRuntimeBySessionId = useMemo(() => {
+  const sidebarGoalRuntimeBySessionId = useMemo(() => {
     const next = new Map(runtimeIndexes.latestGoalRuntimeBySessionId);
     for (const session of sidebarSessions) {
       const metadataGoalRuntime =
@@ -249,32 +272,16 @@ export function useSidebarRuntimeState(input: {
           : null;
       if (metadataGoalRuntime) next.set(session.id, metadataGoalRuntime);
     }
-    for (const historyEventsBySessionId of [
-      codexHistorySidebarEvents,
-      rightChatHistoryEvents,
-    ]) {
-      for (const [sessionId, historyEvents] of Object.entries(
-        historyEventsBySessionId
-      )) {
-        const historySession = sidebarSessionById.get(sessionId);
-        const metadataGoalRuntime =
-          historySession?.status === "active"
-            ? activeGoalRuntimeFromSessionMetadata(historySession.metadata)
-            : null;
-        const historyGoalRuntime =
-          latestCreateImproveRuntimeFromEvents(historyEvents) ??
-          latestGoalRuntimeFromEvents(historyEvents) ??
-          (historySession?.status === "active"
-            ? latestKnownActiveGoalRuntimeFromEvents(historyEvents) ??
-              metadataGoalRuntime
-            : null);
-        if (historyGoalRuntime) {
-          next.set(sessionId, historyGoalRuntime);
-        } else {
-          next.delete(sessionId);
-        }
-      }
-    }
+    const applyGoals = (sessionId: string, goals: HistoryGoals) => {
+      const session = sidebarSessionById.get(sessionId);
+      const runtime = goals.current ?? (session?.status === "active"
+        ? goals.active ?? activeGoalRuntimeFromSessionMetadata(session.metadata)
+        : null);
+      if (runtime) next.set(sessionId, runtime);
+      else next.delete(sessionId);
+    };
+    for (const [id, goals] of Object.entries(sidebarGoals)) applyGoals(id, goals);
+    for (const [id, events] of Object.entries(rightChatHistoryEvents)) applyGoals(id, historyGoals(events));
     if (selectedSessionId) {
       if (goalRuntime) {
         next.set(selectedSessionId, goalRuntime);
@@ -300,8 +307,8 @@ export function useSidebarRuntimeState(input: {
     }
     return next;
   }, [
-    codexHistoryEvents.length,
-    codexHistorySidebarEvents,
+    codexHistoryEvents,
+    sidebarGoals,
     goalRuntime,
     rightChatHistoryEvents,
     runtimeIndexes.latestGoalRuntimeBySessionId,
@@ -310,27 +317,6 @@ export function useSidebarRuntimeState(input: {
     selectedSessionId,
     sidebarSessionById,
     sidebarSessions,
-  ]);
-  const hasLiveGoalRuntime = useMemo(
-    () =>
-      [...baseSidebarGoalRuntimeBySessionId.values()].some(
-        (runtime) => runtime.tone === "active" && Boolean(runtime.observedAt)
-      ),
-    [baseSidebarGoalRuntimeBySessionId]
-  );
-  const goalRuntimeObservedAt = useGoalRuntimeClock(hasLiveGoalRuntime);
-  const sidebarGoalRuntimeBySessionId = useMemo(() => {
-    if (!hasLiveGoalRuntime) return baseSidebarGoalRuntimeBySessionId;
-    return new Map(
-      [...baseSidebarGoalRuntimeBySessionId].map(([sessionId, runtime]) => [
-        sessionId,
-        projectGoalRuntimeTo(runtime, goalRuntimeObservedAt) ?? runtime,
-      ])
-    );
-  }, [
-    baseSidebarGoalRuntimeBySessionId,
-    goalRuntimeObservedAt,
-    hasLiveGoalRuntime,
   ]);
   const liveGoalRuntime = selectedSessionId
     ? sidebarGoalRuntimeBySessionId.get(selectedSessionId) ?? goalRuntime

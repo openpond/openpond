@@ -478,7 +478,7 @@ export function createTrainingService(deps: {
     return (await deps.store.getRewardModelRun(runId)) ?? run;
   }
 
-  async function activity(options: { background?: boolean } = {}) {
+  async function reconcileActivity(options: { background?: boolean }) {
     const reconciliation = Promise.all([
       portableModelRuns.reconcileActive(),
       reconcileRewardModelRuns(),
@@ -488,7 +488,11 @@ export function createTrainingService(deps: {
     } else {
       await reconciliation;
     }
-    return { jobs: await deps.store.listTrainingJobs() };
+  }
+
+  async function activity(options: { background?: boolean } = {}) {
+    await reconcileActivity(options);
+    return { jobs: await deps.store.listTrainingJobActivity() };
   }
 
   async function reconcileRewardModelRuns() {
@@ -623,7 +627,7 @@ export function createTrainingService(deps: {
   }
 
   async function state(options: { background?: boolean } = {}) {
-    const activeState = await activity(options);
+    await reconcileActivity(options);
     const [
       plans,
       bundles,
@@ -638,7 +642,7 @@ export function createTrainingService(deps: {
     ] = await Promise.all([
       deps.store.listTrainingPlans(),
       deps.store.listTrainingBundles(),
-      Promise.resolve(activeState.jobs),
+      deps.store.listTrainingJobs(),
       deps.store.listTrainingArtifacts(),
       deps.store.listModelArtifactLineage(),
       deps.store.listRolloutTrajectoryReceipts(),

@@ -77,6 +77,7 @@ export function createDesktopCatalogCache(input: {
   const pending = new Map<string, Map<string, Promise<Snapshot<unknown>>>>();
   const coldLoads = new Map<string, ColdLoad>();
   const membershipReads = new Map<string, Promise<string>>();
+  const pageReads = new Map<string, Promise<unknown>>();
   const projectReads = new Map<string, Promise<Readonly<TrainingProject>>>();
   const memory = new Map<string, CacheEntry>();
   const epochs = new Map<DesktopCatalogKind, number>();
@@ -108,6 +109,7 @@ export function createDesktopCatalogCache(input: {
     const generation = authorityGeneration;
     for (const kind of kinds) epochs.set(kind, (epochs.get(kind) ?? 0) + 1);
     projectReads.clear();
+    pageReads.clear();
     for (const [key, entry] of memory) if (kinds.includes(entry.kind)) memory.delete(key);
     for (const [key, read] of coldLoads) {
       if (!kinds.includes(read.kind)) continue;
@@ -209,6 +211,22 @@ export function createDesktopCatalogCache(input: {
       if (projectReads.get(key) === request) projectReads.delete(key);
     });
     projectReads.set(key, request);
+    return request;
+  }
+
+  // Cursor pages and pending operations must never enter the persisted
+  // catalog. Only share the upstream request while it is still running.
+  function sharePage<T>(access: Access, query: object, load: () => Promise<T>): Promise<T> {
+    const generation = resolvedGenerations.get(access) ?? authorityGeneration;
+    assertAuthority(generation);
+    if (!access.actorId) return load();
+    const key = contentHash([generation, revocationEpoch, accessKey(access), query]);
+    const pending = pageReads.get(key);
+    if (pending) return pending as Promise<T>;
+    const request = load().finally(() => {
+      if (pageReads.get(key) === request) pageReads.delete(key);
+    });
+    pageReads.set(key, request);
     return request;
   }
 
@@ -389,7 +407,7 @@ export function createDesktopCatalogCache(input: {
   const legacyCleanup = serialize(() => clearCacheNamespaces(input.home, [
     legacyModels, ...desktopCatalogKinds.map(kind => `desktop.catalog.v1.${kind}`),
   ])).catch(() => undefined);
-  return { read, readProject, readUncached, resolveAccess, assertAccess, invalidate, captureInvalidation, revoke, async beforeAuthorityChange() {
+  return { read, readProject, readUncached, sharePage, resolveAccess, assertAccess, invalidate, captureInvalidation, revoke, async beforeAuthorityChange() {
     authorityChanging = true;
     authorityGeneration++;
     accessRead = undefined;

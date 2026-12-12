@@ -16,7 +16,6 @@ import { PonderAgentsView } from "../ponder/PonderAgentsView";
 import { AGENTS_OVERVIEW_TAB_ID } from "../workspace-diff/workspace-diff-panel-model";
 import { useTrainingSidebarContext } from "../../hooks/useTrainingSidebarContext";
 import { ChatContextAccountScope } from "../../hooks/useChatContextSelection";
-import { rememberChatSelection } from "../../lib/chat-selection-preference";
 import { OpenHtmlVisualContext, SelectHtmlResourceContext } from "../visuals/html-visual-context";
 import { SessionResourceDraftSchema } from "@openpond/contracts/requests";
 import { ownsHostedBenchmarkVersion } from "@openpond/contracts/resource-setup";
@@ -33,10 +32,6 @@ import { projectFolderFromWorkspaceId, type ChatProvider, type SidebarFileBookma
 import { api } from "../../api";
 import { normalizePreferences } from "../../lib/app-models";
 import { isCodexHistorySessionId } from "../../lib/sidebar-session-projects";
-import { IncrementalChatProjector } from "../../lib/incremental-chat-projector";
-import { mergeRuntimeEventLists } from "../../lib/runtime-event-lists";
-import { appendPendingUserChatMessage } from "../../lib/pending-chat-messages";
-import { useRuntimeEventSession } from "../../hooks/useRuntimeEventSession";
 import type { SandboxActionCatalogEntry } from "../../lib/sandbox-types";
 import type {
     ComposerCreateImproveActions,
@@ -88,7 +83,7 @@ import { mainPaneAccountScopeKey } from "./main-pane-account-scope";
 import { RightSidebarHomeActions } from "./RightSidebarHomePanel";
 import { RightSidebarOverview } from "./RightSidebarOverview";
 import { ChatExperimentWorkspaceContext } from "../chat/ChatExperimentWorkspaceContext";
-import { activeRun } from "../chat/dataset-workspace-data";
+import type { MessageRowProps } from "../chat/Messages";
 
 import {
     ChatDatasetSidebar, TrainingDraftPanel,
@@ -105,6 +100,7 @@ type DockedMainPaneProps = MainPaneProps & {
   dockedModelRoutes: Partial<Record<WorkspaceToolId, ModelsRoute>>;
   activeDockRoute: DesktopRoute | null;
   workspaceHidden?: boolean;
+  chatTabs: ComponentProps<typeof MainConversationPane>["chatTabs"];
   chatHistorySessions?: ComponentProps<typeof MainConversationPane>["historySessions"];
   onResearchSetup: (tool: "models" | "benchmarks") => void;
 };
@@ -126,8 +122,8 @@ export function MainPane(pane: DockedMainPaneProps) {
     modelContextRequest,
     teamChat,
     bootstrap,
-    runtimeEvents: suppliedRuntimeEvents,
-    chatMessages: suppliedChatMessages,
+    runtimeEvents,
+    chatMessages,
     pendingUserMessage,
     contextWindowStatus,
     goalRuntime,
@@ -194,8 +190,6 @@ export function MainPane(pane: DockedMainPaneProps) {
     changeDraftProvider,
     changeProjectTarget,
     changeWorkspaceTarget,
-    setDraftProvider,
-    setDraftModel,
     changeCodexPermissionMode,
     changeCodexReasoningEffort,
     changeOpenPondCommandAccessMode,
@@ -238,27 +232,9 @@ export function MainPane(pane: DockedMainPaneProps) {
   } = pane;
   const dock = useWorkspaceDock();
   const [agentSelectionRequest, setAgentSelectionRequest] = useState<{sessionId:string; version:number} | undefined>();
-  const [chatProjector] = useState(() => new IncrementalChatProjector());
-  const seenWorkspaceRun = useRef<{sessionId:string|null;eventId:string|null}|null>(null);
   const liveSessionId = selectedSessionId && !isCodexHistorySessionId(selectedSessionId)
     ? selectedSessionId
     : null;
-  const liveSessionSnapshot = useRuntimeEventSession(runtimeEventStore, liveSessionId);
-  const runtimeEvents = useMemo(
-    () => liveSessionId
-      ? mergeRuntimeEventLists(suppliedRuntimeEvents, liveSessionSnapshot.events)
-      : suppliedRuntimeEvents,
-    [liveSessionId, liveSessionSnapshot.events, suppliedRuntimeEvents],
-  );
-  const chatMessages = useMemo(
-    () => liveSessionId
-      ? appendPendingUserChatMessage(
-          chatProjector.project(runtimeEvents),
-          pendingUserMessage,
-        )
-      : suppliedChatMessages,
-    [chatProjector, liveSessionId, pendingUserMessage, runtimeEvents, suppliedChatMessages],
-  );
   const [composerAttachmentRequest, setComposerAttachmentRequest] =
     useState<ComposerAttachmentRequest | null>(null);
   const [chatSubmissionVersion, setChatSubmissionVersion] = useState(0);
@@ -650,8 +626,8 @@ export function MainPane(pane: DockedMainPaneProps) {
     return { taskset, plan, job, lineage, artifacts };
   }, [activeTrainingTasksetId, selectedTrainingJobId, training.payload, view]);
   const selectedTrainingCreation = useMemo(
-    () => trainingCreationForSession(training.payload, selectedSessionId),
-    [selectedSessionId, training.payload]
+    () => training.chatCreation ?? trainingCreationForSession(training.payload, selectedSessionId),
+    [selectedSessionId, training.chatCreation, training.payload]
   );
   const latestCreateRuntime = useMemo(
     () => latestCreatePipelineRuntime(chatMessages),
@@ -840,7 +816,7 @@ export function MainPane(pane: DockedMainPaneProps) {
         : null;
     }, [createImproveActions, latestCreateRuntime]);
   const submitComposerPrompt = useMainComposerSubmit({
-    activeProvider, bootstrap, connectedAppMentions, composerDraftStore, experience, onOpenChatTrainingSetup,
+    activeModel, activeProvider, bootstrap, connectedAppMentions, composerDraftStore, experience, onOpenChatTrainingSetup,
     resourceDraftPreviewStatus, sendPrompt, selectedSessionId, setMentionedAppId, showToast, setChatSubmissionVersion,
   });
   const changeMainComposerModel = useCallback(
@@ -848,15 +824,13 @@ export function MainPane(pane: DockedMainPaneProps) {
       if (trainingChatHandoff && model !== trainingChatHandoff.model.modelId) {
         onTrainingChatHandoffDismiss();
       }
-      rememberChatSelection(activeProvider, model);
-      setDraftProvider(activeProvider);
-      setDraftModel(model);
+      changeDraftProvider(activeProvider, model, selectedSessionId);
     },
     [
       activeProvider,
+      changeDraftProvider,
       onTrainingChatHandoffDismiss,
-      setDraftModel,
-      setDraftProvider,
+      selectedSessionId,
       trainingChatHandoff,
     ]
   );
@@ -868,9 +842,9 @@ export function MainPane(pane: DockedMainPaneProps) {
       ) {
         onTrainingChatHandoffDismiss();
       }
-      changeDraftProvider(provider, model);
+      changeDraftProvider(provider, model, selectedSessionId);
     },
-    [changeDraftProvider, onTrainingChatHandoffDismiss, trainingChatHandoff]
+    [changeDraftProvider, onTrainingChatHandoffDismiss, selectedSessionId, trainingChatHandoff]
   );
   const workspaceRootPath = resolveChatWorkspaceRootPath({
     projectTargetDetail: projectTarget.detail,
@@ -890,21 +864,19 @@ export function MainPane(pane: DockedMainPaneProps) {
     workspaceRootPath,
     setOpenDiffFileRequest,
   });
+  const resolveUserQuestion = useCallback<NonNullable<MessageRowProps["onResolveUserQuestion"]>>(async (_question, resolution) => {
+    const displayPrompt = resolution.action === "answer" ? resolution.text : "Dismiss this question";
+    const sent = await sendPrompt([], null, displayPrompt, {
+      clearPrompt: () => undefined,
+      displayPrompt,
+      turnMetadata: { userQuestionResolution: resolution },
+    });
+    if (!sent) throw new Error("The question response could not be sent.");
+  }, [sendPrompt]);
   useFilePreviewRequests(runtimeEventStore, view === "chat" ? liveSessionId : null, handleOpenFileInSidebar);
   const handleOpenAttachmentInSidebar = useAttachmentPreview(
     connection, handleOpenBrowserLink, onShowFilePreview, setOpenDiffFileRequest, showToast,
   );
-  useEffect(()=>{
-    const event=runtimeEvents.filter(item=>item.sessionId===selectedSessionId&&item.source==="server"&&item.name==="workspace_action_result").at(-1);
-    const id=event?`${selectedSessionId}:${event.id}`:null;
-    if(!seenWorkspaceRun.current||seenWorkspaceRun.current.sessionId!==selectedSessionId){seenWorkspaceRun.current={sessionId:selectedSessionId,eventId:id};return;}
-    if(id===seenWorkspaceRun.current.eventId)return;
-    seenWorkspaceRun.current={sessionId:selectedSessionId,eventId:id};
-    const data=event?.data as {chatResource?:{kind?:string;state?:string};chatResourcePresentation?:string}|undefined;
-    if(diffPanelOpen&&view==="chat"&&data?.chatResourcePresentation!=="context"&&data?.chatResource?.kind==="experiment"&&activeRun(data.chatResource.state??"")){
-      onShowExperimentsPanel();
-    }
-  },[runtimeEvents,selectedSessionId,view,diffPanelOpen,onShowExperimentsPanel]);
   const workPanel = view === "chat" ? (openFile: () => void, tabId: number) => {
     if (tabId === AGENTS_OVERVIEW_TAB_ID && connection) return <PonderAgentsView selectionRequest={ponderMode ? agentSelectionRequest : undefined} connection={connection} accountScopeKey={accountTeamScopeKey} ponder={Boolean(ponderMode)} parentSessionId={selectedSessionId} sessions={trainingSessions} onOpenChat={onOpenSession}/>;
     if (tabId === -1) return <ChatDatasetSidebar connection={connection} sessionId={selectedSessionId} events={runtimeEvents}
@@ -922,7 +894,7 @@ export function MainPane(pane: DockedMainPaneProps) {
     [view, rightPanelMode, rightPanelTabRequest]);
   const filePanes = useDockedFilePanes({
     pane, workspaceHidden, accountTeamScopeKey, runtimeEvents, openDiffFileRequest, setOpenDiffFileRequest,
-    rightSidebarSourceState, rightSidebarSandboxId, rightSidebarSourceSwitcher, setRightSidebarSourceOverride,
+    rightSidebarSourceState, rightSidebarSandboxId, rightSidebarSourceSwitcher,
     showLabCandidateDiffPanel, labCandidateReview, trainingTasksetRootPath, trainingSidebarSummary, trainingLabel,
     createImproveRuntime, onOpenBrowserUrl: handleOpenBrowserLink,
     browserTabs: browser.tabs,
@@ -1065,10 +1037,13 @@ export function MainPane(pane: DockedMainPaneProps) {
     ) : null;
   const content = <>
     <MainConversationPane
+      stream={{ liveSessionId, runtimeEventStore, runtimeEvents, pendingUserMessage }}
       session={selectedNativeSession}
       sessionId={selectedSessionId}
       onOpenSession={onOpenSession}
+      chatTabs={pane.chatTabs}
       historySessions={pane.chatHistorySessions}
+      runningChats={pane.runningChats}
       focusRequestId={mainComposerFocusRequestId}
       ponderMode={Boolean(ponderMode)}
       ponder={ponderMode && connection && bootstrap ? (
@@ -1110,19 +1085,7 @@ export function MainPane(pane: DockedMainPaneProps) {
           onOpenAttachmentInSidebar: handleOpenAttachmentInSidebar,
           onOpenFileInSidebar: handleOpenFileInSidebar,
           onOpenProfileSettings,
-          onResolveUserQuestion: async (_question, resolution) => {
-            const displayPrompt =
-              resolution.action === "answer"
-                ? resolution.text
-                : "Dismiss this question";
-            const sent = await sendPrompt([], null, displayPrompt, {
-              clearPrompt: () => undefined,
-              displayPrompt,
-              turnMetadata: { userQuestionResolution: resolution },
-            });
-            if (!sent)
-              throw new Error("The question response could not be sent.");
-          },
+          onResolveUserQuestion: resolveUserQuestion,
           onOpenSession,
           onOpenPonder: () => onPonderModeChange?.("clean"),
           userAttachmentDisplay: activeProvider === "codex" ? "compact" : "full",
@@ -1195,10 +1158,7 @@ export function MainPane(pane: DockedMainPaneProps) {
     />
     <DockedWorkspacePages pane={pane} workspaceHidden={workspaceHidden}
       accountTeamScopeKey={accountTeamScopeKey}
-      runningAgents={<Suspense fallback={null}>{connection ? <PonderAgentsView docked
-        selectionRequest={ponderMode ? agentSelectionRequest : undefined} connection={connection}
-        accountScopeKey={accountTeamScopeKey} ponder={Boolean(ponderMode)} parentSessionId={selectedSessionId}
-        sessions={trainingSessions} onOpenChat={onOpenSession} /> : null}</Suspense>} />
+      selectionRequest={ponderMode ? agentSelectionRequest : undefined} />
     {pane.projectsDialogOpen && bootstrap ? <WorkspaceProjects pane={pane} projectId={pane.projectDetailId}
       onClose={pane.onCloseProjectsDialog} projectFileActions={filePanes.projectFileActions} /> : null}
     <DockedResearchPanes pane={pane} dockedModelRoutes={dockedModelRoutes} activeDockRoute={activeDockRoute}

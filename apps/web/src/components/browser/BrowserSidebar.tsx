@@ -1,6 +1,5 @@
-import { WorkspaceActionButton, WorkspaceFrame, WorkspaceHeader } from "../workspace/ui/WorkspaceFrame";
+import { WorkspaceActionButton, WorkspaceFrame } from "../workspace/ui/WorkspaceFrame";
 import { ErrorToast } from "../common/ErrorToast";
-import type { PointerEvent as ReactPointerEvent } from "react";
 import { useCallback, useRef, useState } from "react";
 import "../../styles/browser/browser-sidebar.css";
 import { Globe2, Maximize2, Minimize2 } from "../icons";
@@ -21,7 +20,6 @@ export function BrowserSidebar({
   conversationId,
   expanded,
   onResizeStart,
-  onHide,
   onToggleExpanded,
   connection = null,
   visualTabs,
@@ -31,9 +29,8 @@ export function BrowserSidebar({
   conversationId: string;
   active?: boolean;
   expanded: boolean;
-  onHide?: () => void;
+  onResizeStart?: (event: React.PointerEvent<HTMLDivElement>) => void;
   onToggleExpanded?: () => void;
-  onResizeStart: (event: ReactPointerEvent<HTMLDivElement>) => void;
   connection?: ClientConnection | null;
   visualTabs?: ReturnType<typeof useHtmlVisualTabs>;
   sideChat?: { title: string; onFollowPrimary: () => void };
@@ -92,39 +89,32 @@ export function BrowserSidebar({
       className={`workspace-diff-panel browser-sidebar-panel ${expanded ? "expanded" : ""} ${snapshot.busy === "node" || snapshot.error ? "has-capture-status" : ""}`}
       aria-label="Browser"
     >
-      {!expanded && (
-        <div
-          className="workspace-diff-resize-handle"
-          role="separator"
-          aria-orientation="vertical"
-          aria-label="Resize browser panel"
-          onPointerDown={onResizeStart}
-        />
-      )}
-      {onHide || onToggleExpanded ? <WorkspaceHeader title="Browser" scope={sideChat?.title} className="workspace-browser-header" onHide={onHide}>
-        {sideChat ? <WorkspaceActionButton label="Show primary chat tabs" icon={<Globe2 />} action={sideChat.onFollowPrimary} /> : null}
-        {onToggleExpanded ? <WorkspaceActionButton label={expanded ? "Restore Browser" : "Maximize Browser"}
-          icon={expanded ? <Minimize2 /> : <Maximize2 />} action={onToggleExpanded} /> : null}
-      </WorkspaceHeader> : null}
-      <BrowserTabs
-        activeTabId={activeVisual?.publicationId ?? browser.state.activeTabId}
-        tabs={[...browser.state.tabs, ...documentTabs]}
-        onCloseTab={(tabId) => {
-          if (documentTabs.some((tab) => tab.id === tabId)) visualTabs?.close(tabId);
-          else void browser.closeTab(tabId);
-        }}
-        onNewTab={() => {
-          visualTabs?.showBrowser();
-          void browser.newTab();
-        }}
-        onSelectTab={(tabId) => {
-          if (documentTabs.some((tab) => tab.id === tabId)) visualTabs?.select(tabId);
-          else {
+      {!expanded && onResizeStart && <div className="workspace-diff-resize-handle" role="separator"
+        aria-orientation="vertical" aria-label="Resize browser panel" onPointerDown={onResizeStart} />}
+      <div className="browser-tab-strip">
+        <BrowserTabs
+          activeTabId={activeVisual?.publicationId ?? browser.state.activeTabId}
+          tabs={[...browser.state.tabs, ...documentTabs]}
+          onCloseTab={(tabId) => {
+            if (documentTabs.some((tab) => tab.id === tabId)) visualTabs?.close(tabId);
+            else void browser.closeTab(tabId);
+          }}
+          onNewTab={() => {
             visualTabs?.showBrowser();
-            void browser.selectTab(tabId);
-          }
-        }}
-      />
+            void browser.newTab();
+          }}
+          onSelectTab={(tabId) => {
+            if (documentTabs.some((tab) => tab.id === tabId)) visualTabs?.select(tabId);
+            else {
+              visualTabs?.showBrowser();
+              void browser.selectTab(tabId);
+            }
+          }}
+        />
+        {sideChat && <WorkspaceActionButton label={"Show primary chat tabs instead of " + sideChat.title} icon={<Globe2 />} action={sideChat.onFollowPrimary} />}
+        {onToggleExpanded && <WorkspaceActionButton label={expanded ? "Restore Browser" : "Maximize Browser"}
+          icon={expanded ? <Minimize2 /> : <Maximize2 />} action={onToggleExpanded} />}
+      </div>
       <BrowserToolbar
         activeTab={activeDocumentTab ?? browser.activeTab}
         documentName={activeDocumentTab?.url}
@@ -150,6 +140,11 @@ export function BrowserSidebar({
         onClearData={clearData}
         onForward={() => void browser.forward()}
         onNavigate={navigate}
+        onNewTab={url => {
+          visualTabs?.showBrowser();
+          void browser.open(url, { newTab: true }).catch(error =>
+            toast?.(error instanceof Error ? error.message : "Could not open the Chrome Web Store.", "error"));
+        }}
         onOpenExternal={() => void browser.openExternal()}
         onReload={() => {
           if (activeVisual)

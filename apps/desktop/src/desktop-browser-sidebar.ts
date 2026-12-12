@@ -1,3 +1,4 @@
+import { trackPasskeyView } from "./desktop-browser-prompts.js";
 import {
   BrowserWindow,
   WebContentsView,
@@ -8,6 +9,7 @@ import { BrowserSidebarStore } from "./desktop-browser-store.js";
 import { normalizeBrowserUrl, openUrlExternal, BROWSER_PARTITION } from "./desktop-browser-url.js";
 import { createTabId, ensureStoredTab, runtimeKey, sanitizeBounds } from "./desktop-browser-utils.js";
 import {
+  browserToolUrl,
   collectBrowserSnapshotTargetsScript,
   parseBrowserSnapshotScriptResult,
   parseBrowserTargetResolutionResult,
@@ -243,20 +245,23 @@ export class BrowserSidebarManager {
   }
 
   async harnessOpen(input: BrowserHarnessOpenInput): Promise<BrowserHarnessResult> {
-    if (input.url) {
-      await this.open({ conversationId: input.conversationId, url: input.url });
+    const { conversationId, tabId, url } = input;
+    if (input.newTab) {
+      await this.newTab({ conversationId, url });
+    } else if (tabId) {
+      const conversation = await this.store.conversation(conversationId);
+      if (!conversation.tabs.some(tab => tab.id === tabId)) throw new Error("Browser tab is no longer available.");
+      await this.selectTab({ conversationId, tabId });
+      if (url) await this.navigate({ conversationId, tabId, url });
+    } else if (url) {
+      await this.open({ conversationId, url });
+    } else if ((await this.store.conversation(conversationId)).activeTabId) {
+      await this.attachActive(conversationId);
     } else {
-      const conversation = await this.store.conversation(input.conversationId);
-      if (input.tabId && conversation.tabs.some((tab) => tab.id === input.tabId)) {
-        await this.selectTab({ conversationId: input.conversationId, tabId: input.tabId });
-      } else if (conversation.activeTabId) {
-        await this.attachActive(input.conversationId);
-      } else {
-        await this.newTab({ conversationId: input.conversationId });
-      }
+      await this.newTab({ conversationId });
     }
-    await this.requestPanelReveal(input.conversationId);
-    const metadata = await this.harnessMetadata(input);
+    await this.requestPanelReveal(conversationId);
+    const metadata = await this.harnessMetadata({ conversationId });
     return {
       ok: true,
       output: input.url ? "Browser opened." : "Browser focused.",
@@ -682,7 +687,7 @@ export class BrowserSidebarManager {
     const activeTabId = extras.tabId ?? input.tabId ?? conversation.activeTabId ?? undefined;
     const tab = activeTabId ? conversation.tabs.find((item) => item.id === activeTabId) : null;
     const runtime = activeTabId ? this.runtime({ conversationId: input.conversationId, tabId: activeTabId }) : null;
-    const url = runtime ? pageUrl(runtime) : tab?.url;
+    const url = browserToolUrl(runtime ? pageUrl(runtime) : tab?.url ?? "");
     const title = runtime?.view.webContents.getTitle() || tab?.title || undefined;
     return {
       ...(activeTabId ? { activeTabId } : {}),
@@ -788,10 +793,11 @@ export class BrowserSidebarManager {
     });
     view.setVisible(false);
     const runtime: RuntimeTab = { conversationId, tabId, view, loading: false, error: null, lastUsedAt: Date.now() };
-    view.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+    trackPasskeyView(this.window, view);
     view.webContents.setWindowOpenHandler(({ url }) => {
       try {
-        void this.newTab({ conversationId, url: normalizeBrowserUrl(url, false) });
+        void this.newTab({ conversationId, url: normalizeBrowserUrl(url, false) })
+          .catch(error => this.patchRuntime(runtime, { error: error instanceof Error ? error.message : "Could not open tab" }));
       } catch {
         void openUrlExternal(url).catch(() => undefined);
       }

@@ -1,5 +1,6 @@
+import type { ReportedUsage } from "./experiment-usage";
 import { readFeedbackSummary } from "./result-reads";
-import { useQuery } from "@tanstack/react-query";
+import { queryOptions, useQuery } from "@tanstack/react-query";
 import { Fragment } from "react";
 import type { ExperimentRunDetails } from "openpond-sdk/experiments";
 import { useErrorToast } from "../../../app/AppToastContext";
@@ -11,6 +12,8 @@ import { useResultEvidenceVisible } from "./use-result-evidence-visible";
 type Grader = ExperimentRunDetails["configuration"]["graders"][number];
 type VerdictCounts = { passed: number; graded: number };
 type Feedback = {
+  costUsd?: number | null;
+  usage?: ReportedUsage;
   experimentId: string;
   executionManifestHash: string;
   caseVerdicts?: VerdictCounts & { total: number };
@@ -32,11 +35,15 @@ export function graderColumnKey(grader: Grader) {
   ]);
 }
 
-function useFeedbackSummary({ api, id, manifestHash }: { api: WorkspaceApi; id: string; manifestHash: string }, enabled: boolean) {
+export function useFeedbackSummary({ api, id, manifestHash }: { api: WorkspaceApi; id: string; manifestHash: string }, enabled: boolean) {
   const visible = useCatalogVisible();
-  return useQuery({
+  return useQuery(feedbackSummaryQuery(api, id, manifestHash, visible && enabled));
+}
+
+export function feedbackSummaryQuery(api: WorkspaceApi, id: string, manifestHash: string, enabled: boolean) {
+  return queryOptions({
     queryKey: ["experiment-feedback-summary", api.key, id, manifestHash],
-    enabled: visible && enabled,
+    enabled,
     staleTime: Infinity,
     retry: false,
     queryFn: async ({ signal }) => {
@@ -58,11 +65,6 @@ export function ExperimentPassCount({ run, label = false }: { run: EvaluationExp
   return <span ref={cell}>
     {hasCompletedCases && summary.isPending ? (
       <span className="evaluation-score-skeleton" role="status" aria-label="Loading pass count" />
-    ) : summary.isError ? (
-      <button type="button" className="training-text-button" onClick={event => {
-        event.stopPropagation();
-        void summary.refetch();
-      }}>Retry pass count</button>
     ) : counts?.graded ? (
       <span title="Cases that passed all configured graders, out of cases with a verdict from every grader">
         {`${counts.passed}/${counts.graded}`}{label ? " passed" : null}
@@ -76,8 +78,7 @@ export function ExperimentGraderResults({ run, showOverview = true }: { run: Eva
   useErrorToast(summary.error);
   if (!run.resultAvailable) return null;
   if (summary.isPending) return showOverview ? <p role="status">Loading grader results…</p> : null;
-  if (summary.error) return showOverview ? <button className="training-text-button" type="button"
-    onClick={() => void summary.refetch()}>Retry grader results</button> : null;
+  if (!summary.data) return null;
   const counts = summary.data.caseVerdicts;
   return <dl className="result-binding-list">
     {showOverview && counts && counts.graded > 0 ? <>
@@ -114,7 +115,8 @@ export function ExperimentFeedbackCell({
   grader: Grader;
 }) {
   const selected = graders.find((item) => graderColumnKey(item) === graderColumnKey(grader));
-  const summary = useFeedbackSummary({ api, id, manifestHash }, Boolean(selected && available));
+  const { cell, enabled } = useResultEvidenceVisible(Boolean(selected && available));
+  const summary = useFeedbackSummary({ api, id, manifestHash }, enabled);
   if (!selected) return <span>—</span>;
   if (!available) return <span>—</span>;
   if (summary.isPending)
@@ -122,6 +124,7 @@ export function ExperimentFeedbackCell({
       <span
         role="status"
         className="evaluation-score-skeleton"
+        ref={cell}
         aria-label="Loading retained grader score"
       />
     );

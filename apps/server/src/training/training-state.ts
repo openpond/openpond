@@ -23,7 +23,6 @@ export function createTrainingStateReader(
       sources,
       creations,
       tasksetDrafts,
-      tasksets,
       datasetImports,
       datasetArtifacts,
       candidates,
@@ -40,7 +39,6 @@ export function createTrainingStateReader(
       deps.store.listTrainingSources(profileId),
       deps.store.listTaskCreationSnapshots(profileId),
       deps.store.listTasksetDrafts(profileId),
-      deps.store.listTasksets(profileId),
       deps.store.listDatasetImportJobs(profileId),
       deps.datasetArtifacts.summaries(profileId),
       deps.store.listTaskCandidates(profileId, "all"),
@@ -60,6 +58,9 @@ export function createTrainingStateReader(
       // unrelated runs. Activity polling picks up its committed result later.
       deps.training.state({ background: true }),
     ]);
+    // The account library already contains this profile in the same order.
+    // Share its validated objects instead of reading and parsing task bodies twice.
+    const tasksets = modelTasksets.filter(taskset => taskset.profileId === profileId);
     const [reconciledModelVersions, reconciledModelRuns, reconciledComparisonSeriesEntries] =
       await Promise.all([
         deps.store.listModelVersions(),

@@ -27,8 +27,15 @@ export type BrowserTargetResolutionResult =
       reason: string;
     };
 
+export function browserToolUrl(raw: string): string {
+  if (!URL.canParse(raw)) return "";
+  const url = new URL(raw);
+  if (url.protocol !== "https:" && url.protocol !== "http:") return "";
+  return url.origin + url.pathname;
+}
+
 export function collectBrowserSnapshotTargetsScript(maxTargets: number): string {
-  return `(${collectBrowserSnapshotTargets.toString()})(${JSON.stringify(maxTargets)})`;
+  return `(${collectBrowserSnapshotTargets.toString()})(${JSON.stringify(maxTargets)}, ${browserToolUrl.toString()})`;
 }
 
 export function resolveBrowserSnapshotTargetScript(domPath: number[]): string {
@@ -125,7 +132,7 @@ export function resolvedPointFromViewportPoint(input: {
   };
 }
 
-function collectBrowserSnapshotTargets(maxTargets: number) {
+function collectBrowserSnapshotTargets(maxTargets: number, safeUrl: (url: string) => string) {
   const selectors = [
     "a[href]",
     "button",
@@ -159,7 +166,7 @@ function collectBrowserSnapshotTargets(maxTargets: number) {
     if (targets.length >= maxTargets) break;
   }
   return {
-    url: location.href,
+    url: safeUrl(location.href),
     title: document.title || "",
     viewport: {
       width: window.innerWidth,
@@ -174,20 +181,19 @@ function collectBrowserSnapshotTargets(maxTargets: number) {
     const tag = element.tagName.toLowerCase();
     const role = inferredRole(element, tag);
     const name = accessibleName(element);
-    const text = compactText(element.textContent || "");
-    const value = formValue(element);
-    const href = element instanceof HTMLAnchorElement ? element.href : "";
+    // Editable values can include autofilled secrets even when visually masked.
+    const text = safeText(element);
+    const href = element instanceof HTMLAnchorElement ? safeUrl(element.href) : "";
     const disabled = isDisabled(element);
-    if (!name && !text && !value && !href && role === "generic") return null;
+    if (!name && !text && !href && role === "generic") return null;
     return {
       ref: `ref_${index}`,
       role,
-      name: name || value || text || href || tag,
+      name: name || text || href || tag,
       tag,
       bounds: rectRecord(rect),
       domPath: path,
       ...(text ? { text } : {}),
-      ...(value ? { value } : {}),
       ...(inputType(element) ? { type: inputType(element) } : {}),
       ...(href ? { href } : {}),
       ...(disabled ? { disabled: true } : {}),
@@ -261,12 +267,12 @@ function collectBrowserSnapshotTargets(maxTargets: number) {
     if (labelledBy) {
       const label = labelledBy
         .split(/\s+/)
-        .map((id) => document.getElementById(id)?.textContent || "")
+        .map((id) => safeText(document.getElementById(id)))
         .join(" ");
       if (label.trim()) return compactText(label);
     }
     if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement) {
-      const labels = Array.from(element.labels || []).map((label) => label.textContent || "").join(" ");
+      const labels = Array.from(element.labels || []).map(safeText).join(" ");
       if (labels.trim()) return compactText(labels);
       const placeholder = element.getAttribute("placeholder");
       if (placeholder) return compactText(placeholder);
@@ -284,10 +290,10 @@ function collectBrowserSnapshotTargets(maxTargets: number) {
     return value.replace(/\s+/g, " ").trim().slice(0, 160);
   }
 
-  function formValue(element: Element) {
-    if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) return compactText(element.value);
-    if (element instanceof HTMLSelectElement) return compactText(element.selectedOptions[0]?.textContent || element.value);
-    return "";
+  function safeText(element: Element | null) {
+    if (!element || element.closest("input, textarea, [contenteditable]") ||
+        element.querySelector("textarea, [contenteditable]")) return "";
+    return compactText(element.textContent || "");
   }
 
   function inputType(element: Element) {
@@ -400,11 +406,13 @@ function resolveBrowserSnapshotTarget(domPath: number[]) {
   function accessibleName(element: Element) {
     const aria = element.getAttribute("aria-label");
     if (aria) return aria.replace(/\s+/g, " ").trim().slice(0, 160);
+    if (element.closest("input, textarea, [contenteditable]") || element.querySelector("textarea, [contenteditable]")) return "";
     return (element.textContent || "").replace(/\s+/g, " ").trim().slice(0, 160);
   }
 }
 
 function updateBrowserCursorOverlay(input: { x: number; y: number; click?: boolean }) {
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const rootId = "__openpond_agent_cursor_root";
   let root = document.getElementById(rootId);
   if (!root) {
@@ -412,26 +420,39 @@ function updateBrowserCursorOverlay(input: { x: number; y: number; click?: boole
     root.id = rootId;
     root.setAttribute("aria-hidden", "true");
     root.style.position = "fixed";
-    root.style.left = "0";
-    root.style.top = "0";
+    root.style.left = "-6px";
+    root.style.top = "-4px";
     root.style.width = "0";
     root.style.height = "0";
     root.style.zIndex = "2147483647";
     root.style.pointerEvents = "none";
-    root.style.transition = "transform 160ms cubic-bezier(0.22, 1, 0.36, 1), opacity 120ms ease";
+    root.style.transition = reduced ? "none" : "transform 160ms cubic-bezier(0.22, 1, 0.36, 1), opacity 120ms ease";
     root.style.opacity = "1";
-    root.innerHTML = [
-      "<svg width=\"32\" height=\"32\" viewBox=\"0 0 32 32\" fill=\"none\" xmlns=\"http://www.w3.org/2000/svg\" style=\"filter: drop-shadow(0 0 5px rgba(124, 178, 255, 0.95)) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45));\">",
-      "<path d=\"M6 4L24 15L15.5 17.5L12 26L6 4Z\" fill=\"#F7FAFF\" stroke=\"#111827\" stroke-width=\"2\" stroke-linejoin=\"round\"/>",
-      "</svg>",
-    ].join("");
+    // Build the pointer without HTML sinks, including on Trusted Types pages.
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 32 32");
+    svg.style.width = "32px";
+    svg.style.height = "32px";
+    svg.style.maxWidth = "none";
+    svg.style.display = "block";
+    svg.style.pointerEvents = "none";
+    svg.style.filter = "drop-shadow(0 0 5px rgba(124, 178, 255, 0.95)) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45))";
+    const pointer = document.createElementNS(ns, "path");
+    pointer.setAttribute("d", "M6 4L24 15L15.5 17.5L12 26L6 4Z");
+    pointer.style.fill = "#F7FAFF";
+    pointer.style.stroke = "#111827";
+    pointer.style.strokeWidth = "2";
+    pointer.style.strokeLinejoin = "round";
+    svg.appendChild(pointer);
+    root.appendChild(svg);
     document.documentElement.appendChild(root);
   }
   root.style.transform = `translate(${Math.round(input.x)}px, ${Math.round(input.y)}px)`;
   root.style.opacity = "1";
   const rootWithTimer = root as HTMLElement & { __openpondHideTimer?: number };
   if (rootWithTimer.__openpondHideTimer) window.clearTimeout(rootWithTimer.__openpondHideTimer);
-  if (input.click) {
+  if (input.click && !reduced) {
     const pulse = document.createElement("div");
     pulse.style.position = "fixed";
     pulse.style.left = `${Math.round(input.x)}px`;
@@ -444,15 +465,12 @@ function updateBrowserCursorOverlay(input: { x: number; y: number; click?: boole
     pulse.style.borderRadius = "999px";
     pulse.style.zIndex = "2147483646";
     pulse.style.pointerEvents = "none";
-    pulse.style.animation = "__openpond_agent_cursor_pulse 420ms ease-out forwards";
     document.documentElement.appendChild(pulse);
-    window.setTimeout(() => pulse.remove(), 460);
-  }
-  if (!document.getElementById("__openpond_agent_cursor_style")) {
-    const style = document.createElement("style");
-    style.id = "__openpond_agent_cursor_style";
-    style.textContent = "@keyframes __openpond_agent_cursor_pulse{0%{transform:scale(1);opacity:.95}100%{transform:scale(4);opacity:0}}";
-    document.documentElement.appendChild(style);
+    const animation = pulse.animate([
+      { transform: "scale(1)", opacity: 0.95 },
+      { transform: "scale(4)", opacity: 0 },
+    ], { duration: 420, easing: "ease-out" });
+    animation.onfinish = animation.oncancel = () => pulse.remove();
   }
   rootWithTimer.__openpondHideTimer = window.setTimeout(() => {
     root.style.opacity = "0";
@@ -479,7 +497,6 @@ function parseSnapshotScriptTarget(value: unknown): BrowserSnapshotScriptTarget 
     },
     domPath: record.domPath.filter((item): item is number => Number.isInteger(item) && item >= 0),
     ...(stringValue(record.text) ? { text: stringValue(record.text) } : {}),
-    ...(stringValue(record.value) ? { value: stringValue(record.value) } : {}),
     ...(stringValue(record.type) ? { type: stringValue(record.type) } : {}),
     ...(stringValue(record.href) ? { href: stringValue(record.href) } : {}),
     ...(typeof record.disabled === "boolean" ? { disabled: record.disabled } : {}),

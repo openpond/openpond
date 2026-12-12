@@ -133,19 +133,12 @@ export function DatasetWorkspace({
               view={detail.data?.view}
               loading={detail.isPending}
               error={detail.error}
-              onRefresh={() => void detail.refetch()}
             />
           ) : (
             <p>Evaluate this Benchmark or configure a training run below.</p>
           )}
           {collection.history.error ? (
-            <ErrorToast error={collection.history.error.message}><button
-                type="button"
-                className="training-button secondary"
-                onClick={() => void collection.history.refetch()}
-              >
-                Retry
-              </button></ErrorToast>
+            <ErrorToast error={collection.history.error.message} />
           ) : null}
           {showInputs ? <ChatTrainingInputs connection={connection} dataset={dataset} graders={resources.graders} /> : null}
           {currentRun ? (

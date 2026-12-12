@@ -1,11 +1,11 @@
 .model-journey {
   display: grid;
-  gap: 16px;
+  gap: 12px;
   min-width: 0;
   border: 1px solid var(--border-default);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   background: var(--surface-panel);
-  padding: 24px;
+  padding: 14px 16px;
   overflow: hidden;
 }
 
@@ -30,8 +30,8 @@
 }
 .model-journey h3 {
   margin: 0;
-  font-size: 18px;
-  font-weight: 600;
+  font-size: 15px;
+  font-weight: 500;
   color: var(--text-primary);
 }
 
@@ -40,18 +40,18 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 6px 12px;
-  margin-top: 6px;
-  font-size: 11px;
+  margin-top: 4px;
+  font-size: var(--ui-caption);
   color: var(--text-muted);
 }
 
 .model-journey-facts {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
+  gap: 12px;
   margin: 0;
-  border-block: 1px solid var(--border-default);
-  padding-block: 14px;
+  border-block: 1px solid var(--border-subtle);
+  padding-block: 10px;
 }
 
 .model-journey-facts > div {
@@ -62,7 +62,7 @@
 }
 .model-journey-facts dt {
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: var(--ui-caption);
   line-height: 1.4;
 }
 .model-journey-facts dd {
@@ -70,7 +70,7 @@
   gap: 5px;
   margin: 0;
   color: var(--text-primary);
-  font-size: 15px;
+  font-size: var(--ui-label);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;

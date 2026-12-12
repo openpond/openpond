@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { renderToString } from "katex";
+import "katex/dist/katex.min.css";
 
 export function MarkdownMath({
   display = false,

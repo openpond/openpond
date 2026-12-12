@@ -73,6 +73,7 @@ export type BrowserHarnessBaseInput = {
 
 export type BrowserHarnessOpenInput = BrowserHarnessBaseInput & {
   url?: string;
+  newTab?: boolean;
 };
 
 export type BrowserHarnessSnapshotInput = BrowserHarnessBaseInput & {
@@ -162,7 +163,6 @@ export type BrowserHarnessSnapshotTarget = {
   tag: string;
   bounds: BrowserBounds;
   text?: string;
-  value?: string;
   type?: string;
   href?: string;
   disabled?: boolean;

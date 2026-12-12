@@ -48,6 +48,25 @@
   max-inline-size: 100%;
 }
 
+.benchmark-model-name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.benchmark-model-name :is(img, svg) { flex: none; }
+.benchmark-cost { display: block; }
+.benchmark-collection-table :is([data-row-column="cost"], [data-row-column="tokens"]) .dock-collection-value {
+  white-space: nowrap;
+}
+.benchmark-collection-table .evaluation-col-tokens { width: 112px; }
+
+.benchmark-collection-table[data-benchmark-history] [data-row-column="type"] .dock-collection-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .workspace-dock-host :is(.dataset-collection-table, .grader-collection-table):not([data-manual-columns]) th[data-row-column="name"] {
   width: 40%;
 }
@@ -57,8 +76,17 @@
 }
 
 .workspace-dock-host .labs-models-table:not([data-manual-columns]) th[data-row-column="name"] {
-  width: 32%;
+  width: 24%;
 }
+
+.workspace-dock-host .labs-models-table:not([data-manual-columns]) th[data-row-column="cost"] { width: 76px; }
+.workspace-dock-host .labs-models-table:not([data-manual-columns]) th[data-row-column="elapsed"] { width: 78px; }
+.workspace-dock-host .labs-models-table .labs-workproduct-actions {
+  max-width: 100%;
+  flex-wrap: wrap;
+  overflow-wrap: normal;
+}
+.workspace-dock-host .labs-models-table .labs-workproduct-actions > * { flex-shrink: 0; }
 
 .workspace-dock-host .model-project-page-title-row > h1 {
   min-width: 0;
@@ -101,24 +129,26 @@
 
   .dock-collection-table.benchmark-collection-table {
     --collection-columns: [attach] var(--attach-width, 0px) [select] 28px [status] 28px [name] minmax(0, 2fr)
-      [cost] var(--summary-cost, 0px) [type] var(--summary-medium) [model] var(--summary-wide)
+      [type] var(--summary-medium) [model] var(--summary-wide) [cost] var(--summary-amount, 0px) [tokens] var(--summary-tokens, 0px)
       [progress] var(--summary-medium) [disclosure] 34px;
   }
 
-  .dock-collection-table.benchmark-collection-table[data-run-evidence] {
-    --summary-cost: max(90px, 10%);
+  .dock-collection-table.benchmark-collection-table[data-benchmark-history] {
+    --collection-columns: [attach] var(--attach-width, 0px) [select] 28px [status] 28px [name] minmax(0, 2fr)
+      [type] var(--summary-medium) [model] var(--summary-wide) [cost] var(--summary-amount, 0px) [tokens] var(--summary-tokens, 0px)
+      [progress] var(--summary-medium) [started] var(--summary-wide) [disclosure] 34px;
   }
 
   .dock-collection-table.labs-models-table {
     --collection-columns: [attach] var(--attach-width, 0px) [name] minmax(0, 2fr) [base-model] minmax(0, 1fr)
-      [method] var(--model-method-width, 0px) [adapter] var(--model-format-width, 0px) [elapsed] min(67px, 18cqw)
+      [method] var(--model-method-width, 0px) [adapter] var(--model-format-width, 0px) [cost] var(--model-cost-width, 0px) [elapsed] min(67px, 18cqw)
       [updated] var(--model-activity-width, 0px) [disclosure] 68px;
   }
 
 
   .dock-collection-table.dataset-collection-table {
     --collection-columns: [attach] var(--attach-width, 0px) [name] minmax(0, 1fr) [tasks] min(60px, 17cqw)
-      [status] min(105px, 27cqw) [updated] var(--dataset-updated, 0px) [disclosure] 56px;
+      [status] clamp(86px, 28cqw, 104px) [updated] var(--dataset-updated, 0px) [disclosure] 56px;
   }
 
   .dock-collection-table.grader-collection-table {
@@ -184,6 +214,8 @@
   .dock-collection-table [data-row-column="cost"] { --row-column: cost; }
   .dock-collection-table [data-row-column="type"] { --row-column: type; }
   .dock-collection-table [data-row-column="model"] { --row-column: model; }
+  .dock-collection-table [data-row-column="tokens"] { --row-column: tokens; }
+  .dock-collection-table [data-row-column="started"] { --row-column: started; }
   .dock-collection-table [data-row-column="progress"] { --row-column: progress; }
   .dock-collection-table [data-row-column="base-model"] { --row-column: base-model; }
   .dock-collection-table [data-row-column="method"] { --row-column: method; }
@@ -279,7 +311,9 @@
     padding: 4px 5px;
     font-size: var(--ui-caption);
     line-height: 1.3;
-    white-space: normal;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .dataset-collection-table .evaluation-status svg {
@@ -316,11 +350,6 @@
     --medium-summary: block;
   }
 
-  .dock-collection-table.labs-models-table {
-    --model-method-width: 88px;
-    --model-format-width: 80px;
-  }
-
   .dock-collection-table tr[data-collection-expanded] > td[data-row-priority="medium"] {
     grid-row: 1;
     grid-column: var(--row-column);
@@ -332,10 +361,24 @@
   }
 }
 
+/* Method, LoRA and Cost wait for a wider card so model names stay distinguishable in narrow Research cards. */
+@container collection-table (width >= 640px) and ((width < 1120px) or style(--collection-always-compact: true)) {
+  .dock-collection-table.labs-models-table {
+    --model-method-width: clamp(65px, 11cqw, 88px);
+    --model-format-width: clamp(50px, 9cqw, 80px);
+    --model-cost-width: clamp(63px, 10cqw, 86px);
+  }
+}
+
 @container collection-table (width >= 720px) and ((width < 1120px) or style(--collection-always-compact: true)) {
   .workspace-dock-host .dock-collection-table {
     --summary-wide: minmax(0, 0.9fr);
     --wide-summary: block;
+  }
+
+  .benchmark-collection-table {
+    --summary-amount: clamp(76px, 9cqw, 106px);
+    --summary-tokens: clamp(86px, 10cqw, 118px);
   }
 
   .workspace-dock-host .dataset-collection-table { --dataset-updated: 136px; }

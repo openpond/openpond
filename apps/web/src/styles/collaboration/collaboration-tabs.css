@@ -1,4 +1,7 @@
-.collaboration-tabs {
+.workspace-tabs.collaboration-tabs {
+  overflow: hidden;
+  scrollbar-width: none;
+  container-type: inline-size;
   grid-column: 1 / -1;
   grid-row: 1;
   display: flex;
@@ -28,7 +31,7 @@
   content: "";
   position: absolute;
   right: 10px;
-  bottom: -1px;
+  bottom: 0;
   left: 10px;
   height: 2px;
   border-radius: 2px 2px 0 0;
@@ -54,3 +57,9 @@
 }
 
 [data-workspace-panel="team"] > :is(.team-chat-view, .community-view, .community-empty-page) { grid-column: 1 / -1; }
+
+.workspace-tabs.collaboration-tabs button { flex: 1 1 0; justify-content: center; padding: 0 3px; min-width: 0; }
+@container (max-width: 226px) {
+  .collaboration-tabs button svg { display: none; }
+  .collaboration-tabs button { font-size: 11px; }
+}

@@ -5,7 +5,7 @@ import { hostedApiAuthHeaders } from "../openpond/hosted-api-access.js";
 type Access = {apiBaseUrl:string;token:string;teamId:string;actorId:string};
 
 export function chatHostedTrainingClient(access: Access, request: typeof fetch = fetch):
-  Pick<ReturnType<typeof createTrainingClient>, "getJob" | "getOperation" | "result"> {
+  Pick<ReturnType<typeof createTrainingClient>, "getJob" | "getOperation" | "result" | "stopOperation" | "cancelJob"> {
   const headers = hostedApiAuthHeaders(access.token);
   headers.set("x-openpond-team-id", access.teamId);
   return createTrainingClient({baseUrl:access.apiBaseUrl,headers,fetch:(url,init)=>request(url,{

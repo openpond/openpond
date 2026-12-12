@@ -1,8 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { LocalExperimentRecordSchema } from "@openpond/contracts";
 import type { ExperimentRunDetails } from "openpond-sdk/experiments";
+import { PanelHeaderMenu } from "../../workspace/dock/PanelHeaderMenu";
 import { WorkspaceCollectionSearch } from "../../workspace/dock/WorkspaceCollectionSearch";
-import { WorkspaceActionButton } from "../../workspace/ui/WorkspaceFrame";
 import { UnifiedExperimentCollection } from "./UnifiedExperimentCollection";
 import { useWorkspaceResourceName } from "./WorkspacePanel";
 import { workspaceApiForLocation, type WorkspaceApi } from "./workspace-api";
@@ -12,40 +12,46 @@ import { hostedExperimentRecord, localExperimentRecord } from "./experiment-coll
 import { localRequest } from "./local-workspace-api";
 import { catalogAccessDenied } from "./workspace-transport";
 import { connectionQueryScope } from "../../../lib/query-scope";
-import { useContext, useState } from "react";
+import { useContext, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { ChartNoAxesColumn } from "lucide-react";
+import { ChartNoAxesColumn } from "../../icons";
 import { CatalogRefreshButton } from "./CatalogRefreshButton";
 import { useCatalogVisible } from "./catalog-visibility";
 import { WorkspaceDockHeaderContext } from "../../workspace/dock/workspace-dock-context";
-import { WorkspaceTabs } from "../../workspace/ui/WorkspaceTabs";
 import { useProjectMemberships } from "../../../hooks/useProjectMemberships";
-import { RetainedBenchmarkCatalog } from "./RetainedBenchmarkCatalog";
-import { ResearchResultsFocus } from "./research-results-focus";
+import { retainedBenchmarkRows, RetainedBenchmarkCatalog } from "./RetainedBenchmarkCatalog";
+import { ResearchResultsFocus, type LocalHistoryFocus } from "./research-results-focus";
+import { useResultsLocalRuns } from "./ResultsLocalRuns";
 import type { ModelsRoute } from "../models-route";
 
 export function UnifiedExperimentsPage({
   api,
+  installationRead,
   route,
   navigate,
 }: {
   api: WorkspaceApi;
+  installationRead?: boolean;
   route: ModelsRoute;
   navigate: (route: ModelsRoute) => void;
 }) {
   const [showRunEvidence, setShowRunEvidence] = useState(false);
   const [refreshAnchor, setRefreshAnchor] = useState<HTMLSpanElement | null>(null);
-  const [benchmarkView, setBenchmarkView] = useState("catalog");
+  const [standaloneSelection, setStandaloneSelection] = useState<LocalHistoryFocus | null>(null);
   const focus = useContext(ResearchResultsFocus);
-  const { retainedEvaluations, refresh } = useProjectMemberships();
+  const { retainedEvaluations } = useProjectMemberships();
   useWorkspaceResourceName(null);
   const results = route.collection === "results";
+  const visible = useCatalogVisible();
+  const localRuns = useResultsLocalRuns(workspaceApiForLocation(api, "local"), !results && visible);
+  const historyRows = useMemo(() => results ? [] : retainedBenchmarkRows(retainedEvaluations, localRuns.rows, route.query),
+    [results, retainedEvaluations, localRuns.rows, route.query]);
+  const selection = focus ? focus.localHistoryBenchmark : standaloneSelection;
+  const selectLocalHistory = focus?.selectLocalHistoryBenchmark ?? setStandaloneSelection;
   const search = results ? "Search runs" : "Search benchmarks";
   const header = useContext(WorkspaceDockHeaderContext);
-  const evidenceLabel = showRunEvidence ? "Hide scores and cost" : "Show scores and cost";
-  const refreshTarget = results && header ? header : refreshAnchor;
-  const extraBenchmarkView = !results && Boolean(retainedEvaluations?.length) && Boolean(focus);
-  const showingRetained = extraBenchmarkView && benchmarkView === "retained";
+  const evidenceLabel = showRunEvidence ? "Hide scores" : "Show scores";
+  const refreshTarget = header ?? refreshAnchor;
   return (
     <>
       {!(route.benchmarkId && header) && <header className={`evaluation-workspace-header ${results ? "experiment-catalog-actions" : "workspace-collection-toolbar"}`}>
@@ -55,20 +61,19 @@ export function UnifiedExperimentsPage({
           value={route.query}
           onChange={query => navigate({ ...route, query, after: null })}
         />}
-        {results && header ? null : <span ref={setRefreshAnchor} />}
-        {!results && !showingRetained ? <WorkspaceActionButton label={evidenceLabel} icon={<ChartNoAxesColumn />} active={showRunEvidence}
-          action={() => setShowRunEvidence(value => !value)} /> : null}
+        {header ? null : <span ref={setRefreshAnchor} />}
+        {!results ? <PanelHeaderMenu actions={[{ id: "scores", label: evidenceLabel, icon: <ChartNoAxesColumn size={15} />, active: showRunEvidence,
+          action: () => setShowRunEvidence(value => !value) }]} /> : null}
       </header>}
-      {extraBenchmarkView && <WorkspaceTabs className="research-detail-tabs" label="Benchmark sources" value={benchmarkView}
-        tabs={[{ value: "catalog", label: "Definitions and runs" }, { value: "retained", label: "Local history" }]}
-        onSelect={value => { setBenchmarkView(value); if (value === "catalog") focus?.selectRetainedBenchmark(null); }} />}
-      {showingRetained && refreshTarget ? createPortal(<CatalogRefreshButton label="local evaluation history" snapshots={[]}
-        fetching={false} error={false} onRefresh={refresh} />, refreshTarget) : null}
-      {showingRetained ? <RetainedBenchmarkCatalog search={route.query} /> : route.benchmarkId && route.executionLocation ? (
+      {localRuns.hasErrors ? <ErrorToast error="Some local run receipts could not be read." /> : null}
+      {!results ? <RetainedBenchmarkCatalog retained={retainedEvaluations} localRuns={localRuns.rows}
+        selection={selection} onSelect={selectLocalHistory} /> : null}
+      {route.benchmarkId && route.executionLocation ? (
         <BenchmarkResults
           key={JSON.stringify([route.executionLocation, route.benchmarkId])}
           api={workspaceApiForLocation(api, route.executionLocation)}
           id={route.benchmarkId}
+          installationRead={installationRead}
           route={route}
           navigate={navigate}
           refreshTarget={refreshTarget}
@@ -79,13 +84,18 @@ export function UnifiedExperimentsPage({
         navigate={navigate}
         showRunEvidence={showRunEvidence}
         refreshTarget={refreshTarget}
+        benchmarkHistory={results ? undefined : {
+          rows: historyRows,
+          loading: localRuns.loading, selection, onSelect: selectLocalHistory,
+        }}
       />}
     </>
   );
 }
 
-function BenchmarkResults({ api, id, route, navigate, refreshTarget }: {
+function BenchmarkResults({ api, installationRead, id, route, navigate, refreshTarget }: {
   api: WorkspaceApi;
+  installationRead?: boolean;
   id: string;
   route: ModelsRoute;
   navigate: (route: ModelsRoute) => void;
@@ -96,7 +106,7 @@ function BenchmarkResults({ api, id, route, navigate, refreshTarget }: {
     queryKey: ["unified-experiments", api.key, "benchmark-results", connectionQueryScope(api.connection), id],
     enabled: visible,
     queryFn: async ({ signal }) => api.location === "local"
-      ? localExperimentRecord(api, await localRequest(api, LocalExperimentRecordSchema, "read", { id }, signal))
+      ? localExperimentRecord(api, await localRequest(api, LocalExperimentRecordSchema, "read", { id }, signal), installationRead)
       : hostedExperimentRecord(api, await api.request<ExperimentRunDetails>("experiment", { id }, signal)),
     retry: (count, error) => !catalogAccessDenied(error) && count < 2,
     refetchInterval: visible ? query => ["queued", "running", "cancelling"].includes(query.state.data?.status ?? "") ? 2000 : false : false,
@@ -105,9 +115,7 @@ function BenchmarkResults({ api, id, route, navigate, refreshTarget }: {
   return <>
     {refreshTarget ? createPortal(<CatalogRefreshButton label="benchmark results" snapshots={[]}
       fetching={run.isFetching} error={run.isError} onRefresh={() => void run.refetch()} />, refreshTarget) : null}
-    <ErrorToast error={run.error} prefix="Benchmark results">
-      <button type="button" className="training-text-button" onClick={() => void run.refetch()}>Retry benchmark results</button>
-    </ErrorToast>
+    <ErrorToast error={run.error} prefix="Benchmark results" />
     <ResultsHistory rows={run.data && !denied ? [run.data] : []} route={route} navigate={navigate} loading={run.isPending}
       sources={{ local: workspaceApiForLocation(api, "local"), hosted: workspaceApiForLocation(api, "hosted"),
         deniedKey: denied ? `${api.location}:${id}` : undefined }} />

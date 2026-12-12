@@ -18,7 +18,7 @@ export function trainingStoreMethods(context: SqliteDomainContext, lifecycle: St
   return {
     ...modelPreparation.methods(["prepareLocalModelProject", "applyLocalModelProjectPreparation"]),
     ...overview.methods(["readTrainingActivityState", "readTrainingNavigation"]),
-    ...chatResources.methods(["readChatTrainingCardMetadata", "readChatTrainingWatchMetadata", "listChatHostedExperiments", "readChatHostedExperiment", "retainChatHostedExperiment", "listChatHostedBenchmarkPeers", "findChatBenchmarkPreparation", "localResourceOwnerId", "readLocalDataset", "readLocalDatasetByWorkspaceHash", "readLocalDatasetListing", "readLocalDatasetProjection", "listLocalDatasets", "listLocalDatasetListings", "recoverLocalDatasetOperation", "saveLocalDataset", "updateLocalDatasetMetadata", "linkChatResource", "chatResourceLinks", "readChatExperimentGroup", "prepareChatExperimentGroup"]),
+    ...chatResources.methods(["readChatTrainingCardMetadata", "readChatTrainingWatchMetadata", "listChatHostedExperiments", "readChatHostedExperiment", "retainChatHostedExperiment", "listChatHostedBenchmarkPeers", "findChatBenchmarkPreparation", "localResourceOwnerId", "readLocalDataset", "readLocalDatasetByWorkspaceHash", "readLocalDatasetListing", "readLocalDatasetProjection", "listLocalDatasets", "listLocalDatasetSyncCandidates", "listLocalDatasetListings", "recoverLocalDatasetOperation", "saveLocalDataset", "updateLocalDatasetMetadata", "linkChatResource", "chatResourceLinks", "readChatExperimentGroup", "prepareChatExperimentGroup"]),
     ...training.methods([
       "trainingChatSearchSignatures",
       "openPondTrainingChatSearchEvidence",
@@ -36,8 +36,10 @@ export function trainingStoreMethods(context: SqliteDomainContext, lifecycle: St
       "getTaskCreationTranscript",
       "getTaskDesignProposal",
       "listTasksets",
+      "listTasksetsById",
       "listTasksetRevisions",
       "getTaskset",
+      "getTasksetName",
       "getTasksetRevision",
       "getTasksetByHash",
       "upsertTaskset",
@@ -80,6 +82,8 @@ export function trainingStoreMethods(context: SqliteDomainContext, lifecycle: St
       "getTrainingJob",
       "readTrainingExecutionActivity",
       "listTrainingJobs",
+      "listTrainingJobActivity",
+      "findTrainingJobForModelRun",
       "saveTrainingJobEvent",
       "saveHostedTrainingJobEvent",
       "listTrainingJobEvents",

@@ -320,7 +320,7 @@ function buildOpenPondCapabilityIndexContext(
   ].join("\n");
 }
 
-function buildProfileSkillContext(input: {
+export function buildProfileSkillContext(input: {
   skills: OpenPondProfileSkill[];
   loadedSkills: HostedProfileSkillBody[];
   mode: ProfileSkillInstructionMode;

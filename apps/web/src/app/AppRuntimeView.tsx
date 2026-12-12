@@ -1,9 +1,10 @@
+import { observeLongTasks, recordNavigation } from "../lib/runtime-performance";
 import type { ComponentProps } from "react";
 import { ReportWorkspaceInspection } from "../components/labs/workspace/workspace-relations";
 import { useChatWorkspaceRelations } from "../hooks/useChatWorkspaceRelations";
 import { DesktopWorkspaceScope } from "../components/navigation/DesktopWorkspaceScope";
 import { ProjectLearningEvidenceProvider } from "../hooks/ProjectLearningEvidenceProvider";
-import { useDesktopWorkspaceSelection } from "../hooks/useDesktopWorkspaceSelection";
+import { chatWorkspaceProject, useDefaultChatProject, useDesktopWorkspaceSelection } from "../hooks/useDesktopWorkspaceSelection";
 import { ProjectMembershipProvider, projectMembershipQueryKey, projectMembershipScope, type ProjectInventoryBlock } from "../hooks/useProjectMemberships";
 import { useDesktopTrainingProjects } from "../hooks/useDesktopTrainingProjects";
 import { usePersistedWorkspaceFocus } from "../hooks/usePersistedWorkspaceFocus";
@@ -17,9 +18,9 @@ import { hostedModelScope } from "../lib/hosted-model-scope";
 import { sessionBenchmarkDraft } from "../lib/session-benchmark";
 import { mainPaneAccountScopeKey } from "../components/app-shell/main-pane-account-scope";
 import type { BenchmarkReviewRequest } from "../hooks/useTrainingSidebarContext";
-import { sidebarActivityTimes, sidebarEventsBySession } from "../lib/sidebar-inbox";
+import { sidebarActivityBySession } from "../lib/sidebar-inbox";
 import { usePonderActivity } from "../components/ponder/usePonderActivity";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   type CloudProject,
@@ -33,26 +34,18 @@ import {
 } from "@openpond/contracts";
 import { api } from "../api";
 import { ApiRequestError } from "../api/api-client";
+import { pendingResourceDraft } from "../lib/chat-resources";
 import { CreateSessionResourceDraftRequestSchema, readSessionProjectOrigin, SessionResourceDraftSchema, type CreateSessionResourceDraftRequest } from "@openpond/contracts/requests";
 import { DesktopNewContext, type DesktopNewKind } from "../components/chat/DesktopNewMenu";
-import { DesktopHostedProjectDialog } from "../components/projects/DesktopHostedProjects";
 import { HostedModelServingStatusProvider } from "../components/labs/HostedModelServingStatus";
-import { NewLearningResourceDialog } from "../components/labs/NewLearningResourceDialog";
 import { newResourceSetup, selectModelSetupMethod, type ResourceSetupCandidate, type ResourceSetupMethod } from "../lib/resource-setup-prompt";
-import {
-  type AppSettingsController,
-  AppShellController,
-} from "../components/app-shell/AppControllers";
+import type { AppSettingsController } from "../components/app-shell/AppControllers";
 import {
   isDesktopShell,
   isMacPlatform,
 } from "../components/navigation/WindowControls";
-import {
-  mergeLiveRuntimeEventLists,
-  oldestRuntimeEventSequence,
-} from "../lib/runtime-event-lists";
 import { isCodexHistorySessionId } from "../lib/sidebar-session-projects";
-import { runtimeEventsForSession } from "../lib/runtime-indexes";
+import { useRunningChats } from "../hooks/useRunningSessionState";
 import type { AppPrimaryRuntime } from "./useAppPrimaryRuntime";
 import type { AppSecondaryRuntime } from "./useAppSecondaryRuntime";
 import { useProjectsDialog } from "./useProjectsDialog";
@@ -88,21 +81,22 @@ import {
 } from "../components/labs/lab-primary-tab-state";
 import { toolForModelRoute, workspaceTool } from "../components/workspace/dock/workspace-tools";
 
+const loadAppShell = () => import("../components/app-shell/AppControllers");
+const AppShellController = lazy(() => loadAppShell().then(module => ({ default: module.AppShellController })));
+
+const DesktopHostedProjectDialog = lazy(() =>
+  import("../components/projects/DesktopHostedProjects").then(module => ({ default: module.DesktopHostedProjectDialog })),
+);
+const NewLearningResourceDialog = lazy(() =>
+  import("../components/labs/NewLearningResourceDialog").then(module => ({ default: module.NewLearningResourceDialog })),
+);
+
 interface AppRuntimeViewProps {
   primary: AppPrimaryRuntime;
   secondary: AppSecondaryRuntime;
 }
 
 const EMPTY_CLOUD_PROJECTS: CloudProject[] = [];
-function pendingResourceDraft(previewKey: string) {
-  try {
-    const key = window.localStorage.getItem(previewKey);
-    return key ? CreateSessionResourceDraftRequestSchema.safeParse(JSON.parse(window.localStorage.getItem(key) ?? "null")).data : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
   const queryClient = useQueryClient();
   const [ponderMode, setPonderMode] = useState<"clean" | "activity" | null>(null);
@@ -207,6 +201,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
     selectedProjectLinkedApp,
     selectedSession,
     sidebarSessions,
+    locallyActiveCodexHistorySessionIds,
     runtimeIndexes,
     runtimeEventStore,
     notificationAfterSequence,
@@ -244,9 +239,9 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
     dismissTrainingChatHandoff,
     trainingChatHandoff,
     selectTrainingChatTaskForComposer,
-    chatHistoryLoadStates,
+    selectedChatHistoryLoadState,
     loadMoreSelectedChatHistory,
-    selectedPagedSessionEvents,
+    selectedChatHistoryCursor,
     activeSessions,
     archivedSessions,
     sidebarFileBookmarks,
@@ -352,6 +347,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
     toggleRightSidebar,
     removeProject,
   } = secondary;
+  const showFilePreview = useCallback(() => showRightPanelDiffTab("file"), [showRightPanelDiffTab]);
   const notificationScope = JSON.stringify([connectionQueryScope(connection), bootstrap?.server.id,
     bootstrap?.account.activeProfile, bootstrap?.account.profile?.id, teamChatTeamId]);
   const dismissToast = useCallback((toastId: number) => appDispatch({ type: "clearToast", toastId }), [appDispatch]);
@@ -801,13 +797,19 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
       ? { ...options, sessionMetadata: { ...options?.sessionMetadata, desktopProjectOrigin: origin } }
       : options);
   }, [selectedSessionId, sendPromptFromMainComposer, showToast]);
+  const defaultChatProject = useDefaultChatProject();
+  const openWorkspaceChatDraft = useCallback((projectKey: string | null) => {
+    if (projectKey && projectKey !== workspaceSelection.projectKey) workspaceSelection.selectProject(projectKey);
+    openHomeChat(chatWorkspaceProject(projectKey, visibleWorkspaceProjects, hostedFolders, chatProjectKey, defaultChatProject));
+  }, [openHomeChat, workspaceSelection.projectKey, workspaceSelection.selectProject, visibleWorkspaceProjects, hostedFolders, chatProjectKey, defaultChatProject]);
   const startProjectChat = useCallback(async (projectKey: string | null) => {
     const isCurrent = () => workspaceOwnerRef.current === workspaceOwner;
     if (!await navigateDesktopRoute({ kind: "chat", sessionId: null }, "push", isCurrent) || !isCurrent()) return false;
-    openHomeChat(projectKey?.startsWith("training:") ? null : projectKey);
+    openWorkspaceChatDraft(projectKey);
     return true;
-  }, [openHomeChat, workspaceOwner]);
-  const newChatProjectKey = workspaceSelection.projectKey ?? workspaceSelection.pendingHostedKey;
+  }, [openWorkspaceChatDraft, workspaceOwner]);
+  const newChatProjectKey = workspaceSelection.projectKey ?? workspaceSelection.pendingProjectKey ?? chatProjectKey ??
+    visibleWorkspaceProjects.find(project => project.id === defaultChatProject)?.id ?? null;
   const selectSidebarModelContext = useCallback(async (modelId: string) => {
     if (!await startProjectChat(newChatProjectKey)) return;
     setModelContextRequest({ id: crypto.randomUUID(), target: { kind: "model", id: modelId, location: "local" } });
@@ -1180,21 +1182,25 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
     setRightPanelMode,
     sidebarFileOpenRequest,
   ]);
+  useEffect(observeLongTasks, []);
+  useEffect(() => recordNavigation(desktopRoute?.kind ?? "home", view), [desktopRoute, view]);
   const productArea = desktopRoute?.kind === "models" && desktopRoute.route.area === "console" ? "console" : productAreaForAppView(view, activeExperience);
+  // Apply an accepted navigation once. A local pane changing the view is
+  // not another navigation and must not replay the last URL selection.
   useEffect(() => {
     if (!desktopRoute) return;
     if (desktopRoute.kind === "models" || desktopRoute.kind === "models_unavailable") {
-      if (view !== "labs") setView("labs");
+      setView("labs");
       return;
     }
     if (desktopRoute.kind === "settings") {
       setSettingsSection(desktopRoute.section);
-      if (view !== "settings") setView("settings");
+      setView("settings");
       return;
     }
     if (desktopRoute.kind === "view") {
       if (desktopRoute.view === "apps" || desktopRoute.view === "projects") return;
-      if (view !== desktopRoute.view) setView(desktopRoute.view);
+      setView(desktopRoute.view);
       return;
     }
     if (desktopRoute.sessionId !== null) {
@@ -1203,7 +1209,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
       setSelectedProjectId(null);
     }
     setSelectedSessionId(desktopRoute.sessionId);
-    if (view !== "chat") setView("chat");
+    setView("chat");
   }, [
     desktopRoute,
     setSelectedAppId,
@@ -1211,7 +1217,6 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
     setSelectedSessionId,
     setSettingsSection,
     setView,
-    view,
   ]);
   const acceptHarnessEvaluationReview = useCallback(async (
     workspaceId: string,
@@ -1253,7 +1258,8 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
     account.state, account.profile?.id ?? null, account.activeProfile?.handle ?? null, appDefaults.defaultTeamId,
     bootstrap.profile.activeProfile, destinationFocus,
   ]) : "";
-  const sidebarActivity = useMemo(() => sidebarActivityTimes(sidebarEventsBySession(runtimeIndexes.eventsBySessionId)), [runtimeIndexes.eventsBySessionId]);
+  const sidebarActivity = useMemo(() => sidebarActivityBySession(runtimeIndexes.eventsBySessionId), [runtimeIndexes.eventsBySessionId]);
+  const runningChats = useRunningChats(sidebarSessions, childSessionRowsByParentId, runtimeIndexes, locallyActiveCodexHistorySessionIds);
   const openPickerHome = async () => {
     const sequence = ++pickerSelection.current;
     if (!await navigateDesktopRoute({ kind: "chat", sessionId: null }, "push",
@@ -1302,6 +1308,11 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
   const startManagedProjectChat = (id: string) => void selectPickerProject(id, () => {
     void startProjectChat(id).then(opened => { if (opened) projectsDialog.close(); });
   });
+  // Start the dock and sidebar imports alongside bootstrap. The root Suspense
+  // boundary keeps the splash mounted until the ready shell can commit.
+  useEffect(() => {
+    if (connection) void loadAppShell().catch(() => { /* React.lazy reports import errors when rendering. */ });
+  }, [connection]);
   if (!startup.ready) {
     return null;
   }
@@ -1365,24 +1376,12 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
   ]
     .filter(Boolean)
     .join(" ");
-  const selectedChatHistoryLoadState = selectedSessionId
-    ? chatHistoryLoadStates[selectedSessionId]
-    : null;
-  const selectedChatHistoryCursor = selectedSessionId
-    ? selectedChatHistoryLoadState?.cursorSequence ??
-      oldestRuntimeEventSequence(
-        mergeLiveRuntimeEventLists(
-          selectedPagedSessionEvents,
-          runtimeEventsForSession(runtimeIndexes, selectedSessionId)
-        )
-      )
-    : null;
   const selectedChatHistoryCanPage =
     Boolean(selectedSessionId) &&
     Boolean(connection) &&
     (isCodexHistorySessionId(selectedSessionId)
       ? true
-      : Boolean(bootstrap?.eventWindow?.hasMoreBefore) &&
+      : Boolean(selectedChatHistoryLoadState?.hasMore ?? bootstrap?.eventWindow?.hasMoreBefore) &&
         Boolean(selectedChatHistoryCursor));
   const selectedChatHistoryHasMore =
     selectedChatHistoryCanPage &&
@@ -1491,7 +1490,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
           onSelectTeam: selectSidebarTeam,
           onLogOut: logOutOpenPondAccount,
           setChatRowsVisibleCount,
-          openHomeChat: () => openHomeChat(workspaceSelection.project?.id ?? null),
+          openHomeChat: () => openWorkspaceChatDraft(newChatProjectKey),
           beginProjectChat,
           onAddProject: openExistingProjectPathDialog,
           onViewProjects: () => void openProjectManager(null),
@@ -1640,6 +1639,12 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
           experience: activeExperience,
           view,
           teamChat: {
+            threads: teamChat.threads,
+            selectedThreadId: teamChat.selectedThreadId,
+            onSelectThread: teamChat.selectThread,
+            onOpenDm: teamChat.openDm,
+            onViewed: teamChat.markViewed,
+            drafts: teamChat.drafts,
             currentUserId: teamChat.currentUserId,
             members: teamChat.members,
             agents: teamChat.agents,
@@ -1748,6 +1753,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
                 ? { ...item, sourceFolders: updated.sourceFolders, updatedAt: updated.updatedAt } : item),
             }));
             void trainingProjects.refresh();
+            return updated;
           },
           fileProjectAction: fileProject?.kind === "local" ? {
             name: fileProject.project.name,
@@ -1783,6 +1789,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
             handleWorkspaceDiffPanelViewStateChange,
           training,
           trainingSessions: sidebarSessions,
+          runningChats,
           trainingChatHandoff,
           trainingDetailTasksetId,
           onTrainingDetailTasksetIdChange: setTrainingDetailTasksetId,
@@ -1821,7 +1828,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
           onToggleDiffPanelExpanded: () =>
             setDiffPanelExpanded((expanded) => !expanded),
           onShowDiffPanel: () => showRightPanelDiffTab("summary"),
-          onShowFilePreview: () => showRightPanelDiffTab("file"),
+          onShowFilePreview: showFilePreview,
           onShowBrowserPanel: showBrowserPanel,
           onShowFilesPanel: () => showRightPanelDiffTab("files"),
           onShowExperimentsPanel: () => showRightPanelDiffTab("outputs", "experiments"),
@@ -1934,7 +1941,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
           visibleWorkspaceState,
           workspaceBusy,
           openSession: (id: string) => { void openSessionInChat(id); },
-          beginNewChat: () => beginNewChat(null, workspaceSelection.project?.id ?? null),
+          beginNewChat: () => openWorkspaceChatDraft(newChatProjectKey),
           openDefaultsSettingsFromBranchDialog,
           setBranchDialogName,
           setBranchDialogOpen,
@@ -1966,6 +1973,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
           ...toastPresentation,
         }}
       />
+      <Suspense fallback={null}>
       {newHostedProjectOwner === workspaceOwner && trainingProjects.available ? <DesktopHostedProjectDialog
         key={newHostedProjectOwner} training={trainingProjects} onClose={() => setNewHostedProjectOwner(null)}
         onSaved={project => { setNewHostedProjectOwner(null); void openProjectManager(`training:${project.id}`); }} /> : null}
@@ -1977,6 +1985,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
           if (opened) window.requestAnimationFrame(requestMainComposerFocus);
           return opened;
         }} /> : null}
+      </Suspense>
       </ReportWorkspaceInspection.Provider>
       </ProjectLearningEvidenceProvider>
       </HostedModelServingStatusProvider>

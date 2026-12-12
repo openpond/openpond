@@ -300,7 +300,8 @@ button.training-rollout-cell:focus-visible { outline: 2px solid var(--accent-pri
 .run-evidence-panel dt { color: var(--text-muted); font-size: 11px; }
 .run-evidence-panel dd { margin: 5px 0 0; }
 .run-evidence-panel pre { max-height: 320px; overflow: auto; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
-.run-evidence-tooltip { position: fixed; z-index: 1200; display: grid; gap: 5px; width: min(280px, calc(100vw - 24px)); padding: 10px 12px; border: 1px solid var(--border-default); border-radius: 8px; background: var(--surface-floating); color: var(--text-primary); font-size: 11px; line-height: 1.45; overflow-wrap: anywhere; pointer-events: none; box-shadow: 0 4px 16px var(--shadow-color); }
+.run-evidence-tooltip { position: fixed; z-index: 1200; display: grid; gap: 4px; width: min(280px, calc(100vw - 24px)); padding: 6px 9px; border: 0; border-radius: var(--radius-control); background: var(--surface-floating); color: var(--text-primary); font-size: var(--ui-caption); line-height: 1.4; overflow-wrap: anywhere; pointer-events: none; box-shadow: 0 6px 20px var(--shadow-color); animation: evidence-tooltip-in 120ms ease 300ms both; }
+@keyframes evidence-tooltip-in { from { opacity: 0; } to { opacity: 1; } }
 .run-evidence-tooltip small { color: var(--text-muted); }
 .training-evidence-workspace { min-width: 0; margin-top: 18px; }
 .training-evidence-workspace > nav { overflow-x: auto; white-space: nowrap; }

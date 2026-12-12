@@ -31,12 +31,15 @@ describe("voice transcription lifecycle", () => {
   test("keeps an in-flight job visible across composer remounts and lets the new composer cancel it", async () => {
     const channelKey = "main-composer-test";
     const firstSubscriber = vi.fn();
+    const onTranscript = vi.fn();
+    let finishTranscription!: (text: string) => void;
     const unsubscribe = subscribeVoiceTranscription(channelKey, firstSubscriber);
     const job = startVoiceTranscription(
       channelKey,
-      (signal) => new Promise<void>((resolve) => {
-        signal.addEventListener("abort", () => resolve(), { once: true });
+      () => new Promise<string>((resolve) => {
+        finishTranscription = resolve;
       }),
+      onTranscript,
     );
 
     expect(voiceTranscriptionActive(channelKey)).toBe(true);
@@ -50,9 +53,13 @@ describe("voice transcription lifecycle", () => {
     );
     expect(voiceTranscriptionActive(channelKey)).toBe(true);
 
+    await Promise.resolve();
     cancelVoiceTranscription(channelKey);
+    expect(voiceTranscriptionActive(channelKey)).toBe(false);
+    finishTranscription("Discarded text");
     await job;
 
+    expect(onTranscript).not.toHaveBeenCalled();
     expect(voiceTranscriptionActive(channelKey)).toBe(false);
     expect(remountedSubscriber).toHaveBeenCalledTimes(1);
     unsubscribeRemounted();
@@ -67,9 +74,12 @@ describe("voice transcription lifecycle", () => {
     let submitted = false;
     const job = startVoiceTranscription(
       channelKey,
-      async (_signal, submitRequested) => {
+      async () => {
         await transcriptionBarrier;
-        submitted = submitRequested();
+        return "Dictated message";
+      },
+      (_text, submitRequested) => {
+        submitted = submitRequested;
       },
     );
 
@@ -87,7 +97,7 @@ describe("voice transcription lifecycle", () => {
     const draftStore = createComposerDraftStore({ selectedAppId: null, selectedProjectId: null, selectedSessionId: "origin" });
     draftStore.set("Typed first");
     const originKey = draftStore.getScopeKey();
-    const setOriginDraft = (value: string) => draftStore.setForScope(originKey, value);
+    const updateOriginDraft = (update: (current: string) => string) => draftStore.setForScope(originKey, update);
     let currentScope = "origin";
     let finishTranscription!: () => void;
     let acknowledgeQueue!: () => void;
@@ -102,16 +112,16 @@ describe("voice transcription lifecycle", () => {
       inbox: { enabled: true, queue, steer } as unknown as TaskInboxController,
       getPrompt: () => draftStore.getSnapshot(), getCurrentSubmissionScopeKey: () => currentScope,
       hasActions: false, begin: () => true, finish: vi.fn(),
-      clear: () => setOriginDraft(""), setError: vi.fn(), stageLocal: vi.fn(), onSubmit, showToast: vi.fn(),
+      clear: () => updateOriginDraft(() => ""), setError: vi.fn(), stageLocal: vi.fn(), onSubmit, showToast: vi.fn(),
     });
-    let signal!: AbortSignal;
-    const job = startVoiceTranscription(channelKey, async (jobSignal, submitRequested) => {
-      signal = jobSignal;
+    const job = startVoiceTranscription(channelKey, async () => {
       await transcription;
+      return "and dictated second";
+    }, async (transcript, submit) => {
       await deliverVoiceTranscript({
-        appendToEnd: submitRequested(), submit: submitRequested(),
+        appendToEnd: submit, submit,
         currentScopeKey: currentScope, originScopeKey: "origin", cursorIndex: 0,
-        prompt: "Typed first", transcript: "and dictated second", setOriginDraft,
+        prompt: "Typed first", transcript, updateOriginDraft,
         submitFromOrigin: submission.stageCurrentSteerDraft,
       });
     });
@@ -124,9 +134,9 @@ describe("voice transcription lifecycle", () => {
     expect(queue).not.toHaveBeenCalled();
     finishTranscription();
     await vi.waitFor(() => expect(queue).toHaveBeenCalledOnce());
-    expect(signal.aborted).toBe(false);
-    expect(voiceTranscriptionActive(channelKey)).toBe(true);
-    expect(requestVoiceInputSubmit(channelKey)).toBe(true);
+    expect(voiceTranscriptionActive(channelKey)).toBe(false);
+    expect(requestVoiceInputSubmit(channelKey)).toBe(false);
+    expect(draftStore.getDrafts()[originKey]).toBe("Typed first");
     acknowledgeQueue();
     await job;
     expect(voiceTranscriptionActive(channelKey)).toBe(false);
@@ -140,7 +150,7 @@ describe("voice transcription lifecycle", () => {
   });
 
   test("appends a submitted transcript after all typed text", async () => {
-    const setOriginDraft = vi.fn();
+    let draft = "Typed before recording";
 
     const delivery = await deliverVoiceTranscript({
       appendToEnd: true,
@@ -148,15 +158,13 @@ describe("voice transcription lifecycle", () => {
       cursorIndex: 0,
       originScopeKey: "new-task",
       prompt: "Typed before recording",
-      setOriginDraft,
+      updateOriginDraft: update => { draft = update(draft); },
       submitFromOrigin: vi.fn(async () => true),
       transcript: "dictated after it",
     });
 
     expect(delivery).toBe("drafted");
-    expect(setOriginDraft).toHaveBeenCalledWith(
-      "Typed before recording dictated after it",
-    );
+    expect(draft).toBe("Typed before recording dictated after it");
   });
 
   test("submits from the originating chat after navigation and clears its draft", async () => {
@@ -167,8 +175,8 @@ describe("voice transcription lifecycle", () => {
     });
     draftStore.set("Typed first");
     const originDraftScopeKey = draftStore.getScopeKey();
-    const setOriginDraft = (value: string) =>
-      draftStore.setForScope(originDraftScopeKey, value);
+    const updateOriginDraft = (update: (current: string) => string) =>
+      draftStore.setForScope(originDraftScopeKey, update);
     draftStore.applyAppAction({
       type: "selectSession",
       sessionId: "destination",
@@ -180,7 +188,7 @@ describe("voice transcription lifecycle", () => {
       cursorIndex: "Typed first".length,
       originScopeKey: "origin",
       prompt: "Typed first",
-      setOriginDraft,
+      updateOriginDraft,
       submitFromOrigin,
       transcript: "and dictated second",
     });
@@ -202,8 +210,8 @@ describe("voice transcription lifecycle", () => {
     });
     draftStore.set("Typed first");
     const originDraftScopeKey = draftStore.getScopeKey();
-    const setOriginDraft = (value: string) =>
-      draftStore.setForScope(originDraftScopeKey, value);
+    const updateOriginDraft = (update: (current: string) => string) =>
+      draftStore.setForScope(originDraftScopeKey, update);
     draftStore.applyAppAction({
       type: "selectSession",
       sessionId: "destination",
@@ -215,7 +223,7 @@ describe("voice transcription lifecycle", () => {
       cursorIndex: "Typed first".length,
       originScopeKey: "origin",
       prompt: "Typed first",
-      setOriginDraft,
+      updateOriginDraft,
       submitFromOrigin,
       transcript: "and dictated second",
     });

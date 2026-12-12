@@ -1,5 +1,5 @@
 import type { TrainingEvaluationTaskPage, TrainingCandidateDecision, TrainingCandidateDecisionRequest } from "openpond-sdk/training";
-import { DesktopHostedSavedWorkResponseSchema } from "@openpond/contracts";
+import { DesktopHostedSavedWorkResponseSchema, TrainingStateResponseSchema } from "@openpond/contracts";
 import type { ChatModelRef, ImmutableReleaseRef, ProfileWorkflow, ProfileWorkflowBinding } from "@openpond/harness";
 import type { ProfileEvaluationComparison, ProfileEvaluationReport, TasksetMetricResult, TasksetRunManifest } from "@openpond/evals";
 import type {
@@ -168,7 +168,7 @@ export type ProfileEvaluationPreparedRun = {
   manifest: TasksetRunManifest;
   taskset: { id: string; contentHash: string; connectedAppScopes: string[] };
 };
-import { apiFetch, type ClientConnection } from "./api/api-client";
+import { apiFetch, apiFetchRevalidated, type ClientConnection, type RevalidatedApiData } from "./api/api-client";
 import { readDesktopBootstrap } from "./startup/desktop-bootstrap";
 import { organizationApi } from "./api/organization-api";
 import { sessionApi } from "./api/session-api";
@@ -256,6 +256,15 @@ export type {
   VoiceTranscriptionResponse,
   VoiceTranscriptionStatus,
 } from "./api/types";
+
+const ChatTrainingStateSchema = TrainingStateResponseSchema.pick({ sources: true, creations: true });
+
+export type AutomationOwner = { actorId: string; teamId: string };
+
+function automationPath(scope: AutomationOwner, taskId?: string, publish = false) {
+  const task = taskId ? `/${encodeURIComponent(taskId)}` : "";
+  return `/v1/saved-work/drafts${task}${publish ? "/publish" : ""}?${new URLSearchParams(scope)}`;
+}
 
 export const api = {
   ...communityApi,
@@ -736,12 +745,21 @@ export const api = {
         body: JSON.stringify(input),
       }
     ),
-  trainingState: (connection: ClientConnection, profileId: string, signal?: AbortSignal, projection: "full" | "models" = "full") =>
-    apiFetch<TrainingStateResponse>(
+  trainingState: async (connection: ClientConnection, profileId: string, signal: AbortSignal, selection: string) => {
+    const state = TrainingStateResponseSchema.parse(await apiFetch<TrainingStateResponse>(
       connection,
-      `/v1/training?profileId=${encodeURIComponent(profileId)}&projection=${projection}`,
-      { signal }
-    ),
+      `/v1/training?profileId=${encodeURIComponent(profileId)}&${selection}&tasksets=library`,
+      { signal },
+    ));
+    state.tasksets = state.modelTasksets.filter(taskset => taskset.profileId === profileId);
+    return state;
+  },
+  chatTrainingCreation: async (connection: ClientConnection, profileId: string, sessionId: string, signal: AbortSignal) => {
+    const response = await apiFetch(connection,
+      `/v1/training?profileId=${encodeURIComponent(profileId)}&chatSessionId=${encodeURIComponent(sessionId)}`,
+      { signal });
+    return ChatTrainingStateSchema.parse(response);
+  },
   trainingActivity: (connection: ClientConnection, profileId: string, signal?: AbortSignal) =>
     apiFetch<TrainingActivityResponse>(
       connection,
@@ -815,25 +833,25 @@ export const api = {
     }),
   hostedSavedWork: (connection: ClientConnection, signal?: AbortSignal) =>
     apiFetch<unknown>(connection, "/v1/saved-work", { signal }).then(DesktopHostedSavedWorkResponseSchema.parse),
-  automationDrafts: (connection: ClientConnection) =>
-    apiFetch<{ drafts: AutomationDraft[] }>(connection, "/v1/saved-work/drafts"),
-  automationDraft: (connection: ClientConnection, taskId: string) =>
+  automationDrafts: (connection: ClientConnection, owner: AutomationOwner, signal?: AbortSignal) =>
+    apiFetch<{ drafts: AutomationDraft[] }>(connection, automationPath(owner), { signal }),
+  automationDraft: (connection: ClientConnection, owner: AutomationOwner, taskId: string) =>
     apiFetch<{ draft: AutomationDraft }>(
-      connection, `/v1/saved-work/drafts/${encodeURIComponent(taskId)}`,
+      connection, automationPath(owner, taskId),
     ),
-  createAutomationDraft: (connection: ClientConnection, input: CreateAutomationDraftRequest) =>
-    apiFetch<{ draft: AutomationDraft }>(connection, "/v1/saved-work/drafts", {
+  createAutomationDraft: (connection: ClientConnection, owner: AutomationOwner, input: CreateAutomationDraftRequest) =>
+    apiFetch<{ draft: AutomationDraft }>(connection, automationPath(owner), {
       method: "POST",
       body: JSON.stringify(input),
     }),
-  saveAutomationDraft: (connection: ClientConnection, taskId: string, input: SaveAutomationDraftRequest) =>
+  saveAutomationDraft: (connection: ClientConnection, owner: AutomationOwner, taskId: string, input: SaveAutomationDraftRequest) =>
     apiFetch<{ draft: AutomationDraft }>(
-      connection, `/v1/saved-work/drafts/${encodeURIComponent(taskId)}`,
+      connection, automationPath(owner, taskId),
       { method: "PATCH", body: JSON.stringify(input) },
     ),
-  publishAutomationDraft: (connection: ClientConnection, taskId: string, input: PublishAutomationDraftRequest) =>
+  publishAutomationDraft: (connection: ClientConnection, owner: AutomationOwner, taskId: string, input: PublishAutomationDraftRequest) =>
     apiFetch<{ draft: AutomationDraft; definitionId: string; scheduleId: string | null; webhookSecretAccepted: boolean }>(
-      connection, `/v1/saved-work/drafts/${encodeURIComponent(taskId)}/publish`,
+      connection, automationPath(owner, taskId, true),
       { method: "POST", body: JSON.stringify(input) },
     ),
   runPublishedAutomation: (connection: ClientConnection, definitionId: string, clientRequestId: string) =>
@@ -1473,9 +1491,10 @@ export const api = {
     if (input.revision) params.set("revision", input.revision);
     if (input.tail) params.set("tail", "1");
     return apiFetch<
-      | { unchanged: true; revision: string }
+      | { unchanged: true; revision: string; watching?: boolean }
       | {
           unchanged: false;
+          watching?: boolean;
           revision: string;
           reset: boolean;
           session: Session;
@@ -1582,12 +1601,24 @@ export const api = {
   workspaceDiff: (
     connection: ClientConnection,
     appId: string,
-    options: { signal?: AbortSignal } = {}
+    options: { signal?: AbortSignal; refresh?: boolean } = {}
   ) =>
     apiFetch<WorkspaceDiffSummary>(
       connection,
-      `/v1/workspaces/${encodeURIComponent(appId)}/diff`,
+      `/v1/workspaces/${encodeURIComponent(appId)}/diff${options.refresh ? "?refresh=1" : ""}`,
       { signal: options.signal }
+    ),
+  revalidateWorkspaceDiff: (
+    connection: ClientConnection,
+    appId: string,
+    previous: RevalidatedApiData<WorkspaceDiffSummary> | undefined,
+    options: { signal?: AbortSignal; refresh?: boolean } = {},
+  ) =>
+    apiFetchRevalidated(
+      connection,
+      `/v1/workspaces/${encodeURIComponent(appId)}/diff${options.refresh ? "?refresh=1" : ""}`,
+      previous,
+      options.signal,
     ),
   resolveWorkspaceFile: (connection: ClientConnection, appId: string, path: string) =>
     apiFetch<import("@openpond/contracts").WorkspaceFileResolution>(

@@ -1,12 +1,14 @@
 import type { MouseEvent, ReactNode } from "react";
-import { Cloud, Folder, HardDrive } from "lucide-react";
+import { Cloud, Folder, HardDrive } from "../icons";
 import { useRunEvidenceTooltip } from "../training/useRunEvidenceTooltip";
 import { labStatusTone, type LabStatusTone } from "./LabStatusBadge";
 import "../training/run-flow-diagram.css";
 import "../../styles/labs/catalog-indicators.css";
 
-function CatalogIndicator({ label, children, action, text }: { label: string; children: ReactNode; action?: IndicatorAction; text?: string }) {
-  const tooltip = useRunEvidenceTooltip(label);
+function CatalogIndicator({ label, children, action, text, detail }: {
+  label: string; children: ReactNode; action?: IndicatorAction; text?: string; detail?: string;
+}) {
+  const tooltip = useRunEvidenceTooltip(detail ? <span className="compact-tooltip-detail">{detail}</span> : label);
   const icon = <span className="catalog-indicator-icon" aria-hidden>{children}</span>;
   if (action) return <>
     <button type="button" className="catalog-indicator catalog-indicator-button" aria-label={action.label}
@@ -33,11 +35,11 @@ export function CatalogSourceIcon({ location, label }: {
   </CatalogIndicator>;
 }
 
-export function CatalogStatusDot({ label, value = label, tone, action, text }: {
-  label: string; value?: string; tone?: LabStatusTone; action?: IndicatorAction; text?: string;
+export function CatalogStatusDot({ label, value = label, tone, action, text, detail }: {
+  label: string; value?: string; tone?: LabStatusTone; action?: IndicatorAction; text?: string; detail?: string;
 }) {
   const live = value.toLowerCase() === "running";
-  return <CatalogIndicator label={label} action={action} text={text}><span data-live={live || undefined}
+  return <CatalogIndicator label={label} action={action} text={text} detail={detail}><span data-live={live || undefined}
     className={`labs-status-dot ${live ? "positive" : tone ?? labStatusTone(value)}`} /></CatalogIndicator>;
 }
 

@@ -4,7 +4,7 @@
   padding: 3px 7px 15px 11px;
   border: 1px solid var(--border-default);
   border-bottom: 0;
-  border-radius: 17px 17px 0 0;
+  border-radius: 14px 14px 0 0;
   background: var(--surface-floating);
   color: var(--text-primary);
 }

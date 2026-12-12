@@ -1,16 +1,53 @@
-import { useEffect, useState } from "react";
-import { Check, Copy } from "lucide-react";
+import { useCatalogVisible } from "./catalog-visibility";
+import { memo, useEffect, useState } from "react";
+import { Check, Copy } from "../../icons";
 import { CatalogText } from "../CatalogIndicators";
+
+// All visible elapsed labels share one timer. A tick updates only subscribers,
+// not the table that owns the run list, comparison state and pagination.
+const clocks = new Set<(now: number) => void>();
+let timer: ReturnType<typeof setInterval> | undefined;
+
+function tick() {
+  const now = Date.now();
+  for (const update of clocks) update(now);
+}
+
+function syncClock() {
+  clearInterval(timer);
+  if (document.visibilityState === "hidden" || !clocks.size) return;
+  tick();
+  timer = setInterval(tick, 1000);
+}
 
 export function useExperimentClock(active: boolean) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!active) return;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
+    clocks.add(setNow);
+    if (clocks.size === 1) {
+      document.addEventListener("visibilitychange", syncClock);
+      syncClock();
+    } else setNow(Date.now());
+    return () => {
+      clocks.delete(setNow);
+      if (!clocks.size) {
+        document.removeEventListener("visibilitychange", syncClock);
+        clearInterval(timer);
+      }
+    };
   }, [active]);
   return now;
 }
+
+export const ExperimentElapsed = memo(function ExperimentElapsed({ start, end, active }: {
+  start: string; end?: string | null; active: boolean;
+}) {
+  const visible = useCatalogVisible();
+  const now = useExperimentClock(visible && active && !end);
+  return experimentElapsed(start, end, now);
+});
+
 export function ExperimentIdentity({
   id,
   title,

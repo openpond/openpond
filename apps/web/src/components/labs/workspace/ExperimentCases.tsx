@@ -291,7 +291,6 @@ export function ExperimentCases({
               <TracePages initial={eventCursor ? () => setTracePage(undefined) : undefined}
                 next={nextEventCursor && key ? () => setTracePage({ caseKey: key, cursor: nextEventCursor }) : undefined} />
               {item.traceRef && <details><summary>Trace identity</summary><EvidenceValue value={item.traceRef} /></details>}
-              {inspection.error && <button type="button" className="training-text-button" onClick={() => void inspection.refetch()}>Retry trace</button>}
             </EvidenceBlock>
           </>}
           failure={item.error?.message} error={inspection.error}

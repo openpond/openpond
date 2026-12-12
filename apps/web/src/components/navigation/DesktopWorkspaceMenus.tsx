@@ -1,10 +1,10 @@
 import { useState, type ComponentProps } from "react";
 import { OPENPOND_ICON_URL } from "../../lib/public-assets";
-import { Search, Settings } from "../icons";
-import { Menu } from "lucide-react";
+import { Menu, Search, Settings } from "../icons";
 import { useWorkspaceDock } from "../workspace/dock/workspace-dock-context";
 import { navigateDesktopRoute } from "../labs/lab-primary-tab-state";
 import { AccountMenu } from "./AccountMenu";
+import { openExternalUrl, SIDEBAR_HELP_ITEMS } from "./AccountHelpSubmenu";
 import { TeamAvatars } from "./TeamAvatars";
 import type { SidebarProps } from "../sidebar/Sidebar.types";
 import { WorkspaceCommandMenu } from "../workspace/ui/WorkspaceFrame";
@@ -12,18 +12,21 @@ import { useWorkspaceCommands } from "../workspace/ui/workspace-commands";
 import type { AppTopBar } from "./AppTopBar";
 import { useDesktopToolActions } from "./DesktopToolsMenu";
 import { useDesktopEditActions } from "./useDesktopEditActions";
+import { DesktopAboutDialog } from "./DesktopAboutDialog";
 import "../../styles/navigation/desktop-title-menu.css";
 
 export function DesktopWorkspaceMenus({
-  sidebar, topBar,
-}: { sidebar: SidebarProps; topBar: ComponentProps<typeof AppTopBar> }) {
+  sidebar, topBar, hasRunningWork,
+}: { sidebar: SidebarProps; topBar: ComponentProps<typeof AppTopBar>; hasRunningWork: boolean }) {
   const [accountOpen, setAccountOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
   const dock = useWorkspaceDock();
   const toolActions = useDesktopToolActions(sidebar.relatedWorkspaceTools);
   const { actions: editActions, remember: rememberEditTarget } = useDesktopEditActions();
   const commands = useWorkspaceCommands();
   if (!commands) return null;
   const settings = () => void commands.open({ kind: "route", route: { kind: "settings", section: "account" } });
+  const showAbout = window.openpond?.getDesktopRuntimeInfo ? () => setAboutOpen(true) : undefined;
   return <>
     <span className="workspace-title-brand"><img src={OPENPOND_ICON_URL} alt="OpenPond" /></span>
     <WorkspaceCommandMenu label="Main menu" icon={<Menu size={16} />} onTriggerFocus={rememberEditTarget} groups={[
@@ -51,17 +54,21 @@ export function DesktopWorkspaceMenus({
       ] },
       { id: "tools", label: "Tools", actions: toolActions, searchable: true },
       { id: "help", label: "Help", actions: [
+        ...(showAbout ? [{ id: "about", label: "About OpenPond", action: showAbout }] : []),
         { id: "diagnostics", label: "Diagnostics", action: () => void commands.open({ kind: "route", route: { kind: "settings", section: "diagnostics" } }) },
+        ...SIDEBAR_HELP_ITEMS.map(item => ({ id: `help-${item.label}`, label: item.label, icon: <item.icon size={16} />,
+          action: () => void openExternalUrl(item.url) })),
       ] },
     ]} />
     {dock.menu}
     <div className="workspace-title-account">
       <AccountMenu account={sidebar.account} open={accountOpen} onOpenChange={setAccountOpen}
-        hasRunningWork={sidebar.runningSessionIds.size > 0 || Object.values(sidebar.terminalSummaries).some(summary => summary.tabCount > 0)}
+        hasRunningWork={hasRunningWork}
         organizations={sidebar.organizations} selectedTeamId={sidebar.selectedTeamId}
         onSelectTeam={sidebar.onSelectTeam} onLogOut={sidebar.onLogOut}
         onOpenSettings={settings} />
     </div>
+    {aboutOpen && <DesktopAboutDialog onClose={() => setAboutOpen(false)} />}
   </>;
 }
 

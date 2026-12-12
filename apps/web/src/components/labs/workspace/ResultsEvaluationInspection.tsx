@@ -110,9 +110,7 @@ function HostedResults({ run, exact, onSelectCase, onSelectPass, onOpenGrader, o
   return <section aria-label="Benchmark tasks" className="results-task-inspection">
     <ScoringPassPicker selected={exact.passId} onSelect={onSelectPass} items={catalogAccessDenied(detail.passes.error) ? [] : detail.passItems}
       loadMore={detail.passes.hasNextPage ? detail.passes.fetchNextPage : undefined} loadingMore={detail.passes.isFetchingNextPage} />
-    <ErrorToast error={error} prefix="Benchmark evidence">
-      <button type="button" onClick={() => void detail.refresh()}>Retry evidence</button>
-    </ErrorToast>
+    <ErrorToast error={error} prefix="Benchmark evidence" />
     {visible && !evidenceError && !execution && detail.execution.isPending &&
       <p role="status">{exact.passId ? "Loading scoring pass…" : "Loading Benchmark tasks…"}</p>}
     {execution && !identityMatches && <ErrorToast error="The current Benchmark differs from the selected execution." />}
@@ -133,7 +131,6 @@ function HostedResults({ run, exact, onSelectCase, onSelectPass, onOpenGrader, o
         : <AdmittedExperimentTasks api={run.api} run={verifiedExecution}
             followEvidence followedModel={followedModel}
             loadingResults={verifiedExecution.summary.resultAvailable && detail.evidence.isPending}
-            retryResults={detail.evidence.error ? () => void detail.evidence.refetch() : undefined}
             selectedCaseKey={exact.caseKey} onSelectCase={onSelectCase} onReviewRerun={onReviewRerun} />)}
     </ResultsEvaluationControls>
   </section>;
@@ -172,9 +169,7 @@ function LocalResults({ run, exact, onSelectCase, onSelectPass, onOpenGrader, on
   return <section aria-label="Benchmark tasks" className="results-task-inspection">
     <ScoringPassPicker selected={exact.passId} onSelect={onSelectPass} items={items}
       loadMore={detail.passes.hasNextPage ? detail.passes.fetchNextPage : undefined} loadingMore={detail.passes.isFetchingNextPage} />
-    <ErrorToast error={error} prefix="Benchmark evidence">
-      <button type="button" onClick={() => void detail.refresh()}>Retry evidence</button>
-    </ErrorToast>
+    <ErrorToast error={error} prefix="Benchmark evidence" />
     {visible && !denied && detail.result.isPending && <p role="status">Loading local Benchmark tasks…</p>}
     {execution && !identityMatches && <ErrorToast error="The current Benchmark differs from the selected execution." />}
     {resultExecution && (!exact.passId || pass) && !evidenceMatches &&
@@ -182,7 +177,7 @@ function LocalResults({ run, exact, onSelectCase, onSelectPass, onOpenGrader, on
     <EvaluationLogsAction run={run} passId={pass?.execution.id} verified={Boolean(verifiedExecution)} modelProjectId={logModel.projectId} />
     <ResultsEvaluationControls run={run} passId={exact.passId} refresh={detail.refresh} onOpenRun={onOpenRun}
       source={onOpenRun && verifiedExecution ? { location: "local", execution: verifiedExecution, pass } : undefined}>
-    {onReviewRerun => visible && execution && result && <LocalExperimentCases key={exact.passId ?? "original"} previewOnly
+    {onReviewRerun => visible && execution && result && <LocalExperimentCases key={exact.passId ?? "original"} previewOnly installationRead={run.installationRead}
       api={run.api} result={result} model={execution.model} humanDataset={execution.configuration.request.taskset}
       projectId={execution.configuration.request.project?.id} followedModel={followedModel}
       graders={exact.passId ? detail.selectedPass.data?.graders ?? [] : execution.graders}
@@ -211,7 +206,7 @@ function EvaluationLogsAction({ run, passId, verified, caseScope, modelProjectId
 }) {
   const logs = useRunLogs();
   const source: EvaluationLogSource | null = verified ? {
-    api: run.api, id: run.id, manifestHash: run.manifestHash, label: run.name, passId,
+    api: run.api, id: run.id, manifestHash: run.manifestHash, label: run.name, passId, deviceLocal: run.installationRead,
     executionProjectId: run.executionProjectId, modelProjectId, sourceBenchmarkId: run.sourceBenchmarkId,
   } : null;
   useFollowRunLogs(source && { ...source, ...caseScope }, "results");

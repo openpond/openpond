@@ -1,5 +1,5 @@
 import { ErrorToast } from "../../common/ErrorToast";
-import { Code2 } from "lucide-react";
+import { Code2 } from "../../icons";
 import { WorkspaceActionButton } from "../../workspace/ui/WorkspaceFrame";
 import { WorkspaceCodeViewer } from "../../workspace/ui/WorkspaceViewer";
 import { useOpenWorkspaceSource } from "../../workspace-diff/workspace-source-context";
@@ -28,8 +28,8 @@ export function LocalGraderPage({ api, route, navigate }: { api: LocalLearningAp
   } : null), enabled: Boolean(exact), retry: false });
   useWorkspaceResourceName(grader?.name ?? null);
   if ((!route.sourceId && query.isPending) || (needsMetadata && metadata.isPending)) return <p role="status">Loading grader…</p>;
-  if (!route.sourceId && query.error) return <ErrorToast error={query.error.message}><button className="training-text-button" onClick={() => void query.refetch()}>Retry</button></ErrorToast>;
-  if (needsMetadata && metadata.error) return <ErrorToast error={metadata.error.message}><button className="training-text-button" onClick={() => void metadata.refetch()}>Retry</button></ErrorToast>;
+  if (!route.sourceId && query.error) return <ErrorToast error={query.error.message} />;
+  if (needsMetadata && metadata.error) return <ErrorToast error={metadata.error.message} />;
   if (!summary || !grader) return <ErrorToast error={"This grader was not part of the selected Dataset revision."} />;
   if (!exact) return <ErrorToast error={"The saved grader differs from the selected revision."}>
     {!needsMetadata ? <button className="training-text-button" onClick={() => navigate({ ...route,
@@ -58,7 +58,7 @@ export function LocalGraderPage({ api, route, navigate }: { api: LocalLearningAp
       <dt>Configuration hash</dt><dd>{grader.configurationHash}</dd>
     </dl></EvaluationCard>
     {inspection.isPending ? <p role="status">Loading definition…</p> : null}
-    {inspection.error ? <ErrorToast error={inspection.error}><button className="training-text-button" onClick={() => void inspection.refetch()}>Retry definition</button></ErrorToast> : null}
+    {inspection.error ? <ErrorToast error={inspection.error} /> : null}
     {result ? <>
       <EvaluationCard title="Checks"><p>{grader.checkState}</p>
         {result.fixtures.total ? <><p>{result.fixtures.items.length} of {result.fixtures.total} saved fixtures</p>

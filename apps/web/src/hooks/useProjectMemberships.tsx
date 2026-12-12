@@ -1,3 +1,4 @@
+import { recordQuery } from "../lib/runtime-performance";
 import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -5,6 +6,7 @@ import {
   ProjectMembershipProjectKeySchema,
   DesktopProjectAvailableResourcesSchema,
   projectResourceIdentity,
+  projectFolderWorkspaceId,
   type AccountState,
   type DesktopTrainingProjectFolder,
   type LocalProject,
@@ -32,7 +34,7 @@ type ProjectMemberships = {
   inventoryBlock: ProjectInventoryBlock;
   owner: string;
   scopedModelProjects: TrainingNavigationResponse["projects"];
-  sourceFolders: readonly { path: string; projectName: string; unavailable: boolean }[];
+  sourceFolders: readonly { path: string; projectName: string; workspaceId: string; unavailable: boolean }[];
   unavailableFolders: ReadonlySet<string>;
   recheckFolders(): void;
   checkouts: readonly ProjectCheckoutAssociation[];
@@ -56,6 +58,7 @@ type ProjectMemberships = {
 
 const noMemberships: readonly ProjectMembership[] = [];
 const noCheckouts: readonly ProjectCheckoutAssociation[] = [];
+type MembershipSnapshot = ReturnType<typeof ProjectMembershipListSchema.parse> & { revision?: string };
 const membershipStaleTime = 15_000;
 const unavailable = async () => { throw new Error("Wait for OpenPond to reconnect to the project."); };
 const MembershipContext = createContext<ProjectMemberships>({
@@ -164,17 +167,28 @@ export function ProjectMembershipProvider({ children, projectKey, collectionVisi
     staleTime: membershipStaleTime,
     gcTime: 60_000,
     refetchOnWindowFocus: true,
-    refetchInterval: projectKey && !projectKey.startsWith("local:") && scope?.teamId ? 30_000 : false,
+    // A management dialog nested under the same project shares its observer.
+    refetchInterval: projectKey && !projectKey.startsWith("local:") && scope?.teamId &&
+      !(parent.owner === owner && parent.projectKey === projectKey) ? 30_000 : false,
     refetchIntervalInBackground: false,
     ...projectReadRetry,
     queryFn: async ({ signal }) => {
-      const result = ProjectMembershipListSchema.safeParse(await apiFetch(connection!, "/v1/project-memberships", {
+      const previous = queryClient.getQueryData<MembershipSnapshot>(queryKey);
+      const revision = encodeURIComponent(previous?.revision ?? "");
+      const started = performance.now();
+      const response = await apiFetch<unknown>(connection!, `/v1/project-memberships?revision=${revision}`, {
         method: "POST",
         body: JSON.stringify({ action: "list", scope, projectKey: lookupKey }),
         signal,
-      }));
+      });
+      const snapshot = response && typeof response === "object" && "revision" in response &&
+        typeof response.revision === "string" ? response : null;
+      const unchanged = !!snapshot && "unchanged" in snapshot && snapshot.unchanged === true;
+      recordQuery("memberships", started, unchanged);
+      if (unchanged && previous?.revision && previous.revision === snapshot?.revision) return previous;
+      const result = ProjectMembershipListSchema.safeParse(snapshot && "list" in snapshot ? snapshot.list : response);
       if (!result.success) throw new Error("The project resource list could not be read.");
-      return result.data;
+      return { ...result.data, revision: typeof snapshot?.revision === "string" ? snapshot.revision : undefined };
     },
   });
   const selectedLookup = lookupKey === projectKey;
@@ -223,7 +237,7 @@ export function ProjectMembershipProvider({ children, projectKey, collectionVisi
       const key = `local:${project.id}`;
       if (projectKey && projectKey !== key && !sources.has(key)) return [];
       return (project.sourceFolders ?? [project.workspacePath]).map(path =>
-        [path, { path, projectName: project.name, unavailable: unavailableFolders.has(path) }] as const);
+        [path, { path, projectName: project.name, workspaceId: projectFolderWorkspaceId(project.id, path), unavailable: unavailableFolders.has(path) }] as const);
     })).values()];
   }, [checkouts, trainingFolders, projectKey, localProjects, unavailableFolders]);
 

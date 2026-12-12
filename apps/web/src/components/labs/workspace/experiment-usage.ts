@@ -1,4 +1,4 @@
-type ReportedUsage = {
+export type ReportedUsage = {
   inputTokens: number | null;
   outputTokens: number | null;
   totalTokens: number | null;

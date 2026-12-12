@@ -25,6 +25,8 @@ import { OpenPondTasksetCatalogError } from "openpond-sdk/taskset-catalog";
 import { OpenPondTrainingApiError } from "openpond-sdk/training";
 import { OpenPondTrainingProjectError } from "openpond-sdk/training-projects";
 import { createReadStream } from "node:fs";
+import { promisify } from "node:util";
+import { gzip } from "node:zlib";
 import { stat } from "node:fs/promises";
 import path from "node:path";
 import { ZodError, z } from "zod";
@@ -40,6 +42,8 @@ import {
   trainingArtifactPackageSize,
   type TrainingArtifactPackage,
 } from "../../training/training-artifact-package.js";
+
+const compressLibrary = promisify(gzip);
 
 export async function handleTrainingRoutes({
   deps,
@@ -683,7 +687,18 @@ export async function handleTrainingRoutes({
     return true;
   }
   if (request.method === "GET" && requestUrl.pathname === "/v1/training") {
-    sendJson(response, 200, await deps.trainingPayload("state", {}, requestUrl));
+    const payload = await deps.trainingPayload("state", {}, requestUrl);
+    const library = requestUrl.searchParams.get("projection") === "models" || requestUrl.searchParams.has("entry");
+    if (library) response.appendHeader("Vary", "Accept-Encoding");
+    const acceptsGzip = request.headers["accept-encoding"]?.split(",")
+      .some(value => value.trim().toLowerCase() === "gzip");
+    if (library && acceptsGzip) {
+      const compressed = await compressLibrary(JSON.stringify(payload), { level: 2 });
+      response.setHeader("Content-Encoding", "gzip");
+      sendBinary(response, 200, compressed, "application/json");
+    } else {
+      sendJson(response, 200, payload);
+    }
     return true;
   }
   if (request.method === "GET" && requestUrl.pathname === "/v1/training/navigation") {
@@ -753,6 +768,7 @@ export async function handleTrainingRoutes({
           ? { ...scope, command: await readJson(request, { maxBytes: 524_288 }) }
           : {
               ...scope,
+              ...(requestUrl.searchParams.get("view") === "status" ? { view: "status" } : {}),
               policyId: requestUrl.searchParams.get("policyId"),
               afterId: requestUrl.searchParams.get("afterId"),
             };

@@ -76,7 +76,7 @@ export async function readRemoteHistory(input: {
       || typeof decoded.snapshotId !== "string" || !Number.isSafeInteger(decoded.fragment ?? 0) || (decoded.fragment ?? 0) < 0) throw new Error("remote_history_resync_required");
     after = decoded.after; fragment = decoded.fragment ?? 0; watermark = decoded.watermark; snapshotId = decoded.snapshotId;
   }
-  const page = await input.store.runtimeEventPageRows({ sessionId: input.taskId, afterSequence: after, beforeSequence: null, limit: 100 });
+  const page = await input.store.runtimeEventPageRows({ entriesOnly: true, sessionId: input.taskId, afterSequence: after, beforeSequence: null, limit: 100 });
   const items: RemoteHistoryItem[] = [];
   let bytes = 0;
   let last = after;

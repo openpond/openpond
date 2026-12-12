@@ -9,9 +9,11 @@ import type {
   ManagedModificationExecutionSummary,
   TrainingExecutionSummary,
 } from "openpond-sdk/training";
-import type { LocalExperimentRecord } from "@openpond/contracts";
+import type { LocalExperimentRecordPageSchema } from "@openpond/contracts";
 import type { ExperimentRunDetails, ExperimentGraderPin } from "openpond-sdk/experiments";
 import type { WorkspaceApi } from "./workspace-api";
+
+type LocalListItem = ReturnType<typeof LocalExperimentRecordPageSchema.parse>["items"][number];
 
 type RunPolicy = ExperimentRunDetails["request"]["policy"];
 type ResultSplit = NonNullable<Extract<RunPolicy, { kind: "hosted_harness" }>["externalDatasetBinding"]>["split"];
@@ -58,19 +60,22 @@ export type EvaluationExperimentCollectionRecord = {
   manifestHash: string;
   resultAvailable: boolean;
   error: string | null;
+  installationRead?: boolean;
   raw:
-    | { location: "local"; value: LocalExperimentRecord }
+    | { location: "local"; value: LocalListItem }
     | { location: "hosted"; value: Pick<ExperimentRunDetails, "summary"> };
 };
 export function localExperimentRecord(
   api: WorkspaceApi,
-  value: LocalExperimentRecord,
+  value: LocalListItem,
+  installationRead = false,
 ): EvaluationExperimentCollectionRecord {
   return {
     kind: "evaluation",
     name: value.configuration.request.name ?? value.id,
+    installationRead,
     dataset: value.configuration.request.taskset,
-    datasetSplit: evaluationDatasetSplit(value.configuration.request.policy),
+    datasetSplit: value.configuration.request.datasetSplit ?? evaluationDatasetSplit(value.configuration.request.policy),
     key: `local:${value.id}`,
     id: value.id,
     location: "local",
@@ -82,7 +87,7 @@ export function localExperimentRecord(
     packageHash: value.packageHash,
     status: value.status === "completed" && value.counts.failed ? "failed" : value.status,
     createdAt: value.createdAt,
-    startedAt: value.createdAt,
+    startedAt: value.startedAt ?? null,
     completedAt: value.completedAt,
     completed: value.counts.completed,
     total: Object.values(value.counts).reduce((sum, count) => sum + count, 0),
@@ -107,7 +112,7 @@ export function hostedExperimentRecord(
   } : {}) };
   return { ...hostedExperimentCatalogRecord(api, { ...value, request: { ...value.request,
     policy: { kind: policy.kind, modelId: "modelId" in policy ? policy.modelId : undefined, harness,
-      datasetSplit: evaluationDatasetSplit(policy) } } }),
+      datasetSplit: value.request.datasetSplit ?? evaluationDatasetSplit(policy) } } }),
     request: value.request };
 }
 

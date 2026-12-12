@@ -410,9 +410,7 @@ export function createPortableModelRunService(deps: {
   }
 
   async function execution(modelRunId: string) {
-    const job = (await deps.store.listTrainingJobs()).find(
-      (candidate) => candidate.id === modelRunId || candidate.metadata.modelRunId === modelRunId,
-    );
+    const job = await deps.store.findTrainingJobForModelRun(modelRunId);
     if (!job) {
       throw new Error("No training execution exists for this Model Run.");
     }
@@ -597,15 +595,10 @@ export function createPortableModelRunService(deps: {
       return Promise.resolve();
     }
     const reconciliation = (async () => {
-      const jobs = await deps.store.listTrainingJobs();
+      const jobs = await deps.store.listTrainingJobs({ activeOnly: true });
       const modelRunIds = [
         ...new Set(
           jobs
-            .filter((job) =>
-              ["queued", "starting", "running", "cancelling", "reconciling"].includes(
-                job.status,
-              ),
-            )
             .filter((job) => executionRef(job).success)
             .map((job) => job.metadata.modelRunId)
             .filter((id): id is string => typeof id === "string" && id.length > 0),

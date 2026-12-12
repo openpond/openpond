@@ -1,9 +1,9 @@
-import { Check, ChevronDown, FolderOpen, Home, Users } from "lucide-react";
 import type { DesktopTrainingProject, DesktopTrainingProjectFolder } from "@openpond/contracts";
 import type { DropdownOption, SidebarProjectItem } from "../../lib/app-models";
 import { DropdownSelect } from "../DropdownSelect";
-import { Cloud, Folder } from "../icons";
+import { Check, ChevronDown, Cloud, Folder, FolderOpen, Home, Users } from "../startup-icons";
 import { projectRepositoryUrl } from "../projects/project-links";
+import { attachedChatProjects, setDefaultChatProject, useDefaultChatProject } from "../../hooks/useDesktopWorkspaceSelection";
 
 function HostedProjectIcon({ local }: { local: boolean }) {
   return local ? <span className="project-cloud-folder" role="img" aria-label="Hosted project with local folders">
@@ -31,7 +31,10 @@ export function DesktopWorkspaceScope({ activeProject, activeHostedProject, pend
   onProjectDetails: (id: string) => void;
   onCreate?: () => void;
 }) {
+  const defaultChatProject = useDefaultChatProject();
   const selected = activeHostedProject ? `training:${activeHostedProject.id}` : activeProject?.id ?? pendingProject?.key;
+  const defaultChoices = activeProject ? [activeProject]
+    : activeHostedProject ? attachedChatProjects(selected ?? null, projects, hostedFolders) : [];
   const selectedName = activeHostedProject?.name ?? activeProject?.project.name ??
     (pendingProject ? pendingProject.name ?? "Selected project" : null);
   const value = selected ? `project:${selected}` : restoring ? "restoring" : "home";
@@ -49,8 +52,9 @@ export function DesktopWorkspaceScope({ activeProject, activeHostedProject, pend
   const sourceChoices = projects.filter(item => item.id === selected || !attachedKeys.has(item.id))
     .sort((left, right) => Number(right.pinned) - Number(left.pinned) || left.order - right.order).map(item => ({
     value: `project:${item.id}`, label: item.project.name,
-    description: item.kind === "local" ? (item.project.sourceFolders ?? [item.project.workspacePath]).join("\n")
-      : projectRepositoryUrl(item, accountBaseUrl) ?? undefined,
+    description: [item.id === defaultChatProject ? "Default for new chats" : null, item.kind === "local"
+      ? (item.project.sourceFolders ?? [item.project.workspacePath]).join("\n")
+      : projectRepositoryUrl(item, accountBaseUrl)].filter(Boolean).join("\n"),
     leadingIcon: item.kind === "local" ? <Folder size={15} aria-hidden /> : <Cloud size={15} aria-hidden />,
     trailingIcon: selectedCheck(`project:${item.id}`),
   }));
@@ -68,6 +72,11 @@ export function DesktopWorkspaceScope({ activeProject, activeHostedProject, pend
     { value: "home", label: "Home / All projects", leadingIcon: <Home size={15} aria-hidden />, trailingIcon: selectedCheck("home") },
     ...(onCreate ? [{ value: "create", label: "New project…", action: true, leadingIcon: <Cloud size={15} aria-hidden /> }] : []),
     { value: "projects", label: "Manage projects…", action: true, leadingIcon: <Folder size={15} aria-hidden /> },
+    ...defaultChoices.filter(project => project.id !== defaultChatProject).map(project => ({
+      value: `set-default:${project.id}`, action: true, label: defaultChoices.length === 1
+        ? "Set current project as default for new chats" : `Set ${project.project.name} as default for new chats`,
+    })),
+    ...(defaultChatProject ? [{ value: "clear-default", label: "Clear default chat project", action: true }] : []),
     ...projectChoices.map((choice, index) => ({ ...choice, separatorBefore: index === 0 })),
     ...sourceChoices.map((choice, index) => ({ ...choice, separatorBefore: index === 0 })),
   ];
@@ -76,6 +85,8 @@ export function DesktopWorkspaceScope({ activeProject, activeHostedProject, pend
     else if (key === "open") onOpen();
     else if (key === "projects") onManage();
     else if (key === "create") onCreate?.();
+    else if (key.startsWith("set-default:")) setDefaultChatProject(key.slice("set-default:".length));
+    else if (key === "clear-default") setDefaultChatProject(null);
     else if (key.startsWith("project:")) onProject(key.slice("project:".length));
   }
   const TriggerIcon = activeProject?.kind === "cloud" ? Cloud : activeProject || pendingProject ? Folder : Home;

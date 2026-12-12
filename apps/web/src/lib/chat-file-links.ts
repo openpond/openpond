@@ -81,6 +81,22 @@ const PATH_WITH_SLASH = new RegExp(
 const SINGLE_FILE = new RegExp(String.raw`^${SEGMENT}(?::\d+(?::\d+)?)?`);
 const RESOURCE_FILE_REF = /^(?:workspace|sandbox):file:[^\s<>()]+/;
 
+export function chatFileBadgeMarkdown(kind: "workspace" | "sandbox", path: string) {
+  const name = (path.split(/[\\/]/).at(-1) || path).replace(/[\\[\]\r\n]/g, " ").slice(0, 500);
+  const href = encodeURIComponent(path).replaceAll("(", "%28").replaceAll(")", "%29");
+  return `[${name}](${kind}:file:${href})`;
+}
+
+export function parseChatFileBadgeHref(href: string) {
+  const match = /^(workspace|sandbox):file:([^\s]{1,6000})$/.exec(href);
+  if (!match) return null;
+  try {
+    const path = decodeURIComponent(match[2]!).replace(/\\/g, "/");
+    if (!path || /[\u0000\r\n]/.test(path)) return null;
+    return match[1] === "sandbox" ? path.replace(/^\/workspace\/(?:app\/)?/, "") : path;
+  } catch { return null; }
+}
+
 export function resolveChatWorkspaceRootPath({
   projectTargetDetail,
   projectTargetValue,
@@ -105,6 +121,21 @@ export function matchChatFilePathAt(
 ): ChatFilePathMatch | null {
   if (!isPathBoundary(content[start - 1])) return null;
   const slice = content.slice(start);
+  if (slice[0] === '"' || slice[0] === "'") {
+    const closing = slice.indexOf(slice[0], 1);
+    const quoted = closing > 1 ? slice.slice(1, closing) : "";
+    if (/^(?:[~/\\]|[A-Za-z]:[\\/])/.test(quoted)) {
+      const normalized = normalizeChatFilePath(quoted, options);
+      if (normalized) return { ...normalized, end: start + closing + 1 };
+    }
+  }
+  const root = options.workspaceRootPath?.replace(/[\\/]+$/, "");
+  if (root && slice.startsWith(`${root}/`)) {
+    const relative = slice.slice(root.length + 1);
+    const match = PATH_WITH_SLASH.exec(relative) ?? SINGLE_FILE.exec(relative);
+    const normalized = match && normalizeChatFilePath(`${root}/${match[0]}`, options);
+    if (normalized) return { ...normalized, end: start + normalized.displayPath.length };
+  }
   const resourceMatch = RESOURCE_FILE_REF.exec(slice);
   const slashMatch = resourceMatch ? null : PATH_WITH_SLASH.exec(slice);
   const singleMatch = resourceMatch || slashMatch ? null : SINGLE_FILE.exec(slice);
@@ -119,7 +150,7 @@ export function normalizeChatFilePath(
   value: string,
   options: ChatFilePathOptions = {},
 ): Omit<ChatFilePathMatch, "end"> | null {
-  const displayPath = trimTrailingPathPunctuation(value.trim().replace(/^['"`]+|['"`]+$/g, ""));
+  const displayPath = cleanChatFileReference(value);
   if (!displayPath || /^https?:\/\//i.test(displayPath)) return null;
   const pathWithResourceRef = normalizeFileUrlPath(normalizeResourceFileRefPath(displayPath), options.href);
   const pathWithoutLine = splitFileLocation(pathWithResourceRef).path;
@@ -132,6 +163,15 @@ export function normalizeChatFilePath(
         : pathWithoutLine,
     ),
   };
+}
+
+export function cleanChatFileReference(value: string): string {
+  const cleaned = trimTrailingPathPunctuation(value.trim().replace(/^['"`]+|['"`]+$/g, "").trim());
+  if (!cleaned.endsWith("\\")) return cleaned;
+  const withoutBreak = cleaned.slice(0, -1).trimEnd();
+  const { path } = splitFileLocation(withoutBreak);
+  // A Markdown hard break after a file reference is not a directory separator.
+  return !/[\\/]$/.test(path) && isLikelyFilePath(path, true) ? withoutBreak : cleaned;
 }
 
 function normalizeResourceFileRefPath(path: string): string {

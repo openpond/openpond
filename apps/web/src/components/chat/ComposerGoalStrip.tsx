@@ -35,11 +35,9 @@ export function ComposerGoalStrip({
   const toggleRef = useRef<HTMLButtonElement>(null);
   // Only bridge the gap until the provider's updated history/event arrives.
   const source = JSON.stringify([goalRuntime?.objective, goalRuntime?.status, goalRuntime?.tokensUsed, goalRuntime?.tokenBudget]);
-  const observedAt = useGoalRuntimeClock((saved?.source === source ? saved.runtime : goalRuntime)?.tone === "active");
-  const resolved = saved?.source === source
-    ? projectGoalRuntimeTo(saved.runtime, observedAt)
-    : goalRuntime;
-  const runtime = resolved ?? goalRuntime;
+  const resolved = saved?.source === source ? saved.runtime : goalRuntime;
+  const observedAt = useGoalRuntimeClock(resolved?.tone === "active");
+  const runtime = projectGoalRuntimeTo(resolved, observedAt);
   const editable = Boolean(connection && sessionId);
   useErrorToast(error, { prefix: "Goal" });
 
@@ -116,7 +114,7 @@ export function ComposerGoalStrip({
     }
   }
 
-  if (!resolved || !runtime) return null;
+  if (!runtime) return null;
   if (runtime.tone === "active" && activeControlHost && !edit) {
     return createPortal(<button type="button" className="composer-icon composer-goal-control"
       aria-label="Clear Codex goal" data-tooltip="Clear Codex goal" disabled={!editable || Boolean(operation)}

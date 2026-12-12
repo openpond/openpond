@@ -10,7 +10,7 @@ export function useChatResourceIndex(connection: ClientConnection | null, owner:
     enabled: Boolean(connection && visible),
     queryFn: async ({ signal }) => {
       const { links } = await chatResourceRequest<{ links: { sessionId: string }[] }>(
-        connection!, "dataset", { action: "resource_index" }, signal,
+        connection!, "dataset", { action: "resource_index", view: "sessions" }, signal,
       );
       return links.map(link => link.sessionId);
     },

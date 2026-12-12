@@ -16,6 +16,7 @@ import { ProviderPlanUsage, ProviderPlanUsageRefresh } from "./ProviderPlanUsage
 
 type Props = {
   visible: boolean;
+  onboarding?: boolean;
   connection: ClientConnection | null;
   providers: ProviderSettings;
   onChanged(settings: ProviderSettings): void;
@@ -27,7 +28,7 @@ const pendingLogin = (state: AntigravitySetupState | null) =>
 const installing = (state: AntigravitySetupState | null) =>
   Boolean(state && ["checking", "downloading", "installing"].includes(state.runtime.phase));
 
-export function AntigravityProviderCard({ visible, connection, providers, onChanged }: Props) {
+export function AntigravityProviderCard({ visible, connection, providers, onChanged, onboarding }: Props) {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [state, setState] = useState<AntigravitySetupState | null>(null);
@@ -236,7 +237,17 @@ export function AntigravityProviderCard({ visible, connection, providers, onChan
 
   return (
     <>
-      <div className="provider-connection-card" role="listitem">
+      {onboarding ? (
+        <li className="getting-started-card">
+          <img className="getting-started-provider-icon" src="/model-brands/gemini.svg" alt="" />
+          <h3>Gemini</h3>
+          <div className="getting-started-card-status">
+            <button type="button" disabled={!connection} onClick={() => { setOpen(true); void act("refresh"); }}>
+              {ready ? enabled ? "Connected" : "Enable Gemini" : "Sign in with Google"}
+            </button>
+          </div>
+        </li>
+      ) : <div className="provider-connection-card" role="listitem">
         <div className="provider-connection-identity">
           <strong>Google Antigravity</strong>
           <div className="provider-connection-controls">
@@ -268,7 +279,7 @@ export function AntigravityProviderCard({ visible, connection, providers, onChan
         >
           Manage
         </button>
-      </div>
+      </div>}
       {message ? <ErrorToast error={message} /> : null}
       {open ? (
         <AppDialog
@@ -287,7 +298,7 @@ export function AntigravityProviderCard({ visible, connection, providers, onChan
           </button>
           <div className="provider-dialog-header">
             <div>
-              <h2>Google Antigravity</h2>
+              <h2>{onboarding ? "Gemini via Google Antigravity" : "Google Antigravity"}</h2>
               <span>Use your Google AI subscription in OpenPond.</span>
             </div>
           </div>
@@ -313,6 +324,11 @@ export function AntigravityProviderCard({ visible, connection, providers, onChan
                 Refresh
               </button>
             </div>
+            {onboarding && ready && !enabled && registered && (
+              <button type="button" className="settings-primary" disabled={blocked} onClick={() => void act("enable")}>
+                Enable Gemini for chat
+              </button>
+            )}
             {working ? (
               <div role="status">
                 <p>

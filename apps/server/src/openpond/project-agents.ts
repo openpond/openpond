@@ -149,6 +149,7 @@ export function createProjectAgents(deps: {
         current.project.createdAt !== access.project.createdAt) throw unavailable();
     return { projectCreatedAt: access.project.createdAt, projectName: access.project.name, scopeId: access.ownerKey,
       agents: workers.flatMap(entry => entry ? [{ id: entry.worker.id, createdAt: entry.worker.createdAt,
+        title: entry.worker.title, status: entry.worker.status,
         needsApproval: approvals.some(approval => approval.sessionId === entry.worker.id && approval.turnId === entry.input.turnId) }] : []) };
   }
 

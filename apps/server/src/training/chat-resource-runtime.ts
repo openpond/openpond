@@ -456,6 +456,13 @@ export async function createChatResourceRuntime(deps:{store:SqliteStore;home:str
       if (context) throw new Error("Training cards are read by the Desktop workspace.");
       return trainingCards.read(input.payload);
     }
+    if (kind === "experiment" && input.action === "stop_training_card") {
+      if (context) throw new Error("Confirm this stop in the Desktop workspace.");
+      const invalidate = deps.captureProjectCatalogInvalidation?.(["trainingExecutions"]);
+      const stopped = await trainingCards.stop(input.payload);
+      await invalidate?.().catch(() => undefined);
+      return stopped;
+    }
     if (kind === "experiment" && input.action === "attach_training_operation") {
       if (!context) throw new Error("Training attachment requires the originating chat invocation.");
       return trainingCards.attachOperation(context, input.payload);
@@ -482,6 +489,11 @@ export async function createChatResourceRuntime(deps:{store:SqliteStore;home:str
       const unique=new Map<string,ChatResourceSummary>();
       const access=links.some(link=>link.summary.owner) ? await deps.access() : null;
       const visible=links.filter(link=>!link.summary.owner || link.summary.owner.teamId===access?.teamId && link.summary.owner.actorId===access?.actorId);
+      // Sidebar badges need only the authorized session IDs. Avoid loading
+      // every local dataset and constructing its full summary on each poll.
+      if (input.view === "sessions") {
+        return { links: [...new Set(visible.map(link => link.sessionId))].map(sessionId => ({ sessionId })) };
+      }
       for(const link of visible)unique.set(link.summary.kind+":"+link.summary.id,link.summary);
       for(const record of await deps.store.listLocalDatasetListings())unique.set("dataset:"+record.workspace.draft.id,localDatasetSummary(record));
       return {resources:[...unique.values()],links:visible.map(link=>({sessionId:link.sessionId,key:link.summary.kind+":"+link.summary.id}))};

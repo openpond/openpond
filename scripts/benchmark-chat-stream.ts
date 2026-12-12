@@ -41,6 +41,7 @@ export type ChatStreamBenchmarkReport = {
   };
   incrementalProjection: BenchmarkMeasurement & {
     batchesPerIteration: number;
+    p95BatchMs: number;
     messages: number;
   };
   transport: {
@@ -132,15 +133,20 @@ export function runChatStreamBenchmark(input: {
   const incrementalIterations = 20;
   const batchesPerIteration = Math.ceil(projectionEvents.length / batchSize);
   let incrementalMessages = messages;
+  const batchTimings: number[] = [];
   const incrementalStartedAt = performance.now();
   for (let iteration = 0; iteration < incrementalIterations; iteration += 1) {
     const projector = new IncrementalChatProjector();
-    for (let end = batchSize; end < projectionEvents.length; end += batchSize) {
-      incrementalMessages = projector.project(projectionEvents.slice(0, end));
+    for (let batch = 1; batch <= batchesPerIteration; batch++) {
+      const startedAt = performance.now();
+      const end = batch * batchSize;
+      incrementalMessages = projector.project(end < projectionEvents.length
+        ? projectionEvents.slice(0, end) : projectionEvents);
+      batchTimings.push(performance.now() - startedAt);
     }
-    incrementalMessages = projector.project(projectionEvents);
   }
   const incrementalTotalMs = performance.now() - incrementalStartedAt;
+  batchTimings.sort((a, b) => a - b);
 
   collectGarbage();
   const heapAfter = process.memoryUsage().heapUsed;
@@ -182,6 +188,7 @@ export function runChatStreamBenchmark(input: {
     incrementalProjection: {
       iterations: incrementalIterations,
       batchesPerIteration,
+      p95BatchMs: round(batchTimings[Math.ceil(batchTimings.length * 0.95) - 1] ?? 0),
       totalMs: round(incrementalTotalMs),
       averageMs: round(incrementalTotalMs / (incrementalIterations * batchesPerIteration)),
       messages: incrementalMessages.length,
@@ -281,18 +288,90 @@ function round(value: number): number {
   return Math.round(value * 1_000) / 1_000;
 }
 
+/** Replay a recorded tail in memory. Reports contain only aggregate numbers. */
+async function replayRecordedChat(database: string, session: string) {
+  const { DatabaseSync } = await import("node:sqlite");
+  const { isDeepStrictEqual } = await import("node:util");
+  const db = new DatabaseSync(database, { readOnly: true });
+  let events: RuntimeEvent[];
+  try {
+    events = db.prepare("SELECT payload FROM events WHERE session_id = ? ORDER BY sequence")
+      .all(session).map(row => JSON.parse(String(row.payload)) as RuntimeEvent);
+  } finally {
+    db.close();
+  }
+  if (!events.length) throw new Error("No events in the selected chat.");
+  const projector = new IncrementalChatProjector();
+  const batchSize = 4;
+  const start = Math.max(0, events.length - 100 * batchSize);
+  const initial = performance.now();
+  let messages = projector.project(events.slice(0, start));
+  const initialMs = round(performance.now() - initial);
+  const times: number[] = [];
+  for (let i = start; i < events.length; i += batchSize) {
+    const snapshot = events.slice(0, i + batchSize);
+    const t = performance.now();
+    messages = projector.project(snapshot);
+    times.push(performance.now() - t);
+  }
+  times.sort((a, b) => a - b);
+  const percentile = (p: number) => round(times[Math.ceil(p * times.length) - 1]!);
+  const matchesFullProjection = isDeepStrictEqual(messages, buildChatMessages(events));
+  if (!matchesFullProjection) process.exitCode = 1;
+  return {
+    events: events.length, messages: messages.length, batchSize, batches: times.length,
+    initialMs, medianMs: percentile(.5), p95Ms: percentile(.95), maxMs: percentile(1),
+    matchesFullProjection,
+  };
+}
+
+// The standard 4 x 5,000 fixture and a recorded tail have different batch
+// sizes and data distributions. Keep timing thresholds advisory unless the
+// caller explicitly requests a failing exit status with --check.
+function checkChatBudgets(report: ChatStreamBenchmarkReport | Awaited<ReturnType<typeof replayRecordedChat>>) {
+  const violations: string[] = [];
+  const check = (name: string, actual: number, maximum: number) => {
+    if (actual > maximum) violations.push(`${name} measured ${actual}, above ${maximum}`);
+  };
+  if ("incrementalProjection" in report) {
+    check("Mean batch time (ms)", report.incrementalProjection.averageMs, 3);
+    check("P95 batch time (ms)", report.incrementalProjection.p95BatchMs, 8);
+    if (report.retainedHeap.garbageCollectionAvailable) {
+      check("Retained heap growth (MiB)", round(report.retainedHeap.deltaBytes / 1024 ** 2), 24);
+    } else if (process.argv.includes("--check")) {
+      violations.push("Heap check requires --expose-gc");
+    }
+    if (!report.sessionStore.unaffectedSnapshotStable) violations.push("Unchanged session snapshots were replaced");
+    if (report.incrementalProjection.messages !== report.projection.messages) violations.push("Transcript sizes differ");
+  } else {
+    check("Recorded chat P95 batch time (ms)", report.p95Ms, 16);
+    if (!report.matchesFullProjection) violations.push("Recorded chat differs from a full replay");
+  }
+  return violations;
+}
+
 async function main(): Promise<void> {
   const outputIndex = process.argv.findIndex((argument) => argument === "--json");
   const outputPath = outputIndex >= 0 ? process.argv[outputIndex + 1] : null;
-  const report = runChatStreamBenchmark();
-  const serialized = `${JSON.stringify(report, null, 2)}\n`;
+  const recorded = process.argv.indexOf("--recorded");
+  const database = process.argv[recorded + 1];
+  const session = process.argv[recorded + 2];
+  if (recorded >= 0 && (!database || !session || database.startsWith("--") || session.startsWith("--"))) {
+    throw new Error("Usage: pnpm benchmark:chat-stream --recorded <database> <session-id>");
+  }
+  const report = recorded >= 0 ? await replayRecordedChat(database!, session!) : runChatStreamBenchmark();
+  const violations = checkChatBudgets(report);
+  for (const violation of violations) console.warn(`[performance-warning] ${violation}`);
+  if (violations.length && process.argv.includes("--check")) process.exitCode = 1;
+  const serialized = `${JSON.stringify({ ...report, violations }, null, 2)}\n`;
   if (outputPath) await writeFile(outputPath, serialized, "utf8");
   process.stdout.write(serialized);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   void main().catch((error) => {
-    console.error(error instanceof Error ? error.stack ?? error.message : String(error));
+    console.error(process.argv.includes("--recorded") ? "Could not replay the selected local chat. Check the database and session."
+      : error instanceof Error ? error.stack ?? error.message : String(error));
     process.exitCode = 1;
   });
 }

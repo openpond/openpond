@@ -234,6 +234,7 @@ export function useWorkspaceDockController({ scope, conversations, onOpenHiddenT
     // explicit Research arrangement. The rail can still open Conversations.
     if (!notify && !panel && id === "conversations" && view.getPanel("chat")?.group.id === "research-chat") return;
     if (panel) {
+      if (!notify && isActive(id) && isVisible(id)) return;
       if (view.hasMaximizedGroup() && !panel.api.isMaximized()) view.exitMaximizedGroup();
       panel.api.setActive();
       refresh();
@@ -359,7 +360,6 @@ export function useWorkspaceDockController({ scope, conversations, onOpenHiddenT
           selected?.api.setActive();
         }
       } else if (preset === "Develop") {
-        resume.current["editor.section"] = "changes";
         addWorkspacePanel(view, "editor");
         const chat = placeWorkspacePanel(view, "chat", { position: "left" });
         placeWorkspacePanel(view, "files", { position: "right" });
@@ -583,11 +583,17 @@ export function useWorkspaceDockController({ scope, conversations, onOpenHiddenT
       window.removeEventListener("pointercancel", cancel, true);
       window.removeEventListener("keydown", key, true);
       window.removeEventListener("blur", cancel);
+      origin.removeEventListener("lostpointercapture", lostCapture);
+      if (origin.hasPointerCapture(down.pointerId)) origin.releasePointerCapture(down.pointerId);
       dragCleanup.current = null;
       setDrag(null);
     };
     function move(pointer: PointerEvent) {
       if (pointer.pointerId !== down.pointerId || !root || !view) return;
+      if ((pointer.buttons & 1) === 0) {
+        cleanup();
+        return;
+      }
       const first = !current;
       if (!current) {
         if (Math.hypot(pointer.clientX - down.clientX, pointer.clientY - down.clientY) < 7) return;
@@ -627,6 +633,9 @@ export function useWorkspaceDockController({ scope, conversations, onOpenHiddenT
       }
     }
     function cancel() { if (current) preventClick(); cleanup(); }
+    function lostCapture(pointer: PointerEvent) {
+      if (pointer.pointerId === down.pointerId && pointer.target === origin) cleanup();
+    }
     function key(event: globalThis.KeyboardEvent) {
       if (event.key !== "Escape") return;
       event.preventDefault();
@@ -639,6 +648,7 @@ export function useWorkspaceDockController({ scope, conversations, onOpenHiddenT
     window.addEventListener("pointercancel", cancel, true);
     window.addEventListener("keydown", key, true);
     window.addEventListener("blur", cancel);
+    origin.addEventListener("lostpointercapture", lostCapture);
   }
 
   const focused = Boolean(api.current?.hasMaximizedGroup());
@@ -657,8 +667,9 @@ export function useWorkspaceDockController({ scope, conversations, onOpenHiddenT
     event.stopPropagation();
     const origin = event.currentTarget as HTMLElement;
     const bounds = origin.getBoundingClientRect();
-    setMenu({ id, x: "clientX" in event && event.clientX ? event.clientX : bounds.left,
-      y: "clientY" in event && event.clientY ? event.clientY : bounds.bottom, origin, group });
+    const context = event.type === "contextmenu" && "clientX" in event && event.clientX !== 0;
+    setMenu({ id, x: context ? event.clientX : bounds.left,
+      y: context ? event.clientY : bounds.bottom + 4, origin, group });
   }
 
   const setShortcut = (id: WorkspaceToolId, visible: boolean) => {
@@ -703,8 +714,8 @@ export function useWorkspaceDockController({ scope, conversations, onOpenHiddenT
     onPreset={preset => applyArrangement(null, preset)} focused={focused} onFocus={() => toggleFocus()} />;
 
   return {
-    viewport, parking, connect, mountHost, host, headerHost, revision, drag, menu, menuState,
-    ready: layouts.ready, resume: resume.current,
+    viewport, dockview: api.current, parking, connect, mountHost, host, headerHost, revision, drag, menu, menuState,
+    ready: layouts.ready, resume: resume.current, arrangement: () => arrangement.current,
     setResume(id: WorkspaceToolId | "connections", reference: Record<string, string>) {
       const next = Object.fromEntries(Object.entries(resume.current).filter(([key]) => !key.startsWith(id + ".")));
       for (const [field, value] of Object.entries(reference)) next[id + "." + field] = value;
@@ -895,9 +906,12 @@ function ToolBody({ api }: IDockviewPanelProps) {
 function EmptyDock() {
   const dock = useWorkspaceDock();
   return <div className="workspace-dock-empty">
-    <button type="button" onClick={() => { dock.reveal("chat"); dock.onNewChat(); }}>New chat</button>
-    <WorkspaceCommandMenu label="Open tool" showLabel searchable
-      actions={dock.tools.map(id => ({ id, label: workspaceTool(id).label, action: () => dock.open(id) }))} />
+    <p>Nothing is open</p>
+    <div className="workspace-dock-empty-actions">
+      <button type="button" className="training-button" onClick={() => { dock.reveal("chat"); dock.onNewChat(); }}>New chat</button>
+      <WorkspaceCommandMenu label="Open tool" showLabel searchable triggerClassName="workspace-dock-empty-open"
+        actions={dock.tools.map(id => ({ id, label: workspaceTool(id).label, action: () => dock.open(id) }))} />
+    </div>
   </div>;
 }
 

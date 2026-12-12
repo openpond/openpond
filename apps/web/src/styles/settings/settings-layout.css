@@ -64,6 +64,8 @@
 
 .settings-sidebar {
   min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
   border-right: 1px solid var(--border-default);
   background: var(--surface-page);
   padding: 12px 7px 0;

@@ -1,8 +1,7 @@
 import { WorkspaceFrame } from "../workspace/ui/WorkspaceFrame";
 import { useState, type PointerEvent as ReactPointerEvent } from "react";
 import { DropdownSelect } from "../DropdownSelect";
-import { FileText, Maximize2, Minimize2, X } from "../icons";
-import { Code2 } from "lucide-react";
+import { Code2, FileText, Maximize2, Minimize2, X } from "../icons";
 import { contentHash } from "@openpond/harness/common";
 import { WorkspaceActionButton } from "../workspace/ui/WorkspaceFrame";
 import { useOpenWorkspaceSource } from "../workspace-diff/workspace-source-context";

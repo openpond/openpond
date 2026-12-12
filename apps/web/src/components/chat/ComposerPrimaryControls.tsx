@@ -1,8 +1,9 @@
 import { isRegisteredAcpProvider } from "@openpond/contracts/providers";
 import { ComposerSubmissionControls } from "./ComposerSubmissionControls";
 import { NativeAgentControls } from "./NativeAgentControls";
+import { PermissionShield } from "./PermissionShield";
 import { useCallback, useMemo, useState, type CSSProperties, type ReactNode, type RefCallback, type RefObject } from "react";
-import { Plus, Shield, SlidersHorizontal, SquareTerminal, Target } from "../icons";
+import { Plus, SlidersHorizontal, SquareTerminal, Target } from "../icons";
 import type {
   ChatProvider,
   CodexPermissionMode,
@@ -22,12 +23,13 @@ import {
 } from "../../lib/app-models";
 import type { ContextWindowStatus } from "../../lib/context-window";
 import type { ClientConnection } from "../../api";
+import { apiFetch } from "../../api/api-client";
 import type { ShowAppToast } from "../../app/app-state";
 import type { useChatContextSelection } from "../../hooks/useChatContextSelection";
 import { VoiceInputButton } from "../voice/VoiceInputButton";
 import { ComposerModelMenu } from "./ComposerControls";
 import { composerModelGroups } from "./composer-model-options";
-import { cachedNativeAgentCatalog, nativeAgentCatalogKey } from "./native-agent-catalog";
+import { cachedNativeAgentCatalog, geminiEffortOption, nativeAgentCatalogKey, saveNativeAgentCatalog } from "./native-agent-catalog";
 import { useCodexPickerCatalog } from "./useCodexPickerCatalog";
 import { ComposerProfileTargetControl, type ComposerProfileTargetState } from "./ComposerControls";
 
@@ -241,7 +243,28 @@ export function ComposerPrimaryControls({
     setVoiceInputActive(active);
     onVoiceInputActiveChange?.(active);
   }, [onVoiceInputActiveChange]);
-  const showModelReasoningMenu = providerModelSupportsReasoning(
+  const [savingNativeEffort, setSavingNativeEffort] = useState(false);
+  const effortOption = geminiEffortOption(provider, cached);
+  const nativeEffort = connection && cached && effortOption ? {
+    value: providerSettings?.providers[provider]?.nativeOptions?.[effortOption.id] ?? effortOption.currentValue,
+    options: (effortOption.options ?? []).flatMap(item => "options" in item ? item.options : [item]),
+    disabled: savingNativeEffort,
+    async onChange(value: string) {
+      setSavingNativeEffort(true);
+      try {
+        const config = providerSettings?.providers[provider];
+        const settings = await apiFetch<ProviderSettings>(connection, "/v1/providers", {
+          method: "PATCH",
+          body: JSON.stringify({ providers: { [provider]: { nativeOptions: { ...config?.nativeOptions, [effortOption.id]: value } } } }),
+        });
+        saveNativeAgentCatalog(connection, provider, { ...cached, settings }, config);
+        receiveNativeSettings({ provider, settings });
+      } catch (error) {
+        showToast(error instanceof Error ? error.message : "Could not update Gemini effort.", "error");
+      } finally { setSavingNativeEffort(false); }
+    },
+  } : undefined;
+  const showModelReasoningMenu = Boolean(nativeEffort?.options.length) || providerModelSupportsReasoning(
     provider,
     displayedModel,
     providerSettings,
@@ -398,7 +421,7 @@ export function ComposerPrimaryControls({
         <DropdownSelect
           compact
           className="permission-select"
-          icon={<Shield size={14} />}
+          icon={<PermissionShield provider="codex" mode={codexPermissionMode} />}
           placement={dropdownPlacement}
           label="Codex permissions"
           tooltip={
@@ -406,7 +429,9 @@ export function ComposerPrimaryControls({
               ?.label
           }
           value={codexPermissionMode}
-          options={CODEX_PERMISSION_MODE_OPTIONS}
+          options={CODEX_PERMISSION_MODE_OPTIONS.map(option => ({
+            ...option, leadingIcon: <PermissionShield provider="codex" mode={option.value} />,
+          }))}
           disabled={busy}
           onChange={(value) => onCodexPermissionModeChange(value as CodexPermissionMode)}
         />
@@ -493,6 +518,7 @@ export function ComposerPrimaryControls({
           providerSettings={providerSettings}
           reasoningEffort={codexReasoningEffort}
           showReasoning={showModelReasoningMenu}
+          nativeEffort={nativeEffort}
           onOpen={recheckCodexCatalog}
           onModelSelectionChange={changeModelSelection}
           onReasoningEffortChange={onCodexReasoningEffortChange}

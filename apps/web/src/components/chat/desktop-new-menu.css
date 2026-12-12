@@ -1,11 +1,20 @@
-.workspace-action-button.desktop-new-trigger {
-  padding-inline: 8px;
-  background: var(--accent-primary-fill);
-  color: var(--text-on-accent);
-  font-size: var(--ui-label);
+/* New chat is the common action, so it is a plain icon. The chevron opens the other things you can create. */
+.desktop-new-split {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
 }
 
-.workspace-action-button.desktop-new-trigger:is(:hover, [aria-expanded="true"]) {
-  background: color-mix(in srgb, var(--accent-primary-fill) 88%, var(--surface-page));
-  color: var(--text-on-accent);
+.desktop-new-split .desktop-new-chat {
+  border-radius: 6px 0 0 6px;
 }
+
+.workspace-action-button.desktop-new-more {
+  min-width: 18px;
+  min-height: 28px;
+  padding: 0 2px;
+  border-radius: 0 6px 6px 0;
+  color: var(--text-muted);
+}
+
+.workspace-action-button.desktop-new-more svg { width: 13px; height: 13px; }

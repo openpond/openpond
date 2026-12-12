@@ -2,8 +2,8 @@ import { HostedModelLearning } from "./learning/HostedModelLearning";
 import { ConversationServingOwner } from "./learning/ConversationServingOwner";
 import { LabContinualLearningSeries } from "./LabContinualLearningSeries";
 import { ModelToolLearning } from "./ModelToolLearning";
+import { ModelHeaderActions } from "./ModelHeaderActions";
 import { DesktopNewContext } from "../chat/DesktopNewMenu";
-import { Plus, FlaskConical, RefreshCw, History, Repeat, MessagesSquare, SlidersHorizontal, Cloud, Monitor, Network, ChartLine } from "lucide-react";
 import {
   useContext,
   lazy,
@@ -66,7 +66,7 @@ import {
   VersionSummary,
   WorkproductConfiguration,
 } from "./LabWorkproductDetailSections";
-import { SquarePen } from "../icons";
+import { ChartLine, Cloud, MessagesSquare, Monitor, Repeat, SlidersHorizontal, SquarePen } from "../icons";
 import { LabModelProjectOverview } from "./LabModelProjectOverview";
 import type { WorkspaceApi } from "./workspace/workspace-api";
 import { modelOverviewRuns } from "./model-overview-runs";
@@ -632,41 +632,23 @@ export function LabWorkproductDetail({
                 showSavedModifications={modelView === "saved-modifications"}
                 title={projectScope.deviceModelName(modelProject?.hosted?.projectId)}
                 actions={modelProject ? (
-                  <>
-                  {createResource && <button type="button" className="training-button" onClick={() => createResource.create("model")}>
-                    <Plus size={15} aria-hidden /> New model
-                  </button>}
-                  <button type="button" className="training-icon-button" title="New experiment" aria-label="New experiment"
-                    disabled={readOnlyModel || experimentOpen} onClick={() => onNewModelRun(null)}><FlaskConical size={17} aria-hidden /></button>
-                  <button
-                    className="training-icon-button"
-                    title={training.busyAction === "sync-model-project" ? "Syncing…" : modelProject.hosted ? "Sync project" : "Connect to hosted Team"}
-                    aria-label={modelProject.hosted ? "Sync project" : "Connect to hosted Team"}
-                    aria-busy={training.busyAction === "sync-model-project"}
-                    disabled={
-                      readOnlyModel ||
-                      training.busyAction === "sync-model-project"
-                    }
-                    type="button"
-                    onClick={async () => {
-                      const synced = await training.actions.syncModelProject(
-                        modelProject.id,
-                      );
-                      if (synced) {
-                        onToast(
-                          "Model Project synced to the active hosted Team.",
-                          "success",
-                        );
-                      }
+                  <ModelHeaderActions
+                    canExperiment={!(readOnlyModel || experimentOpen)}
+                    hosted={Boolean(modelProject.hosted)}
+                    syncDisabled={readOnlyModel || training.busyAction === "sync-model-project"}
+                    syncing={training.busyAction === "sync-model-project"}
+                    views={modelViews}
+                    onCreateModel={createResource ? () => createResource.create("model") : undefined}
+                    onNewExperiment={() => onNewModelRun(null)}
+                    onSync={async () => {
+                      const synced = await training.actions.syncModelProject(modelProject.id);
+                      if (synced) onToast("Model Project synced to the active hosted Team.", "success");
                     }}
-                  >
-                    <RefreshCw size={17} aria-hidden />
-                  </button>
-                  {(modelVersions.length > 0 || hostedModel) && <button type="button" className="training-icon-button" title="Versions" aria-label="Versions" onClick={onOpenVersions}><History size={17} aria-hidden /></button>}
-                  {(hostedModel || modelVersions.some(version => version.localRun)) && <button type="button" className="training-icon-button" title="Architecture" aria-label="Architecture" onClick={() => onModelDetailTabChange("architecture")}><Network size={17} aria-hidden /></button>}
-                  {modelViews.map(({id,label,Icon}) => <button key={id} type="button" className="training-icon-button" title={label} aria-label={label}
-                    onClick={() => onModelDetailTabChange(id)}><Icon size={17} aria-hidden /></button>)}
-                  </>
+                    onOpenVersions={modelVersions.length > 0 || hostedModel ? onOpenVersions : undefined}
+                    onOpenArchitecture={hostedModel || modelVersions.some(version => version.localRun)
+                      ? () => onModelDetailTabChange("architecture") : undefined}
+                    onOpenView={id => onModelDetailTabChange(id)}
+                  />
                 ) : undefined}
                 modelProject={modelProject}
                 modelRuns={modelOverviewRuns(modelRunEntries(modelJobs, modelVersions, modelLifecycleRuns))}

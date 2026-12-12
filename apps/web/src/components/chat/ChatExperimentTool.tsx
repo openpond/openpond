@@ -178,17 +178,7 @@ export function ChatExperimentTool({
             onChange={(raw) => void choose(raw)}
           />
           {context.runs.hasNextPage ? <button type="button" className="training-button secondary" disabled={context.runs.isFetchingNextPage} onClick={() => void context.runs.fetchNextPage()}>More training runs</button> : null}
-          <ErrorToast error={context.runs.error}>
-            {context.runs.error ? (
-              <button
-                type="button"
-                className="training-button secondary"
-                onClick={() => void context.runs.refetch()}
-              >
-                Retry training history
-              </button>
-            ) : null}
-          </ErrorToast>
+          <ErrorToast error={context.runs.error} />
           {training ? (
             training.location === "cloud" ? (
               <>

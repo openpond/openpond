@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { X } from "lucide-react";
+import { X } from "../../icons";
 import { RetainedEvaluationReviewSchema, type RetainedProjectEvaluation } from "@openpond/contracts";
 import { apiFetch, type ClientConnection } from "../../../api/api-client";
 import { useAppToast, useErrorToast } from "../../../app/AppToastContext";

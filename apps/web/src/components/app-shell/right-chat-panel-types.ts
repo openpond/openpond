@@ -1,3 +1,4 @@
+import type { CodexHistoryThreadPayload } from "../../lib/codex-history-thread-cache";
 import type {
   Approval,
   CreateImproveRun,
@@ -11,6 +12,9 @@ import type { PendingChatUserMessage } from "../../lib/pending-chat-messages";
 
 export type RightChatPanelView = RightChatPanel & {
   session: Session | null;
+  historyLocallyActive: boolean;
+  onHistoryPayload: (payload: CodexHistoryThreadPayload) => void;
+  onHistoryError: (error: unknown) => void;
   title: string;
   messages: ChatMessage[];
   contextWindowStatus: ContextWindowStatus;

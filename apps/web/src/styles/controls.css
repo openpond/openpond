@@ -1,0 +1,112 @@
+/* Shared control rules, loaded last so every surface follows one set of sizes:
+   one icon stroke, one glyph size for icon buttons, 28px controls with a 6px radius, and 8px popups. */
+
+svg.lucide { stroke-width: 1.75; }
+
+:is(.titlebar-icon, .workspace-action-button, .training-icon-button, .diff-icon-button, .composer-icon,
+  .guake-terminal-icon-button, .workspace-dock-header-actions > button) > svg,
+:is(.workspace-action-button, .workspace-dock-header-actions > button) > span > svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* Icon-only buttons rest quiet and light up on hover, the same everywhere. */
+:is(.titlebar-icon, .training-icon-button, .diff-icon-button, .guake-terminal-icon-button, .composer-icon) { color: var(--text-muted); }
+:is(.titlebar-icon, .training-icon-button, .diff-icon-button, .guake-terminal-icon-button, .composer-icon):hover:not(:disabled) {
+  color: var(--text-primary);
+  background: var(--state-hover);
+}
+
+/* Composer footer pills become ordinary controls. */
+:is(.composer-project-trigger, .composer-profile-trigger, .workspace-action-trigger, .codex-model-trigger) {
+  height: var(--control-md);
+  border-radius: var(--radius-control);
+}
+.workspace-upload-trigger {
+  flex-basis: var(--control-md);
+  width: var(--control-md);
+  height: var(--control-md);
+  border-radius: var(--radius-control);
+}
+
+/* Composer popups use the same surface as every other menu. */
+:is(.composer-project-menu, .composer-project-new-menu, .workspace-target-menu, .codex-model-menu, .environment-popover) {
+  border: 1px solid var(--border-floating);
+  border-radius: var(--radius-card);
+  box-shadow: 0 10px 28px var(--shadow-color);
+  padding: 4px;
+}
+.codex-model-menu .codex-model-menu-row { min-height: 32px; font-size: var(--ui-row); }
+.codex-model-menu-options { grid-auto-rows: 30px; }
+
+/* Native selects match the dropdown trigger. */
+select {
+  height: var(--control-md);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-control);
+  background-color: var(--surface-input);
+  color: var(--text-primary);
+  padding-inline: 8px;
+  font-size: var(--ui-row);
+}
+select:hover:not(:disabled) { border-color: var(--border-strong); }
+select:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+
+/* Command menus: grouped sections with small headings, and a check on chosen options, like the dropdown menus. */
+.workspace-command-row[data-section-start] { flex-wrap: wrap; }
+.workspace-command-row[data-section-start]::before {
+  content: attr(data-section);
+  flex: 0 0 100%;
+  display: block;
+  padding: 8px 8px 4px;
+  color: var(--text-muted);
+  font-size: var(--ui-caption);
+  font-weight: 500;
+}
+.workspace-command-row[data-section-start]:not(:first-of-type) {
+  margin-top: 4px;
+  border-top: 1px solid var(--border-subtle);
+}
+.workspace-command-menu button[role="menuitemcheckbox"][aria-checked="true"]:not(.workspace-shortcut-toggle)::after {
+  content: "";
+  flex: none;
+  width: 13px;
+  height: 13px;
+  margin-inline-start: auto;
+  background: var(--accent-primary);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.workspace-command-menu button[role="menuitemcheckbox"][aria-checked="true"] { background: transparent; }
+.workspace-command-menu button[role="menuitemcheckbox"][aria-checked="true"]:hover:not(:disabled) { background: var(--state-hover); }
+/* The rail-pin toggle already draws its own check; show just that one, in the accent. */
+.workspace-command-menu .workspace-shortcut-toggle[aria-checked="true"] { color: var(--accent-primary); }
+.workspace-command-menu .workspace-shortcut-toggle[aria-checked="false"] { color: var(--text-muted); }
+.workspace-command-copy small { color: var(--text-muted); font-size: var(--ui-caption); }
+.workspace-command-menu { overflow-x: hidden; }
+.workspace-command-copy { min-width: 0; overflow-wrap: anywhere; }
+
+/* Panel placement menu: the nine position buttons and four resize buttons become one tidy, quiet grid. */
+.workspace-command-menu.workspace-dock-menu { width: 264px; }
+.workspace-dock-moves, .workspace-dock-resize { gap: 4px; padding: 6px 8px; }
+.workspace-dock-moves { margin-top: 4px; border-top: 1px solid var(--border-subtle); }
+.workspace-dock-resize { border-top: 1px solid var(--border-subtle); }
+.workspace-dock-moves button, .workspace-dock-resize button {
+  min-height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--ui-caption);
+  line-height: 1.2;
+}
+.workspace-dock-moves button:hover:not(:disabled), .workspace-dock-resize button:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  background: var(--state-hover);
+  color: var(--text-primary);
+}
+.workspace-dock-moves button[aria-pressed="true"], .workspace-dock-moves button[aria-checked="true"] {
+  border-color: var(--accent-primary);
+  color: var(--text-primary);
+}
+.workspace-dock-destination { padding: 8px; }

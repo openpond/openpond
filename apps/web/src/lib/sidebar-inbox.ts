@@ -51,7 +51,18 @@ export function sidebarInboxEntryDateGroups<T>(entries: readonly T[], resolve: (
   return groups;
 }
 
-/** Walk per-session arrays without allocating a second full event list. */
-export function* sidebarEventsBySession(sessions: ReadonlyMap<string, readonly RuntimeEvent[]>): Iterable<RuntimeEvent> {
-  for (const events of sessions.values()) yield* events;
+// Index arrays are immutable and shared across unrelated session updates.
+const activityByWindow = new WeakMap<readonly RuntimeEvent[], string | null>();
+
+export function sidebarActivityBySession(sessions: ReadonlyMap<string, readonly RuntimeEvent[]>): Record<string, string> {
+  const times: Record<string, string> = {};
+  for (const [id, events] of sessions) {
+    let time = activityByWindow.get(events);
+    if (time === undefined) {
+      time = sidebarActivityTimes(events)[id] ?? null;
+      activityByWindow.set(events, time);
+    }
+    if (time) times[id] = time;
+  }
+  return times;
 }

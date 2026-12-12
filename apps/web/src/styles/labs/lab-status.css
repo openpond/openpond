@@ -28,7 +28,7 @@
   border-radius: 999px;
   background: currentColor;
   box-shadow: 0 0 0 0 var(--shadow-color);
-  animation: labs-status-live-pulse 1.6s ease-out infinite;
+  animation: labs-status-live-pulse 1.6s ease-out 2;
 }
 
 @keyframes labs-status-live-pulse {

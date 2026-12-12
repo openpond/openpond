@@ -89,11 +89,6 @@ export function ManagedBenchmarkDatasetFields({ api, owner, field, current, spli
       </fieldset>
     ) : population.isPending ? <p role="status">Loading released Graders…</p> : null
       : <p>Choose a released Dataset to see its Graders.</p>}
-    <ErrorToast error={displayedError}>
-      {displayedError && <button type="button" className="training-text-button" onClick={() => {
-        if (field === "dataset" && catalog.error) void catalog.refetch();
-        else void population.refetch();
-      }}>Retry released inputs</button>}
-    </ErrorToast>
+    <ErrorToast error={displayedError} />
   </div>;
 }

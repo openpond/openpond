@@ -1,0 +1,32 @@
+/* "Sent to" and "Received from" rows: one compact chip with the direction in muted text, the other conversation's
+   name in normal text, a coloured delivery mark, and the details chevron inside the same chip. */
+.activity-tool-row.task-message-row {
+  width: fit-content;
+  max-width: 100%;
+  margin-block: 2px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
+  padding: 0 2px 0 8px;
+}
+.task-message-row .task-message-summary-row { min-height: 28px; gap: 2px; }
+.task-message-row .activity-tool-summary { color: var(--text-muted); font-size: var(--ui-row); }
+.task-message-row .task-message-conversation {
+  color: var(--text-primary);
+  font-size: var(--ui-row);
+  font-weight: 500;
+}
+.task-message-row .task-message-conversation:hover .task-message-conversation-name { text-decoration: underline; text-underline-offset: 2px; }
+.task-message-row .task-message-state { margin-left: 6px; color: var(--text-muted); }
+.task-message-row .task-message-state[data-state="delivered"] { color: var(--status-success); }
+.task-message-row .task-message-state[data-state="failed"] { color: var(--status-danger); }
+.task-message-row button.activity-tool-summary {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  padding: 0;
+}
+.task-message-row button.activity-tool-summary:hover { background: var(--state-hover); color: var(--text-primary); }
+.task-message-row .activity-tool-details { padding: 0 8px 8px 0; }

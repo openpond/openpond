@@ -1,4 +1,4 @@
-import { MoreHorizontal } from "lucide-react";
+import { MoreHorizontal } from "../icons";
 import type { RelatedWorkspaceView } from "../labs/workspace/workspace-relations";
 import { useWorkspaceDock } from "../workspace/dock/workspace-dock-context";
 import { isConsoleTool, toolForModelRoute, workspaceTool, type WorkspaceToolId } from "../workspace/dock/workspace-tools";

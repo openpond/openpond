@@ -1,5 +1,5 @@
 import { useContext, useMemo, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ownsHostedBenchmarkVersion } from "@openpond/contracts/resource-setup";
 import type { ClientConnection } from "../../api";
 import { chatResourceRequest } from "../../api/chat-resource-api";
@@ -57,6 +57,7 @@ export function ChatExperimentEditor({ connection, context, onClose }: {
 }
 function EditorBody({ api, context, localTrainingDraft, onClose }: { api: WorkspaceApi; context: Context; localTrainingDraft: boolean; onClose: () => void }) {
   const setup = useEvaluationSetup();
+  const queries = useQueryClient();
   // Polling can discover a remote edit while this form is open. Keep the revision
   // that populated this editor; only its own successful save advances that base.
   const base = useRef(context.selection?.storedDraft ?? null);
@@ -70,7 +71,7 @@ function EditorBody({ api, context, localTrainingDraft, onClose }: { api: Worksp
   const hostedBenchmark = context.selection?.localDraft && context.selection.benchmarkVersion?.location === "cloud" && sessionId;
   return <WorkspacePanelHost.Provider value={host}>
     <div ref={setHost} className="evaluation-workspace-panel chat-experiment-editor" />
-    {projects.error ? <ErrorToast error={projects.error}><button type="button" className="training-text-button" onClick={() => void projects.refetch()}>Retry projects</button></ErrorToast> : null}
+    {projects.error ? <ErrorToast error={projects.error} /> : null}
     <ExperimentSetupPanel key={setup.initialExperiment?.id} api={api} inventory={projects.data ? { projects: projects.data } : null} localTrainingDraft={localTrainingDraft}
       bindBenchmark={hostedBenchmark ? async (preparationId, revision, versionHash) => {
         await chatResourceRequest(api.connection, "dataset", { action: "context_bind_benchmark", payload: { sessionId, preparationId, revision, versionHash } });
@@ -97,7 +98,11 @@ function EditorBody({ api, context, localTrainingDraft, onClose }: { api: Worksp
         else if (saved.localDraft && saved.draft) setup.acceptSaved(saved.draft);
         return saved;
       }}
-      onSaved={({ id }) => navigate(modelsLocation("experiments", null, { resourceId: id, projectId: api.projectId,
-        executionLocation: api.location, detailTab: "overview" }))} />
+      onSaved={() => {
+        if (api.location === "hosted") api.refreshCatalog("experiments");
+        void queries.invalidateQueries({ queryKey: ["unified-experiments", api.key] });
+        onClose();
+        navigate(modelsLocation("experiments", null, { projectId: api.projectId }));
+      }} />
   </WorkspacePanelHost.Provider>;
 }

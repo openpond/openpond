@@ -111,20 +111,39 @@ export class ThreadNotificationProjector {
 
   constructor(afterSequence: number) { this.cursor = afterSequence; }
 
-  ingest(events: readonly RuntimeEvent[], now: number): void {
+  // Advance the replay cursor even for transcript-only batches, but wake
+  // the shell only if this batch changed live notification evidence.
+  ingest(events: readonly RuntimeEvent[], now: number): boolean {
+    let changed = false;
+    let cursor = this.cursor;
     for (const event of events) {
-      if (this.seenEvents.has(event.id) || (event.sequence !== undefined && event.sequence <= this.cursor)) continue;
+      if (event.sequence !== undefined) {
+        if (event.sequence <= this.cursor) continue;
+        cursor = Math.max(cursor, event.sequence);
+      }
+      const sessionId = event.sessionId;
+      if (!sessionId) continue;
+      const attention = event.name === "user_question.asked" || event.name === "approval.requested" ||
+        event.name === "create_improve.updated";
+      const cancel = event.name === "turn.started" || event.name === "turn.failed" || event.name === "turn.interrupted";
+      if (!attention && !cancel && event.name !== "turn.completed") continue;
+      if (this.seenEvents.has(event.id)) continue;
       this.seenEvents.add(event.id);
-      // Do not advance the cursor inside a batch: sessions can arrive out of order.
-      if (!event.sessionId) continue;
-      if (["user_question.asked", "approval.requested", "create_improve.updated"].includes(event.name)) this.attentionSessions.add(event.sessionId);
-      if (event.name === "turn.completed") this.completions.set(event.sessionId, { event, readyAt: now + COMPLETION_SETTLE_MS });
-      else if (["turn.started", "turn.failed", "turn.interrupted", "user_question.asked", "approval.requested"].includes(event.name)) {
-        this.completions.delete(event.sessionId);
+      if (attention) {
+        this.attentionSessions.add(sessionId);
+        changed = true;
+      }
+      if (event.name === "turn.completed") {
+        this.completions.set(sessionId, { event, readyAt: now + COMPLETION_SETTLE_MS });
+        changed = true;
+      } else if (event.name !== "create_improve.updated" && this.completions.delete(sessionId)) {
+        changed = true;
       }
     }
-    for (const event of events) if (event.sequence !== undefined) this.cursor = Math.max(this.cursor, event.sequence);
+    // A batch may contain multiple sessions in arbitrary sequence order.
+    this.cursor = cursor;
     if (this.seenEvents.size > 10_000) this.seenEvents = new Set([...this.seenEvents].slice(-5_000));
+    return changed;
   }
 
   reconcile(input: {

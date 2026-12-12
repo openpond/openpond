@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { CloudUpload, RotateCw } from "lucide-react";
+import { CloudUpload, RotateCw } from "../../icons";
 import type { AuthoredDatasetSourceRef } from "@openpond/contracts";
 import type { ClientConnection } from "../../../api/api-client";
 import { useAppToast, useErrorToast } from "../../../app/AppToastContext";

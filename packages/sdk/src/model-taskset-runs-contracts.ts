@@ -2,6 +2,7 @@ import { z } from "zod";
 import { EvaluationProjectContextSchema } from "./evaluation-project-context.js";
 import { assertContentHash, contentHash } from "@openpond/harness";
 import { TasksetRunManifestSchema, TasksetRunMemberSchema, TasksetMetricResultSchema, assertTasksetMetricResult, orderTasksetRunReceipts } from "@openpond/evals/metrics";
+import { TaskSplitSchema } from "@openpond/evals/tasksets";
 import { AttemptReceiptSchema } from "@openpond/evals/runs";
 import { ModelProjectVersionedRefSchema } from "./model-projects.js";
 import { ModelStarterAttemptPolicySchema, ModelStarterAttemptSummarySchema } from "./model-starter-attempts.js";
@@ -22,6 +23,7 @@ export const ModelTasksetRunRequestSchema = z.object({
   name: z.string().trim().min(1).max(200).optional(),
   project: EvaluationProjectContextSchema.optional(),
   taskset: ModelProjectVersionedRefSchema, policy: ModelTasksetRunPolicySchema,
+  datasetSplit: TaskSplitSchema.optional(),
   population: z.array(TasksetRunMemberSchema).min(1).max(10_000),
 }).strict().superRefine((value, context) => {
   if (new Set(value.population.map(member => member.receiptId)).size !== value.population.length) context.addIssue({ code: "custom", path: ["population"], message: "Run receipt identities must be unique." });

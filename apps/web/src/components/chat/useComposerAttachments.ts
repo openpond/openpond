@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createComposerAttachmentStore, scopedComposerAttachmentStore } from "./composer-attachment-store";
 import { CHAT_ATTACHMENT_LIMITS, type ChatAttachment } from "@openpond/contracts";
+import type { ComposerAttachmentRequest } from "../../lib/sidebar-files";
 import {
   composerAttachmentKind,
   createAttachmentId,
@@ -9,7 +10,7 @@ import {
   readComposerAttachmentPayload,
 } from "./ComposerAttachments";
 
-export function useComposerAttachments(owner?: object, scope = "composer") {
+export function useComposerAttachments(owner: object | undefined, scope: string, attachmentRequest: ComposerAttachmentRequest | null) {
   const localStore = useRef<ReturnType<typeof createComposerAttachmentStore> | null>(null);
   if (!localStore.current) localStore.current = createComposerAttachmentStore();
   const store = useMemo(() => owner ? scopedComposerAttachmentStore(owner, scope) : localStore.current!, [owner, scope]);
@@ -90,6 +91,13 @@ export function useComposerAttachments(owner?: object, scope = "composer") {
     },
     [store]
   );
+
+  const attachmentRequestAppliedRef = useRef(0);
+  useEffect(() => {
+    if (!attachmentRequest || attachmentRequestAppliedRef.current === attachmentRequest.id) return;
+    attachmentRequestAppliedRef.current = attachmentRequest.id;
+    addFiles([attachmentRequest.file]);
+  }, [addFiles, attachmentRequest]);
 
   const removeAttachment = useCallback((id: string) => {
     const current = store.getSnapshot();

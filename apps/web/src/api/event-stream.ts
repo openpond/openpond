@@ -44,6 +44,7 @@ export async function readRuntimeEventStream(
   onEvent: (event: RuntimeEvent) => void,
   onReady?: () => void,
   signal?: AbortSignal,
+  onHistoryChange?: (sessionId: string) => void,
 ): Promise<void> {
   validateRuntimeEventResponse(response);
   const reader = response.body!.getReader();
@@ -60,12 +61,12 @@ export async function readRuntimeEventStream(
     while (boundary >= 0) {
       const raw = buffer.slice(0, boundary);
       buffer = buffer.slice(boundary + 2);
-      handleRuntimeEventFrame(raw, onEvent, onReady);
+      handleRuntimeEventFrame(raw, onEvent, onReady, onHistoryChange);
       boundary = buffer.indexOf("\n\n");
     }
   }
   if (!signal?.aborted && buffer.trim()) {
-    handleRuntimeEventFrame(buffer, onEvent, onReady);
+    handleRuntimeEventFrame(buffer, onEvent, onReady, onHistoryChange);
   }
 }
 
@@ -86,6 +87,7 @@ export function openEventStream(
   input: {
     afterSequence?: number;
     sessionId?: string;
+    onHistoryChange?: (sessionId: string) => void;
     fetchImpl?: typeof fetch;
     reconnectDelayMs?: (attempt: number) => number;
   } = {},
@@ -106,6 +108,11 @@ export function openEventStream(
           lastAppliedSequence,
           input.sessionId,
         );
+        if (input.onHistoryChange && !input.sessionId) {
+          const url = new URL(request.url);
+          url.searchParams.set("historyChanges", "1");
+          request.url = url.toString();
+        }
         const response = await fetchImpl(request.url, request.init);
         validateRuntimeEventResponse(response);
         open = true;
@@ -121,6 +128,7 @@ export function openEventStream(
           },
           onOpen,
           controller.signal,
+          input.onHistoryChange,
         );
         open = false;
         if (controller.signal.aborted) break;
@@ -153,6 +161,7 @@ function handleRuntimeEventFrame(
   raw: string,
   onEvent: (event: RuntimeEvent) => void,
   onReady?: () => void,
+  onHistoryChange?: (sessionId: string) => void,
 ): void {
   let eventName = "message";
   const data: string[] = [];
@@ -166,8 +175,14 @@ function handleRuntimeEventFrame(
     onReady?.();
     return;
   }
-  if (eventName !== "runtime" || data.length === 0) return;
+  if (data.length === 0) return;
   try {
+    if (eventName === "codex-history" && onHistoryChange) {
+      const id: unknown = JSON.parse(data.join("\n"));
+      if (typeof id === "string") onHistoryChange(id);
+      return;
+    }
+    if (eventName !== "runtime") return;
     onEvent(JSON.parse(data.join("\n")) as RuntimeEvent);
   } catch {
     // Ignore malformed frames; the stream should continue processing later events.

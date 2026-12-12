@@ -87,12 +87,7 @@ export function TrainingCaseFeedback({ run, baseline, candidate, baselineTask, c
   const baseEvidence = base.error ? undefined : base.data;
   const evalEvidence = evaluation.error ? undefined : evaluation.data;
   return <>
-    <ErrorToast error={base.error ?? evaluation.error} prefix="Evaluation grader feedback">
-      <button type="button" onClick={() => {
-        if (base.error) void base.refetch();
-        if (evaluation.error) void evaluation.refetch();
-      }}>Retry feedback</button>
-    </ErrorToast>
+    <ErrorToast error={base.error ?? evaluation.error} prefix="Evaluation grader feedback" />
     {comparable && <MonetaryComparison baseline={monetaryEvidence(baselineTask, baseEvidence)} candidate={monetaryEvidence(candidateTask, evalEvidence)} />}
     <FeedbackDetails name="Baseline" evidence={baseEvidence} />
     <FeedbackDetails name="Checkpoint" evidence={evalEvidence} />

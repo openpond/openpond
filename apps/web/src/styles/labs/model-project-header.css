@@ -10,8 +10,17 @@
 }
 .model-project-page-header:has(.model-header-tools) .model-project-page-heading {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 12px;
+}
+.model-header-tools { flex-wrap: nowrap; justify-content: flex-end; }
+.model-header-tools .training-icon-button { width: 28px; height: 28px; }
+.model-header-tools .model-header-primary {
+  min-height: 28px;
+  padding: 3px 10px;
+  font-size: var(--ui-row);
+  white-space: nowrap;
 }
 .model-project-page-header:has(.model-header-tools) .model-project-page-title-row {
   display: flex;
@@ -25,10 +34,11 @@
   min-width: 0;
   max-width: none;
 }
+/* Model names stay on one line and ellipsize; the full name is in the Models panel and the Results scope. */
 .model-project-page-header:has(.model-header-tools) h1 .catalog-text-compact {
   max-inline-size: 100%;
-  white-space: normal;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  overflow-wrap: normal;
 }
 .model-location-icon {
   display: inline-flex;
