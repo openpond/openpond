@@ -1,6 +1,7 @@
 import { useRef } from "react";
 import { CircleAlert, Plug } from "lucide-react";
 import { useConnectionStatus } from "../../hooks/useConnectionStatus";
+import { OPENPOND_ICON_URL } from "../../lib/public-assets";
 import { navigateDesktopRoute } from "../labs/lab-primary-tab-state";
 import { useInboxActionCount } from "../human-review/InboxControl";
 import { DesktopToolsMenu, relatedToolAttention } from "./DesktopToolsMenu";
@@ -78,6 +79,7 @@ export function DesktopNavigationRail({ sidebar, side = "left", connectionsOpen,
     </button>;
   }
   return <nav className="desktop-navigation-rail" aria-label={side === "left" ? "Left tools rail" : "Right tools rail"} data-workspace-rail={side}>
+    {side === "left" && <span className="workspace-title-brand workspace-rail-brand"><img src={OPENPOND_ICON_URL} alt="OpenPond" /></span>}
     <div className="desktop-rail-destinations" onScroll={hideHint}>
       {pinned.length > 0 && <div className="desktop-rail-section" role="group" aria-label="Pinned tools">{pinned.map(shortcut)}</div>}
       {Boolean(pinned.length && temporary.length) && <hr className="desktop-rail-divider" />}
@@ -95,8 +97,8 @@ export function DesktopNavigationRail({ sidebar, side = "left", connectionsOpen,
         <Plug size={18} aria-hidden />
       </button>
       {connectionStatus.error ? <button type="button" className="desktop-rail-button desktop-connection-error"
-        aria-label="OpenPond connection interrupted" aria-description={`${connectionStatus.error} Retrying every 5 seconds.`}
-        data-rail-tooltip={`${connectionStatus.error} Retrying every 5 seconds.`}
+        aria-label="OpenPond connection interrupted" aria-description={connectionStatus.error}
+        data-rail-tooltip={connectionStatus.error}
         onClick={() => void navigateDesktopRoute({ kind: "settings", section: "diagnostics" })}>
         <CircleAlert size={18} />
       </button> : null}

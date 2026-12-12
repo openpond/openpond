@@ -15,8 +15,8 @@ export async function handleChatResourceRoutes({deps,request,requestUrl,response
       return true;
     }
     if (kind === "experiment" && body && typeof body === "object" && "action" in body) {
-      if (body.action === "training_cards" && !isDesktopLocalRequest(request)) {
-        sendJson(response, 403, { error: "Open the local desktop to view training cards." });
+      if ((body.action === "training_cards" || body.action === "stop_training_card") && !isDesktopLocalRequest(request)) {
+        sendJson(response, 403, { error: "Open the local desktop to manage training cards." });
         return true;
       }
       if (body.action === "attach_training_operation" &&

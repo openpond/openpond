@@ -168,7 +168,7 @@ export type ProfileEvaluationPreparedRun = {
   manifest: TasksetRunManifest;
   taskset: { id: string; contentHash: string; connectedAppScopes: string[] };
 };
-import { apiFetch, type ClientConnection } from "./api/api-client";
+import { apiFetch, apiFetchRevalidated, type ClientConnection, type RevalidatedApiData } from "./api/api-client";
 import { readDesktopBootstrap } from "./startup/desktop-bootstrap";
 import { organizationApi } from "./api/organization-api";
 import { sessionApi } from "./api/session-api";
@@ -1582,12 +1582,24 @@ export const api = {
   workspaceDiff: (
     connection: ClientConnection,
     appId: string,
-    options: { signal?: AbortSignal } = {}
+    options: { signal?: AbortSignal; refresh?: boolean } = {}
   ) =>
     apiFetch<WorkspaceDiffSummary>(
       connection,
-      `/v1/workspaces/${encodeURIComponent(appId)}/diff`,
+      `/v1/workspaces/${encodeURIComponent(appId)}/diff${options.refresh ? "?refresh=1" : ""}`,
       { signal: options.signal }
+    ),
+  revalidateWorkspaceDiff: (
+    connection: ClientConnection,
+    appId: string,
+    previous: RevalidatedApiData<WorkspaceDiffSummary> | undefined,
+    options: { signal?: AbortSignal; refresh?: boolean } = {},
+  ) =>
+    apiFetchRevalidated(
+      connection,
+      `/v1/workspaces/${encodeURIComponent(appId)}/diff${options.refresh ? "?refresh=1" : ""}`,
+      previous,
+      options.signal,
     ),
   resolveWorkspaceFile: (connection: ClientConnection, appId: string, path: string) =>
     apiFetch<import("@openpond/contracts").WorkspaceFileResolution>(

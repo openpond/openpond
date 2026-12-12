@@ -15,12 +15,11 @@ import type { ModelsRoute } from "../models-route";
 import type { WorkspaceApi } from "./workspace-api";
 
 /** The admitted population survives a missing or incomplete result. */
-export function AdmittedExperimentTasks({ api, run, loadingResults, retryResults, selectedCaseKey, onSelectCase, onReviewRerun,
+export function AdmittedExperimentTasks({ api, run, loadingResults, selectedCaseKey, onSelectCase, onReviewRerun,
   followEvidence = false, followedModel }: {
   api: WorkspaceApi;
   run: ExperimentRunDetails;
   loadingResults: boolean;
-  retryResults?: () => void;
   selectedCaseKey?: string | null;
   onSelectCase?: (caseKey: string | null) => void;
   onReviewRerun?: (receiptId: string) => void;
@@ -83,16 +82,13 @@ export function AdmittedExperimentTasks({ api, run, loadingResults, retryResults
     </div>
     <p role="status">{loadingResults ? "Loading retained results…" : `${run.request.population.length} admitted tasks`}</p>
     <div className="inspection-actions">
-      {retryResults && <button type="button" onClick={retryResults}>Retry results</button>}
       <button type="button" disabled={page === 0} onClick={() => { select(null); setPage(page - 1); }}>Previous tasks</button>
       <button type="button" disabled={(page + 1) * 25 >= run.request.population.length}
         onClick={() => { select(null); setPage(page + 1); }}>More tasks</button>
     </div>
   </>}>
     {member && <>
-      <ErrorToast error={inspection.error} prefix="Task evidence">
-        <button type="button" onClick={() => void inspection.refetch()}>Retry task</button>
-      </ErrorToast>
+      <ErrorToast error={inspection.error} prefix="Task evidence" />
       {inspection.isPending && <p role="status">Loading retained evidence…</p>}
       <TaskEvidence key={member.receiptId} output={result?.output} failure={result?.error}
         input={<EvidenceBlock title="Frozen policy input"><EvidenceValue value={result?.input} /></EvidenceBlock>}

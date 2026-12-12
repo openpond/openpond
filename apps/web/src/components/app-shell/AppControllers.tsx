@@ -39,6 +39,7 @@ import { AppToastHost } from "../../app/AppToastContext";
 import { AppToast as AppToastView } from "./AppToast";
 import { AppTopBar } from "../navigation/AppTopBar";
 import type { MainPaneProps } from "./main-pane-types";
+import { useChatTabs } from "./useChatTabs";
 import { ProjectConfirmDialog } from "./ProjectConfirmDialog";
 
 const MainPane = lazy(() =>
@@ -115,15 +116,18 @@ function DesktopShell({
     : mainPane.rightPanelMode === "changes" && sideRequest?.overview === "agents" ? "agents"
     : mainPane.rightPanelMode === "changes" && sideRequest?.tab === "file" ? "editor"
     : mainPane.rightPanelMode === "changes" && sideRequest?.tab === "files" ? "files"
-    : mainPane.rightPanelMode === "changes" && sideRequest?.tab === "summary" ? "editor"
     : explicitDetails ? "details" : null;
   const openHiddenTool = useWorkspaceToolLaunch(sidebar, isCurrentOwner);
+  async function startChat() {
+    if (!await commands.open({ kind: "route", route: { kind: "chat", sessionId: null } })) return false;
+    sidebar.openHomeChat();
+    return true;
+  }
   const dock = useWorkspaceDockController({
     scope: layoutScope,
     conversations: true,
     onOpenHiddenTool: openHiddenTool,
-    onNewChat: () => { void commands.open({ kind: "route", route: { kind: "chat", sessionId: null } })
-      .then(opened => { if (opened) sidebar.openHomeChat(); }); },
+    onNewChat: startChat,
     onArrangementApplied(open) {
       if (sideTool && !open.has(sideTool)) topBar.onToggleDiffPanel();
       if (selected && !open.has(selected)) {
@@ -277,7 +281,6 @@ function DesktopShell({
     if (lastSideIntent.current === sideIntent) return;
     lastSideIntent.current = sideIntent;
     if (dock.ready && sideTool === "files") dock.setResume("files", {section:"files"});
-    if (dock.ready && sideTool === "editor") dock.setResume("editor", {section:sideRequest?.tab === "summary" ? "changes" : "files"});
     if (dock.ready && sideTool === "agents") dock.setResume("agents", {section:"running"});
     if (dock.ready && sideTool) dock.reveal(sideTool);
   }, [sideIntent, dock.ready]);
@@ -326,10 +329,9 @@ function DesktopShell({
     openResearch(researchRequest.tool, researchRequest.newDraft);
   }, [dock.ready, researchRequest]);
 
-  function openChanges() {
-    dock.setResume("editor", { section: "changes" });
+  function openReview() {
     mainPane.onShowDiffPanel();
-    dock.reveal("editor");
+    dock.reveal("details");
   }
   function openRunningAgents() {
     dock.setResume("agents", { section: "running" });
@@ -339,12 +341,11 @@ function DesktopShell({
     files: { show: () => dock.open("files"), hide: () => dock.close("files") },
     browser: { show: () => dock.open("browser"), hide: () => dock.close("browser") },
     agents: { show: openRunningAgents, hide: () => dock.close("agents") },
-    changes: { show: openChanges, hide: () => dock.setResume("editor", { section: "files" }) },
     terminal: { show: () => dock.open("terminal"), hide: () => dock.close("terminal") },
   } satisfies Record<LiveTool, { show: () => void; hide: () => void }>;
   const visible = {
     files: dock.isOpen("files"), browser: dock.isOpen("browser"), agents: dock.isOpen("agents"),
-    changes: dock.isOpen("editor") && dock.resume["editor.section"] === "changes", terminal: dock.isOpen("terminal"),
+    terminal: dock.isOpen("terminal"),
   };
   const commands = workspaceCommands({
     sidebar, actions, visible, isCurrentOwner,
@@ -354,26 +355,40 @@ function DesktopShell({
       dock.reveal("beside");
     },
   });
+  const openDockTool = useRef(dock.open);
+  useLayoutEffect(() => { openDockTool.current = dock.open; }, [dock.open]);
+  const showWorkspaceBrowser = useCallback(() => openDockTool.current("browser"), []);
   const workspacePane: MainPaneProps = {
     ...mainPane,
     teamChat: { ...mainPane.teamChat, onOpenProviderSettings: openProviders },
     onOpenProviderSettings: openProviders,
     onShowFilesPanel: () => { dock.setResume("files", {section:"files"}); mainPane.onShowFilesPanel(); dock.reveal("files"); },
-    onShowBrowserPanel: () => dock.open("browser"),
+    onShowBrowserPanel: showWorkspaceBrowser,
     onShowAgentsPanel: openRunningAgents,
-    onShowDiffPanel: openChanges,
+    onShowDiffPanel: openReview,
     onAddRightChat: () => void commands.open({ kind: "beside" }),
     onOpenRightChatForSession: (sessionId, session) => void commands.open({ kind: "beside", sessionId, session }),
     onCloseTerminal: () => dock.close("terminal"),
     onToggleTerminal: () => dock.toggle("terminal"),
   };
   const modelRoute = route?.kind === "models" ? route.route : null;
-  const mainThread = (sidebar.allSessions ?? sidebar.activeSessions).find(session => session.id === mainPane.selectedSessionId);
+  const chatTabs = useChatTabs({
+    sessions: mainPane.trainingSessions,
+    selectedSessionId: mainPane.selectedSessionId,
+    runningChats: mainPane.runningChats,
+    ponderMode: mainPane.ponderMode,
+    onOpenSession: mainPane.onOpenSession,
+    onNewChat: startChat,
+    onError: mainPane.onError,
+  });
   const activeSplit = mainPane.rightChatPanels.reduce<(typeof mainPane.rightChatPanels)[number] | undefined>(
     (active, panel) => !active || panel.activationVersion > active.activationVersion ? panel : active, undefined);
   const openChats = [
-    ...(dock.isOpen("chat") ? [{ id: "main", title: mainThread?.title || "New chat",
-      active: dock.isActive("chat"), select: () => dock.reveal("chat") }] : []),
+    ...(dock.isOpen("chat") ? chatTabs.tabs.map(tab => ({
+      id: `main:${tab.value}`, title: tab.label,
+      active: dock.isActive("chat") && tab.value === chatTabs.selected,
+      select: () => { dock.reveal("chat"); void chatTabs.select(tab.value); },
+    })) : []),
     ...mainPane.rightChatPanels.map(panel => ({ id: panel.id, title: panel.title || "New split chat",
       active: panel.id === activeSplit?.id && dock.isActive("beside"), select: () => {
         mainPane.onActivateRightChatPanel(panel.id);
@@ -389,6 +404,7 @@ function DesktopShell({
       ? { id: modelRoute.resourceId.slice("hosted-run:".length), location: "hosted" as const }
       : modelRoute?.page === "runs" && modelRoute.resourceId && isNativeTrainingResource(modelRoute.resourceId)
         ? { id: modelRoute.resourceId } : null;
+  const hasRunningWork = sidebar.runningSessionIds.size > 0 || Object.values(sidebar.terminalSummaries).some(summary => summary.tabCount > 0);
   return (
     <WorkspaceCommandsContext.Provider value={commands}>
       <WorkspaceDockProvider value={dock}>
@@ -400,7 +416,8 @@ function DesktopShell({
           diagnostics={<AppSettingsRoute {...settings} embedded initialSection="diagnostics" onBack={() => dock.close("logs")} />}>
         <div className={`${className} desktop-panel-shell docked-workspace-shell`} style={style} hidden={workspaceHidden} inert={workspaceHidden}>
           <AppTopBar {...topBar}
-            leading={<DesktopWorkspaceMenus sidebar={sidebar} topBar={topBar} />}
+            hasRunningWork={hasRunningWork}
+            leading={<DesktopWorkspaceMenus sidebar={sidebar} topBar={topBar} hasRunningWork={hasRunningWork} />}
             people={<DesktopWorkspacePeople key={`team-people:${topBar.accountScope}`} sidebar={sidebar} />}
             trainingActivity={topBar.connection && <WorkspaceTrainingControl connection={topBar.connection} onOpen={card => {
               void Promise.resolve(mainPane.onOpenSession(card.sessionId)).then(opened => {
@@ -421,6 +438,7 @@ function DesktopShell({
             <EditorStatusSlot.Provider value={editorStatus}><Suspense fallback={null}>
               <ResultsEvidenceFollow.Provider value={followEvidence}>
               <MainPane {...workspacePane} dockedModelRoutes={followingModelRoutes}
+                chatTabs={chatTabs}
                 chatHistorySessions={dock.isVisible("conversations") ? undefined : sidebar.allSessions ?? sidebar.activeSessions}
                 forgetModelRoute={(tool, stale) => {
                 if (modelRoutes[tool] !== stale) return;

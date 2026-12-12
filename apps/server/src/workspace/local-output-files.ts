@@ -35,7 +35,7 @@ export async function loadLocalOutputFile(repoPath: string, filePath: string) {
 }
 
 async function readOutputPreview(repoPath: string, filePath: string) {
-  const content = await readWorkspaceFile(repoPath, filePath);
+  const content = await readWorkspaceFile(repoPath, filePath, { editor: true });
   return content === null ? readWorkspaceDocumentPreview(repoPath, filePath) : { content };
 }
 

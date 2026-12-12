@@ -146,7 +146,6 @@ export function LocalProfileDatasetPage({
               loading={page.isPending || choices.isPending}
               error={page.error?.message ?? choices.error?.message}
               empty={!page.data?.items.length}
-              retry={() => void page.refetch()}
             >
               No policy-visible tasks in this released Dataset.
             </EvaluationTableState>
@@ -170,11 +169,11 @@ export function LocalProfileDatasetPage({
         />
       ) : null}
       {tab === "graders" ? <LocalProfileDatasetGraders population={page.data}
-        loading={page.isPending} error={page.error?.message} retry={() => void page.refetch()} /> : null}
+        loading={page.isPending} error={page.error?.message} /> : null}
       {tab === "versions" ? <LocalProfileDatasetVersions source={source}
         sources={choices.data?.profiles ?? []} population={page.data} route={route} navigate={navigate}
         loading={choices.isPending || page.isPending} error={choices.error?.message ?? page.error?.message}
-        retry={() => { void choices.refetch(); void page.refetch(); }} /> : null}
+        /> : null}
       {task && "input" in task ? <WorkspacePanel action="task" label="Task inspector" onRequestClose={() => setInspection(null)}>
         <header><h2>{task.id}</h2></header>
         <EvaluationCard title="Input"><pre>{JSON.stringify(task.input, null, 2)}</pre></EvaluationCard>

@@ -51,7 +51,7 @@ const LocalExperimentExecutionFieldsSchema = z.object({
   sourceExecution: z.object({id:Id,executionHash:Hash}).strict().nullable(),
   packageHash: Hash, maximumCostUsd: z.number().finite().positive(),
   status: LocalExperimentStatusSchema,
-  createdAt: z.iso.datetime(), completedAt: z.iso.datetime().nullable(),
+  createdAt: z.iso.datetime(), startedAt: z.iso.datetime().optional(), completedAt: z.iso.datetime().nullable(),
   counts: z.object({pending:z.number().int().nonnegative(),running:z.number().int().nonnegative(),
     completed:z.number().int().nonnegative(),failed:z.number().int().nonnegative(),cancelled:z.number().int().nonnegative(),unknown:z.number().int().nonnegative()}).strict(),
   usage: z.object({knownCostUsd:z.number().finite().nonnegative(),costUsd:z.number().finite().nonnegative().nullable(),heldUsd:z.number().finite().nonnegative(),

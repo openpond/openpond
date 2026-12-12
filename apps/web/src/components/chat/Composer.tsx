@@ -49,6 +49,7 @@ import {
 } from "../../lib/connected-app-mentions";
 import { composerActionCatalogLabel } from "../../lib/composer-action-catalog";
 import { shouldRetainOpenPondProfileActionAfterSubmit } from "../../lib/openpond-action-run";
+import { isCodexHistorySessionId } from "../../lib/sidebar-session-projects";
 import {
   CODEX_GOAL_COMMAND,
   SUBMIT_ISSUE_COMMAND,
@@ -66,7 +67,7 @@ import {
   replaceActiveProfileSkillInvocation,
 } from "../../lib/profile-skill-invocations";
 import { insertVoiceTranscript } from "../../lib/voice-text";
-import { deliverVoiceTranscript } from "../../lib/voice-transcript-delivery";
+import { deliverVoiceTranscript, voiceDraftReader } from "../../lib/voice-transcript-delivery";
 import { requestVoiceInputSubmit } from "../../lib/voice-transcription-job";
 import { useTaskInbox } from "../../hooks/useTaskInbox";
 import { TaskInboxPanel } from "./TaskInboxPanel";
@@ -261,7 +262,8 @@ export function Composer({
     (Boolean(resourceSetup) || !contextSelection.selection?.model && !contextSelection.selection?.training) ? connection : null,
     taskSessionId ?? null, resourceSetup?.kind === "benchmark", Boolean(resourceSetup));
   const { resourceDrafts, onPromptChange, currentResourceContexts } = useComposerResourceDrafts(submissionScopeKey, changePrompt, chatResources, composerDraftStore);
-  useComposerResourceRequests({ surface, voiceInputChannelKey, taskSessionId, submissionScopeKey, prompt, onPromptChange, showToast, resourceDrafts, inputRef, composerDraftStore });
+  useComposerResourceRequests({ surface, voiceInputChannelKey, taskSessionId, submissionScopeKey, prompt, onPromptChange, showToast, resourceDrafts, inputRef, composerDraftStore,
+    composer: nativeReadOnlyReason ? null : composerRef });
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const folderInputRef = useRef<HTMLInputElement | null>(null);
@@ -337,17 +339,7 @@ export function Composer({
     stageAttachmentsForSubmit,
     prepareAttachmentsForSubmit,
     restoreAttachmentPayloads,
-  } = useComposerAttachments(composerDraftStore, JSON.stringify([attachmentAccountScope, submissionScopeKey]));
-  const attachmentRequestAppliedRef = useRef(0);
-  useEffect(() => {
-    if (
-      !attachmentRequest ||
-      attachmentRequestAppliedRef.current === attachmentRequest.id
-    )
-      return;
-    attachmentRequestAppliedRef.current = attachmentRequest.id;
-    addFiles([attachmentRequest.file]);
-  }, [addFiles, attachmentRequest]);
+  } = useComposerAttachments(composerDraftStore, JSON.stringify([attachmentAccountScope, submissionScopeKey]), attachmentRequest);
   const handlePasteTextAsAttachment = useCallback(
     (text: string) => {
       const file = createComposerPastedTextFile(text, attachments);
@@ -516,8 +508,9 @@ export function Composer({
     const options = allowedModelRefs
       ? [...new Set(allowedModelRefs.map(ref => ref.providerId))].map(value => ({value, label:chatProviderLabel(value,providerSettings), description:undefined}))
       : providerOptionsFromSettings(providerSettings, {enabledOnly:true}).map(option => ({...option,description:undefined}));
-    const scopedOptions =
-      workspaceTarget.value === "cloud" && repositoryWork
+    const scopedOptions = isCodexHistorySessionId(conversationId)
+      ? options.filter((option) => option.value === "codex")
+      : workspaceTarget.value === "cloud" && repositoryWork
         ? options.filter((option) => option.value === "openpond")
         : options;
     const withCurrent = provider === "openpond" || scopedOptions.some(
@@ -539,7 +532,7 @@ export function Composer({
       separatorBefore: true,
     };
     return [...withCurrent, setupProviderOption];
-  }, [provider, providerSettings, repositoryWork, workspaceTarget.value, allowedModelRefs]);
+  }, [provider, providerSettings, repositoryWork, workspaceTarget.value, allowedModelRefs, conversationId]);
   const modelOptions = useMemo(
     () => modelOptionsForProvider(provider, providerSettings),
     [provider, providerSettings]
@@ -805,6 +798,11 @@ export function Composer({
     )
       return;
     const frame = window.requestAnimationFrame(() => {
+      // Session changes request focus too. Leave keyboard navigation in the tab strip.
+      if (document.activeElement?.matches(".chat-tabs [role=tab]:focus-visible")) {
+        focusRequestAppliedRef.current = focusRequestId;
+        return;
+      }
       if (resourceEditorRef.current) resourceEditorRef.current.focus();
       else if (inputRef.current?.element?.isConnected) inputRef.current.focusAtPromptIndex(prompt.length);
       else return;
@@ -1450,13 +1448,14 @@ export function Composer({
   }
 
   async function submitComposer(queue = false) {
-    // Voice owns this submission until both transcription and delivery finish.
+    // Hand Send or Queue to voice while transcription is still in progress.
     // This also covers Enter/form submission while dictation is in progress.
     if (requestVoiceInputSubmit(voiceInputChannelKey)) {
       voiceSubmitMode.current ??= { channel: voiceInputChannelKey, queue };
       return;
     }
     voiceSubmitMode.current = null;
+    // A turn can accept steering before the original Send request completes.
     if (running) {
       if (queue) await stageCurrentSteerDraft();
       else await submitImmediateSteer();
@@ -1520,16 +1519,9 @@ export function Composer({
     const queue = voiceSubmitMode.current?.channel === voiceInputChannelKey && voiceSubmitMode.current.queue;
     voiceSubmitMode.current = null;
     const currentScopeKey = getCurrentSubmissionScopeKey?.() ?? submissionScopeKey;
-    const originDraft = currentScopeKey !== submissionScopeKey && originDraftScopeKey
-      ? composerDraftStore?.getDrafts()[originDraftScopeKey]
-      : undefined;
-    const currentPrompt = currentScopeKey === submissionScopeKey
-      ? inputRef.current?.getPrompt() ?? prompt
-      : typeof originDraft === "string" ? originDraft : originDraft?.prompt ?? (composerDraftStore ? "" : prompt);
-    const cursor = Math.max(
-      0,
-      Math.min(cursorIndexRef.current, currentPrompt.length),
-    );
+    const readOriginDraft = voiceDraftReader(composerDraftStore, originDraftScopeKey, () => inputRef.current?.getPrompt() ?? prompt);
+    const currentPrompt = readOriginDraft();
+    const cursor = Math.max(0, Math.min(cursorIndexRef.current, currentPrompt.length));
     const next = insertVoiceTranscript(
       currentPrompt,
       text,
@@ -1541,7 +1533,11 @@ export function Composer({
       cursorIndex: cursor,
       originScopeKey: submissionScopeKey,
       prompt: currentPrompt,
-      setOriginDraft: (value) => onPromptChange(value),
+      updateOriginDraft: (update) => {
+        const current = readOriginDraft();
+        const value = update(current);
+        if (value !== current) onPromptChange(value);
+      },
       submit: options.submit,
       submitFromOrigin: (promptOverride) => running
         ? queue

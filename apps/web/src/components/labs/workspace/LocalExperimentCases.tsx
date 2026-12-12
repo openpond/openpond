@@ -218,7 +218,6 @@ export function LocalExperimentCases({
                 : <p>{inspection.isFetching ? "Loading retained trace…" : "No events retained on this page."}</p>}
               <TracePages initial={after ? () => setTracePage(undefined) : undefined}
                 next={nextSequence ? () => setTracePage({ caseKey: member.receiptId, cursor: nextSequence }) : undefined} />
-              {inspection.error && <button type="button" className="training-text-button" onClick={() => void inspection.refetch()}>Retry trace</button>}
             </EvidenceBlock>
           </>}
           failure={member.error} error={inspection.error}

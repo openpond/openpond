@@ -8,6 +8,7 @@ import {
 import { apiFetch } from "../../api/api-client";
 import { connectionQueryScope } from "../../lib/query-scope";
 import { ErrorToast } from "../common/ErrorToast";
+import { RadioTower } from "../icons";
 import { ModelServingControlDialog } from "./ModelServingControlDialog";
 import { ModelServingDialog } from "./ModelServingDialog";
 import { useHostedModelManaging } from "./HostedModelServingStatus";
@@ -29,11 +30,12 @@ export function HostedModelServeButton({ api, modelId, name, compact = false, ma
 }) {
   const [reviewing, setReviewing] = useState(false);
   const label = managing === undefined ? "Review" : managing ? "Manage" : "Serve";
+  const accessibleLabel = managing === undefined ? `Review serving for ${name}` : `${label} ${name}`;
   return <div className="labs-serve-action" onClick={event => event.stopPropagation()}>
-    <button type="button" className={`training-button${compact ? " secondary labs-compact-button" : ""}`}
-      aria-label={managing === undefined ? `Review serving for ${name}` : `${label} ${name}`}
+    <button type="button" className={compact ? "training-icon-button" : "training-button"}
+      aria-label={accessibleLabel} title={compact ? accessibleLabel : undefined}
       onClick={() => setReviewing(true)}>
-      {label}
+      {compact ? <RadioTower size={15} aria-hidden="true" /> : label}
     </button>
     {reviewing ? <HostedModelServingSetup key={`${api.key}:${modelId}`} api={api} modelId={modelId} name={name}
       onClose={() => setReviewing(false)} /> : null}

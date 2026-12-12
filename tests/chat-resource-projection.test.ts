@@ -17,6 +17,10 @@ test("persisted resource replay keeps one final response identity and newest sav
   // Inspection still retains a resource reference, but must not turn a simple
   // read-only answer into another saved-resource card on replay.
   events.push(event("inspection",9,{turnId:"read-turn",data:{chatResource:{...summary,state:"Saved draft"},chatResourcePresentation:"context"}}));
+  // A chat-started benchmark is tracked in the catalog, including when its
+  // original recorded event is replayed with card presentation.
+  events.push(event("benchmark-started",10,{data:{chatResource:{kind:"experiment",id:"run-one",revision:1,
+    name:"Saved benchmark",state:"running",rows:[]},chatResourcePresentation:"card"}}));
   const live=buildChatMessages(events),completed=buildChatMessages([...events,event("complete",8,{name:"turn.completed"})]);
   const resource=completed.filter(message=>message.role==="resources");
   expect(resource).toHaveLength(1);expect(resource[0]).toMatchObject({id:"chat-resources:turn",resources:[{id:"dataset-one",revision:2,taskCount:2}]});

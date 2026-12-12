@@ -46,7 +46,7 @@ export function ModelTrainingWorkspace({ model, connection, accountKey, onNaviga
           }))}>{run.name}</button></td><td>{statusLabel(run.method)}</td><td><LabStatusBadge value={run.phase} label={statusLabel(run.phase)} /></td><td>{run.versionHashes.length}</td><td>{formatDateTime(run.updatedAt)}</td>
         </tr>)}
           <EvaluationTableState columns={5} loading={native.isPending} error={native.error?.message}
-            empty={!native.data?.items.length} retry={() => void native.refetch()}>
+            empty={!native.data?.items.length}>
             No modification training attempts are attached to this Model.
           </EvaluationTableState>
         </tbody>

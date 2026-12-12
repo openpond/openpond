@@ -241,7 +241,6 @@ export function ExperimentCompare({
           : undefined}
         loading={comparison.isFetching}
         error={comparison.error?.message}
-        retry={() => void comparison.refetch()}
         graders={
           candidatePass
             ? (passItems.find((pass) => pass.id === candidatePass)?.graders ?? [])

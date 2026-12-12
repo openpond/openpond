@@ -69,7 +69,7 @@ export function LogSources({ children, diagnostics, scope, deviceConnection, pro
   const dock = useWorkspaceDock();
   const queryClient = useQueryClient();
   const project = useProjectLearningScope();
-  const { scope: membership, owner, available, inventoryBlock, authorityLost, error: membershipError, refresh } = useProjectMemberships();
+  const { scope: membership, owner, available, inventoryBlock, authorityLost, error: membershipError } = useProjectMemberships();
   const visible = active && dock.isVisible("logs");
   const resultsVisible = active && dock.isVisible("results");
   const [following, setFollowing] = useState<Record<string, Registration>>({});
@@ -234,7 +234,7 @@ export function LogSources({ children, diagnostics, scope, deviceConnection, pro
             : source.kind === "training"
             ? <ExactTrainingLogs key={JSON.stringify([currentName, tab === "all"])} source={source} visible={visible} name={currentName} memory={session.preferences} revalidate={tab === "pinned" && pinnedElsewhere} />
             : <ExactEvaluationLogs key={currentName} source={source} visible={visible} name={currentName} memory={session.preferences} open={open} revalidate={tab === "pinned" && pinnedElsewhere} />
-          : authorityLost ? <button type="button" onClick={refresh}>Retry project access</button>
+          : authorityLost ? null
           : scope?.modelIds && !scope.modelIds.local && !scope.modelIds.hosted ? (
             <p className="workspace-log-note">Verified log sources are unavailable for this model.</p>
           )
@@ -294,7 +294,7 @@ function RetainedTrainingLogs({ source, visible, name, memory }: ExactTrainingPr
     <WorkspaceLogEntries name={`${name}:history`} memory={memory} visible={visible} entries={entries} chronological
       error={query.error} loading={query.isFetching} refreshing={false}
       more={(!query.error || retryPage) && query.hasNextPage ? {
-        label: retryPage ? "Retry next page" : "Load next page", action: () => void query.fetchNextPage(),
+        label: "Load next page", action: () => void query.fetchNextPage(),
       } : undefined}
       note="Run-level retained training logs, oldest first. A running job can change this order." />
   </>;

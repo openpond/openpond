@@ -114,7 +114,7 @@ function EditingCheckpoint({ api, apiOrigin, value, disabled, onChange }: {
     {value && capability.isFetching && <p role="status">Checking the editing runtime…</p>}
     {observed?.execution.state === "unavailable" && <p role="status">{observed.execution.reason}</p>}
     {observed?.execution.state === "ready" && <p role="status">{observed.validationLevel === "gpu_qualified" ? "GPU runtime qualified." : "Runtime available for plan review."}</p>}
-    {error && <ErrorToast error={error}><button type="button" className="training-text-button" onClick={() => void (catalog.error ? catalog.refetch() : capability.refetch())}>Retry checkpoint check</button></ErrorToast>}
+    {error && <ErrorToast error={error} />}
   </>;
 }
 

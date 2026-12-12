@@ -17,10 +17,10 @@ import { authoredDatasetKey, authoredDatasetRef, authoredDatasetStatus, useAutho
 import { matchesResearchRevision, ResearchResultsFocus } from "./research-results-focus";
 import { useLocalResourceDisplayName } from "./local-resource-display-name";
 
-export function DatasetCollectionTable({ nextPage, api, inventory, route, navigate, onOpenAuthored, loading, error, retry, showHistory, organization }: {
+export function DatasetCollectionTable({ nextPage, api, inventory, route, navigate, onOpenAuthored, loading, error, showHistory, organization }: {
   nextPage: React.ReactNode;
   api: WorkspaceApi; inventory: Inventory | null; route: ModelsRoute; navigate: (value: ModelsRoute) => void;
-  loading?: boolean; error?: string; retry: () => void;
+  loading?: boolean; error?: string;
   showHistory: boolean;
   organization: CatalogRowOrganization;
   onOpenAuthored(source: AuthoredDatasetSourceRef): void;
@@ -88,10 +88,10 @@ export function DatasetCollectionTable({ nextPage, api, inventory, route, naviga
     (folderCatalogEnabled && folderCatalog.isPending) ||
     (!scope.projectKey && Boolean(api.projectId) && associations.isPending);
   return <>
-    {!scope.projectKey && associations.error ? <ErrorToast error={associations.error} prefix="Desktop Profile associations"><button className="training-text-button" onClick={() => void associations.refetch()}>Retry</button></ErrorToast> : null}
-    {error ? <ErrorToast error={error} prefix="Hosted datasets"><button className="training-text-button" onClick={retry}>Retry</button></ErrorToast> : null}
-    {local.error ? <ErrorToast error={local.error} prefix="Desktop datasets"><button className="training-text-button" onClick={() => void local.refetch()}>Retry</button></ErrorToast> : null}
-    {folderCatalogEnabled && folderCatalog.error ? <ErrorToast error={folderCatalog.error} prefix="Attached datasets"><button className="training-text-button" onClick={() => void folderCatalog.refetch()}>Retry</button></ErrorToast> : null}
+    {!scope.projectKey && associations.error ? <ErrorToast error={associations.error} prefix="Desktop Profile associations" /> : null}
+    {error ? <ErrorToast error={error} prefix="Hosted datasets" /> : null}
+    {local.error ? <ErrorToast error={local.error} prefix="Desktop datasets" /> : null}
+    {folderCatalogEnabled && folderCatalog.error ? <ErrorToast error={folderCatalog.error} prefix="Attached datasets" /> : null}
     <div className="evaluation-table-scroll evaluation-table-frame dock-collection-frame"><table className="training-data-table evaluation-workspace-table evaluation-resource-table dock-collection-table dataset-collection-table" role="table">
       <TechnicalTableHead><tr>
         <ProjectChatAttachmentHeading />

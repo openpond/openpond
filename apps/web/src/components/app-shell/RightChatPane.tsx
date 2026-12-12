@@ -207,8 +207,6 @@ export function RightChatPane({
     activePanelView.sessionId ?? "draft",
     timelineRows.length,
     latestMessage?.id ?? "",
-    latestMessage?.content?.length ?? 0,
-    latestMessage?.timestamp ?? "",
     showThinking ? "thinking" : "",
   ].join(":");
 

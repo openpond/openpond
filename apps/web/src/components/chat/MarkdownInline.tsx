@@ -4,7 +4,7 @@ import { useLocalImageResource, useLocalImageUrl } from "../../hooks/useLocalIma
 import type { LocalImageUrlResolver } from "../../hooks/useLocalImageUrl";
 import { useWorkspaceImageResource, useWorkspaceImageUrl } from "../../hooks/useWorkspaceImageUrl";
 import type { WorkspaceImageUrlResolver } from "../../hooks/useWorkspaceImageUrl";
-import { matchChatFilePathAt, normalizeChatFilePath } from "../../lib/chat-file-links";
+import { matchChatFilePathAt, normalizeChatFilePath, parseChatFileBadgeHref } from "../../lib/chat-file-links";
 import { codexFileCitationAt } from "../../lib/codex-file-citations";
 import { splitFileLocation, type FileLocationRange, type OpenFileOptions } from "../../lib/file-locations";
 import { publicAssetUrl } from "../../lib/public-assets";
@@ -305,6 +305,11 @@ function renderLink(label: string, href: string, context: MarkdownContext, key: 
   const cleanHref = cleanLinkHref(href);
   const workspaceReference = parseProjectWorkspaceReference(cleanHref);
   if (workspaceReference) return <ProjectWorkspaceBadge key={key} reference={workspaceReference} label={label} />;
+  const fileBadge = parseChatFileBadgeHref(cleanHref);
+  if (fileBadge && context.onOpenFileInSidebar) return <button type="button" key={key} className="chat-workspace-badge"
+    aria-label={`Open ${label} in Editor`} onClick={() => context.onOpenFileInSidebar?.(fileBadge, { source: true })}>
+    <span>{label}</span>
+  </button>;
   const image = imageLinkForHref(cleanHref, context);
   const external = /^https?:\/\//i.test(cleanHref);
   const browserHref = image?.kind === "url" ? image.src : image?.src ?? cleanHref;

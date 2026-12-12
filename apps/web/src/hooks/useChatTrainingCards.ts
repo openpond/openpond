@@ -5,6 +5,7 @@ import { ChatTrainingCardSchema, type ChatTrainingCard } from "@openpond/contrac
 import type { ClientConnection } from "../api/api-client";
 import { chatResourceRequest } from "../api/chat-resource-api";
 import { connectionQueryScope } from "../lib/query-scope";
+import { isTemporaryProjectReadError, projectReadRetry } from "./useProjectMemberships";
 
 type TrainingCardScope = { teamId: string; actorId: string; apiOrigin: string };
 export const TrainingCardWorkspace = createContext<{ scope: TrainingCardScope | null; visible: boolean }>({ scope: null, visible: false });
@@ -29,8 +30,9 @@ export function useChatTrainingCards(connection: ClientConnection | null, sessio
     queryKey: ["chat-training-cards", connectionKey, teamId, actorId, apiOrigin, sessionId],
     enabled,
     staleTime: 3_000,
-    retry: false,
-    refetchInterval: enabled ? query => query.state.data?.some(card => card.active) ? 5_000 : sessionId ? false : 15_000 : false,
+    ...projectReadRetry,
+    refetchInterval: enabled ? query => isTemporaryProjectReadError(query.state.error) ? 15_000
+      : query.state.data?.some(card => card.active) ? 5_000 : sessionId ? false : 15_000 : false,
     queryFn: async ({ signal }) => {
       if (!connection || !teamId || !actorId || !apiOrigin) return [];
       const { cards } = response.parse(await chatResourceRequest(connection, "experiment", {

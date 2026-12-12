@@ -18,6 +18,7 @@ import { modificationRecordingApi } from "./modification-recording-api";
 import { useManagedModificationClient } from "./managed-modification-api";
 import { ExperimentCollectionTable } from "./ExperimentCollectionTable";
 import { ResultsHistory } from "./ResultsHistory";
+import { useResultsTrainingRequests } from "./ResultsTrainingRequests";
 import type { ResultsRunSnapshot } from "./results-history-memory";
 import { CollectionNextPage } from "../../workspace/ui/CollectionNextPage";
 import { CatalogRefreshButton } from "./CatalogRefreshButton";
@@ -37,6 +38,7 @@ import type { ModelsRoute } from "../models-route";
 import { useProjectLearningScope } from "../../../hooks/useProjectLearningScope";
 import { useProjectMemberships } from "../../../hooks/useProjectMemberships";
 import { isProjectExecution, isProjectExperiment } from "./project-experiment-scope";
+import type { BenchmarkHistory } from "./RetainedBenchmarkCatalog";
 
 export function UnifiedExperimentCollection({
   api,
@@ -47,6 +49,7 @@ export function UnifiedExperimentCollection({
   previewLimit,
   showRunEvidence,
   refreshTarget,
+  benchmarkHistory,
 }: {
   api: WorkspaceApi;
   route: ModelsRoute;
@@ -56,6 +59,7 @@ export function UnifiedExperimentCollection({
   previewLimit?: number;
   showRunEvidence?: boolean;
   refreshTarget?: HTMLElement | null;
+  benchmarkHistory?: BenchmarkHistory;
 }) {
   const results = route.page === "experiments" && route.collection === "results";
   const queries = useQueryClient();
@@ -75,6 +79,10 @@ export function UnifiedExperimentCollection({
   const showTraining = !benchmarksOnly && isProjectExecution(scope, hostedApi.projectId);
   const training = useTrainingHistory(hostedApi, { active: active && showTraining, datasetHash, search: route.query,
     limit: results ? hostedTrainingFirstPageSize : 30, results });
+  const showTrainingRequests = results && showTraining && !datasetHash && !datasetId && !scope.loading;
+  const trainingRequests = useResultsTrainingRequests(hostedApi, active && showTrainingRequests);
+  const trainingOperations = showTrainingRequests && !catalogAccessDenied(trainingRequests.error)
+    ? [...new Map(trainingRequests.data?.pages.flatMap(page => page.items).map(operation => [operation.id, operation])).values()] : [];
   const deviceProjectId = scope.deviceTraining?.projectId;
   const deviceApi = useMemo(() => deviceProjectId ? createWorkspaceApi(hostedApi.connection, {
     teamId: hostedApi.teamId, actorId: hostedApi.actorId, accountKey: hostedApi.accountKey, projectId: deviceProjectId,
@@ -301,13 +309,13 @@ export function UnifiedExperimentCollection({
     const error = sources.find(source => source.error)?.error;
     return <>
       <ErrorToast error={error} />
-      {error ? <button className="training-text-button" type="button" onClick={() => { for (const source of sources) if (source.error) void source.refetch(); }}>Retry benchmarks</button> : null}
       <ExperimentOverviewTable rows={visible.slice(0, previewLimit)} loading={!visible.length && (scope.loading || sources.some(source => source.isLoading))} route={route} navigate={navigate} />
     </>;
   }
   const sources = [
     local, hosted,
     ...(showTraining ? [training] : []),
+    ...(showTrainingRequests ? [trainingRequests] : []),
     ...(showDeviceTraining ? [deviceTraining] : []),
     ...(!results ? [drafts] : []),
     ...(showObservations ? [observations] : []),
@@ -331,6 +339,7 @@ export function UnifiedExperimentCollection({
   const failedHistory = optionalHistory.filter(query => query.error && !query.isFetchNextPageError);
   const identityError = showManagedTraining ? modificationClient.error : null;
   const loading = scope.loading || local.isLoading || hosted.isLoading || (showTraining && training.isLoading) ||
+    (showTrainingRequests && trainingRequests.isLoading) ||
     (showDeviceTraining && deviceTraining.isLoading) || (!results && drafts.isLoading) ||
     (showManagedTraining && (modificationClient.isLoading || optionalHistory.some(query => query.isLoading))) ||
     Boolean((datasetId || datasetHash) && [drafts, local, hosted, ...(showTraining ? [training] : [])]
@@ -347,10 +356,10 @@ export function UnifiedExperimentCollection({
         snapshots={[catalogStatus(hosted.data?.pages[0]),
           ...(showTraining ? [catalogStatus(training.data?.pages[0])] : []),
           ...(showDeviceTraining ? [catalogStatus(deviceTraining.data?.pages[0])] : [])]}
-        fetching={local.isFetching || hosted.isFetching || (showTraining && training.isFetching) || (showDeviceTraining && deviceTraining.isFetching)}
-        error={Boolean(local.error || hosted.error || (showTraining && training.error) || (showDeviceTraining && deviceTraining.error))}
+        fetching={local.isFetching || hosted.isFetching || (showTraining && training.isFetching) || (showTrainingRequests && trainingRequests.isFetching) || (showDeviceTraining && deviceTraining.isFetching)}
+        error={Boolean(local.error || hosted.error || (showTraining && training.error) || (showTrainingRequests && trainingRequests.error) || (showDeviceTraining && deviceTraining.error))}
         onRefresh={() => {
-          if (results && scope.projectKey) refreshProject();
+          if ((results || benchmarkHistory) && scope.projectKey) refreshProject();
           hostedApi.refreshCatalog("experiments");
           if (showTraining) hostedApi.refreshCatalog("trainingExecutions");
           if (showDeviceTraining) deviceApi.refreshCatalog("trainingExecutions");
@@ -359,51 +368,31 @@ export function UnifiedExperimentCollection({
           if (identityError) void retryHistory();
         }} />, refreshTarget) : null}
       {local.error ? (
-        <ErrorToast error={local.error} prefix={benchmarksOnly ? "Desktop benchmarks" : "Desktop experiments"}>
-          <button className="training-text-button" onClick={() => void local.refetch()}>
-            Retry
-          </button>
-        </ErrorToast>
+        <ErrorToast error={local.error} prefix={benchmarksOnly ? "Desktop benchmarks" : "Desktop experiments"} />
       ) : null}
       {hosted.error ? (
-        <ErrorToast error={hosted.error} prefix={benchmarksOnly ? "Hosted benchmarks" : "Hosted experiments"}>
-          <button className="training-text-button" onClick={() => void hosted.refetch()}>
-            Retry
-          </button>
-        </ErrorToast>
+        <ErrorToast error={hosted.error} prefix={benchmarksOnly ? "Hosted benchmarks" : "Hosted experiments"} />
       ) : null}
       {showTraining && training.error ? (
-        <ErrorToast error={training.error} prefix="Training experiments">
-          <button className="training-text-button" onClick={() => void training.refetch()}>
-            Retry training history
-          </button>
-        </ErrorToast>
+        <ErrorToast error={training.error} prefix="Training experiments" />
       ) : null}
+      {showTrainingRequests && trainingRequests.error ? <ErrorToast error={trainingRequests.error} prefix="Training requests" /> : null}
       {showDeviceTraining && deviceTraining.error ? (
-        <ErrorToast error={deviceTraining.error} prefix="Linked training history">
-          <button type="button" className="training-text-button" onClick={() => void deviceTraining.refetch()}>Retry linked training history</button>
-        </ErrorToast>
+        <ErrorToast error={deviceTraining.error} prefix="Linked training history" />
       ) : null}
       {drafts.error ? (
-        <ErrorToast error={drafts.error} prefix={benchmarksOnly ? "Benchmark drafts" : "Experiment drafts"}>
-          <button className="training-text-button" onClick={() => void drafts.refetch()}>
-            Retry drafts
-          </button>
-        </ErrorToast>
+        <ErrorToast error={drafts.error} prefix={benchmarksOnly ? "Benchmark drafts" : "Experiment drafts"} />
       ) : null}
-      <ErrorToast error={identityError ?? failedHistory[0]?.error} prefix="Some run history is unavailable">
-        <button type="button" className="training-text-button" onClick={() => void retryHistory()}>
-          Retry missing history
-        </button>
-      </ErrorToast>
-      {results ? <ResultsHistory rows={visible} route={route} navigate={navigate} loading={loading} pagination={pagination}
+      <ErrorToast error={identityError ?? failedHistory[0]?.error} prefix="Some run history is unavailable" />
+      {results ? <ResultsHistory rows={visible} trainingRequests={trainingOperations} route={route} navigate={navigate} loading={loading} pagination={pagination}
+        allowLocalRuns={!datasetHash && !datasetId}
         sources={{
           local: localApi,
           hosted: hostedApi,
           isDenied,
         }} />
         : <ExperimentCollectionTable rows={visible} showRunEvidence={showRunEvidence} pagination={pagination}
-          loading={!visible.length && loading} route={route} navigate={navigate} />}
+          loading={!visible.length && loading} route={route} navigate={navigate} benchmarkHistory={benchmarkHistory} />}
     </>
   );
 }

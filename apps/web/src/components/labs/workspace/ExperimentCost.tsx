@@ -32,7 +32,6 @@ export function LocalExperimentCost({ api, run }: { api: WorkspaceApi; run: Loca
     <ExperimentCost costUsd={run.usage.costUsd} subscription={run.model.providerId === "codex"} />
     {!run.completedAt ? <small className="evaluation-muted">Usage pending</small>
       : evidence.isPending ? <small className="evaluation-muted" role="status">Loading usage…</small>
-      : evidence.error ? <button className="evaluation-link-button" title={evidence.error.message} onClick={event => { event.stopPropagation(); void evidence.refetch(); }}>Retry usage</button>
       : usage ? <small className="evaluation-muted" title={experimentTokenDetails(usage)}>{experimentTokenLabel(usage)}</small> : null}
   </span>;
 }
@@ -56,7 +55,7 @@ export function HostedExperimentCost({ api, run }: { api: WorkspaceApi; run: Pic
     ? <span title="Reported cost will appear when the result is retained.">Pending</span>
     : <ExperimentCost costUsd={null} />;
   if (evidence.isPending) return <span role="status" className="evaluation-score-skeleton" aria-label="Loading retained cost" />;
-  if (evidence.error) return <button className="training-text-button" title={evidence.error.message} onClick={event => { event.stopPropagation(); void evidence.refetch(); }}>Retry cost</button>;
+  if (!evidence.data) return <ExperimentCost costUsd={null} />;
   const cases = evidence.data.result.cases;
   const usage = aggregateExperimentUsage(cases, run.summary.totalCount);
   return <span className="evaluation-cost-usage"><ExperimentCost costUsd={usage.costUsd} /><small className="evaluation-muted" title={experimentTokenDetails(usage)}>{experimentTokenLabel(usage)}</small></span>;

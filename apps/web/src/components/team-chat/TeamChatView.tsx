@@ -267,6 +267,7 @@ export function TeamChatView(props: TeamChatViewProps) {
   async function submitTeamMessage(
     attachments: ChatAttachment[] = [],
     action: SandboxActionCatalogEntry | null = null,
+    options?: { promptOverride?: string; preservePrompt?: boolean },
   ): Promise<boolean> {
     if (
       attachments.some(
@@ -318,12 +319,14 @@ export function TeamChatView(props: TeamChatViewProps) {
       if (!approved) return false;
       approvalId = crypto.randomUUID();
     }
-    const submittedPrompt = prompt;
+    const submittedPrompt = options?.promptOverride ?? prompt;
     const submittedThreadId = props.detail?.thread.id ?? null;
     const submittedReply = replyMessage;
     const restorePrompt = () => {
       if (activeThreadIdRef.current !== submittedThreadId) return;
-      setPrompt((current) => restoreFailedTeamChatPrompt(current, submittedPrompt));
+      if (!options?.preservePrompt) {
+        setPrompt((current) => restoreFailedTeamChatPrompt(current, submittedPrompt));
+      }
       if (submittedReply) {
         setReplySelection((current) =>
           current ?? {
@@ -333,7 +336,7 @@ export function TeamChatView(props: TeamChatViewProps) {
         );
       }
     };
-    setPrompt("");
+    if (!options?.preservePrompt) setPrompt("");
     if (submittedReply) setReplySelection(null);
     try {
       const sent = await props.onSendMessage({
@@ -461,8 +464,8 @@ export function TeamChatView(props: TeamChatViewProps) {
             onOpenPondCommandAccessModeChange={props.onOpenPondCommandAccessModeChange}
             onPromptChange={setPrompt}
             showToast={props.showToast}
-            onSubmit={async (attachments, action) => {
-              return submitTeamMessage(attachments ?? [], action ?? null);
+            onSubmit={async (attachments, action, _command, options) => {
+              return submitTeamMessage(attachments ?? [], action ?? null, options);
             }}
             onStop={() => false}
           />

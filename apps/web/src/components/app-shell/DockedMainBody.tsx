@@ -35,7 +35,7 @@ export function DockedMainBody({
           {projectInventoryBlocked ? <div className="labs-table-empty">
             <p role="status">{projectInventoryBlocked === "pending" ? "Verifying project access…" : "Project unavailable"}</p>
             {projectInventoryBlocked === "unavailable" &&
-              <button type="button" className="training-button secondary" onClick={recheckFolders}>Retry project</button>}
+              <button type="button" className="training-button secondary" onClick={recheckFolders}>Refresh</button>}
           </div> : <ClearProjectChatScope.Provider value={clearChatScope ?? null}>
             <ResultsLogOwner.Provider value={tool === "results"}>{children}</ResultsLogOwner.Provider>
           </ClearProjectChatScope.Provider>}

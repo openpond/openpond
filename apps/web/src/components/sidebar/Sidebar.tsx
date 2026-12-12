@@ -1,6 +1,5 @@
 import { WorkspaceFrame } from "../workspace/ui/WorkspaceFrame";
 import { useCallback, useMemo, type ReactNode } from "react";
-import { DesktopUpdateButton } from "./DesktopUpdateButton";
 import { useChatResourceIndex } from "../../hooks/useChatResourceIndex";
 import { usePonderWork } from "../ponder/usePonderWork";
 import { SidebarSectionList } from "./SidebarSectionList";
@@ -79,7 +78,6 @@ export function Sidebar(props: SidebarProps) {
         <div className="sidebar-resource-new">
           <div className="conversation-actions">
             {threadControls}
-            <DesktopUpdateButton hasRunningWork={props.runningSessionIds.size > 0 || Object.values(props.terminalSummaries).some((summary) => summary.tabCount > 0)} />
           </div>
           {view === "chat" && productArea === "chat" && props.onOpenPonder ? (
             <button type="button" className="sidebar-row sidebar-ponder-entry" onClick={props.onOpenPonder}>

@@ -92,9 +92,7 @@ export function ResultsTrainingCases({ run, validation }: { run: TrainingExperim
       {scored !== undefined && <><dt>Tasks scored</dt><dd>{target ? `${scored}/${target}` : scored}</dd></>}
       {dataset && <><dt>Dataset</dt><dd title={`${dataset.id} (${dataset.contentHash})`}>Revision {dataset.revision} ({dataset.contentHash.slice(0, 8)})</dd></>}
     </dl>
-    <ErrorToast error={cases.error} prefix="Evaluation tasks">
-      <button type="button" onClick={() => void cases.refetch()}>Retry tasks</button>
-    </ErrorToast>
+    <ErrorToast error={cases.error} prefix="Evaluation tasks" />
     {cases.isPending && visible && <p role="status">Loading evaluation tasks…</p>}
     {rows.length > 0 && <Inspection title={selected ? taskLabel(selected) : undefined} close={() => setSelection(null)} list={<>
       <div className="training-table-wrap">

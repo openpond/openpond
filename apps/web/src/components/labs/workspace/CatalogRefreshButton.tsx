@@ -13,11 +13,11 @@ export function CatalogRefreshButton({ label, snapshots, error = false, fetching
   const refreshFailed = snapshots.some(snapshot => snapshot?.refreshFailed);
   useErrorToast(refreshFailed ? `Could not refresh ${label}. Showing previously loaded rows.` : null);
   const refreshing = snapshots.some(snapshot => snapshot?.refreshing);
-  const action = error || refreshFailed ? `Retry ${label}` : `Refresh ${label}`;
+  const action = `Refresh ${label}`;
   const timestamps = snapshots.flatMap(snapshot => snapshot ? [Date.parse(snapshot.updatedAt)] : []);
   const updatedAt = timestamps.length ? Math.min(...timestamps) : null;
   const detail = updatedAt !== null && Number.isFinite(updatedAt) ? ` Last updated ${new Date(updatedAt).toLocaleString()}.` : "";
-  const state = refreshing ? `Refreshing ${label}.` : `${action}.`;
+  const state = refreshing ? `Refreshing ${label}.` : error || refreshFailed ? `The last refresh of ${label} failed.` : `${action}.`;
   return <WorkspaceActionButton label={action} description={`${state}${detail}`} icon={<RefreshCw />}
     busy={fetching || refreshing} disabled={fetching} action={onRefresh} />;
 }

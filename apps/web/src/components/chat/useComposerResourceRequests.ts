@@ -1,17 +1,30 @@
-import { useEffect, type RefObject } from "react";
+import { useCallback, useContext, useEffect, type RefObject } from "react";
 import type { TaskResourceContext } from "@openpond/contracts";
 import type { ComposerProps } from "./composer-types";
 import type { ComposerInlineInputHandle } from "./ComposerInlineInput";
 import { mergeComposerResourceContexts } from "./composer-resource-context";
 import { COMPOSER_RESOURCE_REQUEST, type ComposerResourceRequest } from "./composer-resource-request";
+import { ChatContextAccountScope } from "../../hooks/useChatContextSelection";
+import { useWorkspaceFileLinkDrop } from "./useWorkspaceFileLinkDrop";
 
 type RequestOptions = Pick<ComposerProps, "surface" | "voiceInputChannelKey" | "taskSessionId" | "submissionScopeKey" | "prompt" | "showToast" | "composerDraftStore"> & {
   onPromptChange: (value: string) => void;
   resourceDrafts: { current: Pick<Map<string, TaskResourceContext[]>, "get" | "set" | "delete"> };
   inputRef: RefObject<ComposerInlineInputHandle | null>;
+  composer: RefObject<HTMLFormElement | null> | null;
 };
 
-export function useComposerResourceRequests({ surface, voiceInputChannelKey = "", taskSessionId, submissionScopeKey = "default", prompt, onPromptChange, showToast, resourceDrafts, inputRef, composerDraftStore }: RequestOptions) {
+export function useComposerResourceRequests({ surface, voiceInputChannelKey = "", taskSessionId, submissionScopeKey = "default",
+  prompt, onPromptChange, showToast, resourceDrafts, inputRef, composerDraftStore, composer }: RequestOptions) {
+  const owner = useContext(ChatContextAccountScope);
+  const insert = useCallback((text: string, inline = true) => {
+    const existing = inputRef.current?.getPrompt() ?? prompt;
+    const next = inline ? `${existing}${existing && !/\s$/.test(existing) ? " " : ""}${text} `
+      : [existing, text].filter(value => value.trim()).join("\n\n");
+    onPromptChange(next);
+    requestAnimationFrame(() => inputRef.current?.focusAtPromptIndex(next.length));
+  }, [inputRef, onPromptChange, prompt]);
+  useWorkspaceFileLinkDrop(surface === "chat" ? composer : null, owner, insert);
   useEffect(() => {
     if (surface !== "chat" || !voiceInputChannelKey.startsWith("main-composer:")) return;
     const receive = (event: Event) => {
@@ -30,13 +43,9 @@ export function useComposerResourceRequests({ surface, voiceInputChannelKey = ""
           revision: (current?.revision ?? 0) + 1,
         }));
       }
-      const existing = inputRef.current?.getPrompt() ?? prompt;
-      const next = request.inline ? `${existing}${existing && !/\s$/.test(existing) ? " " : ""}${request.text} `
-        : [existing, request.text].filter(text => text.trim()).join("\n\n");
-      onPromptChange(next);
-      requestAnimationFrame(() => inputRef.current?.focusAtPromptIndex(next.length));
+      insert(request.text, Boolean(request.inline));
     };
     window.addEventListener(COMPOSER_RESOURCE_REQUEST, receive);
     return () => window.removeEventListener(COMPOSER_RESOURCE_REQUEST, receive);
-  }, [surface, voiceInputChannelKey, taskSessionId, submissionScopeKey, prompt, onPromptChange, showToast, composerDraftStore]);
+  }, [surface, voiceInputChannelKey, taskSessionId, submissionScopeKey, insert, resourceDrafts, showToast, composerDraftStore]);
 }

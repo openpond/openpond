@@ -43,8 +43,8 @@ export function WorkspaceStatusBar({ trail, sidebar, repository, diff, editorSlo
         <LoaderCircle size={13} aria-hidden />{running} running
       </button>}
       {(branch || Boolean(changed)) && <button type="button" className="workspace-status-git"
-        title={["Open changes", repository?.repoPath, branch].filter(Boolean).join(" / ")}
-        onClick={() => void commands?.open({ kind: "tool", tool: "changes" })}>
+        title={["Open files", repository?.repoPath, branch].filter(Boolean).join(" / ")}
+        onClick={() => { dock.setResume("files", { section: "files" }); void commands?.open({ kind: "tool", tool: "files" }); }}>
         {branch && <><GitBranch size={13} aria-hidden /><span>{branch}</span></>}
         {Boolean(changed) && <><FileDiff size={13} aria-hidden /><span>{changed} changed</span></>}
       </button>}

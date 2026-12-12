@@ -237,7 +237,9 @@ export type HttpRouteDeps = {
     appId: string,
     payload: unknown
   ) => Promise<unknown>;
-  workspaceDiffPayload: (appId: string) => Promise<unknown>;
+  workspaceDiffResource: import("../workspace/server-workspace-payloads.js").ServerWorkspacePayloads["workspaceDiffResource"];
+  workspaceLocalRunsPayload: (appId: string) => Promise<unknown>;
+  workspaceLocalExperimentArtifactsPayload: (appId: string) => Promise<unknown>;
   htmlContentPreviewPayload: (payload: unknown) => Promise<{ url: string }>;
   sandboxHtmlPreviewPayload: (sandboxId: string, filePath: string | null) => Promise<{ url: string }>;
   workspaceHtmlPreviewPayload: (appId: string, filePath: string | null) => Promise<{ url: string }>;

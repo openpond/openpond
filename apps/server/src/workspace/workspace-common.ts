@@ -38,6 +38,7 @@ export function isUnavailableWorkspacePath(error: unknown): boolean {
 const MAX_PATCH_CHARS = 24000;
 const MAX_FILE_CHARS = 80000;
 const MAX_READABLE_FILE_BYTES = 512 * 1024;
+const MAX_EDITOR_FILE_BYTES = 2 * 1024 * 1024;
 const MAX_WORKSPACE_IMAGE_BYTES = 15 * 1024 * 1024;
 const MAX_WORKSPACE_DOCUMENT_BYTES = 20 * 1024 * 1024;
 const GENERATED_WORKSPACE_DIRS = new Set([
@@ -165,20 +166,37 @@ function truncateFileContent(value: string): string {
   return `${value.slice(0, MAX_FILE_CHARS)}\n\n[file truncated]`;
 }
 
-export async function readWorkspaceFile(repoPath: string, filePath: string): Promise<string | null> {
+export async function readWorkspaceFile(repoPath: string, filePath: string, options: { editor?: boolean } = {}): Promise<string | null> {
   const target = path.resolve(repoPath, filePath);
   const root = path.resolve(repoPath);
   if (target !== root && !target.startsWith(`${root}${path.sep}`)) return null;
   try {
     const stat = await fs.lstat(target);
     if (!stat.isFile()) return null;
-    if (!isReadableTextWorkspaceFile(filePath, stat.size)) return null;
+    if (BINARY_WORKSPACE_EXTENSIONS.has(path.extname(filePath).toLowerCase())) return null;
+    if (options.editor) return await readEditorText(target, stat.size);
+    if (stat.size > MAX_READABLE_FILE_BYTES) return null;
     const bytes = await fs.readFile(target);
     // Extensionless generated artifacts must never enter the text editor.
     if (bytes.includes(0)) return null;
     return truncateFileContent(bytes.toString("utf8"));
   } catch {
     return null;
+  }
+}
+
+async function readEditorText(target: string, size: number): Promise<string | null> {
+  const file = await fs.open(target, "r");
+  try {
+    const large = size > MAX_EDITOR_FILE_BYTES;
+    const buffer = Buffer.alloc(large ? MAX_READABLE_FILE_BYTES : size + 1);
+    const { bytesRead } = await file.read(buffer, 0, buffer.length, 0);
+    const bytes = buffer.subarray(0, bytesRead);
+    if (bytes.includes(0)) return null;
+    const content = bytes.toString("utf8");
+    return large || bytesRead !== size ? `${content.slice(0, MAX_FILE_CHARS)}\n\n[file truncated]` : content;
+  } finally {
+    await file.close();
   }
 }
 
@@ -299,11 +317,6 @@ function cleanLocalAssetPath(value: string): string | null {
   return cleaned;
 }
 
-function isReadableTextWorkspaceFile(filePath: string, sizeBytes: number): boolean {
-  if (sizeBytes > MAX_READABLE_FILE_BYTES) return false;
-  return !BINARY_WORKSPACE_EXTENSIONS.has(path.extname(filePath).toLowerCase());
-}
-
 export async function isWorkspaceDirectory(repoPath: string, filePath: string): Promise<boolean> {
   const target = path.resolve(repoPath, filePath);
   const root = path.resolve(repoPath);
@@ -400,32 +413,40 @@ export function uniqueSortedPaths(paths: string[]): string[] {
 
 const MAX_PLAIN_WORKSPACE_FILES = 2000;
 
-export async function listPlainWorkspaceFiles(rootPath: string): Promise<string[]> {
+export type PlainWorkspaceEntry = { path: string; directory: boolean };
+
+export async function readPlainWorkspaceDirectory(rootPath: string, directory: string): Promise<Iterable<PlainWorkspaceEntry> | null> {
+  const entries = await fs.readdir(path.join(rootPath, directory), { withFileTypes: true }).catch(() => null);
+  if (!entries) return null;
+  entries.sort((left, right) => left.name.localeCompare(right.name));
+  return (function* () {
+    for (const entry of entries) {
+      const relativePath = directory ? `${directory}/${entry.name}` : entry.name;
+      if ((!entry.isDirectory() && !entry.isFile()) || isGeneratedWorkspacePath(relativePath)) continue;
+      yield { path: relativePath, directory: entry.isDirectory() };
+    }
+  })();
+}
+
+export async function listPlainWorkspaceFiles(
+  rootPath: string,
+  limit = MAX_PLAIN_WORKSPACE_FILES,
+  readDirectory = (directory: string) => readPlainWorkspaceDirectory(rootPath, directory),
+): Promise<string[]> {
   const files: string[] = [];
 
-  async function walk(currentPath: string, prefix = ""): Promise<void> {
-    if (files.length >= MAX_PLAIN_WORKSPACE_FILES) return;
-    let entries: Array<{ name: string; isDirectory(): boolean; isFile(): boolean }>;
-    try {
-      entries = await fs.readdir(currentPath, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    entries.sort((left, right) => left.name.localeCompare(right.name));
+  async function walk(directory: string): Promise<void> {
+    if (files.length >= limit) return;
+    const entries = await readDirectory(directory);
+    if (!entries) return;
     for (const entry of entries) {
-      if (files.length >= MAX_PLAIN_WORKSPACE_FILES) return;
-      const relativePath = prefix ? `${prefix}/${entry.name}` : entry.name;
-      if (isGeneratedWorkspacePath(relativePath)) continue;
-      const absolutePath = path.join(currentPath, entry.name);
-      if (entry.isDirectory()) {
-        await walk(absolutePath, relativePath);
-      } else if (entry.isFile()) {
-        files.push(relativePath);
-      }
+      if (files.length >= limit) return;
+      if (entry.directory) await walk(entry.path);
+      else files.push(entry.path);
     }
   }
 
-  await walk(rootPath);
+  await walk("");
   return uniqueSortedPaths(files);
 }
 

@@ -97,9 +97,7 @@ function PonderInputs({ context, connection, sessionId, resources, tab }: {
     catch (cause) { setError(cause instanceof Error ? cause.message : "Could not select dataset."); }
   }
   return <div className="chat-experiment-tool-content ponder-workbench-content">
-    <ErrorToast error={error ?? modelInputs.error ?? details.error}>
-      {modelInputs.error || details.error ? <button type="button" className="training-button secondary" onClick={() => void Promise.all([modelInputs.refetch(), details.refetch()])}>Retry inputs</button> : null}
-    </ErrorToast>
+    <ErrorToast error={error ?? modelInputs.error ?? details.error} />
     {modelTarget && modelInputs.data?.sources.length ? <DropdownSelect label="Model dataset" floating value={input!.role}
       options={modelInputs.data.sources.map(item => ({ value: item.role, label: `${item.role === "training" ? "Training" : "Evaluation"}, ${item.name}` }))} onChange={value => void requestDesktopViewChange(() => setRole(value))} /> : null}
     {!modelTarget ? <DropdownSelect label="Benchmark dataset" floating searchable disabled={context.selecting} value={value}

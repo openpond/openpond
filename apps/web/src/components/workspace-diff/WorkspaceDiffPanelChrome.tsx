@@ -4,7 +4,6 @@ import {
   BookOpenText,
   CircleAlert,
   CircleCheck,
-  Columns2,
   FileText,
   FolderOpen,
   Globe2,
@@ -13,12 +12,13 @@ import {
   Maximize2,
   MessageSquare,
   Minimize2,
-  MoreHorizontal,
+  MoreVertical,
   Plus,
   Redo2,
   Save,
   Search,
   Undo2,
+  WrapText,
   X,
 } from "../icons";
 import type { SidebarFileStatus, WorkspaceDiffFile } from "@openpond/contracts";
@@ -46,6 +46,7 @@ export function WorkspaceDiffTabs({
   goalDetailsAvailable,
   searchOpen,
   searchQuery,
+  searchScope,
   selectedPath,
   sideChatTabs = [],
   summaryAvailable,
@@ -53,6 +54,7 @@ export function WorkspaceDiffTabs({
   sourceSwitcher,
   visibleTab,
   toolbarActions,
+  toolbarLeading,
   additionalTabs,
   tabOrder = [],
   filesTabOpen = true,
@@ -92,6 +94,7 @@ export function WorkspaceDiffTabs({
   goalDetailsAvailable: boolean;
   searchOpen: boolean;
   searchQuery: string;
+  searchScope?: string;
   selectedPath: string | null;
   sideChatTabs?: WorkspaceDiffSideChatTab[];
   summaryAvailable?: boolean;
@@ -99,6 +102,7 @@ export function WorkspaceDiffTabs({
   sourceSwitcher?: WorkspaceFileSourceSwitcher | null;
   visibleTab: DiffTab;
   toolbarActions?: ReactNode;
+  toolbarLeading?: ReactNode;
   additionalTabs?: ReactNode;
   tabOrder?: string[];
   filesTabOpen?: boolean;
@@ -241,7 +245,9 @@ export function WorkspaceDiffTabs({
     ...openFiles.map((file) => {
       const target = projectEditorTarget(file.path, projectRoots);
       const name = workspaceFileDisplayName(target?.path ?? file.path);
-      const label = target && (projectRoots?.length ?? 0) > 1 ? `${target.label}/${name}` : name;
+      const duplicateName = dockEditor && openFiles.some(other => other !== file
+        && workspaceFileDisplayName(projectEditorTarget(other.path, projectRoots)?.path ?? other.path) === name);
+      const label = duplicateName && target ? `${target.label}/${target.path}` : name;
       const fullPath = target ? projectEditorFullPath(target) : file.path;
       return (
           <div
@@ -319,6 +325,7 @@ export function WorkspaceDiffTabs({
 
   return (
     <div className="workspace-diff-topbar">
+      {toolbarLeading}
       <div
         className="workspace-diff-tabs"
         role="tablist"
@@ -364,9 +371,9 @@ export function WorkspaceDiffTabs({
               <button type="button" role="menuitem" onClick={onOpenSearch}>
                 <Search size={14} />
                 <span>Open file</span>
-                <kbd>Ctrl+P</kbd>
+                {dockEditor ? <kbd>Ctrl+P</kbd> : <kbd />}
               </button>
-              {onOpenBrowser ? (
+              {onOpenBrowser && !dockEditor ? (
                 <button type="button" role="menuitem" onClick={onOpenBrowser}>
                   <Globe2 size={14} />
                   <span>Browser</span>
@@ -379,15 +386,16 @@ export function WorkspaceDiffTabs({
             <div className="workspace-file-search-popover">
               <input
                 autoFocus
+                aria-label={searchScope ? `Search files in ${searchScope}` : "Search files"}
                 placeholder="Search files"
                 value={searchQuery}
                 onChange={(event) => onSearchQueryChange(event.target.value)}
                 onKeyDown={handleSearchKeyDown}
               />
-              <span>Files</span>
+              <span>{searchScope ?? "Files"}</span>
               <div className="workspace-file-search-results">
                 {filteredFiles.length === 0 ? (
-                  <small>Type to search for files</small>
+                  <small>{searchQuery.trim() ? "No matching files. Press Enter to check the path." : "Type to search for files"}</small>
                 ) : (
                   filteredFiles.map((path) => (
                     <button type="button" key={path} onClick={() => onOpenFile(path)}>
@@ -506,39 +514,6 @@ export function WorkspaceDiffToolbar({
   return (
     <div className={`workspace-diff-toolbar ${inline ? "inline" : ""}`}>
       <div className="workspace-diff-toolbar-actions">
-        <div className="workspace-diff-menu-anchor">
-          <button
-            type="button"
-            className="diff-icon-button"
-            title="Diff options"
-            aria-haspopup="menu"
-            aria-expanded={menuOpen}
-            onClick={() => onToggleMenu()}
-          >
-            <MoreHorizontal size={15} />
-          </button>
-          {menuOpen && (
-            <DiffOptionsMenu
-              collapsed={collapsed}
-              editorControlsVisible={editorControlsVisible}
-              hideWhiteSpace={hideWhiteSpace}
-              loadFullFiles={loadFullFiles}
-              renderMarkdown={renderMarkdown}
-              wordDiffs={wordDiffs}
-              wordWrap={wordWrap}
-              onClose={() => onToggleMenu(false)}
-              onCopyGitApply={onCopyGitApply}
-              onRefresh={onRefresh}
-              onToggleCollapsed={onToggleCollapsed}
-              onToggleEditorControlsVisible={onToggleEditorControlsVisible}
-              onToggleHideWhiteSpace={onToggleHideWhiteSpace}
-              onToggleLoadFullFiles={onToggleLoadFullFiles}
-              onToggleRenderMarkdown={onToggleRenderMarkdown}
-              onToggleWordDiffs={onToggleWordDiffs}
-              onToggleWordWrap={onToggleWordWrap}
-            />
-          )}
-        </div>
         {showEditorCommandBar && (
           <div className="workspace-editor-command-bar" aria-label="Editor controls">
             <button
@@ -611,14 +586,50 @@ export function WorkspaceDiffToolbar({
         )}
         <button
           type="button"
-          className={`diff-icon-button ${splitView ? "active" : ""}`}
-          title={splitView ? "Show unified diff" : "Show split diff"}
-          aria-label={splitView ? "Show unified diff" : "Show split diff"}
-          aria-pressed={splitView}
-          onClick={onToggleSplitView}
+          className={`diff-icon-button ${wordWrap ? "active" : ""}`}
+          title="Word wrap"
+          aria-label="Word wrap"
+          aria-pressed={wordWrap}
+          onClick={onToggleWordWrap}
         >
-          <Columns2 size={14} />
+          <WrapText size={14} />
         </button>
+        <div className="workspace-diff-menu-anchor">
+          <button
+            type="button"
+            className="diff-icon-button"
+            title="Diff options"
+            aria-label="Diff options"
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            onClick={() => onToggleMenu()}
+          >
+            <MoreVertical size={15} />
+          </button>
+          {menuOpen && (
+            <DiffOptionsMenu
+              collapsed={collapsed}
+              editorControlsVisible={editorControlsVisible}
+              hideWhiteSpace={hideWhiteSpace}
+              loadFullFiles={loadFullFiles}
+              renderMarkdown={renderMarkdown}
+              splitView={splitView}
+              wordDiffs={wordDiffs}
+              wordWrap={wordWrap}
+              onClose={() => onToggleMenu(false)}
+              onCopyGitApply={onCopyGitApply}
+              onRefresh={onRefresh}
+              onToggleCollapsed={onToggleCollapsed}
+              onToggleEditorControlsVisible={onToggleEditorControlsVisible}
+              onToggleHideWhiteSpace={onToggleHideWhiteSpace}
+              onToggleLoadFullFiles={onToggleLoadFullFiles}
+              onToggleRenderMarkdown={onToggleRenderMarkdown}
+              onToggleSplitView={onToggleSplitView}
+              onToggleWordDiffs={onToggleWordDiffs}
+              onToggleWordWrap={onToggleWordWrap}
+            />
+          )}
+        </div>
       </div>
     </div>
   );

@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { TrainingResult } from "openpond-sdk/training";
 import { CatalogStatusDot } from "../CatalogIndicators";
 import type { ExperimentCollectionRecord, TrainingExperimentCollectionRecord } from "./experiment-collection-record";
@@ -24,6 +25,28 @@ function runLabel(run: ExperimentCollectionRecord) {
     if (["rollout_phase", "draining", "update_phase", "reloading"].includes(job.phase)) return "Training";
   }
   return run.status.charAt(0).toUpperCase() + run.status.slice(1).replaceAll("_", " ");
+}
+
+const waitingRunStatuses = new Set([
+  "waiting_platform", "waiting_capacity", "waiting_funding", "waiting", "queued",
+  "starting", "admitting", "preparing", "provisioning",
+]);
+
+export function ResultsRunStatusCell({ run }: { run: ExperimentCollectionRecord }) {
+  const complete = run.status === "succeeded" || run.status === "completed";
+  const previouslyComplete = useRef(complete);
+  const [completedAt, setCompletedAt] = useState(() => run.completedAt ? Date.parse(run.completedAt) : NaN);
+  useEffect(() => {
+    if (complete && !previouslyComplete.current) setCompletedAt(Date.now());
+    previouslyComplete.current = complete;
+  }, [complete]);
+  const completionAge = useMemo(() => Math.max(0, Date.now() - completedAt), [completedAt]);
+  const highlight = complete && completionAge < 10_000 ? "complete"
+    : waitingRunStatuses.has(run.status) || runLabel(run) === "Starting" ? "waiting" : undefined;
+  return <td data-results-status-pulse={highlight}
+    style={highlight === "complete" ? { animationDelay: `-${completionAge}ms` } : undefined}>
+    <ResultsRunStatus run={run} />
+  </td>;
 }
 
 export function ResultsRunStatus({ run }: { run: ExperimentCollectionRecord }) {

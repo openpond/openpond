@@ -5,6 +5,10 @@ import type { LocalDatasetRecord, ProjectMembershipOrigin } from "@openpond/cont
 import type { SqliteStore } from "../store/store.js";
 
 type Access = { apiBaseUrl: string; token: string; actorId: string; teamId: string };
+const accountMismatch = "Select the account and workspace linked to this Dataset before synchronizing.";
+const syncError = (error: unknown) => error instanceof Error ? error.message.slice(0, 1000) : "Cloud synchronization failed.";
+const matchesAccount = (link: Pick<NonNullable<LocalDatasetRecord["sync"]>, "actorId" | "teamId" | "apiOrigin">, access: Access) =>
+  link.actorId === access.actorId && link.teamId === access.teamId && link.apiOrigin === new URL(access.apiBaseUrl).origin;
 
 export function createLocalDatasetSync(deps: { store: SqliteStore; access: () => Promise<Access>; fetch?: typeof fetch;
   resolveHostedOrigin?: (origin: ProjectMembershipOrigin) => Promise<{ id: string; teamId: string; ownerScope?: "personal" | "workspace" } | null>;
@@ -31,23 +35,24 @@ export function createLocalDatasetSync(deps: { store: SqliteStore; access: () =>
     return project;
   }
   async function current(id:string) { const value = await deps.store.readLocalDataset(id); if (!value) throw new Error("Local Dataset was not found."); return value; }
-  async function change(id:string,update:(record:LocalDatasetRecord)=>LocalDatasetRecord) {
-    // A simultaneous local edit must be preserved while an older upload settles.
-    for (let attempt=0;attempt<5;attempt++) {
-      const value = await current(id);
-      try { return await deps.store.updateLocalDatasetMetadata(id,contentHash(value),update); }
-      catch (error) { if (!(error instanceof Error) || !error.message.startsWith("Dataset state changed.")) throw error; }
-    }
-    throw new Error("Dataset kept changing while synchronization settled. Retry synchronization.");
+  function change(id: string, update: (record: LocalDatasetRecord) => LocalDatasetRecord | null) {
+    // Apply the receipt or status to the latest local edit within the write transaction.
+    return deps.store.updateLocalDatasetMetadata(id, null, update);
+  }
+  function retry(id: string, error: string) {
+    return change(id, record => {
+      const link = record.sync;
+      if (!link || link.status === "conflict") return null;
+      const status = link.paused ? "paused" : "retry";
+      return link.status === status && link.error === error ? null : { ...record, sync: { ...link, status, error } };
+    });
   }
   async function synchronize(id:string) {
     let record = await current(id);
     while (!closed && record.sync && !record.sync.paused && record.sync.status !== "conflict") {
       const link = record.sync;
       const access = await deps.access();
-      if (access.actorId !== link.actorId || access.teamId !== link.teamId || new URL(access.apiBaseUrl).origin !== link.apiOrigin) {
-        return change(id,r => ({...r,sync:r.sync ? {...r.sync,status:"retry",error:"Select the account and workspace linked to this Dataset before synchronizing."} : null}));
-      }
+      if (!matchesAccount(link, access)) return retry(id, accountMismatch);
       const project = await destination(record, access);
       const client = new OpenPondDatasetWorkspaceClient({baseUrl:access.apiBaseUrl,apiKey:access.token,teamId:link.teamId,fetch:transport});
       if(link.beginVersionOperationId) {
@@ -63,7 +68,7 @@ export function createLocalDatasetSync(deps: { store: SqliteStore; access: () =>
         const remote = await client.get(link.datasetId);
         lastVerified.set(id,Date.now());
         if (remote.revision !== link.remoteRevision || remote.workspace.contentHash !== link.remoteHash) return change(id,r => ({...r,sync:r.sync ? {...r.sync,status:"conflict",error:"The cloud Dataset changed. Both copies are retained."} : null}));
-        return change(id,r => ({...r,sync:r.sync ? {...r.sync,status:"synced",error:null} : null}));
+        return link.status === "synced" && link.error === null ? record : change(id,r => ({...r,sync:r.sync ? {...r.sync,status:"synced",error:null} : null}));
       }
       let previousPublication:LocalDatasetRecord["workspace"]["draft"]["publishedTasksetRef"]=null;
       if(!link.pendingWorkspace && link.remoteRevision) {
@@ -113,14 +118,14 @@ export function createLocalDatasetSync(deps: { store: SqliteStore; access: () =>
           return {...r,sync:{...state,status:r.sync.paused ? "paused" : localHash === r.workspace.contentHash ? "synced" : "pending"}};
         });
       } catch (error) {
-        return change(id,r => ({...r,sync:r.sync ? {...r.sync,status:r.sync.paused ? "paused" : "retry",error:error instanceof Error ? error.message.slice(0,1000) : "Cloud synchronization failed."} : null}));
+        return retry(id, syncError(error));
       }
     }
     return record;
   }
   function sync(id:string) {
     const prior = active.get(id); if (prior) return prior;
-    const work = synchronize(id).catch(error => change(id,r=>({...r,sync:r.sync ? {...r.sync,status:r.sync.paused ? "paused" : "retry",error:error instanceof Error ? error.message.slice(0,1000) : "Cloud synchronization failed."} : null}))).finally(() => active.delete(id)); active.set(id,work); return work;
+    const work = synchronize(id).catch(error => retry(id, syncError(error))).finally(() => active.delete(id)); active.set(id,work); return work;
   }
   async function performAction(action:string,record:LocalDatasetRecord,payload:Record<string,unknown>):Promise<LocalDatasetRecord> {
     const id = record.workspace.draft.id;
@@ -158,7 +163,24 @@ export function createLocalDatasetSync(deps: { store: SqliteStore; access: () =>
     })().catch(async error=>{await change(id,r=>({...r,sync:r.sync ? {...r.sync,status:r.sync.paused ? "paused" : "retry",error:error instanceof Error ? error.message : "Publication failed."} : null}));throw error;}).finally(()=>{publications.delete(id);if(active.get(id)===work)active.delete(id);});
     publications.set(id,{hash:record.workspace.contentHash,work});return work;
   }
-  const timer = setInterval(() => { if (!closed) void deps.store.listLocalDatasets(true).then(records => Promise.allSettled(records.filter(r => r.sync && !r.sync.paused && r.sync.status !== "conflict" && (r.sync.acknowledgedHash !== r.workspace.contentHash || r.sync.pendingWorkspace || r.sync.publicationIntent || r.sync.beginVersionOperationId || Date.now()-(lastVerified.get(r.workspace.draft.id) ?? 0)>60_000)).map(r => sync(r.workspace.draft.id)))).catch(() => {}); },10_000);
+  async function poll() {
+    const now = Date.now();
+    const candidates = (await deps.store.listLocalDatasetSyncCandidates()).filter(({ id, needsSync }) =>
+      !active.has(id) && (needsSync || now - (lastVerified.get(id) ?? 0) > 60_000),
+    );
+    if (closed || !candidates.length) return;
+    const access = await deps.access().then(value => ({ value, error: null }), error => ({ value: null, error: syncError(error) }));
+    for (const candidate of candidates) {
+      if (closed) return;
+      const error = access.value && !matchesAccount(candidate, access.value) ? accountMismatch : access.error;
+      if (error !== null && candidate.status === "retry" && candidate.error === error) continue;
+      await sync(candidate.id).catch(() => {});
+    }
+  }
+  let polling: Promise<void> | null = null;
+  const timer = setInterval(() => {
+    if (!closed && !polling) polling = poll().catch(() => {}).finally(() => { polling = null; });
+  }, 10_000);
   timer.unref();
-  return {action:performAction,onSaved:(record:LocalDatasetRecord) => {if (record.sync && !record.sync.paused) void sync(record.workspace.draft.id).catch(() => {});},close:async()=>{closed=true;shutdown.abort(new Error("Local Dataset synchronization stopped."));clearInterval(timer);await Promise.allSettled([...active.values(),...Array.from(publications.values(),value=>value.work)]);}};
+  return {action:performAction,onSaved:(record:LocalDatasetRecord) => {if (record.sync && !record.sync.paused) void sync(record.workspace.draft.id).catch(() => {});},close:async()=>{closed=true;shutdown.abort(new Error("Local Dataset synchronization stopped."));clearInterval(timer);await Promise.allSettled([polling,...active.values(),...Array.from(publications.values(),value=>value.work)]);}};
 }

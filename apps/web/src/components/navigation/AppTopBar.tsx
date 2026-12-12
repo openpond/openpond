@@ -15,6 +15,7 @@ import { ArrowLeft, Search, Settings, SquareTerminal } from "../icons";
 import { useWorkspaceCommands } from "../workspace/ui/workspace-commands";
 import type { ToolbarAction } from "../workspace/ui/WorkspaceFrame";
 import { WindowControls } from "./WindowControls";
+import { DesktopUpdateButton } from "./DesktopUpdateButton";
 import type { CommitNextStep } from "../workspace/WorkspaceGitDialogs";
 import type { ClientConnection } from "../../api";
 
@@ -42,6 +43,7 @@ export function AppTopBar({
   defaultTeamId,
   creditsScope,
   trainingActivity,
+  hasRunningWork = false,
   showDiffControls,
   diffPanelOpen,
   terminalOpen,
@@ -77,6 +79,7 @@ export function AppTopBar({
   defaultTeamId?: string | null;
   creditsScope?: WorkspaceCreditsScope | null;
   trainingActivity?: ReactNode;
+  hasRunningWork?: boolean;
   showDiffControls: boolean;
   diffPanelOpen: boolean;
   terminalOpen: boolean;
@@ -179,6 +182,7 @@ export function AppTopBar({
             onClick={() => void commands.open({ kind: "route", route: { kind: "settings", section: "account" } })}>
             <Settings size={16} />
           </button>}
+          <DesktopUpdateButton hasRunningWork={hasRunningWork} />
           <WindowControls platform={platform} />
       </div>
     </header>

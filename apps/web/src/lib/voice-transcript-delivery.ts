@@ -1,6 +1,21 @@
+import type { ComposerDraftStore } from "./composer-draft-store";
 import { insertVoiceTranscript } from "./voice-text";
 
 export type VoiceTranscriptDelivery = "drafted" | "submitted" | "retained";
+
+// Read the original chat again after an asynchronous send, even if the active tab changed.
+export function voiceDraftReader(
+  store: ComposerDraftStore | undefined,
+  scope: string | undefined,
+  readInput: () => string,
+): () => string {
+  if (!store || !scope) return readInput;
+  return () => {
+    if (store.getScopeKey() === scope) return store.getSnapshot();
+    const stored = store.getDrafts()[scope];
+    return typeof stored === "string" ? stored : stored?.prompt ?? "";
+  };
+}
 
 export async function deliverVoiceTranscript({
   appendToEnd = false,
@@ -8,7 +23,7 @@ export async function deliverVoiceTranscript({
   cursorIndex,
   originScopeKey,
   prompt,
-  setOriginDraft,
+  updateOriginDraft,
   submit = false,
   submitFromOrigin,
   transcript,
@@ -18,7 +33,7 @@ export async function deliverVoiceTranscript({
   cursorIndex: number;
   originScopeKey: string;
   prompt: string;
-  setOriginDraft: (value: string) => void;
+  updateOriginDraft: (update: (current: string) => string) => void;
   submit?: boolean;
   submitFromOrigin: (prompt: string) => Promise<boolean>;
   transcript: string;
@@ -28,11 +43,20 @@ export async function deliverVoiceTranscript({
     transcript,
     appendToEnd ? prompt.length : cursorIndex,
   );
-  setOriginDraft(next.value);
-  if (currentScopeKey === originScopeKey && !submit) return "drafted";
+  if (currentScopeKey === originScopeKey && !submit) {
+    updateOriginDraft(() => next.value);
+    return "drafted";
+  }
 
-  const sent = await submitFromOrigin(next.value);
-  if (!sent) return "retained";
-  setOriginDraft("");
-  return "submitted";
+  let sent = false;
+  try {
+    sent = await submitFromOrigin(next.value);
+    return sent ? "submitted" : "retained";
+  } finally {
+    updateOriginDraft((current) => {
+      if (sent) return current === prompt ? "" : current;
+      if (current === prompt) return next.value;
+      return insertVoiceTranscript(current, transcript, current.length).value;
+    });
+  }
 }

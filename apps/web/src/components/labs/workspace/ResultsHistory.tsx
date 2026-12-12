@@ -25,7 +25,7 @@ import { ResearchResultsFocus } from "./research-results-focus";
 import { VerifiedResultsComparison, type ComparableResultsSnapshot } from "./VerifiedResultsComparison";
 import { ResultsTrainingInspection } from "./ResultsTrainingInspection";
 import { ResultsEvaluationInspection } from "./ResultsEvaluationInspection";
-import { ResultsRunStatus, ResultsTrainingScores } from "./ResultsRunPresentation";
+import { ResultsRunStatus, ResultsRunStatusCell, ResultsTrainingScores } from "./ResultsRunPresentation";
 import { ResultRunOverview } from "./ResultRunOverview";
 import { ProjectChatAttachmentCell, ProjectChatAttachmentHeading, ProjectWorkspaceSelection } from "../ProjectWorkspaceReference";
 import { RetainedEvaluationInspection } from "./RetainedEvaluationInspection";
@@ -33,6 +33,11 @@ import { RetainedEvaluationManager } from "./RetainedEvaluationManager";
 import { CatalogSourceIcon, CatalogStatusDot, CatalogText } from "../CatalogIndicators";
 import { comparisonPanelId, retainedComparisonEntry, RetainedRunComparison, type ComparisonEntry } from "./RetainedRunComparison";
 import { useLocalResourceDisplayName } from "./local-resource-display-name";
+import type { TrainingOperationStatus } from "openpond-sdk/training";
+import { isVisibleTrainingRequest, ResultsTrainingRequestRow } from "./ResultsTrainingRequests";
+import { canStopHostedTraining, HostedTrainingStop } from "../HostedTrainingStop";
+import { ErrorToast } from "../../common/ErrorToast";
+import { formatLocalRunMetric, matchesLocalRunSearch, ResultsLocalRunInspection, useResultsLocalRuns, type LocalReceiptRow } from "./ResultsLocalRuns";
 
 const ResultsModificationInspection = lazy(() => import("./ResultsModificationInspection"));
 const ignoreSubscription = () => () => {};
@@ -52,18 +57,22 @@ export type ResultsHistorySources = {
 
 export function ResultsHistory({
   rows,
+  trainingRequests = [],
   route,
   navigate,
   loading,
   pagination,
   sources,
+  allowLocalRuns = false,
 }: {
   rows: ExperimentCollectionRecord[];
+  trainingRequests?: TrainingOperationStatus[];
   route: ModelsRoute;
   navigate: (route: ModelsRoute) => void;
   loading: boolean;
   pagination?: ReactNode;
   sources?: ResultsHistorySources;
+  allowLocalRuns?: boolean;
 }) {
   const projectScope = useProjectLearningScope();
   const { retainedEvaluations, sourceFolders, projectKey, owner, available } = useProjectMemberships();
@@ -81,6 +90,7 @@ export function ResultsHistory({
   const logs = useRunLogs();
   const memory = useContext(ResultsHistoryMemory);
   const scopedKey = route.benchmarkId ? `${route.executionLocation}:${route.benchmarkId}` : null;
+  const localRuns = useResultsLocalRuns(sources?.local, allowLocalRuns && panelVisible && !scopedKey);
   const [localSelection, setLocalSelection] = useState(emptyResultsHistorySelection);
   const [localComparison, setLocalComparison] = useState(emptyResultsComparison);
   const savedComparison = useSyncExternalStore(memory?.subscribe ?? ignoreSubscription, memory?.getComparison ?? getEmptyComparison);
@@ -120,6 +130,7 @@ export function ResultsHistory({
     name: `${displayLocalName(run.name)} (${run.kind})`, createdAt: run.retainedAt,
   }));
   const retainedByKey = new Map(retainedRows.map(row => [row.key, row]));
+  const localRunsByKey = new Map(localRuns.rows.map(row => [row.key, row]));
   const workspaceSelection = useContext(ProjectWorkspaceSelection);
   const handledWorkspaceReference = useRef<typeof workspaceSelection>(null);
   const pickedNative = new Map(comparison.native.filter(canRead).map(row => [row.key, liveRows.get(row.key) ?? row]));
@@ -137,7 +148,11 @@ export function ResultsHistory({
     ...nativeTestSet(row),
     role: runMethod(row),
     coverage: row.kind === "evaluation" ? `${row.completed}/${row.total}` : undefined,
-  }))];
+  })), ...(comparison.localRuns ?? []).flatMap(key => {
+    const row = localRunsByKey.get(key);
+    return row ? [{ key, name: row.name, model: row.run.model ?? row.run.method, testSet: row.run.split,
+      split: row.run.split, location: "local" as const, role: "Exploratory run", metrics: row.run.metrics }] : [];
+  })];
   const pickedKeys = new Set(selectedEntries.map(row => row.key));
   const paired = pickedKeys.size === 2 ? Array.from(pickedNative.values()) : [];
   const pairedBaseline = comparableRun(paired[0]) ? paired[0] : null;
@@ -146,12 +161,21 @@ export function ResultsHistory({
   const pairedCandidate = candidateSnapshot && candidateApi
     ? { ...candidateSnapshot, api: candidateApi } : undefined;
   const query = route.query.trim().toLowerCase();
+  const receiptFocus = focus?.benchmark?.location === "local-run" ? focus.benchmark.id : null;
+  const localRunRows = !failed && !focus?.model && (!focus?.benchmark || receiptFocus) && (kind === "all" || kind === "local-run")
+    ? localRuns.rows.filter(row => (!receiptFocus || row.key === receiptFocus) && matchesLocalRunSearch(row, query)) : [];
   const history = [...visible, ...retainedRows.filter(({ run, name }) =>
     !scopedKey && !failed && (kind === "all" || kind === "evaluation") && matchesModel(run.model?.projectId) &&
     (!focus?.benchmark || focus.benchmark.location === "retained" && run.panelHash === focus.benchmark.id) &&
     (!query || `${name} ${run.name} ${run.jobId} ${run.origin} ${run.tasksetId} ${run.model?.name ?? ""}`.toLowerCase().includes(query))
-  )].sort((a, b) => (ascending ? 1 : -1) * runStart(a).localeCompare(runStart(b)) || a.key.localeCompare(b.key));
-  const { visible: historyWindow, nextPage: moreFromMemory } = useCollectionWindow(history, memory?.scroll.rows);
+  )];
+  const requests = !scopedKey && !failed && (kind === "all" || kind === "training") && !focus?.benchmark && !focus?.model
+    ? trainingRequests.filter(operation => isVisibleTrainingRequest(operation) &&
+      (!query || `${operation.request.name} ${operation.id}`.toLowerCase().includes(query))) : [];
+  const runHistory = [...history, ...localRunRows, ...requests.map(operation => ({ kind: "training-request" as const,
+    key: `training-request:${operation.id}`, createdAt: operation.createdAt, operation }))]
+    .sort((a, b) => (ascending ? 1 : -1) * runStart(a).localeCompare(runStart(b)) || a.key.localeCompare(b.key));
+  const { visible: historyWindow, nextPage: moreFromMemory } = useCollectionWindow(runHistory, memory?.scroll.rows);
   const historyEntry = { value: historyTab, label: "Evals", pinned: true };
   const tabRows = tabs.map(tab => liveRows.get(tab.key) ?? tab);
   const nameCounts = new Map<string, number>();
@@ -163,6 +187,8 @@ export function ResultsHistory({
   tabItems.splice(1, 0, { value: compareTab, label: selectedEntries.length ? `Compare (${selectedEntries.length})` : "Compare" });
   const retainedTabs = retainedRows.filter(row => selection.retainedTabs.includes(row.key));
   for (const row of retainedTabs) tabItems.push({ value: row.key, label: row.name, title: row.run.jobId, closable: true });
+  const localTabs = localRuns.rows.filter(row => selection.localRunTabs.includes(row.key));
+  for (const row of localTabs) tabItems.push({ value: row.key, label: row.name, title: row.id, closable: true });
   if (scopedKey && scopedKey !== deniedKey && !tabItems.some(tab => tab.value === scopedKey)) {
     tabItems.push({ value: scopedKey, label: scopedRow?.name || "Benchmark run", closable: true });
   }
@@ -181,6 +207,7 @@ export function ResultsHistory({
   const remembered = snapshot && snapshotApi ? { ...snapshot, api: snapshotApi } : undefined;
   const selected = active === liveTab ? latest : liveRows.get(active) ?? remembered;
   const selectedRetained = retainedTabs.find(row => row.key === active);
+  const selectedLocal = localTabs.find(row => row.key === active);
   useEffect(() => {
     const reference = workspaceSelection?.reference;
     if (!reference || workspaceSelection === handledWorkspaceReference.current || reference.kind !== "run" || reference.location !== "retained") return;
@@ -194,7 +221,7 @@ export function ResultsHistory({
     row.id === selectedRetained.run.jobId && canRead(row) &&
     (!selectedRetained.run.model || row.execution.job.modelProjectId === selectedRetained.run.model.projectId)) : undefined;
   const retainedLogs = retainedRun ? runLogSource(retainedRun) : null;
-  const title = active === historyTab || active === compareTab ? undefined : selectedRetained?.name || selected?.name || selected?.id || (active === liveTab ? "Live runs" : "Benchmark run");
+  const title = active === historyTab || active === compareTab ? undefined : selectedLocal?.name || selectedRetained?.name || selected?.name || selected?.id || (active === liveTab ? "Live runs" : "Benchmark run");
   const source = panelVisible && selected?.kind === "training" ? runLogSource(selected) : null;
   useFollowRunLogs(source, "results");
 
@@ -254,11 +281,14 @@ export function ResultsHistory({
       follow: value === liveTab ? false : previous.follow,
       tabs: previous.tabs.filter(tab => tab.key !== value),
       retainedTabs: previous.retainedTabs.filter(tab => tab !== value),
+      localRunTabs: previous.localRunTabs.filter(tab => tab !== value),
     }));
     if (scopedKey === value) leaveScopedRun(next);
   }
-  function select(row: typeof history[number]) {
-    setSelection(previous => row.kind === "retained" ? { ...previous, key: row.key,
+  function select(row: typeof history[number] | LocalReceiptRow) {
+    setSelection(previous => row.kind === "local-run" ? { ...previous, key: row.key,
+      localRunTabs: previous.localRunTabs.includes(row.key) ? previous.localRunTabs : [...previous.localRunTabs, row.key],
+    } : row.kind === "retained" ? { ...previous, key: row.key,
       retainedTabs: previous.retainedTabs.includes(row.key) ? previous.retainedTabs : [...previous.retainedTabs, row.key],
     } : { ...previous, key: row.key, tabs: rememberRun(previous.tabs, row) });
     focusTab(row.key);
@@ -277,22 +307,26 @@ export function ResultsHistory({
       testDetails: `${row.dataset.id}, revision ${row.dataset.revision} · ${row.dataset.contentHash}`,
     };
   }
-  function pick(row: typeof history[number]) {
+  function pick(row: typeof history[number] | LocalReceiptRow) {
     setComparison(previous => {
+      if (row.kind === "local-run") return { ...previous, mode: "selected",
+        localRuns: [...new Set([...(previous.localRuns ?? []), row.key])],
+      };
       const retained = row.kind === "retained" && !previous.retained.includes(row.key) ? [...previous.retained, row.key] : previous.retained;
       const native = row.kind !== "retained" && !previous.native.some(item => item.key === row.key)
         ? [...previous.native, snapshotResultRun(row)] : previous.native;
-      return { retained, native, mode: "selected" };
+      return { ...previous, retained, native, mode: "selected" };
     });
   }
   function unpick(key: string) {
     setComparison(previous => ({ ...previous,
       retained: previous.retained.filter(item => item !== key),
       native: previous.native.filter(item => item.key !== key),
+      localRuns: (previous.localRuns ?? []).filter(item => item !== key),
     }));
   }
   function inspectComparison(key: string) {
-    const row = retainedByKey.get(key) ?? liveRows.get(key);
+    const row = retainedByKey.get(key) ?? liveRows.get(key) ?? localRunsByKey.get(key);
     if (row) {
       select(row);
       return;
@@ -302,7 +336,7 @@ export function ResultsHistory({
     setSelection(previous => ({ ...previous, key, tabs: [...previous.tabs.filter(item => item.key !== key), snapshot] }));
     focusTab(key);
   }
-  function checkRun(row: typeof history[number]) {
+  function checkRun(row: typeof history[number] | LocalReceiptRow) {
     return <td className="results-run-selection"><input type="checkbox" checked={pickedKeys.has(row.key)}
       aria-label={`Select ${row.name || row.id} for comparison`} onClick={event => event.stopPropagation()}
       onChange={event => event.currentTarget.checked ? pick(row) : unpick(row.key)} /></td>;
@@ -331,6 +365,7 @@ export function ResultsHistory({
             onChange={value => setSelection(previous => ({ ...previous, kind: value }))} options={[
             { value: "all", label: "All runs" }, { value: "evaluation", label: "Benchmarks and evaluations" },
             { value: "training", label: "Training" }, { value: "methods", label: "Model modifications" },
+            ...(allowLocalRuns ? [{ value: "local-run", label: "Local exploratory runs" }] : []),
           ]} />
           <WorkspaceCommandMenu label="Run actions" icon={<MoreHorizontal size={16} />} actions={[
             { id: "failures", label: "Show failed runs only", active: failed,
@@ -385,6 +420,7 @@ export function ResultsHistory({
               <button type="button" onClick={() => setSelection(previous => ({ ...previous, baseline: null }))}>Clear baseline</button>
             </div>
           )}
+          {localRuns.hasErrors && <ErrorToast error="Some local run receipts could not be read." />}
           <div className="training-table-wrap results-history-scroll" ref={table} onScroll={event => {
             if (memory && !needsScrollRestore.current) {
               memory.scroll.top = event.currentTarget.scrollTop;
@@ -411,7 +447,30 @@ export function ResultsHistory({
                 </tr>
               </TechnicalTableHead>
               <tbody>
-                {historyWindow.map((row) => row.kind === "retained" ? (
+                {historyWindow.map((row) => row.kind === "training-request" ? <ResultsTrainingRequestRow key={row.key}
+                  operation={row.operation} api={sources?.hosted} /> : row.kind === "local-run" ? (
+                  <tr key={row.key} data-result-key={row.key} tabIndex={0} aria-selected={active === row.key}
+                    onClick={() => select(row)} onKeyDown={event => {
+                      if (event.target !== event.currentTarget) return;
+                      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                        const next = event.key === "ArrowDown" ? event.currentTarget.nextElementSibling : event.currentTarget.previousElementSibling;
+                        if (next instanceof HTMLTableRowElement && next.hasAttribute("tabindex")) next.focus();
+                      } else if (event.key === "Enter" || event.key === " ") select(row);
+                      else return;
+                      event.preventDefault();
+                    }}>
+                    <ProjectChatAttachmentCell label={row.name} />
+                    {checkRun(row)}
+                    <td className="results-run-name"><div className="catalog-named-cell"><CatalogSourceIcon location="local" label="Local exploratory run" />
+                      <CatalogText compact label={row.name} /></div></td>
+                    <td className="results-run-score">—</td>
+                    <td className="results-run-score" title={row.run.metrics[0]!.label}>{formatLocalRunMetric(row.run.metrics[0]!)}</td>
+                    <td><span className="results-run-status"><CatalogStatusDot label="Complete" text="Complete" tone="positive" /></span></td>
+                    <td className="results-model-name"><CatalogText compact label={row.run.model ?? row.run.method} /></td>
+                    <td>{experimentElapsed(row.run.startedAt, row.run.finishedAt, now) ?? "—"}</td>
+                    <td>{row.run.startedAt ? <EvaluationTime value={row.run.startedAt} absolute /> : "—"}</td>
+                  </tr>
+                ) : row.kind === "retained" ? (
                   <tr key={row.key} data-result-key={row.key} tabIndex={0} aria-selected={active === row.key}
                     onClick={() => select(row)} onKeyDown={event => {
                       if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
@@ -460,28 +519,32 @@ export function ResultsHistory({
                       <td className="results-run-score">—</td>
                       <td className="results-run-score">{row.kind === "evaluation" ? <ExperimentPassCount run={row} label /> : "—"}</td>
                     </>}
-                    <td><ResultsRunStatus run={row} /></td>
+                    <ResultsRunStatusCell run={row} />
                     <td className="results-model-name"><CatalogText compact label={projectScope.hostedModelName(configurationId(row)) ?? row.modelId} /></td>
                     <td>
                       {row.startedAt && (row.completedAt || row.status === "running")
                         ? experimentElapsed(row.startedAt, row.completedAt, now)
                         : "—"}
                     </td>
-                    <td>
+                    <td><div className="results-run-started">
                       {row.startedAt ? <EvaluationTime value={row.startedAt} absolute /> : "—"}
-                    </td>
+                      {row.kind === "training" && row.api.actorId && canStopHostedTraining(row.execution.job) &&
+                        <span onClick={event => event.stopPropagation()}>
+                          <HostedTrainingStop api={row.api} job={row.execution.job} compactLabel={row.name || row.id} />
+                        </span>}
+                    </div></td>
                   </tr>
                 ))}
               </tbody>
             </table>
-            {!history.length && (
+            {!runHistory.length && (
               <p role="status">
-                {loading ? "Loading runs…" : pagination ? "No runs match in the loaded history."
+                {loading || localRuns.loading ? "Loading runs…" : pagination ? "No runs match in the loaded history."
                   : focus?.model || focus?.benchmark ? "No runs match the selected resources."
                   : projectScope.projectKey ? "No runs linked to this project match this view." : "No matching runs."}
               </p>
             )}
-            {!history.length && !loading && focus && (focus.model || focus.benchmark) &&
+            {!runHistory.length && !loading && focus && (focus.model || focus.benchmark) &&
               <button className="training-text-button" type="button" onClick={() => {
                 focus.clearModel();
                 focus.clearBenchmark();
@@ -491,7 +554,8 @@ export function ResultsHistory({
           </div>
         </>}
       >
-        {active !== historyTab && active !== compareTab && !selected && !selectedRetained && <p role="status">{loading ? "Loading run…" : active === liveTab ? "No matching active runs." : "This run is unavailable."}</p>}
+        {active !== historyTab && active !== compareTab && !selected && !selectedRetained && !selectedLocal && <p role="status">{loading ? "Loading run…" : active === liveTab ? "No matching active runs." : "This run is unavailable."}</p>}
+        {selectedLocal && <ResultsLocalRunInspection key={selectedLocal.key} run={selectedLocal.run} />}
         {selectedRetained &&
           <RetainedEvaluationInspection key={selectedRetained.key} run={selectedRetained.run} api={sources?.local}
             compare={() => compare(selectedRetained)}
@@ -585,8 +649,8 @@ export function ResultsHistory({
   );
 }
 
-function runStart(row: ExperimentCollectionRecord | { kind: "retained"; createdAt: string }) {
-  return row.kind === "retained" ? row.createdAt : row.startedAt ?? row.createdAt;
+function runStart(row: ExperimentCollectionRecord | { kind: "retained" | "training-request" | "local-run"; createdAt: string }) {
+  return "startedAt" in row ? row.startedAt ?? row.createdAt : row.createdAt;
 }
 
 function rememberRun(tabs: ResultsRunSnapshot[], row: ExperimentCollectionRecord) {

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { connectionQueryScope } from "../lib/query-scope";
 import { localFileWorkspaceId } from "../lib/local-file-workspace";
 import { api, type ClientConnection } from "../api";
-import { normalizeChatFilePath } from "../lib/chat-file-links";
+import { cleanChatFileReference, normalizeChatFilePath } from "../lib/chat-file-links";
 import { splitFileLocation, type OpenFileOptions } from "../lib/file-locations";
 import { absoluteLocalVideoPath } from "../lib/local-video";
 import { revealLocalFile } from "../lib/desktop-files";
@@ -177,7 +177,7 @@ export function useChatFileOpen({
     const version = ++requestVersion.current;
     setFileResolution(null);
     if (/^https?:\/\//i.test(target)) { handleOpenBrowserLink(target); return; }
-    const { path: requestedPath, range } = splitFileLocation(target);
+    const { path: requestedPath, range } = splitFileLocation(cleanChatFileReference(target));
     if (range && !options?.range) options = { ...options, range, source: true };
     const explicitLocalPath = !options?.sandboxId && Boolean(localFileWorkspaceId(requestedPath)) && !withinWorkspaceRoot(requestedPath, workspaceRootPath)
       && (!rightSidebarUsesSandbox || !/^\/workspace(?:\/|$)/.test(requestedPath));

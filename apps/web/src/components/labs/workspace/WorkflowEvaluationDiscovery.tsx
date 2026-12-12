@@ -100,6 +100,6 @@ export function WorkflowEvaluationDiscovery({api,inventory,route,navigate,onClos
         <pre>{JSON.stringify(run,null,2)}</pre></details>)}
       {value.comparisons.map(comparison=><details key={comparison.id}><summary>Comparison {comparison.id}</summary><pre>{JSON.stringify(comparison,null,2)}</pre></details>)}
       {value.reports.map(report=><details key={report.id}><summary>Report {report.id}</summary><pre>{JSON.stringify(report,null,2)}</pre></details>)}
-    </>:selected?<>{discovery.isPending?<p role="status">Loading exact evaluations…</p>:null}{discovery.error?<ErrorToast error={discovery.error}><button type="button" className="training-button" onClick={()=>void discovery.refetch()}>Retry</button></ErrorToast>:null}</>:null}
+    </>:selected?<>{discovery.isPending?<p role="status">Loading exact evaluations…</p>:null}{discovery.error?<ErrorToast error={discovery.error} />:null}</>:null}
   </WorkspacePanel>;
 }

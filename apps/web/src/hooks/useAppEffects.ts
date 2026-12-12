@@ -3,13 +3,13 @@ import { projectMembershipQueryKey } from "./useProjectMemberships";
 import { desktopTrainingProjectQueryKey } from "./useDesktopTrainingProjects";
 import { useQueryClient } from "@tanstack/react-query";
 import type { Dispatch, SetStateAction } from "react";
-import { SessionSchema, type Approval, type RuntimeEvent, type Session } from "@openpond/contracts";
+import { ChatResourceSummarySchema, SessionSchema, type Approval, type RuntimeEvent, type Session } from "@openpond/contracts";
 import { api, openEventStream, type ClientConnection } from "../api";
 import { connectionStatus, reportConnectionFailure } from "../api/connection-status";
 import type { SidebarSectionMenuId } from "../app/app-state";
 import { upsertSessionPreservingLocalSidebarState } from "../lib/session-state";
 import { connectionQueryScope } from "../lib/query-scope";
-import { catalogStatus, isHostedWorkspaceQueryKey, markCatalogSettled } from "../components/labs/workspace/workspace-transport";
+import { catalogStatus, isHostedWorkspaceQueryKey, markCatalogSettled, matchesWorkspaceQueryKey } from "../components/labs/workspace/workspace-transport";
 import { resultsHistoryKeyPart, resultsLiveHistoryFamily } from "../components/labs/workspace/results-history-refresh";
 
 const workspaceAuthorityQueries = new Set([
@@ -184,11 +184,26 @@ export function useRuntimeEvents({
       for (const sessionId of new Set(nextEvents.filter(event => event.name === "workspace_action_result" && event.action === "chat_resource").map(event => event.sessionId).filter(Boolean))) {
         window.dispatchEvent(new CustomEvent("openpond-resource-focus-changed", { detail: { sessionId } }));
       }
+      const benchmarkLocations = new Set<"local" | "hosted">();
       for (const event of nextEvents) {
-        if (event.source === "server" && event.action === "chat_resource" && event.sessionId && event.data &&
-          typeof event.data === "object" && "chatTrainingCardId" in event.data) {
+        if (event.source !== "server" || event.action !== "chat_resource" || !event.sessionId ||
+          !event.data || typeof event.data !== "object") continue;
+        if ("chatTrainingCardId" in event.data) {
           window.dispatchEvent(new CustomEvent("openpond-training-card-attached", { detail: { sessionId: event.sessionId } }));
         }
+        if ("chatResource" in event.data) {
+          const summary = ChatResourceSummarySchema.safeParse(event.data.chatResource);
+          if (summary.success && summary.data.kind === "experiment")
+            benchmarkLocations.add(summary.data.location === "cloud" ? "hosted" : "local");
+        }
+      }
+      if (benchmarkLocations.size) {
+        const connectionScope = connectionQueryScope(eventConnection);
+        void queries.invalidateQueries({
+          queryKey: ["unified-experiments"],
+          predicate: ({ queryKey: [, owner] }) =>
+            Array.from(benchmarkLocations).some(location => matchesWorkspaceQueryKey(owner, connectionScope, location)),
+        }, { cancelRefetch: false });
       }
       const liveSessions = liveSessionsFromRuntimeEvents(nextEvents);
       if (liveSessions.length > 0) {

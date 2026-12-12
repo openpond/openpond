@@ -15,7 +15,7 @@ import { CatalogVisibility } from "../labs/workspace/catalog-visibility";
 import { ResultChatTarget } from "../labs/workspace/ResultTaskHandoff";
 import { DismissProjectWorkspaceSelection, ProjectWorkspaceChatTarget, ProjectWorkspaceSelection } from "../labs/ProjectWorkspaceReference";
 import { useOpenProjectWorkspaceReference } from "../labs/use-open-project-workspace-reference";
-import { ResearchResultsFocus, type BenchmarkResultsFocus } from "../labs/workspace/research-results-focus";
+import { ResearchResultsFocus, type BenchmarkResultsFocus, type LocalHistoryFocus } from "../labs/workspace/research-results-focus";
 import type { TrainingLaunchRequest } from "../training/training-workspace-types";
 import { useWorkspaceDock } from "../workspace/dock/workspace-dock-context";
 import { toolForModelRoute, workspaceTool, type WorkspaceToolId } from "../workspace/dock/workspace-tools";
@@ -117,7 +117,7 @@ export function DockedResearchPanes({
       ? current : { key: inspectionKey, value });
     reportWorkspaceInspection?.(value);
   }, [inspectionKey, reportWorkspaceInspection]);
-  const [retainedBenchmark, selectRetainedBenchmark] = useState<BenchmarkResultsFocus | null>(null);
+  const [localHistoryBenchmark, selectLocalHistoryBenchmark] = useState<LocalHistoryFocus | null>(null);
   const [benchmarkName, setBenchmarkName] = useState<{ id: string; name: string } | null>(null);
   const reportBenchmarkName = useCallback((id: string, name: string) => {
     setBenchmarkName(current => current?.id === id && current.name === name ? current : { id, name });
@@ -164,7 +164,7 @@ export function DockedResearchPanes({
   const currentBenchmark: BenchmarkResultsFocus | null = benchmarkId ? {
     id: benchmarkId, name: benchmarkName?.id === benchmarkId ? benchmarkName.name : benchmarkId,
     location: benchmarkRoute?.executionLocation ?? "hosted",
-  } : dock.isOpen("benchmarks") ? retainedBenchmark : null;
+  } : dock.isOpen("benchmarks") ? localHistoryBenchmark : null;
   const modelFocus = model
     ? { ids: verifiedHostedId ? [model.id, verifiedHostedId] : [model.id], name: project.deviceModelName(verifiedHostedId) ?? model.name } : null;
   const benchmarkFocus = modelScope ? null : currentBenchmark;
@@ -191,7 +191,7 @@ export function DockedResearchPanes({
   const activeChatModel = Boolean(modelScope || selection?.reference.kind === "model" && modelFocus?.ids.includes(selection.reference.id));
   const activeChatBenchmark = selection?.reference.kind === "benchmark" && selection.reference.id === benchmarkFocus?.id;
   const [ignored, setIgnored] = useState<Partial<Record<WorkspaceToolId | "results-model" | "results-benchmark", string>>>({});
-  const filterKey = JSON.stringify([inspectionKey, modelScope?.request, modelFocus?.ids, benchmarkFocus?.id]);
+  const filterKey = JSON.stringify([inspectionKey, modelScope?.request, modelFocus?.ids, benchmarkFocus?.location, benchmarkFocus?.id]);
   const filterModels = Boolean(modelScope && modelFocus && ignored.models !== filterKey);
   const filterDatasets = datasetPins.length > 0 && ignored.datasets !== filterKey;
   const filterGraders = Boolean(datasetPins.length || graderPins.length) && ignored.graders !== filterKey;
@@ -199,7 +199,7 @@ export function DockedResearchPanes({
   const clearBenchmark = () => setIgnored(current => ({ ...current, "results-benchmark": filterKey }));
   function clearCard(tool: WorkspaceToolId, route: ModelsRoute, direct: boolean) {
     setIgnored(current => ({ ...current, [tool]: filterKey }));
-    if (tool === "benchmarks") selectRetainedBenchmark(null);
+    if (tool === "benchmarks") selectLocalHistoryBenchmark(null);
     if (!direct && tool !== "models" && tool !== "benchmarks") return;
     if (direct) clearSelection();
     const root = workspaceTool(tool).route;
@@ -234,7 +234,7 @@ export function DockedResearchPanes({
   const migratedRoute = activeDockRoute?.kind === "models_unavailable" ? activeDockRoute : null;
   return (
     <ResearchResultsFocus.Provider value={{
-      model: modelFocus, retainedBenchmark, selectRetainedBenchmark, reportBenchmarkName,
+      model: modelFocus, localHistoryBenchmark, selectLocalHistoryBenchmark, reportBenchmarkName,
       benchmark: benchmarkFocus, clearModel, clearBenchmark, datasetPins, graderPins, filterDatasets, filterGraders, filterModels,
       filterResults: ignored.results !== filterKey,
       resultsModel: ignored["results-model"] !== filterKey ? modelFocus : null,

@@ -1,6 +1,5 @@
 type VoiceTranscriptionJob = {
   controller: AbortController;
-  promise: Promise<void>;
   submitRequested: boolean;
 };
 
@@ -34,7 +33,11 @@ export function subscribeVoiceTranscription(
 }
 
 export function cancelVoiceTranscription(channelKey: string) {
-  jobs.get(channelKey)?.controller.abort();
+  const job = jobs.get(channelKey);
+  if (!job) return;
+  jobs.delete(channelKey);
+  job.controller.abort();
+  publish(channelKey);
 }
 
 export function subscribeVoiceSubmitRequest(
@@ -68,23 +71,32 @@ export function requestVoiceInputSubmit(channelKey: string): boolean {
 
 export function startVoiceTranscription(
   channelKey: string,
-  transcribe: (
-    signal: AbortSignal,
-    submitRequested: () => boolean,
-  ) => Promise<void>,
+  transcribe: (signal: AbortSignal) => Promise<string | undefined>,
+  onTranscript: (text: string, submit: boolean) => Promise<void> | void,
   options: { submit?: boolean } = {},
 ): Promise<void> {
-  cancelVoiceTranscription(channelKey);
+  const previousJob = jobs.get(channelKey);
   const controller = new AbortController();
   const job: VoiceTranscriptionJob = {
     controller,
-    promise: Promise.resolve(),
     submitRequested: options.submit ?? false,
   };
-  job.promise = Promise.resolve()
+  jobs.set(channelKey, job);
+  previousJob?.controller.abort();
+  const result = Promise.resolve()
     .then(() => {
       if (controller.signal.aborted) return;
-      return transcribe(controller.signal, () => job.submitRequested);
+      return transcribe(controller.signal);
+    })
+    .then((text) => {
+      if (text === undefined || jobs.get(channelKey) !== job) return;
+      jobs.delete(channelKey);
+      try {
+        return onTranscript(text, job.submitRequested);
+      } finally {
+        // Let the composer consume the Send or Queue intent before notifying the UI.
+        publish(channelKey);
+      }
     })
     .catch((error) => {
       if (controller.signal.aborted) return;
@@ -95,7 +107,6 @@ export function startVoiceTranscription(
       jobs.delete(channelKey);
       publish(channelKey);
     });
-  jobs.set(channelKey, job);
   publish(channelKey);
-  return job.promise;
+  return result;
 }

@@ -113,9 +113,6 @@ export function useMainPaneChatScroll({
   const chatScrollContentKey = [
     chatTimelineRows.length,
     latestChatMessage?.id ?? "",
-    latestChatMessage?.content?.length ?? 0,
-    latestChatMessage?.timestamp ?? "",
-    JSON.stringify(latestChatMessage?.resources ?? []),
     showThinkingIndicator ? "thinking" : "",
   ].join(":");
   const canLoadOlderChatMessages = chatHistoryHasMore;
@@ -145,7 +142,7 @@ export function useMainPaneChatScroll({
     (element: HTMLElement, options: { nearBottom?: boolean } = {}) => {
       const nearBottom = options.nearBottom ?? isNearChatBottom(element);
       setChatAwayFromBottom(!nearBottom);
-      setUserMessageNavigationState(userMessageNavigationState(element));
+      if (!nearBottom) setUserMessageNavigationState(userMessageNavigationState(element));
     },
     [setChatAwayFromBottom, setUserMessageNavigationState]
   );
@@ -358,9 +355,6 @@ export function useMainPaneChatScroll({
         autoChatScrollPendingRef.current = false;
         stickyChatScrollRef.current = true;
         setChatAwayFromBottom(false);
-        setUserMessageNavigationState(
-          userMessageNavigationState(currentElement)
-        );
         if (options.finishInitial)
           finishInitialChatScroll(options.conversationKey ?? null);
       };
@@ -371,7 +365,6 @@ export function useMainPaneChatScroll({
       cancelStreamFollow,
       finishInitialChatScroll,
       setChatAwayFromBottom,
-      setUserMessageNavigationState,
     ]
   );
   const jumpToLatestChatMessage = useCallback(() => {
@@ -391,14 +384,12 @@ export function useMainPaneChatScroll({
         element.scrollTop = element.scrollHeight;
         stickyChatScrollRef.current = true;
         setChatAwayFromBottom(false);
-        setUserMessageNavigationState(userMessageNavigationState(element));
       }
     );
   }, [
     cancelScheduledChatBottomScroll,
     cancelStreamFollow,
     setChatAwayFromBottom,
-    setUserMessageNavigationState,
     smoothScrollChatTo,
   ]);
   const resumeChatBottomFollowing = useCallback((element: HTMLElement) => {
@@ -540,7 +531,6 @@ export function useMainPaneChatScroll({
         updateChatScrollControls(element, { nearBottom: false });
       } else if (stickyChatScrollRef.current) {
         setChatAwayFromBottom(false);
-        setUserMessageNavigationState(userMessageNavigationState(element));
       } else {
         updateChatScrollControls(element, { nearBottom });
       }
@@ -652,14 +642,6 @@ export function useMainPaneChatScroll({
       element.removeEventListener("openpond-chat-reveal", stopFollowing);
     };
   }, [chatThreadElement, cancelScheduledChatBottomScroll, cancelStreamFollow, cancelSmoothChatScroll, finishInitialChatScroll, resumeChatBottomFollowing]);
-  useEffect(() => {
-    if (!chatThreadElement || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => {
-      if (sentMessageAnchorRef.current) handleChatContentMutation(chatThreadElement);
-    });
-    observer.observe(chatThreadElement);
-    return () => observer.disconnect();
-  }, [chatThreadElement, handleChatContentMutation]);
   useChatContentScrollScheduler({
     contentKey: chatScrollContentKey,
     enabled: view === "chat" && showChatThread,
@@ -869,7 +851,6 @@ export function useMainPaneChatScroll({
     if (stickyChatScrollRef.current) {
       stickyChatScrollRef.current = true;
       setChatAwayFromBottom(false);
-      setUserMessageNavigationState(userMessageNavigationState(element));
       scrollChatToBottom(element, { settle: true });
       return;
     }
@@ -883,7 +864,6 @@ export function useMainPaneChatScroll({
     pendingApproval?.id,
     scrollChatToBottom,
     setChatAwayFromBottom,
-    setUserMessageNavigationState,
     updateChatScrollControls,
     view,
   ]);

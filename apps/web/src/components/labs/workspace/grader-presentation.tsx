@@ -3,6 +3,7 @@ import { useRunEvidenceTooltip } from "../../training/useRunEvidenceTooltip";
 
 const types: Record<string, { label: string; Icon: LucideIcon }> = {
   custom_verifier: { label: "Code verifier", Icon: Code2 },
+  local_metric: { label: "Local metric", Icon: Code2 },
   file: { label: "File", Icon: File },
   diff: { label: "Diff", Icon: FileDiff },
   test: { label: "Test", Icon: FlaskConical },

@@ -24,7 +24,7 @@ export function FixItConnections({ context, baseUrl }: { context: FixItContext; 
     <div className="evaluation-table-scroll evaluation-table-frame"><table className="training-data-table evaluation-workspace-table"><thead><tr><th>Agent</th><th>Capture</th><th>Tools</th><th>Dataset</th></tr></thead><tbody>
       {items.map(item => <tr key={item.id}><td><div>{captureClientName(item.client)}</div><small>{item.clientVersion}</small></td>
         <td>{item.state === "enabled" ? "Enabled" : "Paused"}</td><td>{item.collectionPolicy.permittedTools.join(", ")}</td><td>{destination?.name ?? "Fix-it"}</td></tr>)}
-      <EvaluationTableState columns={4} loading={connections.isPending} error={connections.error?.message} retry={() => void connections.refetch()} empty={!items.length}>Connect a coding agent to start capturing tool errors.</EvaluationTableState>
+      <EvaluationTableState columns={4} loading={connections.isPending} error={connections.error?.message} empty={!items.length}>Connect a coding agent to start capturing tool errors.</EvaluationTableState>
     </tbody></table></div>
     <p className="evaluation-meta-line">Captures are saved as dataset records. Recovery candidates need separate review before training.</p>
     {setup ? <FixItSetup context={context} baseUrl={baseUrl} onClose={() => setSetup(false)} /> : null}

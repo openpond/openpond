@@ -173,7 +173,6 @@ export function HostedExperimentsPage({
             items={inventory?.experiments.items ?? []}
             loading={inventoryLoading ?? !inventory}
             error={inventoryError}
-            retry={refresh}
             route={route}
             navigate={navigate}
           />
@@ -287,7 +286,6 @@ export function HostedExperimentsPage({
               }
               loading={detail.evidence.isFetching}
               error={detail.evidence.error?.message}
-              retry={() => void detail.evidence.refetch()}
               onSelect={() => navigate({ ...route, detailTab: "cases" })}
               onConfiguration={() => navigate({ ...route, detailTab: "configuration" })}
               tokenNote="First 20 persisted cases from this Experiment or the explicitly selected scoring pass. Unknown usage stays unknown."
@@ -340,7 +338,6 @@ export function HostedExperimentsPage({
           ) : tab === "tasks" ? (
             <AdmittedExperimentTasks api={api} run={run}
               loadingResults={Boolean(hasRetainedResults && detail.evidence.isPending)}
-              retryResults={detail.evidence.error ? () => void detail.evidence.refetch() : undefined}
             />
           ) : null}
         </>

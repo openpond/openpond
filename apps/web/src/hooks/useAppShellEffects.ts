@@ -1,8 +1,10 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import type { ChatProvider, ProviderSettings, Session, WorkspaceKind } from "@openpond/contracts";
 import { api, type ClientConnection } from "../api";
 import { modelSelectionForSession, normalizeChatModel, projectSelectionKey } from "../lib/app-models";
+import { CHAT_SELECTION_KEY, readChatSelectionPreference } from "../lib/chat-selection-preference";
+import { clientChoiceStorage, subscribeClientChoices } from "../lib/client-choice-storage";
 import { isCloudWorkspaceKind, isHybridWorkspaceSession } from "../lib/workspace-location";
 
 export function shouldForceCloudWorkspaceProviderOpenPond(session: Session | null | undefined): boolean {
@@ -12,14 +14,6 @@ export function shouldForceCloudWorkspaceProviderOpenPond(session: Session | nul
       !isHybridWorkspaceSession(session) &&
       session.provider !== "openpond",
   );
-}
-
-export function sessionModelSelectionSyncKey(
-  session: Pick<Session, "id" | "provider" | "modelRef">,
-  providerSettings: ProviderSettings | null,
-): string {
-  const selection = modelSelectionForSession(session, providerSettings);
-  return `${session.id}\u0000${selection.provider}\u0000${selection.model}`;
 }
 
 export function useAppShellEffects({
@@ -60,6 +54,11 @@ export function useAppShellEffects({
   setSessions: Dispatch<SetStateAction<Session[]>>;
 }) {
   const lastSyncedModelSelectionRef = useRef<string | null>(null);
+  const savedChatSelection = useSyncExternalStore(
+    subscribeClientChoices,
+    () => clientChoiceStorage.getItem(CHAT_SELECTION_KEY),
+    () => null,
+  );
 
   useEffect(() => {
     if (!selectedAppId) return;
@@ -91,15 +90,20 @@ export function useAppShellEffects({
       return;
     }
     if (!selectedSession || selectedSession.id !== selectedSessionId) return;
-    const syncKey = sessionModelSelectionSyncKey(selectedSession, providerSettings);
+    const savedSelection = readChatSelectionPreference(savedChatSelection)?.bySession?.[selectedSessionId];
+    const cloudOnly = isCloudWorkspaceKind(selectedSession.workspaceKind) && !isHybridWorkspaceSession(selectedSession);
+    const selection = savedSelection && (!cloudOnly || savedSelection.provider === "openpond")
+      ? savedSelection
+      : modelSelectionForSession(selectedSession, providerSettings);
+    const syncKey = `${selectedSessionId}\u0000${selection.provider}\u0000${selection.model}`;
     if (lastSyncedModelSelectionRef.current === syncKey) return;
 
     lastSyncedModelSelectionRef.current = syncKey;
-    const selection = modelSelectionForSession(selectedSession, providerSettings);
     setDraftProvider(selection.provider);
     setDraftModel(selection.model);
   }, [
     providerSettings,
+    savedChatSelection,
     selectedSession,
     selectedSessionId,
     setDraftModel,

@@ -39,7 +39,7 @@ export function PonderGraderInspector({ connection, dataset, graders, sessionId,
     {graders.length ? <DropdownSelect label="Grader" floating searchable value={grader!.id}
       options={graders.map(item => ({ value: item.id, label: item.name, description: `${item.graderType ?? "Grader"}, ${item.checkState ?? item.state}` }))}
       onChange={value => { setSelected(value); setOffset(0); }} /> : <p>No graders attached.</p>}
-    <ErrorToast error={query.error}>{query.error ? <button type="button" onClick={() => void query.refetch()}>Retry grader</button> : null}</ErrorToast>
+    <ErrorToast error={query.error} />
     {grader ? <div className="ponder-workbench-actions"><button type="button" className="training-button secondary" onClick={() => request("Edit grader")}>Edit in chat</button>
       <button type="button" className="training-button secondary" onClick={() => request("Test grader")}>Test in chat</button></div> : null}
     {grader && query.isPending ? <p role="status">Loading grader…</p> : null}

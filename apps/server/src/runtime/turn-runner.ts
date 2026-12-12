@@ -19,6 +19,8 @@ import { HTML_VISUAL_INSTRUCTIONS } from "@openpond/contracts/html-visuals";
 import { visualTools } from "../visuals/visual-tools.js";
 import { nativeToolMcpResult } from "../openpond/native-tool-calls.js";
 import { createCommandModelToolDefinition, createOpenPondProfileSkillModelToolDefinitions } from "../openpond/model-tool-registry.js";
+import { ANTIGRAVITY_PROVIDER_ID } from "@openpond/contracts";
+import { buildProfileSkillContext } from "../openpond/hosted-turn-helpers.js";
 import { materializeNativeEvaluationSkills } from "../harness/native-evaluation-skill-runtime.js";
 import { nativeImageContent } from "./native-agents/attachments.js";
 import { createTaskInputAttachmentPreparation, taskInputImages } from "./task-inbox/attachments.js";
@@ -78,7 +80,7 @@ import { startChatFollowup } from "./task-inbox/start-chat-followup.js";
 import { createPonderDesktopSourceStore } from "../openpond/ponder-desktop-source.js";
 import { assertDesktopWorkflowSource, desktopWorkflow, desktopWorkflowPrompt } from "../openpond/ponder-desktop-workflow-context.js";
 import { taskCoordinationTools } from "../openpond/task-coordination-tools.js";
-import { createProfileSkillCatalogRuntime } from "./hosted-turn/profile-skill-catalog-runtime.js";
+import { createProfileSkillCatalogRuntime, NATIVE_CHAT_CLI_SKILLS } from "./hosted-turn/profile-skill-catalog-runtime.js";
 import { createCapabilityCatalogRuntime } from "./hosted-turn/capability-catalog.js";
 import { lazyRuntimeService } from "./lazy-runtime-service.js";
 import { ActiveTurnRegistry } from "./turns/active-turn-registry.js";
@@ -1327,11 +1329,13 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
       activeTurn.session = session;
       throwIfInterrupted(controller.signal);
       const personalizationSoul = candidateAuthoring||isolatedProfileEvaluation?"":admittedConfiguration?.instructions.personality ?? await loadPersonalizationSoul();
-      const shouldLoadProfileSkills = !candidateAuthoring &&
+      const managedProfileSkills = !candidateAuthoring &&
         (selectedHarness !== null || experienceAllowsProfileSkills(session.experience)) &&
         (session.provider === "openpond" ||
           isManagedLocalChatProvider(session.provider));
-      if (authoringRoute && !shouldLoadProfileSkills && !candidateAuthoring) {
+      const geminiProfileSkills = session.provider === ANTIGRAVITY_PROVIDER_ID && !session.systemKind && !candidateAuthoring &&
+        !isolatedProfileEvaluation && session.metadata?.profileEvaluationRun === undefined && experienceAllowsProfileSkills(session.experience);
+      if (authoringRoute && !managedProfileSkills && !candidateAuthoring) {
         throw new Error(
           `${
             authoringRoute.intent.artifact === "agent"
@@ -1340,15 +1344,16 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
           } authoring requires an OpenPond hosted-tool provider so the bundled authoring skill and validation tools are available.`
         );
       }
-      const profileSkillRuntime: ProfileSkillRuntime = shouldLoadProfileSkills
+      const profileSkillRuntime: ProfileSkillRuntime = managedProfileSkills || geminiProfileSkills
           ? await loadProfileSkillRuntime({
             session,
             turnId: turn.id,
             profile: selectedProfile,
             harnessRuntime: selectedHarness?.skillRuntime ?? null,
+            nativeChat: geminiProfileSkills,
           })
         : { profileSourcePath: null, skills: [], readSkill: null };
-      const loadedProfileSkills = shouldLoadProfileSkills
+      const loadedProfileSkills = managedProfileSkills || geminiProfileSkills
         ? await preloadExplicitProfileSkills({
             session,
             turnId: turn.id,
@@ -1380,10 +1385,11 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
       // harnesses keep only their released skills so results remain reproducible.
       const nativeCliSkills = nativeProvider && !nativeEvaluation && !session.systemKind && !candidateAuthoring && !isolatedProfileEvaluation
         && deps.loadBuiltInOpenPondSkills && deps.readBuiltInOpenPondSkill
-        ? (await deps.loadBuiltInOpenPondSkills()).filter(skill => ["openpond-cli","openpond-taskset-authoring"].includes(skill.name) && skill.enabled && skill.validationStatus === "valid")
+        ? (await deps.loadBuiltInOpenPondSkills()).filter(skill => NATIVE_CHAT_CLI_SKILLS.includes(skill.name) && skill.enabled && skill.validationStatus === "valid")
         : [];
-      const nativeCliSkillTools = nativeCliSkills.length && deps.readBuiltInOpenPondSkill
-        ? createOpenPondProfileSkillModelToolDefinitions({ skills: nativeCliSkills, readProfileSkill: deps.readBuiltInOpenPondSkill })
+      const nativeSkillCatalog = geminiProfileSkills ? profileSkillRuntime : { skills: nativeCliSkills, readSkill: deps.readBuiltInOpenPondSkill };
+      const nativeCliSkillTools = nativeSkillCatalog.readSkill
+        ? createOpenPondProfileSkillModelToolDefinitions({ skills: nativeSkillCatalog.skills, readProfileSkill: nativeSkillCatalog.readSkill })
         : [];
       if (nativeCliSkills.length && executeOpenPondCommand) {
         const command = createCommandModelToolDefinition({executeCommand:executeOpenPondCommand});
@@ -1753,7 +1759,9 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
         const definitions = peerInput?.payload.chatTrainingWatch ? [] : [...coordinationDefinitions, ...subagentDefinitions, ...nativeEvaluationSkills, ...nativeCliSkillTools, ...nextStepTools, ...questionDefinitions, ...browserDefinitions, ...fileDefinitions, ...projectWorkspaceDefinitions, ...(visualToolsEnabled ? visualTools(htmlVisuals!) : [])];
         const content = await nativeImageContent({ storageHome: deps.storageHome ?? attachmentRootDir, attachmentRootDir, sessionId, turnId: turn.id, attachments: attachmentContexts });
         const providerTurnId = await runSteeredNativeTurn({ runtime: nativeAgents, inbox: taskInbox, store: inboxStore, getSession,
-          taskToolInstructions: [coordinationDefinitions.length ? TASK_COORDINATION_INSTRUCTIONS : "", visualToolsEnabled ? HTML_VISUAL_INSTRUCTIONS : "", browserDefinitions.length ? NATIVE_BROWSER_INSTRUCTIONS : ""].filter(Boolean).join("\n\n"),
+          taskToolInstructions: [coordinationDefinitions.length ? TASK_COORDINATION_INSTRUCTIONS : "", visualToolsEnabled ? HTML_VISUAL_INSTRUCTIONS : "", browserDefinitions.length ? NATIVE_BROWSER_INSTRUCTIONS : "",
+            geminiProfileSkills ? buildProfileSkillContext({ skills: profileSkillRuntime.skills, loadedSkills: loadedProfileSkills, mode: "native_tool" }) : null,
+          ].filter(Boolean).join("\n\n"),
           input: { content, session, turn, cwd, reportingOnly: peerInput?.payload.taskReportingOnly === true,
           // Claude's own permission mode must respect a child role's ceiling;
           // its provider-wide bypass preference cannot grant a read-only child edits.

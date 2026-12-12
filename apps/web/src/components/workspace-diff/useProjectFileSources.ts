@@ -1,8 +1,9 @@
-import { projectFolderWorkspaceId, type DesktopTrainingProjectFolder } from "@openpond/contracts";
-import { useQuery } from "@tanstack/react-query";
+import { projectFolderWorkspaceId, type DesktopTrainingProjectFolder, type WorkspaceDiffSummary } from "@openpond/contracts";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { api, type ClientConnection } from "../../api";
+import type { RevalidatedApiData } from "../../api/api-client";
 import { useProjectMemberships } from "../../hooks/useProjectMemberships";
 import { isLocalSidebarProjectItem, type SidebarProjectItem } from "../../lib/app-models";
 import { connectionQueryScope } from "../../lib/query-scope";
@@ -19,37 +20,54 @@ type Sources = {
   requestedFolder?: string | null;
   requestedChatSource?: RightSidebarFileSource;
   candidateReview: boolean;
-  hasSession: boolean;
   filesVisible: boolean;
-  changesVisible: boolean;
   clearRequest: () => void;
-  selectChatSource: (value: RightSidebarFileSource) => void;
 };
 
+function selectFolderDiff(result: RevalidatedApiData<WorkspaceDiffSummary>): WorkspaceDiffSummary {
+  return result.data;
+}
+
 function useFolderDiff(connection: ClientConnection | null, owner: string, folder: string | undefined, visible: boolean) {
-  return useQuery({
-    queryKey: ["project-folder-files", owner, connectionQueryScope(connection), folder],
+  const client = useQueryClient();
+  const queryKey = ["project-folder-files", owner, connectionQueryScope(connection), folder];
+  const fetchFolderDiff = (signal: AbortSignal, refresh = false) => api.revalidateWorkspaceDiff(
+    connection!, folder!, client.getQueryData<RevalidatedApiData<WorkspaceDiffSummary>>(queryKey), { signal, refresh },
+  );
+  const query = useQuery({
+    queryKey,
     enabled: Boolean(connection && folder && visible),
-    queryFn: ({ signal }) => api.workspaceDiff(connection!, folder!, { signal }),
+    queryFn: ({ signal }) => fetchFolderDiff(signal),
+    select: selectFolderDiff,
     staleTime: 15_000,
     gcTime: 60_000,
     retry: false,
   });
+  async function refresh() {
+    if (!connection || !folder) return;
+    await client.cancelQueries({ queryKey, exact: true });
+    await client.fetchQuery({
+      queryKey,
+      queryFn: ({ signal }) => fetchFolderDiff(signal, true),
+      staleTime: 0,
+      retry: false,
+    }).catch(() => {});
+  }
+  return { query, refresh };
 }
 
 export function useProjectFileSources({
-  connection, projects, fileProject, trainingFolders = [], chat, scope, requestedFolder, requestedChatSource, candidateReview, hasSession,
-  filesVisible, changesVisible, clearRequest, selectChatSource,
+  connection, projects, fileProject, trainingFolders = [], chat, scope, requestedFolder, requestedChatSource, candidateReview,
+  filesVisible, clearRequest,
 }: Sources) {
-  const { projectKey, checkouts, checkoutDrafts, loading: checkoutLoading } = useProjectMemberships();
-  const checkoutKey = fileProject?.kind === "cloud"
-    ? checkouts.find(item => item.cloudProjectKey === fileProject.id)?.localProjectKey
-    : undefined;
-  const trainingFolderKeys = new Set(trainingFolders.filter(folder => folder.projectKey === projectKey).map(folder => folder.localProjectKey));
-  const localFileProjects = fileProject?.kind === "local" ? [fileProject] : projects.filter(isLocalSidebarProjectItem)
-    .filter(item => fileProject?.kind === "cloud" ? item.id === checkoutKey
-      : projectKey ? trainingFolderKeys.has(item.id) : true);
-  const fileProjectOwner = JSON.stringify([...scope, projectKey, fileProject?.id]);
+  const { projectKey, checkouts, checkoutDrafts, loading: checkoutLoading, unavailableFolders } = useProjectMemberships();
+  const selectedProjectKey = projectKey ?? fileProject?.id;
+  const checkoutKey = checkouts.find(item => item.cloudProjectKey === selectedProjectKey)?.localProjectKey;
+  const trainingFolderKeys = new Set(trainingFolders.filter(folder => folder.projectKey === selectedProjectKey).map(folder => folder.localProjectKey));
+  const selectedLocal = fileProject?.kind === "local" && fileProject.id === selectedProjectKey ? fileProject : undefined;
+  const localFileProjects = selectedLocal ? [selectedLocal] : projects.filter(isLocalSidebarProjectItem)
+    .filter(item => item.id === selectedProjectKey || item.id === checkoutKey || trainingFolderKeys.has(item.id));
+  const fileProjectOwner = JSON.stringify([...scope, selectedProjectKey]);
   const [override, setFileSourceOverride] = useState<{ owner: string; value: string } | null>(null);
   const projectFolders = localFileProjects.flatMap(item => {
     const local = item.project;
@@ -59,39 +77,37 @@ export function useProjectFileSources({
       description: folder,
       folder,
       projectKey: item.id,
+      unavailable: unavailableFolders.has(folder),
     }));
   });
-  const options = [...projectFolders, ...chat.options.map(source => ({
-    ...source,
-    label: source.value === "local" ? "Chat workspace" : "Chat sandbox",
-  }))];
-
-  const restored = override?.owner === fileProjectOwner && options.some(item => item.value === override.value)
+  const availableFolders = projectFolders.filter(folder => !folder.unavailable);
+  const restored = override?.owner === fileProjectOwner &&
+    (availableFolders.some(item => item.value === override.value) || (!selectedProjectKey && chat.options.some(item => item.value === override.value)))
     ? override.value : null;
-  const primary = projectFolders.find(source => fileProject?.kind === "local" && source.folder === fileProject.project.workspacePath);
-  const bookmark = projectFolders.find(source => source.value === requestedFolder);
-  const fileSource = bookmark?.value ?? requestedChatSource ?? restored ?? primary?.value ??
-    (hasSession && !fileProject ? chat.source : projectFolders[0]?.value) ?? chat.source;
-  const activeProjectFolder = candidateReview ? undefined : projectFolders.find(source => source.value === fileSource);
+  const preferredRegistration = localFileProjects.find(item => item.id === selectedProjectKey || item.id === checkoutKey);
+  const primary = availableFolders.find(folder => folder.projectKey === preferredRegistration?.id &&
+    folder.folder === preferredRegistration.project.workspacePath);
+  const bookmark = availableFolders.find(source => source.value === requestedFolder);
+  const fileSource = bookmark?.value ?? requestedChatSource ?? restored ?? primary?.value ?? availableFolders[0]?.value ?? chat.source;
+  const activeProjectFolder = candidateReview ? undefined : availableFolders.find(source => source.value === fileSource);
   const localFileProject = localFileProjects.find(project => project.id === activeProjectFolder?.projectKey) ?? localFileProjects[0];
-  // Changes follows the session or candidate under review even when Files browses a secondary folder.
-  const reviewProjectFolder = !hasSession && !candidateReview && fileProject?.kind === "local" ? primary : undefined;
-  const folderDiff = useFolderDiff(connection, fileProjectOwner, activeProjectFolder?.value, filesVisible);
-  const reviewFolderDiff = useFolderDiff(connection, fileProjectOwner, reviewProjectFolder?.value, changesVisible);
-  const filesSourceSwitcher: WorkspaceFileSourceSwitcher | null = fileSource && (projectFolders.length || options.length > 1) ? {
-    value: fileSource,
-    options,
+  const { query: folderDiff, refresh: refreshFolderFiles } = useFolderDiff(
+    connection, fileProjectOwner, activeProjectFolder?.value, filesVisible,
+  );
+  const filesSourceSwitcher: WorkspaceFileSourceSwitcher | null = projectFolders.length ? {
+    value: fileSource ?? "",
+    options: projectFolders,
     onChange(value) {
-      if (value === fileSource || !options.some(source => source.value === value)) return;
+      if (value === fileSource || !availableFolders.some(source => source.value === value)) return;
       clearRequest();
-      if (projectFolders.length) setFileSourceOverride({ owner: fileProjectOwner, value });
-      if (value === "local" || value === "sandbox") selectChatSource(value);
+      setFileSourceOverride({ owner: fileProjectOwner, value });
     },
   } : null;
 
   return {
     checkoutDrafts, checkoutLoading, localFileProject, fileProjectOwner, setFileSourceOverride,
-    projectFolders, fileSource, activeProjectFolder, reviewProjectFolder, folderDiff, reviewFolderDiff,
+    projectFolders, fileSource, activeProjectFolder, folderDiff, refreshFolderFiles,
+    defaultProjectFolder: primary ?? projectFolders[0],
     filesSourceSwitcher,
   };
 }

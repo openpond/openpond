@@ -64,6 +64,10 @@ export function configureApplicationMenu(actions: DesktopRecoveryActions): void 
         label: "Window",
         submenu: [{ role: "minimize" }, { role: "zoom" }, { type: "separator" }, { role: "front" }],
       },
+      {
+        role: "help",
+        submenu: [{ role: "about", label: "About OpenPond" }],
+      },
     ])
   );
 }

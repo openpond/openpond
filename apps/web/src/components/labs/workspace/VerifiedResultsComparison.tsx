@@ -128,13 +128,7 @@ function TrainingBenchmarkEvidence({ run, side, children }: BenchmarkEvidencePro
           <dt>{side} Benchmark</dt><dd title={benchmark.data.id}>{benchmark.data.name}</dd>
         </>}
       </dl>
-      <ErrorToast error={error} prefix={`${side} training evidence`}>
-        <button type="button" onClick={() => {
-          if (details.error) void details.refresh();
-          else if (candidate.error) void candidate.refetch();
-          else if (benchmark.error) void benchmark.refetch();
-        }}>Retry evidence</button>
-      </ErrorToast>
+      <ErrorToast error={error} prefix={`${side} training evidence`} />
       {linked && options.length > 1 && <DropdownSelect label={`${side} post-training Benchmark`}
         compact floating topLayer value={benchmarkId ?? ""} onChange={setSelection}
         options={[{ value: "", label: "Choose a Benchmark" }, ...options.map(id => ({
@@ -167,16 +161,14 @@ function BenchmarkScores({ baseline, candidate }: {
   if (sameBenchmark) return <p>Both selections refer to the same Benchmark execution.</p>;
   if (!available) return <p>Both executions need retained task results to compare scores.</p>;
   return <>
-    <ErrorToast error={query.error} prefix="Results comparison">
-      <button type="button" onClick={() => void query.refetch()}>Retry comparison</button>
-    </ErrorToast>
+    <ErrorToast error={query.error} prefix="Results comparison" />
     {query.data && !query.error && !query.data.comparable && <p>
       Scores cannot be compared. {query.data.reasons.map(reason => reason.replaceAll("_", " ")).join(", ")}.
     </p>}
     {query.data?.comparable && !query.error && query.data.metrics.every(metric => !metric.eligibleCount) &&
       <p>The Benchmarks have no matching tasks with numeric scores from the same grader.</p>}
     {visible && <ExperimentComparisonTables data={query.error ? undefined : query.data}
-      loading={query.isPending} graders={baseline.graders} retry={() => void query.refetch()}
+      loading={query.isPending} graders={baseline.graders}
       feedbackKey={feedbackKey} onFeedbackKey={setFeedbackKey} />}
   </>;
 }

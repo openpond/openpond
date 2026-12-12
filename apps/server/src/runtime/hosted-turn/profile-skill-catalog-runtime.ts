@@ -18,6 +18,8 @@ import {
 } from "./rollout.js";
 import { event, textFromUnknown } from "../../utils.js";
 
+export const NATIVE_CHAT_CLI_SKILLS = ["openpond-cli", "openpond-taskset-authoring"];
+
 export function createProfileSkillCatalogRuntime(deps: {
   loadProfileState?: ((session: Session) => Promise<OpenPondProfileState>) | null;
   readProfileSkill?: ((input: { profileSourcePath: string; name: string }) => Promise<ProfileSkillReadResult>) | null;
@@ -70,6 +72,7 @@ export function createProfileSkillCatalogRuntime(deps: {
     turnId: string;
     profile?: OpenPondProfileState | null;
     harnessRuntime?: ProfileSkillRuntime | null;
+    nativeChat?: boolean;
   }): Promise<ProfileSkillRuntime> {
     const harnessRuntime = input.harnessRuntime ?? null;
     const [builtInResult, profileResult, extensionResult] = await Promise.allSettled([
@@ -83,7 +86,7 @@ export function createProfileSkillCatalogRuntime(deps: {
         : loadOpenPondProfileState && readOpenPondProfileSkill
           ? loadOpenPondProfileState(input.session)
         : Promise.resolve(null),
-      loadOpenPondExtensionCatalog && readOpenPondExtensionSkill
+      !input.nativeChat && loadOpenPondExtensionCatalog && readOpenPondExtensionSkill
         ? loadOpenPondExtensionCatalog()
         : Promise.resolve(null),
     ]);
@@ -108,6 +111,7 @@ export function createProfileSkillCatalogRuntime(deps: {
     const readers = new Map<string, () => Promise<ProfileSkillReadResult>>();
     if (readBuiltInSkill) {
       for (const skill of builtInSkills) {
+        if (input.nativeChat && !NATIVE_CHAT_CLI_SKILLS.includes(skill.name)) continue;
         if (!skill.enabled || skill.validationStatus !== "valid") continue;
         skills.push(skill);
         readers.set(skill.name, () => readBuiltInSkill(skill.name));

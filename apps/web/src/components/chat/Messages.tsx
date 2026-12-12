@@ -37,7 +37,7 @@ import { CreateImproveStatusReceipt } from "./CreatePipelineStatusReceipt";
 import { MessageAttachments } from "./MessageAttachments";
 import { CodexOwnershipRecovery } from "./CodexOwnershipRecovery";
 
-type MessageRowProps = {
+export type MessageRowProps = {
   activeWorkspaceAppId?: string | null;
   animateInitialContent?: boolean;
   accountBaseUrl?: string | null;
@@ -265,7 +265,8 @@ function areMessageRowPropsEqual(
     previous.onOpenAttachmentInSidebar === next.onOpenAttachmentInSidebar &&
     previous.onOpenFileInSidebar === next.onOpenFileInSidebar &&
     previous.onOpenProfileSettings === next.onOpenProfileSettings &&
-    previous.onResolveUserQuestion === next.onResolveUserQuestion &&
+    (previous.message.userQuestion?.status !== "pending" ||
+      previous.onResolveUserQuestion === next.onResolveUserQuestion) &&
     previous.onOpenSession === next.onOpenSession &&
     previous.showFooter === next.showFooter &&
     previous.userAttachmentDisplay === next.userAttachmentDisplay &&

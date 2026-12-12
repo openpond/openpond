@@ -188,11 +188,7 @@ export function ExperimentSourceControls({
         <p role="status">Loading authorized local sources…</p>
       ) : null}
       {sources.local.error ? (
-        <ErrorToast error={sources.local.error.message}>
-          <button type="button" onClick={() => void sources.local.refetch()}>
-            Retry source discovery
-          </button>
-        </ErrorToast>
+        <ErrorToast error={sources.local.error.message} />
       ) : null}
       {sources.unavailable ? <ErrorToast error={sources.unavailable} /> : null}
       {api.location === "hosted" && draft.mode === "model_harness" ? (
@@ -201,11 +197,7 @@ export function ExperimentSourceControls({
             <p role="status">Loading published Harness sources…</p>
           ) : null}
           {sources.hosted.error ? (
-            <ErrorToast error={sources.hosted.error.message}>
-              <button type="button" onClick={() => void sources.hosted.refetch()}>
-                Retry source discovery
-              </button>
-            </ErrorToast>
+            <ErrorToast error={sources.hosted.error.message} />
           ) : null}
           {sources.hosted.hasNextPage ? (
             <button

@@ -13,6 +13,7 @@ import { readProvidersFile } from "../../openpond/provider-settings.js";
 import { event } from "../../utils.js";
 import { findLocalProject } from "../../workspace/local-projects.js";
 import { isNativeAgentId, nativeAgentAuthMethod, nativeAgentLaunch } from "./config.js";
+import { isAntigravityConfig } from "./antigravity-profile.js";
 import { nativeAgentEvent } from "./events.js";
 import { invalidateNativeAgent } from "./setup.js";
 import { registerNativeProviderClient } from "./provider-lifecycle.js";
@@ -20,7 +21,7 @@ import { createNativeHistoryWorkspace } from "./history-workspace.js";
 import { createNativeAgentApprovals } from "./approvals.js";
 import { createTaskCoordinationMcp, type TaskCoordinationBridge } from "../task-inbox/codex-mcp.js";
 
-type RunningSession = { reportingOnly: boolean; requestId: string; requestOrdinal: number; turn: Turn | null; startedAt: string; firstTokenMs: number | null; visibleUpdates: number; imageInput: boolean; client: AcpClient | ClaudeCliClient; native: AcpSessionResult; instanceId: string; cwd: string; additionalDirectories: string[]; turnId: string | null; replaying: boolean; session: Session; coordinated: string; taskTools: boolean; close(): Promise<void> };
+type RunningSession = { reportingOnly: boolean; requestId: string; requestOrdinal: number; turn: Turn | null; startedAt: string; firstTokenMs: number | null; visibleUpdates: number; imageInput: boolean; client: AcpClient | ClaudeCliClient; native: AcpSessionResult; instanceId: string; launchArgs: string; cwd: string; additionalDirectories: string[]; turnId: string | null; replaying: boolean; session: Session; coordinated: string; toolExecution?: TaskCoordinationBridge["execute"]; taskTools: boolean; close(): Promise<void> };
 export function createNativeAgentRuntime(deps: Pick<TurnRunnerDependencies, "store" | "storageHome" | "getSession" | "updateSession" | "appendRuntimeEvent" | "upsertApproval">) {
   const runtimes = new Map<string, RunningSession>();
   const approvals = createNativeAgentApprovals(deps);
@@ -34,7 +35,8 @@ export function createNativeAgentRuntime(deps: Pick<TurnRunnerDependencies, "sto
     const file = await readProvidersFile(join(deps.storageHome, "providers.json"));
     const config = file.providers[session.provider];
     if (!config?.enabled) throw new Error("Enable this agent in Providers before starting a native chat.");
-    const launch = nativeAgentLaunch(session.provider, config);
+    const launch = nativeAgentLaunch(session.provider, config, { forChat: true });
+    const launchArgs = JSON.stringify(launch.args);
     const project = session.workspaceKind === "local_project" && session.workspaceId
       ? await findLocalProject({ home: deps.storageHome }, session.workspaceId)
       : null;
@@ -42,7 +44,7 @@ export function createNativeAgentRuntime(deps: Pick<TurnRunnerDependencies, "sto
       ? [...new Set(project?.sourceFolders?.filter((folder) => folder !== cwd) ?? [])].sort()
       : [];
     const existing = runtimes.get(session.id);
-    if (existing && existing.reportingOnly === reportingOnly && existing.instanceId === launch.instanceId && existing.cwd === cwd && JSON.stringify(existing.additionalDirectories) === JSON.stringify(additionalDirectories) && existing.coordinated === JSON.stringify(coordination?.tools ?? [])) return existing;
+    if (existing && existing.reportingOnly === reportingOnly && existing.instanceId === launch.instanceId && existing.launchArgs === launchArgs && existing.cwd === cwd && JSON.stringify(existing.additionalDirectories) === JSON.stringify(additionalDirectories) && existing.coordinated === JSON.stringify(coordination?.tools ?? [])) return existing;
     if (existing) { runtimes.delete(session.id); await existing.close(); }
     // Repair project attachments made before folder changes qualified native resume.
     // Account/configuration identity remains mandatory, and the target must be the
@@ -63,7 +65,13 @@ export function createNativeAgentRuntime(deps: Pick<TurnRunnerDependencies, "sto
       throw new Error("Native session belongs to a different agent account/configuration or workspace. Restore its original configuration to continue.");
     }
     let runtime: RunningSession | null = null;
-    const bridge = coordination ? await createTaskCoordinationMcp(coordination) : null;
+    const bridge = coordination ? await createTaskCoordinationMcp({
+      tools: coordination.tools,
+      async execute(...args) {
+        if (!runtime?.toolExecution) throw new Error("This session has no active tool execution.");
+        return runtime.toolExecution(...args);
+      },
+    }) : null;
     let bridgeClosing: Promise<void> | null = null;
     let unregister: (() => void) | undefined;
     const closeBridge = () => { unregister?.(); return bridgeClosing ??= bridge ? bridge.close() : Promise.resolve(); };
@@ -108,9 +116,12 @@ export function createNativeAgentRuntime(deps: Pick<TurnRunnerDependencies, "sto
         ? await client.loadSession(session.nativeAgent.sessionId, cwd, servers)
         : await client.createSession(cwd, servers);
       const latestConfig = (await readProvidersFile(join(deps.storageHome, "providers.json"))).providers[session.provider];
-      if (!latestConfig?.enabled || nativeAgentLaunch(session.provider, latestConfig).instanceId !== launch.instanceId) throw new Error("The provider account changed while starting this conversation. Reconnect in Providers.");
+      const latestLaunch = latestConfig?.enabled ? nativeAgentLaunch(session.provider, latestConfig, { forChat: true }) : null;
+      if (!latestLaunch || latestLaunch.instanceId !== launch.instanceId) throw new Error("The provider account changed while starting this conversation. Reconnect in Providers.");
+      if (JSON.stringify(latestLaunch.args) !== launchArgs)
+        throw new Error("The agent's launch settings changed while starting this conversation. Send the message again.");
       const updated = await deps.updateSession(session.id, { cwd, nativeAgent: { provider: session.provider, instanceId: launch.instanceId, sessionId: native.sessionId, cwd }, metadata: { ...session.metadata, nativeHistoryProjection: false, ...(config.acp ? { acpAgentName: config.acp.displayName } : {}) } });
-      runtime = { reportingOnly, requestId: "", requestOrdinal: 0, turn: null, startedAt: "", firstTokenMs: null, visibleUpdates: 0, imageInput: info.agentCapabilities?.promptCapabilities?.image === true, client, native, instanceId: launch.instanceId, cwd, additionalDirectories, turnId: null, replaying: false, session: updated, coordinated: JSON.stringify(coordination?.tools ?? []), taskTools, close: async () => { await client.stop(); await closeBridge(); } };
+      runtime = { reportingOnly, requestId: "", requestOrdinal: 0, turn: null, startedAt: "", firstTokenMs: null, visibleUpdates: 0, imageInput: info.agentCapabilities?.promptCapabilities?.image === true, client, native, instanceId: launch.instanceId, launchArgs, cwd, additionalDirectories, turnId: null, replaying: false, session: updated, coordinated: JSON.stringify(coordination?.tools ?? []), taskTools, close: async () => { await client.stop(); await closeBridge(); } };
       runtimes.set(session.id, runtime);
       await deps.appendRuntimeEvent(event({ sessionId: session.id, name: "diagnostic", action: "native_configuration", source: "provider", data: { provider: session.provider, nativeSessionId: native.sessionId, capabilities: info.agentCapabilities, models: native.models, modes: native.modes, configOptions: native.configOptions } }));
       return runtime;
@@ -123,6 +134,7 @@ export function createNativeAgentRuntime(deps: Pick<TurnRunnerDependencies, "sto
       if (runtime.turnId) throw new Error("Native conversation already has an active turn.");
       runtime.turnId = input.turn.id;
       runtime.turn = input.turn;
+      runtime.toolExecution = input.coordination?.execute;
       runtime.requestId = input.requestId ?? `native:${input.session.id}:${input.turn.id}`;
       runtime.requestOrdinal = input.requestOrdinal ?? 0;
       runtime.startedAt = new Date().toISOString();
@@ -143,7 +155,7 @@ export function createNativeAgentRuntime(deps: Pick<TurnRunnerDependencies, "sto
         }
         const file = await readProvidersFile(join(deps.storageHome!, "providers.json"));
         const config = file.providers[input.session.provider];
-        const selectedMode = input.reportingOnly ? "manual" : input.mode ?? config?.nativeMode;
+        const selectedMode = input.reportingOnly ? "manual" : input.mode ?? (isAntigravityConfig(config) ? null : config?.nativeMode);
         if (selectedMode) {
           if (!acpSessionModes(runtime.native)?.availableModes.some(mode => mode.id === selectedMode)) throw new Error("Selected mode is not advertised by this agent session.");
           const option = acpCategoryOption(runtime.native, "mode");
@@ -180,7 +192,7 @@ export function createNativeAgentRuntime(deps: Pick<TurnRunnerDependencies, "sto
       } catch (error) {
         await input.settlePrompt?.("failed");
         throw error;
-      } finally { runtime.turnId = null; runtime.turn = null; }
+      } finally { runtime.turnId = null; runtime.turn = null; runtime.toolExecution = undefined; }
     },
     async close(): Promise<void> { const active = [...runtimes.values()]; runtimes.clear(); await Promise.allSettled(active.map((runtime) => runtime.close())); },
   };

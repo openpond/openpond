@@ -79,23 +79,37 @@ export async function loadWorkspaceDiffAtPath(
   workspaceId: string,
   options: LoadWorkspaceDiffOptions = {}
 ): Promise<WorkspaceDiffSummary> {
-  const initialized = await isGitRepo(repoPath);
-  if (!initialized) {
-    const repoFiles = await listPlainWorkspaceFiles(repoPath);
-    return {
-      appId: workspaceId,
-      repoPath,
-      initialized: repoFiles.length > 0 || await pathExists(repoPath),
-      dirty: false,
-      filesChanged: 0,
-      additions: 0,
-      deletions: 0,
-      repoFiles,
-      files: [],
-      error: null,
-      updatedAt: now(),
-    };
-  }
+  if (await isGitRepo(repoPath)) return loadGitWorkspaceDiffAtPath(repoPath, workspaceId, options);
+  const repoFiles = await listPlainWorkspaceFiles(repoPath);
+  return plainWorkspaceDiffSummary(repoPath, workspaceId, repoFiles, repoFiles.length > 0 || await pathExists(repoPath));
+}
+
+export function plainWorkspaceDiffSummary(
+  repoPath: string,
+  workspaceId: string,
+  repoFiles: string[],
+  initialized: boolean,
+): WorkspaceDiffSummary {
+  return {
+    appId: workspaceId,
+    repoPath,
+    initialized,
+    dirty: false,
+    filesChanged: 0,
+    additions: 0,
+    deletions: 0,
+    repoFiles,
+    files: [],
+    error: null,
+    updatedAt: now(),
+  };
+}
+
+export async function loadGitWorkspaceDiffAtPath(
+  repoPath: string,
+  workspaceId: string,
+  options: LoadWorkspaceDiffOptions,
+): Promise<WorkspaceDiffSummary> {
   const gitContext = await gitWorkspaceContext(repoPath);
   const pathspec = gitContext.pathPrefix || ".";
 
@@ -108,7 +122,7 @@ export async function loadWorkspaceDiffAtPath(
     return {
       appId: workspaceId,
       repoPath,
-      initialized,
+      initialized: true,
       dirty: false,
       filesChanged: 0,
       additions: 0,
@@ -201,7 +215,7 @@ export async function loadWorkspaceDiffAtPath(
   const summary = {
     appId: workspaceId,
     repoPath,
-    initialized,
+    initialized: true,
     dirty: files.length > 0,
     filesChanged: files.length,
     additions,
@@ -541,14 +555,14 @@ export async function loadWorkspaceFileAtPath(repoPath: string, filePath: string
     }
   }
   let resolvedPath = normalizedPath;
-  let content = await readWorkspaceFile(repoPath, resolvedPath);
+  let content = await readWorkspaceFile(repoPath, resolvedPath, { editor: true });
   const documentPreview = content === null ? await readWorkspaceDocumentPreview(repoPath, resolvedPath) : null;
   content ??= documentPreview?.content ?? null;
   if (content === null) {
     const basenameMatch = await resolveExplicitMarkdownBasenamePath(repoPath, normalizedPath);
     if (basenameMatch) {
       resolvedPath = basenameMatch;
-      content = await readWorkspaceFile(repoPath, resolvedPath);
+      content = await readWorkspaceFile(repoPath, resolvedPath, { editor: true });
     }
   }
   if (content === null) throw new WorkspaceAccessError(404, "File not found");
@@ -581,11 +595,12 @@ async function loadGitWorkspaceFileAtPath(repoPath: string, filePath: string): P
     .find((item): item is GitStatusEntry => Boolean(item && item.path === filePath));
   if (!entry) return null;
 
+  const content = entry.status === "deleted" ? null : await readWorkspaceFile(repoPath, entry.path, { editor: true });
   const fileStats =
     entry.status === "untracked"
-      ? { additions: countTextLines(await readWorkspaceFile(repoPath, entry.path)), deletions: 0 }
+      ? { additions: countTextLines(content), deletions: 0 }
       : await gitNumstatForFile(gitContext, entry.path);
-  return loadGitWorkspaceFileDetail(repoPath, entry, gitContext, fileStats);
+  return loadGitWorkspaceFileDetail(repoPath, entry, gitContext, fileStats, { content });
 }
 
 async function resolveExplicitMarkdownBasenamePath(repoPath: string, normalizedPath: string): Promise<string | null> {

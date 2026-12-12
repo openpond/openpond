@@ -254,9 +254,7 @@ function HostedEvaluationWorkspaceContent({
   }
   if (resolvingDevice) {
     return deviceOwner.error ? (
-      <ErrorToast error={deviceOwner.error}>
-        <button className="training-button secondary" onClick={() => void deviceOwner.refetch()}>Retry Benchmark</button>
-      </ErrorToast>
+      <ErrorToast error={deviceOwner.error} />
     ) : <p role="status">Loading Benchmark…</p>;
   }
   if (deviceApi) {
@@ -293,11 +291,7 @@ function HostedEvaluationWorkspaceContent({
     <WorkspaceResourceName.Provider value={onResourceName}>
       <ExperimentWorkspaceFrame datasetDetail={route.page === "datasets" && Boolean(route.resourceId)}>
         {needsProjects && projects.error && route.projectId ? (
-          <ErrorToast error={projects.error} prefix="Projects">
-            <button className="training-button secondary" onClick={() => void projects.refetch()}>
-              Retry projects
-            </button>
-          </ErrorToast>
+          <ErrorToast error={projects.error} prefix="Projects" />
         ) : null}
         {route.page === "graders" ? (
           route.resourceId && api.location === "local" ? (
@@ -350,7 +344,6 @@ function HostedEvaluationWorkspaceContent({
                 void releasedDatasets.refetch();
               }}
               releaseError={releasedDatasets.error?.message}
-              onRetryReleases={() => void releasedDatasets.refetch()}
             />
           )
         ) : route.resourceId?.startsWith("managed-alphaedit:") ? (
@@ -442,19 +435,11 @@ function HostedEvaluationWorkspaceContent({
             }}
             onSaved={async (value) => {
               if (!await linkProjectResource({ kind: "benchmark", location: setupApi!.location, id: value.id })) return;
-              onNavigate({
-                ...route,
-                page: "experiments",
-                collection: "default",
-                datasetKind: undefined,
-                revision: undefined,
-                contentHash: undefined,
-                resourceId: value.id,
-                executionLocation: setupApi!.location,
-                detailTab: "overview",
-                executionId: null,
-                passId: null,
-              });
+              const catalog = workspaceApiForLocation(api, setupApi!.location);
+              if (catalog.location === "hosted") catalog.refreshCatalog("experiments");
+              void queryClient.invalidateQueries({ queryKey: ["unified-experiments", catalog.key] });
+              if (route.page !== "experiments" || route.collection !== "default" || route.resourceId)
+                onNavigate(modelsLocation("experiments", null, { area: route.area, projectId: api.projectId }));
             }}
           /></Suspense></InlineWorkspaceAction.Provider></ExperimentCreationDialog.Provider>
         ) : null}

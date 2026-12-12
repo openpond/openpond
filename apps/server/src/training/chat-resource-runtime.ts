@@ -456,6 +456,13 @@ export async function createChatResourceRuntime(deps:{store:SqliteStore;home:str
       if (context) throw new Error("Training cards are read by the Desktop workspace.");
       return trainingCards.read(input.payload);
     }
+    if (kind === "experiment" && input.action === "stop_training_card") {
+      if (context) throw new Error("Confirm this stop in the Desktop workspace.");
+      const invalidate = deps.captureProjectCatalogInvalidation?.(["trainingExecutions"]);
+      const stopped = await trainingCards.stop(input.payload);
+      await invalidate?.().catch(() => undefined);
+      return stopped;
+    }
     if (kind === "experiment" && input.action === "attach_training_operation") {
       if (!context) throw new Error("Training attachment requires the originating chat invocation.");
       return trainingCards.attachOperation(context, input.payload);

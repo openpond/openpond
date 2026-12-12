@@ -33,7 +33,7 @@ export function attachChatResources(messages:ChatMessage[],events:RuntimeEvent[]
     if (event.source !== "server" || !event.sessionId || !event.turnId || !event.data || typeof event.data !== "object") continue;
     if ((event.data as Record<string, unknown>).chatResourcePresentation === "context") continue;
     const parsed = ChatResourceSummarySchema.safeParse((event.data as Record<string,unknown>).chatResource);
-    if (!parsed.success) continue;
+    if (!parsed.success || parsed.data.kind === "experiment") continue;
     const summary = parsed.data;
     const turn = turns.get(event.turnId) ?? {sessionId:event.sessionId,timestamp:event.timestamp,resources:new Map()};
     const key = `${summary.kind}:${summary.id}`, previous = turn.resources.get(key);

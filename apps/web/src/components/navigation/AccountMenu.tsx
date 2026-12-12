@@ -15,6 +15,7 @@ type AccountMenuProps = {
   selectedTeamId: string | null;
   onOpenChange: (open: boolean) => void;
   onOpenSettings: () => void;
+  onOpenAbout?: () => void;
   onSelectTeam?: (teamId: string | null) => Promise<void>;
   onLogOut?: () => Promise<void>;
   railTooltip?: string;
@@ -71,6 +72,7 @@ export function AccountMenu({
   selectedTeamId,
   onOpenChange,
   onOpenSettings,
+  onOpenAbout,
   onSelectTeam,
   onLogOut,
   railTooltip,
@@ -188,7 +190,7 @@ export function AccountMenu({
             <span>Settings</span>
           </button>
           <DesktopUpdateMenu hasRunningWork={hasRunningWork} />
-          <AccountHelpSubmenu onCloseAccount={() => onOpenChange(false)} />
+          <AccountHelpSubmenu onCloseAccount={() => onOpenChange(false)} onOpenAbout={onOpenAbout} />
           {account?.state === "signed_in" && onLogOut ? (
             <button
               type="button"

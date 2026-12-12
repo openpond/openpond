@@ -110,7 +110,7 @@ export async function prepareAntigravityProfile(profile: string): Promise<void> 
   );
 }
 
-export function antigravityLaunch(provider: string, config: Partial<ProviderConfig>) {
+export function antigravityLaunch(provider: string, config: Partial<ProviderConfig>, options?: { forChat?: boolean }) {
   const profile = config.sourceHome;
   const command = config.binaryPath || config.acp?.command;
   if (!profile || !isAbsolute(profile) || !command || !isAbsolute(command))
@@ -136,7 +136,8 @@ export function antigravityLaunch(provider: string, config: Partial<ProviderConf
     .digest("hex");
   return {
     command,
-    args: ["acp", "--gemini-dir", profile, "--app-data-dir", "antigravity-acp"],
+    args: ["acp", "--gemini-dir", profile, "--app-data-dir", "antigravity-acp",
+      ...(options?.forChat && config.nativeMode === "full-access" ? ["--dangerously-skip-permissions"] : [])],
     env,
     sourceHome: profile,
     instanceId,

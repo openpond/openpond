@@ -157,7 +157,7 @@ export function LabHostedTrainingRunDetail({
     }
   }
   if (api.projectId && !summary) {
-    if (readError) return <ErrorToast error={readError}><button type="button" className="training-text-button" onClick={() => void refresh()}>Retry training run</button></ErrorToast>;
+    if (readError) return <ErrorToast error={readError} />;
     return <p className="labs-table-empty" role="status">Loading project training run…</p>;
   }
   return (

@@ -939,3 +939,7 @@
   opacity: 0.6;
   cursor: wait;
 }
+.composer[data-workspace-file-drop] .composer-input-shell {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}

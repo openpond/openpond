@@ -19,7 +19,7 @@ export function LocalExperimentCollection({ api, route, navigate, datasetHash }:
       ...(route.query ? { search: route.query } : {}), ...(route.after ? { afterId: route.after } : {}),
     }, signal),
   });
-  return <>{query.error ? <ErrorToast error={query.error}><button className="training-text-button" onClick={() => void query.refetch()}>Retry Desktop</button></ErrorToast> : null}
+  return <>{query.error ? <ErrorToast error={query.error} /> : null}
     <ExperimentCollectionTable rows={(query.data?.items ?? []).map(item => localExperimentRecord(api, item))} loading={query.isPending} route={route} navigate={navigate} />
     {query.data?.nextCursor ? <button className="training-button secondary evaluation-more" onClick={() => navigate({ ...route, after: query.data!.nextCursor })}>More experiments</button> : null}</>;
 }

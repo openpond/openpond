@@ -8,9 +8,10 @@ export type ResultsComparisonSelection = {
   mode: "discover" | "selected";
   retained: string[];
   native: ResultsRunSnapshot[];
+  localRuns: string[];
 };
 
-export const emptyResultsComparison: ResultsComparisonSelection = { mode: "discover", retained: [], native: [] };
+export const emptyResultsComparison: ResultsComparisonSelection = { mode: "discover", retained: [], native: [], localRuns: [] };
 
 export function snapshotResultRun({ api: _api, ...row }: ExperimentCollectionRecord): ResultsRunSnapshot {
   return row;
@@ -20,6 +21,7 @@ export type ResultsHistorySelection = {
   key: string | null;
   tabs: ResultsRunSnapshot[];
   retainedTabs: string[];
+  localRunTabs: string[];
   comparisonPanel: string | null;
   baseline: ResultsRunSnapshot | null;
   failed: boolean;
@@ -29,7 +31,7 @@ export type ResultsHistorySelection = {
 };
 
 export const emptyResultsHistorySelection: ResultsHistorySelection = {
-  key: null, tabs: [], retainedTabs: [], comparisonPanel: null, baseline: null, failed: false, ascending: false, kind: "all", follow: false,
+  key: null, tabs: [], retainedTabs: [], localRunTabs: [], comparisonPanel: null, baseline: null, failed: false, ascending: false, kind: "all", follow: false,
 };
 
 function createResultsHistoryMemory() {

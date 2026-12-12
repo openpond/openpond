@@ -48,6 +48,12 @@
   max-inline-size: 100%;
 }
 
+.benchmark-collection-table[data-benchmark-history] [data-row-column="type"] .dock-collection-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .workspace-dock-host :is(.dataset-collection-table, .grader-collection-table):not([data-manual-columns]) th[data-row-column="name"] {
   width: 40%;
 }
@@ -107,6 +113,12 @@
 
   .dock-collection-table.benchmark-collection-table[data-run-evidence] {
     --summary-cost: max(90px, 10%);
+  }
+
+  .dock-collection-table.benchmark-collection-table[data-benchmark-history] {
+    --collection-columns: [attach] var(--attach-width, 0px) [select] 28px [status] 28px [name] minmax(0, 2fr)
+      [cost] var(--summary-cost, 0px) [type] var(--summary-medium) [model] var(--summary-wide)
+      [harness] var(--summary-wide) [progress] var(--summary-medium) [started] var(--summary-wide) [disclosure] 34px;
   }
 
   .dock-collection-table.labs-models-table {
@@ -184,6 +196,8 @@
   .dock-collection-table [data-row-column="cost"] { --row-column: cost; }
   .dock-collection-table [data-row-column="type"] { --row-column: type; }
   .dock-collection-table [data-row-column="model"] { --row-column: model; }
+  .dock-collection-table [data-row-column="harness"] { --row-column: harness; }
+  .dock-collection-table [data-row-column="started"] { --row-column: started; }
   .dock-collection-table [data-row-column="progress"] { --row-column: progress; }
   .dock-collection-table [data-row-column="base-model"] { --row-column: base-model; }
   .dock-collection-table [data-row-column="method"] { --row-column: method; }

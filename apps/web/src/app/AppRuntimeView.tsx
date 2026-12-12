@@ -3,7 +3,7 @@ import { ReportWorkspaceInspection } from "../components/labs/workspace/workspac
 import { useChatWorkspaceRelations } from "../hooks/useChatWorkspaceRelations";
 import { DesktopWorkspaceScope } from "../components/navigation/DesktopWorkspaceScope";
 import { ProjectLearningEvidenceProvider } from "../hooks/ProjectLearningEvidenceProvider";
-import { useDesktopWorkspaceSelection } from "../hooks/useDesktopWorkspaceSelection";
+import { chatWorkspaceProject, useDefaultChatProject, useDesktopWorkspaceSelection } from "../hooks/useDesktopWorkspaceSelection";
 import { ProjectMembershipProvider, projectMembershipQueryKey, projectMembershipScope, type ProjectInventoryBlock } from "../hooks/useProjectMemberships";
 import { useDesktopTrainingProjects } from "../hooks/useDesktopTrainingProjects";
 import { usePersistedWorkspaceFocus } from "../hooks/usePersistedWorkspaceFocus";
@@ -53,6 +53,7 @@ import {
 } from "../lib/runtime-event-lists";
 import { isCodexHistorySessionId } from "../lib/sidebar-session-projects";
 import { runtimeEventsForSession } from "../lib/runtime-indexes";
+import { useRunningChats } from "../hooks/useRunningSessionState";
 import type { AppPrimaryRuntime } from "./useAppPrimaryRuntime";
 import type { AppSecondaryRuntime } from "./useAppSecondaryRuntime";
 import { useProjectsDialog } from "./useProjectsDialog";
@@ -207,6 +208,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
     selectedProjectLinkedApp,
     selectedSession,
     sidebarSessions,
+    locallyActiveCodexHistorySessionIds,
     runtimeIndexes,
     runtimeEventStore,
     notificationAfterSequence,
@@ -352,6 +354,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
     toggleRightSidebar,
     removeProject,
   } = secondary;
+  const showFilePreview = useCallback(() => showRightPanelDiffTab("file"), [showRightPanelDiffTab]);
   const notificationScope = JSON.stringify([connectionQueryScope(connection), bootstrap?.server.id,
     bootstrap?.account.activeProfile, bootstrap?.account.profile?.id, teamChatTeamId]);
   const dismissToast = useCallback((toastId: number) => appDispatch({ type: "clearToast", toastId }), [appDispatch]);
@@ -801,13 +804,19 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
       ? { ...options, sessionMetadata: { ...options?.sessionMetadata, desktopProjectOrigin: origin } }
       : options);
   }, [selectedSessionId, sendPromptFromMainComposer, showToast]);
+  const defaultChatProject = useDefaultChatProject();
+  const openWorkspaceChatDraft = useCallback((projectKey: string | null) => {
+    if (projectKey && projectKey !== workspaceSelection.projectKey) workspaceSelection.selectProject(projectKey);
+    openHomeChat(chatWorkspaceProject(projectKey, visibleWorkspaceProjects, hostedFolders, chatProjectKey, defaultChatProject));
+  }, [openHomeChat, workspaceSelection.projectKey, workspaceSelection.selectProject, visibleWorkspaceProjects, hostedFolders, chatProjectKey, defaultChatProject]);
   const startProjectChat = useCallback(async (projectKey: string | null) => {
     const isCurrent = () => workspaceOwnerRef.current === workspaceOwner;
     if (!await navigateDesktopRoute({ kind: "chat", sessionId: null }, "push", isCurrent) || !isCurrent()) return false;
-    openHomeChat(projectKey?.startsWith("training:") ? null : projectKey);
+    openWorkspaceChatDraft(projectKey);
     return true;
-  }, [openHomeChat, workspaceOwner]);
-  const newChatProjectKey = workspaceSelection.projectKey ?? workspaceSelection.pendingHostedKey;
+  }, [openWorkspaceChatDraft, workspaceOwner]);
+  const newChatProjectKey = workspaceSelection.projectKey ?? workspaceSelection.pendingProjectKey ?? chatProjectKey ??
+    visibleWorkspaceProjects.find(project => project.id === defaultChatProject)?.id ?? null;
   const selectSidebarModelContext = useCallback(async (modelId: string) => {
     if (!await startProjectChat(newChatProjectKey)) return;
     setModelContextRequest({ id: crypto.randomUUID(), target: { kind: "model", id: modelId, location: "local" } });
@@ -1254,6 +1263,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
     bootstrap.profile.activeProfile, destinationFocus,
   ]) : "";
   const sidebarActivity = useMemo(() => sidebarActivityTimes(sidebarEventsBySession(runtimeIndexes.eventsBySessionId)), [runtimeIndexes.eventsBySessionId]);
+  const runningChats = useRunningChats(sidebarSessions, childSessionRowsByParentId, runtimeIndexes, locallyActiveCodexHistorySessionIds);
   const openPickerHome = async () => {
     const sequence = ++pickerSelection.current;
     if (!await navigateDesktopRoute({ kind: "chat", sessionId: null }, "push",
@@ -1491,7 +1501,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
           onSelectTeam: selectSidebarTeam,
           onLogOut: logOutOpenPondAccount,
           setChatRowsVisibleCount,
-          openHomeChat: () => openHomeChat(workspaceSelection.project?.id ?? null),
+          openHomeChat: () => openWorkspaceChatDraft(newChatProjectKey),
           beginProjectChat,
           onAddProject: openExistingProjectPathDialog,
           onViewProjects: () => void openProjectManager(null),
@@ -1748,6 +1758,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
                 ? { ...item, sourceFolders: updated.sourceFolders, updatedAt: updated.updatedAt } : item),
             }));
             void trainingProjects.refresh();
+            return updated;
           },
           fileProjectAction: fileProject?.kind === "local" ? {
             name: fileProject.project.name,
@@ -1783,6 +1794,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
             handleWorkspaceDiffPanelViewStateChange,
           training,
           trainingSessions: sidebarSessions,
+          runningChats,
           trainingChatHandoff,
           trainingDetailTasksetId,
           onTrainingDetailTasksetIdChange: setTrainingDetailTasksetId,
@@ -1821,7 +1833,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
           onToggleDiffPanelExpanded: () =>
             setDiffPanelExpanded((expanded) => !expanded),
           onShowDiffPanel: () => showRightPanelDiffTab("summary"),
-          onShowFilePreview: () => showRightPanelDiffTab("file"),
+          onShowFilePreview: showFilePreview,
           onShowBrowserPanel: showBrowserPanel,
           onShowFilesPanel: () => showRightPanelDiffTab("files"),
           onShowExperimentsPanel: () => showRightPanelDiffTab("outputs", "experiments"),
@@ -1934,7 +1946,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
           visibleWorkspaceState,
           workspaceBusy,
           openSession: (id: string) => { void openSessionInChat(id); },
-          beginNewChat: () => beginNewChat(null, workspaceSelection.project?.id ?? null),
+          beginNewChat: () => openWorkspaceChatDraft(newChatProjectKey),
           openDefaultsSettingsFromBranchDialog,
           setBranchDialogName,
           setBranchDialogOpen,

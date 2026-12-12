@@ -22,10 +22,14 @@ export function catalogAccessDenied(error: unknown) {
 }
 
 export function isHostedWorkspaceQueryKey(key: unknown, connectionScope: string): boolean {
+  return matchesWorkspaceQueryKey(key, connectionScope, "hosted");
+}
+
+export function matchesWorkspaceQueryKey(key: unknown, connectionScope: string, location: "local" | "hosted"): boolean {
   if (typeof key !== "string") return false;
   try {
     const fields: unknown = JSON.parse(key);
-    return Array.isArray(fields) && fields[0] === connectionScope && fields[5] === "hosted";
+    return Array.isArray(fields) && fields[0] === connectionScope && fields[5] === location;
   } catch {
     return false;
   }

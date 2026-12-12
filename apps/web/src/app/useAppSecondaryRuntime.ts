@@ -1,7 +1,7 @@
 import { connectionQueryScope } from "../lib/query-scope";
 import type { ThreadToastTarget } from "../lib/app-toasts";
 import { requestThreadNotificationReveal } from "../hooks/useThreadNotificationReveal";
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import type {
   RuntimeEvent,
   Session,
@@ -210,6 +210,8 @@ export function useAppSecondaryRuntime(primary: AppPrimaryRuntime) {
     bootstrap?.account.activeProfile, bootstrap?.account.profile?.id, bootstrap?.preferences.defaultTeamId]);
   const navigationScopeRef = useRef(navigationScope);
   navigationScopeRef.current = navigationScope;
+  const sidebarSessionsRef = useRef(sidebarSessions);
+  useLayoutEffect(() => { sidebarSessionsRef.current = sidebarSessions; }, [sidebarSessions]);
   const newCloudProjectScope = useRef<string | null>(null);
   useEffect(() => {
     if (!newProjectDialogOpen || newProjectMode !== "cloud") {
@@ -227,7 +229,7 @@ export function useAppSecondaryRuntime(primary: AppPrimaryRuntime) {
     async (sessionId: string, target?: ThreadToastTarget, isOriginCurrent: () => boolean = () => true, created?: Session): Promise<boolean> => {
       const isCurrent = () => navigationScopeRef.current === navigationScope && isOriginCurrent();
       if (!connection || !isCurrent()) return false;
-      let session = created?.id === sessionId ? created : sidebarSessions.find(item => item.id === sessionId);
+      let session = created?.id === sessionId ? created : sidebarSessionsRef.current.find(item => item.id === sessionId);
       if (!session && sessionId.startsWith("codex_history_")) {
         const payload = await api.codexHistoryThread(connection, sessionId, { tail: true });
         if (!isCurrent()) return false;
@@ -254,7 +256,7 @@ export function useAppSecondaryRuntime(primary: AppPrimaryRuntime) {
       if (target) requestThreadNotificationReveal(target);
       return true;
     },
-    [connection, navigationScope, sidebarSessions, setSessions, setSelectedAppId, setSelectedProjectId, setSelectedSessionId, setView]
+    [connection, navigationScope, setSessions, setSelectedAppId, setSelectedProjectId, setSelectedSessionId, setView]
   );
   const openExistingProjectPathDialog = useCallback(() => {
     setNewProjectMode("existing-local");

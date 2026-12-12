@@ -142,7 +142,6 @@ export function ActivationExperimentSetupPanel({ api, method, visible, onClose, 
       <label>Name<input value={name} maxLength={500} disabled={locked} onChange={event => setName(event.target.value)} /></label>
       <label>Spending limit (USD, optional)<input inputMode="decimal" placeholder="Use available credits" value={form.maximumSpendUsd??""} maxLength={100} disabled={locked} onChange={event=>patch({maximumSpendUsd:event.target.value})} /></label>
       <ErrorToast error={error ?? inputs.error ?? capabilities.error} />
-      {inputs.error ? <button type="button" className="training-text-button" onClick={() => void inputs.refetch()}>Retry model list</button> : null}
       {capabilities.canRefresh ? <button type="button" className="training-text-button" disabled={capabilities.isFetching}
         onClick={() => void capabilities.refetch()}>Refresh runtime availability</button> : null}
       <button type="submit" className="training-button secondary" disabled={locked || !onSaveDraft}>{busy ? "Saving…" : "Save draft"}</button>

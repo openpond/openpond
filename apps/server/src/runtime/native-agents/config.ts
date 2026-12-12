@@ -23,10 +23,10 @@ export function nativeAgentAuthMethod(config?: Partial<ProviderConfig>, requeste
   return isAntigravityConfig(config) ? undefined : requested ?? config?.acp?.authMethodId;
 }
 
-export function nativeAgentLaunch(provider: NativeAgentId, config?: Partial<ProviderConfig>) {
+export function nativeAgentLaunch(provider: NativeAgentId, config?: Partial<ProviderConfig>, options?: { forChat?: boolean }) {
   if (isRegisteredAcpProvider(provider)) {
     if (!config?.acp) throw new Error("ACP agent registration is missing. Configure it in Providers.");
-    if (isAntigravityConfig(config)) return antigravityLaunch(provider, config);
+    if (isAntigravityConfig(config)) return antigravityLaunch(provider, config, options);
     if (config.sourceHome && !isAbsolute(config.sourceHome)) throw new Error("A configured agent home must be an absolute path.");
     let command = config.binaryPath || config.acp.command;
     if (config.binaryPath && !isAbsolute(config.binaryPath)) throw new Error("A configured agent executable must be an absolute path.");

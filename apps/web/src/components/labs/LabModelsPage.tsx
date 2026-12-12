@@ -28,6 +28,8 @@ import {
 } from "./LabsRouteSections";
 import { ModelProjectPageHeader } from "./ModelProjectPageHeader";
 import { CatalogArchiveToggle, useCatalogRowOrganization } from "./CatalogRowOrganization";
+import { LocalExperimentArtifactDetail, useLocalExperimentArtifacts } from "./workspace/LocalExperimentArtifacts";
+import { ErrorToast } from "../common/ErrorToast";
 
 
 export function LabModelsPage({
@@ -85,6 +87,8 @@ export function LabModelsPage({
     return () => { liveScope.current = null; };
   }, [hostedScope]);
   const [profileId, setProfileId] = useState("all");
+  const localArtifacts = useLocalExperimentArtifacts(connection);
+  const [selectedArtifact, setSelectedArtifact] = useState<{ key: string; projectKey: string | null } | null>(null);
   const { hostedCatalog, loadingHosted, failed, retryHosted } =
     useHostedModelCatalog(connection, activeProfileId, hostedScope, expectedTeamId);
   const hostedTeamId = hostedCatalog?.teamId;
@@ -220,8 +224,13 @@ export function LabModelsPage({
   for (const run of state?.modelRuns ?? []) {
     if (run.updatedAt > (lastLocalActivity.get(run.modelId) ?? "")) lastLocalActivity.set(run.modelId, run.updatedAt);
   }
-  const organized = filtered.filter(row => organization.includes(row.key) && (!focusedModelIds ||
-    Boolean(row.local && focusedModelIds.includes(row.local.id) || row.hosted && focusedModelIds.includes(row.hosted.project.id))))
+  const normalizedQuery = query.trim().toLowerCase();
+  const artifactRows: ModelTableRow[] = selectedHostedRow || focusedModelIds || profileId !== "all" ? [] : localArtifacts.rows
+    .filter(artifact => artifact.kind === "model" && `${artifact.name} ${artifact.id} ${artifact.method}`.toLowerCase().includes(normalizedQuery))
+    .map(artifact => ({ key: artifact.key, local: null, hosted: null, artifact, updatedAt: artifact.updatedAt }));
+  const organized = [...filtered.filter(row => !focusedModelIds ||
+    Boolean(row.local && focusedModelIds.includes(row.local.id) || row.hosted && focusedModelIds.includes(row.hosted.project.id))), ...artifactRows]
+    .filter(row => organization.includes(row.key))
     .map(row => {
       const localActivity = row.local && lastLocalActivity.get(row.local.id) || "";
       const hostedActivity = row.hosted && lastHostedActivity.get(row.hosted.project.id) || "";
@@ -249,6 +258,10 @@ export function LabModelsPage({
   }
 
   async function selectModel(key: string) {
+    if (artifactRows.some(row => row.key === key)) {
+      setSelectedArtifact({ key, projectKey: localArtifacts.projectKey });
+      return;
+    }
     const row = rows.find(item => item.key === key);
     if (row?.hosted && projectScope.deviceTraining?.jobs.some(job => job.modelProjectId === row.hosted?.project.id)) {
       await openHostedModel(row.hosted);
@@ -273,6 +286,12 @@ export function LabModelsPage({
     const saved = await training.actions.syncModelProject(id);
     if (saved && liveScope.current === hostedScope) await retryHosted();
   }
+
+  const artifact = selectedArtifact && selectedArtifact.projectKey === localArtifacts.projectKey
+    ? artifactRows.find(row => row.key === selectedArtifact.key)?.artifact : undefined;
+  if (artifact && connection) return <div className="labs-flat-body labs-models-page">
+    <LocalExperimentArtifactDetail key={artifact.key} artifact={artifact} connection={connection} onBack={() => setSelectedArtifact(null)} />
+  </div>;
 
   return (
     <div className="labs-flat-body labs-models-page">
@@ -307,15 +326,17 @@ export function LabModelsPage({
             refreshing: hostedCatalog.refreshing ?? false } : undefined]} onRefresh={() => {
               void retryHosted();
               void runModels.retryHosted();
+              if (localArtifacts.available) void localArtifacts.retry();
             }} /> : null}
       </div>
+      {localArtifacts.error ? <ErrorToast error={localArtifacts.error} prefix="Local models" /> : null}
       <ModelsTable
         organization={organization}
         busyAction={training.busyAction}
         emptyMessage={emptyMessage}
         rows={visible}
         nextPage={nextPage}
-        loading={loading || waitingForHosted}
+        loading={loading || waitingForHosted || localArtifacts.loading}
         runs={runs}
         state={state}
         servingApi={servingApi}

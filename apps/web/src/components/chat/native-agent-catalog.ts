@@ -1,4 +1,5 @@
 import type { ProviderConfig, ProviderSettings } from "@openpond/contracts";
+import { ANTIGRAVITY_PROVIDER_ID } from "@openpond/contracts";
 import { apiFetch, type ClientConnection } from "../../api/api-client";
 
 type Option = { value: string; name: string };
@@ -6,6 +7,12 @@ export type NativeAgentCatalog = { error: string | null; settings: ProviderSetti
   modes?: { currentModeId: string; availableModes: Array<{ id: string; name: string }> };
   configOptions?: Array<{ id: string; name: string; category?: string; currentValue: string; type: string; options?: Array<Option | { group: string; options: Option[] }> }>;
 } };
+
+export function geminiEffortOption(provider: string, catalog: NativeAgentCatalog | null | undefined) {
+  return provider === ANTIGRAVITY_PROVIDER_ID
+    ? catalog?.session?.configOptions?.find(option => option.type === "select" && option.category === "thought_level")
+    : undefined;
+}
 
 type Pending = { controller: AbortController; promise: Promise<NativeAgentCatalog>; readers: number };
 const requests = new WeakMap<ClientConnection, Map<string, Pending>>();

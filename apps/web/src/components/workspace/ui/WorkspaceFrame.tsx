@@ -17,11 +17,13 @@ export type ToolbarAction = {
   label: string;
   icon?: ReactNode;
   description?: string;
+  descriptionLeading?: ReactNode;
   hint?: string;
   action: () => void;
   disabled?: boolean;
   active?: boolean;
   shortcut?: { visible: boolean; toggle: () => void; label?: string; title?: string };
+  trailingAction?: { label: string; icon: ReactNode; action: () => void; className?: string };
 };
 
 export function WorkspaceActionButton({ label, icon, action, disabled, active, description, busy }: Omit<ToolbarAction, "id"> & { busy?: boolean }) {
@@ -35,18 +37,22 @@ export function WorkspaceActionButton({ label, icon, action, disabled, active, d
 
 type ToolbarGroup = { id: string; label: string; actions: ToolbarAction[]; searchable?: boolean };
 
-export function WorkspaceCommandMenu({ label, actions = [], groups, icon, showLabel = false, triggerClassName, searchable = false, triggerRef, onTriggerFocus }: {
+export function WorkspaceCommandMenu({ label, actions = [], groups, icon, showLabel = false, displayLabel, triggerClassName,
+  searchable = false, triggerRef, onTriggerFocus, hoverCloseDelayMs }: {
   label: string;
   actions?: ToolbarAction[];
   groups?: ToolbarGroup[];
   icon?: ReactNode;
   showLabel?: boolean;
+  displayLabel?: string;
   triggerClassName?: string;
   searchable?: boolean;
   triggerRef?: React.RefObject<HTMLButtonElement | null>;
   onTriggerFocus?: (previous: EventTarget | null) => void;
+  hoverCloseDelayMs?: number;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const visibleLabel = displayLabel ?? (showLabel ? label : undefined);
   const [query, setQuery] = useState("");
   const [groupId, setGroupId] = useState<string | null>(null);
   const currentGroup = groups?.find(group => group.id === groupId);
@@ -59,6 +65,8 @@ export function WorkspaceCommandMenu({ label, actions = [], groups, icon, showLa
   const trigger = triggerRef ?? localTrigger;
   const popover = useRef<HTMLDivElement>(null);
   const previousGroup = useRef<string | null>(null);
+  const hoverOpened = useRef(false);
+  const hoverClose = useRef<number | undefined>(undefined);
 
   function showGroup(id: string | null) {
     if (groupId) previousGroup.current = groupId;
@@ -78,6 +86,7 @@ export function WorkspaceCommandMenu({ label, actions = [], groups, icon, showLa
       ? Math.max(8, anchor.top - menu.scrollHeight - 4) : anchor.bottom + 4;
     menu.style.setProperty("--workspace-menu-left", Math.max(8, Math.min(anchor.left, window.innerWidth - 8 - width)) + "px");
     menu.style.setProperty("--workspace-menu-top", top + "px");
+    if (hoverOpened.current) return;
     const previous = !groupId && previousGroup.current
       ? [...menu.querySelectorAll<HTMLButtonElement>("[data-command-group]")].find(item => item.dataset.commandGroup === previousGroup.current)
       : null;
@@ -89,17 +98,38 @@ export function WorkspaceCommandMenu({ label, actions = [], groups, icon, showLa
     const focusMenu = (event: ToggleEvent) => {
       setExpanded(event.newState === "open");
       if (event.newState !== "open") {
+        hoverOpened.current = false;
+        window.clearTimeout(hoverClose.current);
         setQuery("");
         setGroupId(null);
         previousGroup.current = null;
       }
     };
     menu.addEventListener("toggle", focusMenu);
-    return () => menu.removeEventListener("toggle", focusMenu);
+    return () => {
+      window.clearTimeout(hoverClose.current);
+      menu.removeEventListener("toggle", focusMenu);
+    };
   }, []);
 
   return (
-    <div className="workspace-command-anchor">
+    <div className="workspace-command-anchor"
+      onPointerEnter={hoverCloseDelayMs === undefined ? undefined : event => {
+        if (event.pointerType !== "mouse") return;
+        window.clearTimeout(hoverClose.current);
+        const menu = popover.current;
+        if (!menu || menu.matches(":popover-open")) return;
+        hoverOpened.current = true;
+        menu.showPopover();
+        setExpanded(true);
+      }}
+      onPointerLeave={hoverCloseDelayMs === undefined ? undefined : event => {
+        if (event.pointerType !== "mouse" || !hoverOpened.current) return;
+        hoverClose.current = window.setTimeout(() => {
+          const menu = popover.current;
+          if (hoverOpened.current && menu?.matches(":popover-open")) menu.hidePopover();
+        }, hoverCloseDelayMs);
+      }}>
       <button type="button" ref={trigger} className={["workspace-action-button", "workspace-command-trigger", triggerClassName].filter(Boolean).join(" ")}
         title={label} aria-label={label} aria-haspopup="menu" aria-expanded={expanded}
         onPointerDown={onTriggerFocus ? () => onTriggerFocus(document.activeElement) : undefined}
@@ -107,11 +137,17 @@ export function WorkspaceCommandMenu({ label, actions = [], groups, icon, showLa
         onClick={() => {
           const menu = popover.current;
           if (!menu) return;
+          if (hoverOpened.current && menu.matches(":popover-open")) {
+            hoverOpened.current = false;
+            window.clearTimeout(hoverClose.current);
+            menu.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus();
+            return;
+          }
           menu.togglePopover();
           setExpanded(menu.matches(":popover-open"));
         }}>
         {icon ? <span aria-hidden="true">{icon}</span> : null}
-        {showLabel ? label : null}
+        {visibleLabel && <span className="workspace-command-trigger-label">{visibleLabel}</span>}
       </button>
       <div ref={popover} popover="auto" className="workspace-command-menu" role="menu" aria-label={currentGroup?.label ?? label}
         onKeyDown={(event) => {
@@ -152,7 +188,7 @@ export function WorkspaceCommandMenu({ label, actions = [], groups, icon, showLa
         {canSearch ? <input type="search" aria-label={`Search ${(currentGroup?.label ?? label).toLowerCase()}`}
           value={query} placeholder="Search tools…" onChange={event => setQuery(event.target.value)} /> : null}
         {(!groups || currentGroup) && visibleActions.length === 0 ? <p role="status" className="workspace-command-empty">No tools match.</p> : null}
-        {visibleActions.map(({ id, label: itemLabel, icon: itemIcon, description, hint, action, disabled, active, shortcut }) => (
+        {visibleActions.map(({ id, label: itemLabel, icon: itemIcon, description, descriptionLeading, hint, action, disabled, active, shortcut, trailingAction }) => (
           <div key={id} className="workspace-command-row" role="presentation">
           <button role={active === undefined ? "menuitem" : "menuitemcheckbox"} type="button"
             aria-checked={active} aria-description={hint} title={hint} disabled={disabled} onClick={() => {
@@ -161,8 +197,16 @@ export function WorkspaceCommandMenu({ label, actions = [], groups, icon, showLa
               action();
             }}>
             {itemIcon ? <span aria-hidden="true">{itemIcon}</span> : null}
-            <span>{itemLabel}{description ? <small>{description}</small> : null}</span>
+            <span className="workspace-command-copy"><span className="workspace-command-label">{itemLabel}</span>
+              {description ? <small>{descriptionLeading}{description}</small> : null}</span>
           </button>
+          {trailingAction && <button type="button" role="menuitem"
+            className={["workspace-command-trailing", trailingAction.className].filter(Boolean).join(" ")}
+            aria-label={trailingAction.label} title={trailingAction.label} onClick={() => {
+              popover.current?.hidePopover();
+              trigger.current?.focus({ preventScroll: true });
+              trailingAction.action();
+            }}>{trailingAction.icon}</button>}
           {shortcut && <button type="button" role="menuitemcheckbox" aria-checked={shortcut.visible}
             className="workspace-shortcut-toggle" aria-label={shortcut.label ?? `Show ${itemLabel} on sidebar`}
             title={shortcut.title ?? (shortcut.visible ? "Hide from sidebar" : "Show on sidebar")} onClick={shortcut.toggle}>

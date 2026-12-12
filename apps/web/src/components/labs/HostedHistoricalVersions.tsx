@@ -99,9 +99,6 @@ export function HostedHistoricalVersions({ project, workspace }: { project: Mode
   return <section aria-label="Hosted version history" className="labs-hosted-version-history">
     <h3>Hosted versions</h3>
     {metadata.isPending || results.some(result => result.isPending) ? <p role="status">Loading hosted version metadata…</p> : null}
-    {metadata.error && <button type="button" className="training-text-button" onClick={() => void metadata.refetch()}>Retry hosted history</button>}
-    {readError && <button type="button" className="training-text-button"
-      onClick={() => { for (const result of results) if (result.isError) void result.refetch(); }}>Retry version reads</button>}
     {rows.length > 0 && <div className="training-table-wrap">
       <table className="training-data-table" aria-label="Saved hosted versions">
         <TechnicalTableHead><tr><th>Version</th><th>Saved</th><th>Source</th></tr></TechnicalTableHead>
@@ -156,8 +153,7 @@ export function ExactHostedModelVersion({ project, workspace, versionHash }: {
   return <section aria-label="Evaluated saved Model version" className="labs-hosted-version-history">
     <h3>Evaluated saved version</h3>
     <ArchitectureCard summary={!query.error && query.data?.version ? savedArchitectureSummary(query.data.version) : undefined} connection={workspace.connection} teamId={workspace.teamId} modelProjectId={hosted!.projectId} subject={{kind:"saved",versionHash}}/>
-    <ErrorToast error={query.error} prefix="Saved Model version"><button type="button"
-      onClick={() => void query.refetch()}>Retry version</button></ErrorToast>
+    <ErrorToast error={query.error} prefix="Saved Model version" />
     {query.isLoading && <p role="status">Loading the evaluated version…</p>}
     {!query.error && query.data?.version && <pre>{JSON.stringify(query.data.version, null, 2)}</pre>}
     {query.isSuccess && !query.data.version && <p>This exact Model version is unavailable.</p>}

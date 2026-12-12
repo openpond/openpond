@@ -36,7 +36,7 @@ export function LabServingPage({
 }
 
 function ProjectDeployments({ connection }: { connection: ClientConnection | null }) {
-  const { hostedActivity, scope, projectKey, authorityLost, error, refresh } = useProjectMemberships();
+  const { hostedActivity, scope, projectKey, authorityLost, error } = useProjectMemberships();
   const visible = useCatalogVisible();
   const queryClient = useQueryClient();
   const [namespace, owner] = projectMembershipQueryKey(connection);
@@ -66,10 +66,10 @@ function ProjectDeployments({ connection }: { connection: ClientConnection | nul
     if (authorityLost) queryClient.removeQueries({ queryKey: deploymentKey, exact: true });
   }, [authorityLost, deploymentKey, queryClient]);
   useErrorToast(authorityLost ? error : query.error, { prefix: "Serving" });
-  if (authorityLost) return <button className="training-text-button" type="button" onClick={refresh}>Retry deployments</button>;
+  if (authorityLost) return null;
   const deployments = query.data?.deployments ?? [];
   if (query.isLoading) return <p className="labs-table-empty" role="status">Loading deployments…</p>;
-  if (query.error) return <button className="training-text-button" type="button" onClick={() => void query.refetch()}>Retry deployments</button>;
+  if (query.error && !deployments.length) return null;
   if (!deployments.length) return <p className="labs-table-empty">No deployments are linked to this project.</p>;
   return <div className="training-table-wrap dock-collection-frame">
     <table className="training-data-table dock-collection-table" aria-label="Linked deployments">

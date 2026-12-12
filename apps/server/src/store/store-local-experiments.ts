@@ -285,7 +285,9 @@ export class SqliteLocalExperimentStore extends SqliteStoreDomain {
       const row=db.get<{status:string}>("SELECT status FROM local_experiment_cases WHERE team_id=? AND execution_id=? AND receipt_id=?",[teamId,id,receiptId]);
       if(!row || row.status!=="pending")return false;
       db.run("UPDATE local_experiment_cases SET status='running' WHERE team_id=? AND execution_id=? AND receipt_id=?",[teamId,id,receiptId]);
-      refreshLocalExecution(db,teamId,id,{status:"running"});return true;
+      refreshLocalExecution(db,teamId,id,{status:"running",
+        ...(execution.status === "queued" && !execution.startedAt ? { startedAt: new Date().toISOString() } : {}),
+      });return true;
     });
   }
   async settleLocalCase(input:{teamId:string;id:string;receiptId:string;ownerId:string;status:Exclude<LocalCaseStatus,"pending"|"running">;result:unknown|null;error:string|null}) {

@@ -5,6 +5,7 @@ import {
   ProjectMembershipProjectKeySchema,
   DesktopProjectAvailableResourcesSchema,
   projectResourceIdentity,
+  projectFolderWorkspaceId,
   type AccountState,
   type DesktopTrainingProjectFolder,
   type LocalProject,
@@ -32,7 +33,7 @@ type ProjectMemberships = {
   inventoryBlock: ProjectInventoryBlock;
   owner: string;
   scopedModelProjects: TrainingNavigationResponse["projects"];
-  sourceFolders: readonly { path: string; projectName: string; unavailable: boolean }[];
+  sourceFolders: readonly { path: string; projectName: string; workspaceId: string; unavailable: boolean }[];
   unavailableFolders: ReadonlySet<string>;
   recheckFolders(): void;
   checkouts: readonly ProjectCheckoutAssociation[];
@@ -223,7 +224,7 @@ export function ProjectMembershipProvider({ children, projectKey, collectionVisi
       const key = `local:${project.id}`;
       if (projectKey && projectKey !== key && !sources.has(key)) return [];
       return (project.sourceFolders ?? [project.workspacePath]).map(path =>
-        [path, { path, projectName: project.name, unavailable: unavailableFolders.has(path) }] as const);
+        [path, { path, projectName: project.name, workspaceId: projectFolderWorkspaceId(project.id, path), unavailable: unavailableFolders.has(path) }] as const);
     })).values()];
   }, [checkouts, trainingFolders, projectKey, localProjects, unavailableFolders]);
 

@@ -1,42 +1,69 @@
-import { useId, useMemo, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { useId, useMemo, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from "react";
 import { ChevronDown, ChevronRight, File, FileText, Folder, FolderOpen } from "../icons";
 import { Code2, ExternalLink, FileImage, FileJson } from "lucide-react";
 import type { SidebarFileStatus, WorkspaceDiffFile } from "@openpond/contracts";
+import { endWorkspaceFileDrag } from "../../lib/workspace-file-drag";
 import { buildFileTree, type FileTreeNode } from "./workspace-diff-summary-model";
 import { WorkspaceFileBookmarkActions } from "./WorkspaceFileBookmarkActions";
 import { useRunEvidenceTooltip } from "../training/useRunEvidenceTooltip";
+
+export type WorkspaceFileTreeRoot = {
+  value: string;
+  label: string;
+  description?: string;
+  unavailable?: boolean;
+  expanded: boolean;
+};
+
+export type WorkspaceRootContextMenu = (
+  event: MouseEvent<HTMLButtonElement> | KeyboardEvent<HTMLButtonElement>, root: WorkspaceFileTreeRoot,
+) => void;
 
 export function WorkspaceFileTree({
   changedByPath,
   expandedFolderPaths,
   rootPath,
+  roots,
   repoFiles,
   selectedPath,
   ide = false,
   dirtyFilePaths,
   getFileBookmarkStatus,
   onOpenFile,
+  onDragFile,
   onPreviewFile,
   onSetFileBookmarkStatus,
   onToggleFolder,
+  onToggleRoot,
+  onRootContextMenu,
 }: {
   changedByPath: Map<string, WorkspaceDiffFile>;
   expandedFolderPaths: ReadonlySet<string>;
   rootPath?: string | null;
+  roots?: readonly WorkspaceFileTreeRoot[];
   repoFiles: string[];
   selectedPath?: string | null;
   ide?: boolean;
   dirtyFilePaths?: ReadonlySet<string>;
   getFileBookmarkStatus?: (path: string) => SidebarFileStatus | null;
   onOpenFile: (path: string, options?: { source?: boolean }) => void;
+  onDragFile?: (transfer: DataTransfer, path: string) => void;
   onPreviewFile?: (path: string) => void;
   onSetFileBookmarkStatus?: (
     path: string,
     status: SidebarFileStatus | "none",
   ) => void;
   onToggleFolder: (path: string) => void;
+  onToggleRoot?: (value: string) => void;
+  onRootContextMenu?: WorkspaceRootContextMenu;
 }) {
   const tree = useMemo(() => buildFileTree(repoFiles), [repoFiles]);
+  const rootsByPath = useMemo(() => new Map(
+    roots?.map(root => [`workspace-root:${encodeURIComponent(root.value)}`, root]),
+  ), [roots]);
+  const topLevel = useMemo<FileTreeNode[]>(() => rootsByPath.size ? [...rootsByPath].map(([path, root]) => ({
+    type: "folder", path, name: root.label, children: root.expanded ? tree : [],
+  })) : tree, [rootsByPath, tree]);
   const [focusedPath, setFocusedPath] = useState<string | null>(null);
   const visiblePaths = useMemo(() => {
     const paths = new Set<string>();
@@ -48,11 +75,23 @@ export function WorkspaceFileTree({
         if (node.type === "folder" && expandedFolderPaths.has(path)) append(node.children);
       }
     };
-    append(tree);
+    for (const [path, root] of rootsByPath) {
+      paths.add(path);
+      if (root.expanded) append(tree);
+    }
+    if (!rootsByPath.size) append(tree);
     return paths;
-  }, [expandedFolderPaths, ide, rootPath, tree]);
+  }, [expandedFolderPaths, ide, rootPath, rootsByPath, tree]);
   const tabPath = focusedPath && visiblePaths.has(focusedPath) ? focusedPath
     : selectedPath && visiblePaths.has(selectedPath) ? selectedPath : visiblePaths.values().next().value;
+
+  function toggleFolder(path: string) {
+    const root = rootsByPath.get(path);
+    if (root) {
+      if (!root.unavailable) onToggleRoot?.(root.value);
+    }
+    else onToggleFolder(path);
+  }
 
   function navigateRows(event: KeyboardEvent<HTMLDivElement>) {
     const target = event.target;
@@ -68,11 +107,11 @@ export function WorkspaceFileTree({
     const depth = Number(target.getAttribute("aria-level"));
     const next = rows[index + 1];
     if (event.key === "ArrowRight") {
-      if (expanded === "false") onToggleFolder(path);
+      if (expanded === "false") toggleFolder(path);
       else if (expanded === "true" && Number(next?.getAttribute("aria-level")) > depth) next?.focus();
     } else if (event.key === "ArrowLeft") {
-      if (expanded === "true") onToggleFolder(path);
-      else if (depth > 1) rows.find(row => row.dataset.treePath === path.slice(0, path.lastIndexOf("/")))?.focus();
+      if (expanded === "true") toggleFolder(path);
+      else if (depth > 1) rows.find(row => row.dataset.treePath === target.dataset.treeParent)?.focus();
     } else {
       const nextIndex = event.key === "Home" ? 0 : event.key === "End" ? rows.length - 1
         : event.key === "ArrowUp" ? index - 1 : index + 1;
@@ -84,27 +123,30 @@ export function WorkspaceFileTree({
     <div className="workspace-file-tree-view">
       {!ide ? <div className="workspace-file-tree-header">
         <FolderOpen size={14} />
-        <strong title={rootPath ?? undefined}>{rootPath ? rootPath.split("/").at(-1) : "Files"}</strong>
+        <strong>{rootPath ? rootPath.split("/").at(-1) : "Files"}</strong>
         <span>{repoFiles.length}</span>
       </div> : null}
       <div className="workspace-file-tree" role={ide ? "tree" : undefined} aria-label={ide ? "Workspace folders and files" : undefined}
         onKeyDown={ide ? navigateRows : undefined}>
-        {tree.map((node) => (
+        {topLevel.map((node) => (
           <FileTreeNodeRow
             changedByPath={changedByPath}
             expandedFolderPaths={expandedFolderPaths}
             key={`${node.type}:${node.path}`}
             node={node}
             rootPath={rootPath}
+            workspaceRoot={rootsByPath.get(node.path)}
+            onRootContextMenu={onRootContextMenu}
             selectedPath={selectedPath}
             tabPath={tabPath}
             onFocusPath={ide ? setFocusedPath : undefined}
             dirtyFilePaths={dirtyFilePaths}
             getFileBookmarkStatus={getFileBookmarkStatus}
             onOpenFile={onOpenFile}
+            onDragFile={onDragFile}
             onPreviewFile={onPreviewFile}
             onSetFileBookmarkStatus={onSetFileBookmarkStatus}
-            onToggleFolder={onToggleFolder}
+            onToggleFolder={toggleFolder}
           />
         ))}
       </div>
@@ -118,12 +160,16 @@ function FileTreeNodeRow({
   expandedFolderPaths,
   node,
   rootPath,
+  workspaceRoot,
+  onRootContextMenu,
+  parentPath,
   selectedPath,
   tabPath,
   onFocusPath,
   dirtyFilePaths,
   getFileBookmarkStatus,
   onOpenFile,
+  onDragFile,
   onPreviewFile,
   onSetFileBookmarkStatus,
   onToggleFolder,
@@ -133,12 +179,16 @@ function FileTreeNodeRow({
   expandedFolderPaths: ReadonlySet<string>;
   node: FileTreeNode;
   rootPath?: string | null;
+  workspaceRoot?: WorkspaceFileTreeRoot;
+  onRootContextMenu?: WorkspaceRootContextMenu;
+  parentPath?: string;
   selectedPath?: string | null;
   tabPath?: string;
   onFocusPath?: (path: string) => void;
   dirtyFilePaths?: ReadonlySet<string>;
   getFileBookmarkStatus?: (path: string) => SidebarFileStatus | null;
   onOpenFile: (path: string, options?: { source?: boolean }) => void;
+  onDragFile?: (transfer: DataTransfer, path: string) => void;
   onPreviewFile?: (path: string) => void;
   onSetFileBookmarkStatus?: (
     path: string,
@@ -146,10 +196,10 @@ function FileTreeNodeRow({
   ) => void;
   onToggleFolder: (path: string) => void;
 }) {
-  const resolvedPath = rootPath ? `${rootPath}/${node.path}` : node.path;
-  const tooltip = useRunEvidenceTooltip(resolvedPath);
+  const resolvedPath = rootPath && !workspaceRoot ? `${rootPath}/${node.path}` : node.path;
+  const tooltip = useRunEvidenceTooltip(node.type === "file" ? resolvedPath : null);
   const groupId = useId();
-  const open = node.type === "folder" && expandedFolderPaths.has(resolvedPath);
+  const open = node.type === "folder" && (workspaceRoot?.expanded ?? expandedFolderPaths.has(resolvedPath));
   const changed = changedByPath.get(resolvedPath);
   const ide = Boolean(onFocusPath);
   const rowPadding = `min(${2 + depth * (ide ? 15 : 11)}px, 36cqw)`;
@@ -157,6 +207,7 @@ function FileTreeNodeRow({
     role: "treeitem",
     "aria-level": depth + 1,
     "data-tree-path": resolvedPath,
+    "data-tree-parent": parentPath,
     tabIndex: tabPath === resolvedPath ? 0 : -1,
   } : {};
   const tooltipProps = {
@@ -172,19 +223,25 @@ function FileTreeNodeRow({
       <div className="workspace-file-tree-node" role={ide ? "none" : undefined}>
         <button
           {...treeItem}
-          {...tooltipProps}
           type="button"
           className="workspace-file-tree-row folder"
           aria-expanded={open}
+          aria-disabled={workspaceRoot?.unavailable || undefined}
+          aria-haspopup={workspaceRoot && onRootContextMenu ? "menu" : undefined}
+          data-workspace-folder-root={workspaceRoot ? "" : undefined}
           aria-owns={ide && open ? groupId : undefined}
           style={{ paddingInlineStart: rowPadding }}
+          onFocus={() => onFocusPath?.(resolvedPath)}
+          onContextMenu={workspaceRoot && onRootContextMenu ? event => onRootContextMenu(event, workspaceRoot) : undefined}
+          onKeyDown={workspaceRoot && onRootContextMenu ? event => {
+            if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) onRootContextMenu(event, workspaceRoot);
+          } : undefined}
           onClick={() => onToggleFolder(resolvedPath)}
         >
           {ide ? (open ? <ChevronDown size={13} /> : <ChevronRight size={13} />) : null}
           {open ? <FolderOpen size={14} /> : <Folder size={14} />}
           <span>{node.name}</span>
         </button>
-        {tooltip.tooltip}
         {open ? <div id={ide ? groupId : undefined} className={ide ? "workspace-file-tree-children" : undefined}
           role={ide ? "group" : undefined} style={ide ? { "--folder-guide": `calc(${rowPadding} + 7px)` } as CSSProperties : undefined}>
           {node.children.map((child) => (
@@ -195,12 +252,14 @@ function FileTreeNodeRow({
               key={`${child.type}:${child.path}`}
               node={child}
               rootPath={rootPath}
+              parentPath={resolvedPath}
               selectedPath={selectedPath}
               tabPath={tabPath}
               onFocusPath={onFocusPath}
               dirtyFilePaths={dirtyFilePaths}
               getFileBookmarkStatus={getFileBookmarkStatus}
               onOpenFile={onOpenFile}
+              onDragFile={onDragFile}
               onPreviewFile={onPreviewFile}
               onSetFileBookmarkStatus={onSetFileBookmarkStatus}
               onToggleFolder={onToggleFolder}
@@ -222,9 +281,15 @@ function FileTreeNodeRow({
       <button
         type="button"
         {...treeItem}
-        {...tooltipProps}
+        {...(!ide ? tooltipProps : { onFocus: () => onFocusPath?.(resolvedPath) })}
         aria-selected={ide ? selectedPath === resolvedPath : undefined}
         className="workspace-file-tree-row-main"
+        draggable={Boolean(onDragFile)}
+        onDragStart={onDragFile ? event => {
+          tooltip.hideTooltip();
+          onDragFile(event.dataTransfer, resolvedPath);
+        } : undefined}
+        onDragEnd={onDragFile ? endWorkspaceFileDrag : undefined}
         onClick={() => onOpenFile(resolvedPath)}
       >
         <Icon size={13} />
@@ -235,7 +300,7 @@ function FileTreeNodeRow({
               <span className="diff-deletion">-{changed.deletions}</span></small>}
         </span>
       </button>
-      {tooltip.tooltip}
+      {!ide && tooltip.tooltip}
       {/\.html?$/i.test(resolvedPath) && (
         <button type="button" className="workspace-file-tree-bookmark-actions workspace-file-tree-preview"
           title={onPreviewFile ? "Preview in Browser" : "View source"}

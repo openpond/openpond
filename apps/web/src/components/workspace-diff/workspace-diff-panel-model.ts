@@ -41,7 +41,7 @@ export type WorkspaceDiffOpenFileRequest = {
   documentRevision?: string;
 };
 
-export type WorkspaceDocumentOrigin = DesktopRoute | { kind: "changes"; owner: string } |
+export type WorkspaceDocumentOrigin = DesktopRoute | { kind: "candidate-review"; owner: string } |
   { kind: "skill"; source: "native-skill" | "skill-package"; owner: string };
 
 export type WorkspaceDiffSourceLine = { file: WorkspaceDiffFile; line: number; revision?: string };
@@ -56,6 +56,8 @@ export type WorkspaceFileSourceOption = {
   value: string;
   label: string;
   description?: string;
+  unavailable?: boolean;
+  removeFromEditor?: () => void;
 };
 
 export type WorkspaceFileSourceSwitcher = {

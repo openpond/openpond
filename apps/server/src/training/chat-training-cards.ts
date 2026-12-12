@@ -16,6 +16,7 @@ const terminal = new Set(["completed", "succeeded", "failed", "cancelled", "expi
 const id = z.string().trim().min(1).max(240);
 const AttachOperation = z.object({ operationId: id, teamId: id, apiOrigin: z.url(), chatSummary: z.boolean().optional() }).strict();
 const ReadCards = z.object({ sessionId: id.optional(), teamId: id, actorId: id, apiOrigin: z.url() }).strict();
+const StopCard = ReadCards.extend({ sessionId: id, cardId: z.string().trim().min(1).max(500) }).strict();
 const EvaluationScore = z.object({
   kind: z.enum(["baseline", "candidate"]),
   score: z.number().nullable(),
@@ -176,6 +177,40 @@ export function createChatTrainingCards(deps: { store: SqliteStore; access: () =
     async attachJob(access: Access, origin: Origin, training: ChatTrainingAttachment, name: string, summary = false) {
       const kind = training.location === "cloud" ? "hosted-job" : "local-job";
       await register(access, withAttachment(initialCard(access, origin, { kind, targetId: training.jobId }, name), training), summary);
+    },
+    async stop(raw: unknown) {
+      const scope = StopCard.parse(raw);
+      const access = await deps.access();
+      if (scope.teamId !== access.teamId || scope.actorId !== access.actorId || scope.apiOrigin !== new URL(access.apiBaseUrl).origin)
+        throw new Error("The account or workspace changed. Review the training run again.");
+      const session = await deps.store.getSession(scope.sessionId);
+      const card = parseTrainingCards(session?.metadata?.chatTrainingCards).find(item =>
+        item.id === scope.cardId && item.sessionId === scope.sessionId && ownsCard(access, item));
+      if (!session || session.systemKind || session.workspaceKind === "sandbox" || isProjectAgentSessionId(session.id) ||
+          !card || card.kind === "local-job") throw new Error("This hosted training run is unavailable.");
+      const client = chatHostedTrainingClient(access, async (url, init) => {
+        await fence(access);
+        return fetch(url, init);
+      });
+      let updated: ChatTrainingCard;
+      if (card.kind === "hosted-operation") {
+        const operation = await client.getOperation(access.teamId, card.targetId);
+        const next = operation.canStop ? await client.stopOperation(operation.id, {
+          teamId: access.teamId, expectedRevision: operation.revision,
+        }) : operation;
+        updated = withOperation(card, next);
+      } else {
+        const jobId = card.jobId ?? card.targetId;
+        const job = await client.getJob(jobId);
+        if (job.id !== jobId || job.teamId !== access.teamId)
+          throw new Error("Hosted training returned another job or workspace.");
+        const next = terminal.has(job.state) || job.state === "cancelling" ? job : await client.cancelJob(job.id, job.version);
+        if (next.id !== job.id || next.submissionHash !== job.submissionHash || next.modelProjectId !== job.modelProjectId)
+          throw new Error("The stop response belongs to another training job.");
+        updated = withJob(card, next);
+      }
+      await retain(access, updated, false);
+      return updated;
     },
     async read(raw: unknown) {
       const input = ReadCards.parse(raw);

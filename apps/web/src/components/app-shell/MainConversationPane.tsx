@@ -1,17 +1,21 @@
 import { Suspense, useContext, useState, type ComponentProps, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Plus } from "lucide-react";
+import { ArrowUp, Plus } from "lucide-react";
 import type { Session } from "@openpond/contracts";
+import { ChatContextAccountScope } from "../../hooks/useChatContextSelection";
+import { useChatCompletionActivity } from "../../hooks/useChatCompletionActivity";
 import { ApprovalRequestCard } from "../chat/ApprovalRequestCard";
 import { ChatFileResolutionDialog } from "../chat/ChatFileResolutionDialog";
 import { ConversationSurface } from "../chat/ConversationSurface";
 import { DraftBoundComposer, type DraftBoundComposerProps } from "../chat/DraftBoundComposer";
 import { ModelTrainingStarterCards } from "../chat/ModelTrainingStarterCards";
 import { WorkspaceDockBody } from "../workspace/dock/WorkspaceDock";
-import { WorkspaceCommandMenu, WorkspaceFrame } from "../workspace/ui/WorkspaceFrame";
+import { WorkspaceTabs } from "../workspace/ui/WorkspaceTabs";
+import { WorkspaceActionButton, WorkspaceCommandMenu, WorkspaceFrame } from "../workspace/ui/WorkspaceFrame";
 import { WorkspaceDockHeaderContext, useWorkspaceDock } from "../workspace/dock/workspace-dock-context";
 import { useWorkspaceCommands } from "../workspace/ui/workspace-commands";
 import { WorkspaceSyncButton, mainPaneViewClass } from "./MainPaneControls";
+import type { useChatTabs } from "./useChatTabs";
 import { ChatHistoryPicker } from "./ChatHistoryPicker";
 import { TrainingCreationPanel } from "./MainPaneLazyViews";
 import type { MainPaneProps } from "./main-pane-types";
@@ -20,7 +24,9 @@ type Props = {
   session: Session | null;
   sessionId: string | null;
   onOpenSession: MainPaneProps["onOpenSession"];
+  chatTabs: ReturnType<typeof useChatTabs>;
   historySessions?: readonly Session[];
+  runningChats: readonly Pick<Session, "id" | "title">[];
   focusRequestId: number;
   ponderMode: boolean;
   ponder: ReactNode;
@@ -43,7 +49,9 @@ export function MainConversationPane({
   session,
   sessionId,
   onOpenSession,
+  chatTabs,
   historySessions,
+  runningChats,
   focusRequestId,
   ponderMode,
   ponder,
@@ -65,7 +73,22 @@ export function MainConversationPane({
   const { showChatThread } = conversation.scroll;
   return (
     <WorkspaceDockBody tool="chat">
-      <ChatActions />
+      <ChatActions
+        ponderMode={ponderMode}
+        runningChats={runningChats}
+        historySessions={historySessions}
+        sessionId={sessionId}
+        onOpenSession={onOpenSession}
+      />
+      {!ponderMode && chatTabs.tabs.length > 1 && (
+        <WorkspaceTabs label="Chat tabs" className="chat-tabs" value={chatTabs.selected}
+          onSelect={chatTabs.select} onClose={chatTabs.close}
+          tabs={chatTabs.tabs.map(tab => ({
+            value: tab.value, label: tab.label, closable: true,
+            title: tab.running ? `${tab.label} (running)` : tab.label,
+            icon: tab.running ? <span className="chat-picker-running-dot" /> : undefined,
+          }))} />
+      )}
       <WorkspaceFrame
         as="main"
         panel="chat"
@@ -73,7 +96,6 @@ export function MainConversationPane({
         data-thread-session={ponderMode ? undefined : (sessionId ?? undefined)}
         className={`main-pane workspace-main-pane ${mainPaneViewClass("chat", showChatThread)}`}
       >
-        {historySessions && <ChatHistoryPicker sessions={historySessions} selected={sessionId} onSelect={onOpenSession} />}
         {fileResolution && <ChatFileResolutionDialog {...fileResolution} />}
         {ponder ??
           (showChatThread ? (
@@ -139,13 +161,34 @@ export function MainConversationPane({
   );
 }
 
-function ChatActions() {
+function ChatActions({
+  ponderMode, runningChats, historySessions, sessionId, onOpenSession,
+}: Pick<Props, "ponderMode" | "runningChats" | "historySessions" | "sessionId" | "onOpenSession">) {
   const header = useContext(WorkspaceDockHeaderContext);
   const dock = useWorkspaceDock();
   const commands = useWorkspaceCommands();
+  const owner = useContext(ChatContextAccountScope);
+  const { finished, runningIds } = useChatCompletionActivity(owner, runningChats, dock.isActive("chat") ? sessionId : null);
+  const chats = [...runningChats, ...finished];
   if (!header) return null;
-  return createPortal(<WorkspaceCommandMenu label="Add chat" icon={<Plus size={16} aria-hidden />} actions={[
-    { id: "new-chat", label: "New chat", action: dock.onNewChat },
-    { id: "split-chat", label: "Split chat", action: () => void commands?.open({ kind: "beside" }) },
-  ]} />, header);
+  return createPortal(<>
+    {chats.length > 0 && commands && <WorkspaceCommandMenu
+      label="Chat activity"
+      displayLabel={String(chats.length)}
+      triggerClassName={`chat-running-menu${runningChats.length ? " workspace-activity-count" : ""}`}
+      actions={chats.map(({ id, title }) => ({
+        id,
+        label: title,
+        description: runningIds.has(id) ? "Running" : "Finished",
+        action: () => void commands.open({ kind: "route", route: { kind: "chat", sessionId: id } }),
+      }))}
+    />}
+    {historySessions && <ChatHistoryPicker sessions={historySessions} selected={sessionId} runningIds={runningIds} onSelect={onOpenSession} />}
+    {sessionId && !ponderMode && <WorkspaceActionButton label="Keep in tab and start new chat"
+      icon={<ArrowUp />} action={dock.onNewChat} />}
+    <WorkspaceCommandMenu label="Add chat" icon={<Plus size={16} aria-hidden />} actions={[
+      { id: "new-chat", label: "New chat", action: dock.onNewChat },
+      { id: "split-chat", label: "Split chat", action: () => void commands?.open({ kind: "beside" }) },
+    ]} />
+  </>, header);
 }

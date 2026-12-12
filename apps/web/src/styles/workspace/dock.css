@@ -227,8 +227,31 @@
   gap: 2px;
   padding-inline: 3px;
 }
+.workspace-dock-header-actions .chat-running-menu {
+  min-width: 25px;
+  width: auto;
+  height: 25px;
+  border: 1px solid var(--border-strong);
+  padding-inline: 7px;
+  font-size: 12px;
+}
+.workspace-dock-host[data-dock-tool="chat"]:has(> .chat-tabs) {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  container-type: inline-size;
+}
+.chat-tabs [role="tab"] > span:has(.chat-picker-running-dot) {
+  display: flex;
+  flex: none;
+}
+.chat-picker-running-dot {
+  inline-size: 7px;
+  block-size: 7px;
+  border-radius: 50%;
+  background: var(--status-success);
+}
 .workspace-dock-header-actions .chat-history-picker {
-  order: -1;
   width: auto;
 }
 .workspace-dock-header-actions .chat-history-picker .dropdown-trigger {
@@ -272,9 +295,14 @@
   background: var(--state-hover);
 }
 @media (hover: hover) {
-  .dv-groupview:not(:hover) .workspace-dock-close:not(:focus-visible) {
-    opacity: 0;
-    pointer-events: none;
+  .dv-groupview:not(:hover, :has(.dv-active-tab [data-dock-tab="chat"])) {
+    .workspace-dock-header-actions:not(:focus-within, :has(:popover-open)) > button,
+    .workspace-dock-header-actions:not(:focus-within, :has(:popover-open))
+      .workspace-dock-header-slot > :not(.workspace-dock-header-slot),
+    .workspace-dock-add-tab:not(:focus-within, :has(:popover-open)) > .workspace-command-anchor {
+      opacity: 0;
+      pointer-events: none;
+    }
   }
 }
 .workspace-dock-header-actions .research-context-clear {
@@ -385,6 +413,18 @@
   border: 0;
   padding: 4px 4px 0 0;
   box-sizing: border-box;
+}
+.docked-workspace-shell .dv-groupview:has(.workspace-editor-panel:not([hidden])) {
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
+}
+.docked-workspace-shell .dv-groupview:has(.workspace-editor-panel:not([hidden])) .dv-tabs-and-actions-container {
+  background: var(--surface-page);
+}
+.docked-workspace-shell .dv-groupview .dv-tab:has([data-dock-tab="editor"]) {
+  --dock-tab-curve: 9px;
+  border-start-start-radius: var(--dock-tab-curve);
+  border-start-end-radius: var(--dock-tab-curve);
 }
 .docked-workspace-shell .dv-groupview .dv-tab {
   margin-inline-end: 2px;

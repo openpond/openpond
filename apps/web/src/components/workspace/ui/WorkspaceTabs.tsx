@@ -29,17 +29,23 @@ export function WorkspaceTabs<Value extends string>({ label, value, tabs, onSele
     const list = tabList.current;
     const selected = list?.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]');
     if (!list || !selected) return;
-    const pinned = list.querySelector<HTMLButtonElement>('[role="tab"][data-pinned]');
-    if (pinned === selected) {
-      list.scrollLeft = 0;
-      return;
-    }
-    const { left, right } = (selected.closest(".workspace-tab-with-close") ?? selected).getBoundingClientRect();
-    const bounds = list.getBoundingClientRect();
-    const start = pinned?.getBoundingClientRect().right ?? bounds.left;
-    if (left < start) list.scrollLeft += left - start;
-    else if (right > bounds.right) list.scrollLeft += right - bounds.right;
-  }, [value]);
+    const revealSelection = () => {
+      const pinned = list.querySelector<HTMLButtonElement>('[role="tab"][data-pinned]');
+      if (pinned === selected) {
+        list.scrollLeft = 0;
+        return;
+      }
+      const { left, right } = (selected.closest(".workspace-tab-with-close") ?? selected).getBoundingClientRect();
+      const bounds = list.getBoundingClientRect();
+      const start = pinned?.getBoundingClientRect().right ?? bounds.left;
+      if (left < start) list.scrollLeft += left - start;
+      else if (right > bounds.right) list.scrollLeft += right - bounds.right;
+    };
+    revealSelection();
+    const observer = new ResizeObserver(revealSelection);
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [value, tabs.length]);
 
   return <div ref={tabList} role="tablist" aria-label={label}
     className={["workspace-tabs", className].filter(Boolean).join(" ")}

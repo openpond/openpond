@@ -86,14 +86,7 @@ export function ResultsTrainingInspection({ run, route, navigate }: {
   const chatReference = version && !reference.error ? reference.data : undefined;
   const status = verified ? summary ?? details.detail?.job ?? job : job;
   return <section aria-label="Training evidence" className="results-task-inspection">
-    <ErrorToast error={details.error ?? candidate.error ?? experiment.error ?? reference.error} prefix="Training evidence">
-      <button type="button" onClick={() => {
-        if (details.error) void details.refresh();
-        if (candidate.error) void candidate.refetch();
-        if (experiment.error) void experiment.refetch();
-        if (reference.error) void reference.refetch();
-      }}>Retry evidence</button>
-    </ErrorToast>
+    <ErrorToast error={details.error ?? candidate.error ?? experiment.error ?? reference.error} prefix="Training evidence" />
     {validation.length > 0 && <ResultsTrainingCases run={run} validation={validation} />}
     <dl className="result-binding-list">
       <dt>Training progress</dt><dd>{Math.round(status.progress * 100)}%</dd>

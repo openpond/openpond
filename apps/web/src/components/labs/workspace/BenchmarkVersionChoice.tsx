@@ -93,9 +93,7 @@ export function SavedTrainingVersionPicker({ api, label, selected, onSelect, dis
     {!versions && candidates.isSuccess && !entries.size && !original ? <p>No matching saved Model versions on this page.</p> : null}
     {!versions && candidates.hasNextPage && <button type="button" className="training-text-button"
       disabled={disabled || candidates.isFetching} onClick={() => void candidates.fetchNextPage()}>More versions</button>}
-    <ErrorToast error={error ?? candidates.error}>
-      {candidates.error ? <button type="button" className="training-text-button" onClick={() => void candidates.refetch()}>Retry versions</button> : null}
-    </ErrorToast>
+    <ErrorToast error={error ?? candidates.error} />
   </div>;
 }
 

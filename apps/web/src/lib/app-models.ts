@@ -28,6 +28,7 @@ import type {
   WorkspaceLspLanguageMode,
 } from "@openpond/contracts";
 import {
+  ANTIGRAVITY_PROVIDER_ID,
   DEFAULT_CODEX_CHAT_MODEL,
   DEFAULT_CODEX_PERMISSION_MODE,
   DEFAULT_CODEX_REASONING_EFFORT,
@@ -308,9 +309,14 @@ const OPENPOND_MODEL_OPTIONS = [
   },
 ];
 export const PROVIDER_OPTIONS: Array<DropdownOption & { value: ChatProvider }> = [
-  { value: "codex", label: "OpenAI Codex", description: "Codex login" },
+  { value: "codex", label: "Codex", description: "Codex login" },
   { value: "openpond", label: "OpenPond Managed" },
 ];
+const preferredChatProviders = new Map<ChatProvider, { order: number; label: string }>([
+  ["codex", { order: 0, label: "Codex" }],
+  ["claude-code", { order: 1, label: "Claude" }],
+  [ANTIGRAVITY_PROVIDER_ID, { order: 2, label: "Gemini" }],
+]);
 export const OPENAI_COMPATIBLE_CHAT_PROVIDER_IDS = [
   "openai",
   "xai",
@@ -590,7 +596,7 @@ export function providerOptionsFromSettings(
     }
     rows.push({
       value: providerId,
-      label: status.displayName,
+      label: preferredChatProviders.get(providerId)?.label ?? status.displayName,
       description: status.available
         ? "Connected"
         : status.credential.connected
@@ -602,7 +608,8 @@ export function providerOptionsFromSettings(
               : undefined,
     });
   }
-  return rows.length > 0 ? rows : PROVIDER_OPTIONS;
+  return rows.length > 0 ? rows.sort((left, right) =>
+    (preferredChatProviders.get(left.value)?.order ?? 3) - (preferredChatProviders.get(right.value)?.order ?? 3)) : PROVIDER_OPTIONS;
 }
 
 export function modelOptionsForProvider(
@@ -673,6 +680,7 @@ export function providerModelSupportsReasoning(
   model: string,
   settings?: ProviderSettings | null,
 ): boolean {
+  if (provider === ANTIGRAVITY_PROVIDER_ID) return false; // Gemini uses its advertised native effort setting.
   if (provider === "codex" || provider === "openai") return true;
   const trimmed = model.trim();
   if (!trimmed) return false;

@@ -58,11 +58,6 @@ export function ExperimentPassCount({ run, label = false }: { run: EvaluationExp
   return <span ref={cell}>
     {hasCompletedCases && summary.isPending ? (
       <span className="evaluation-score-skeleton" role="status" aria-label="Loading pass count" />
-    ) : summary.isError ? (
-      <button type="button" className="training-text-button" onClick={event => {
-        event.stopPropagation();
-        void summary.refetch();
-      }}>Retry pass count</button>
     ) : counts?.graded ? (
       <span title="Cases that passed all configured graders, out of cases with a verdict from every grader">
         {`${counts.passed}/${counts.graded}`}{label ? " passed" : null}
@@ -76,8 +71,7 @@ export function ExperimentGraderResults({ run, showOverview = true }: { run: Eva
   useErrorToast(summary.error);
   if (!run.resultAvailable) return null;
   if (summary.isPending) return showOverview ? <p role="status">Loading grader results…</p> : null;
-  if (summary.error) return showOverview ? <button className="training-text-button" type="button"
-    onClick={() => void summary.refetch()}>Retry grader results</button> : null;
+  if (!summary.data) return null;
   const counts = summary.data.caseVerdicts;
   return <dl className="result-binding-list">
     {showOverview && counts && counts.graded > 0 ? <>

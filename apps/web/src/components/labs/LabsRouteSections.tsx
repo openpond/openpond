@@ -33,6 +33,7 @@ import { BaseModelIcon } from "./BaseModelIcon";
 import { HostedModelServeAction } from "./HostedModelServingSetup";
 import { DropdownSelect } from "../DropdownSelect";
 import type { WorkspaceApi } from "./workspace/workspace-api";
+import type { LocalExperimentArtifactRow } from "./workspace/LocalExperimentArtifacts";
 import { useCatalogVisible } from "./workspace/catalog-visibility";
 import { experimentElapsed, useExperimentClock } from "./workspace/ExperimentIdentity";
 import {
@@ -51,6 +52,7 @@ export type ModelTableRow = {
   key: string;
   local: LabWorkproductSummary | null;
   hosted: HostedModelProjectCatalog["projects"][number] | null;
+  artifact?: LocalExperimentArtifactRow;
   deviceLinked?: boolean;
   updatedAt: string;
 };
@@ -313,8 +315,8 @@ export function ModelsTable({
             const project = row.deviceLinked ? hosted?.project : (item ? localProjects.get(item.id) : null) ?? hosted?.project;
             const setup = project?.trainingSetup;
             const baseModelId = setup?.baseModel?.modelId ?? project?.defaultBaseModel?.modelId;
-            const method = setup?.method === "grpo" || setup?.method === "ppo" ? `RL (${setup.method.toUpperCase()})` :
-              setup?.method?.toUpperCase();
+            const method = row.artifact?.method ?? (setup?.method === "grpo" || setup?.method === "ppo" ? `RL (${setup.method.toUpperCase()})` :
+              setup?.method?.toUpperCase());
             const adapter = setup?.recipe?.parameterization === "lora" ? "LoRA" :
               setup?.recipe?.parameterization === "full" ? "Full weights" : undefined;
             const versions = item ? labModelVersions(item, runs, state) : [];
@@ -349,7 +351,7 @@ export function ModelsTable({
                 hosted.localState === "remote_ahead"
               : false;
             const needsInputs = Boolean(item && hosted?.localState === "not_pulled");
-            const name = row.deviceLinked ? hosted?.project.name : item?.name ?? hosted?.project.name;
+            const name = row.artifact?.name ?? (row.deviceLinked ? hosted?.project.name : item?.name ?? hosted?.project.name);
             const isExpanded = expanded === row.key;
             const detailsExpanded = detailsKey === row.key;
             return (
@@ -367,7 +369,7 @@ export function ModelsTable({
                 <td data-row-column="name">
                   <div className="catalog-named-cell">
                     <CatalogSourceIcon location={item && hosted ? "combined" : hosted ? "hosted" : "local"} />
-                    <CatalogStatusDot label={statusName} value={recentRunStatus}
+                    {!row.artifact && <CatalogStatusDot label={statusName} value={recentRunStatus}
                       tone={recentRunStatus === "cancelled" ? "warning" : recentRunStatus === "configured" ? "info" : undefined}
                       action={useRemote || recentRun ? {
                         expanded: useRemote ? undefined : isExpanded,
@@ -379,7 +381,7 @@ export function ModelsTable({
                           else if (recentRun && item && localStatus === "running") onOpenRun(item.id, recentRun.key);
                           else setExpanded(row.key);
                         },
-                      } : undefined} />
+                      } : undefined} />}
                     <CatalogText compact label={name ?? "Model"} disabled={opening}
                       onClick={(event) => { event.stopPropagation(); onSelect(row.key); }} />
                     <CatalogRowPin pinned={organization.state(row.key) === "pinned"} />

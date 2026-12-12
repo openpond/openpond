@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
+import { Info } from "lucide-react";
 
 import {
   BookOpenText,
@@ -51,7 +52,7 @@ export const SIDEBAR_HELP_ITEMS = [
   },
 ] as const satisfies readonly SidebarHelpItem[];
 
-export function AccountHelpSubmenu({ onCloseAccount }: { onCloseAccount: () => void }) {
+export function AccountHelpSubmenu({ onCloseAccount, onOpenAbout }: { onCloseAccount: () => void; onOpenAbout?: () => void }) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const submenuRef = useRef<HTMLDivElement>(null);
@@ -94,6 +95,10 @@ export function AccountHelpSubmenu({ onCloseAccount }: { onCloseAccount: () => v
           : (current + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
         items[next]?.focus();
       }}>
+      {onOpenAbout && <button type="button" className="user-auth-menu-link" role="menuitem" onClick={() => {
+        onCloseAccount();
+        onOpenAbout();
+      }}><Info size={15} /><span>About OpenPond</span></button>}
       {SIDEBAR_HELP_ITEMS.map((item) => {
         const Icon = item.icon;
         return <a key={item.label} className="user-auth-menu-link" role="menuitem" href={item.url}
