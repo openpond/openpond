@@ -10,7 +10,7 @@ import { saveImageDownload } from "./desktop-image-download.js";
 import { prepareDesktopBrowserHome } from "./desktop-browser-home.js";
 import { openUrlExternal } from "./desktop-browser-url.js";
 import { initializeDesktopExecutablePath } from "./desktop-executable-path.js";
-import { app, BrowserWindow, Menu, Notification, dialog, ipcMain, shell, systemPreferences, type MenuItemConstructorOptions } from "electron";
+import { app, BrowserWindow, Notification, dialog, ipcMain, shell, systemPreferences } from "electron";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
@@ -49,7 +49,7 @@ import {
 } from "./desktop-diagnostics.js";
 import { recoverDesktopHomeRuntime } from "./desktop-home-runtime.js";
 import { singleFlightDesktopStartup, waitForDesktopServerReady } from "./desktop-server-startup.js";
-import { configureApplicationMenu, installDesktopRecoveryShortcuts } from "./desktop-application-menu.js";
+import { configureApplicationMenu, installDesktopRecoveryShortcuts, installEditContextMenu } from "./desktop-application-menu.js";
 import { DesktopWindowRecovery } from "./desktop-window-recovery.js";
 import { showLoadError, showStartupProgressPage, updateStartupProgress } from "./desktop-startup-page.js";
 import { minimizeWindow } from "./desktop-window-controls.js";
@@ -740,27 +740,6 @@ function showMainWindow(): void {
   if (!mainWindow.isVisible()) mainWindow.show();
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.focus();
-}
-
-function installEditContextMenu(window: BrowserWindow): void {
-  window.webContents.on("context-menu", (_event, params) => {
-    const template: MenuItemConstructorOptions[] = [];
-
-    if (params.isEditable) {
-      template.push(
-        { role: "cut", enabled: params.editFlags.canCut },
-        { role: "copy", enabled: params.editFlags.canCopy },
-        { role: "paste", enabled: params.editFlags.canPaste },
-        { type: "separator" },
-        { role: "selectAll", enabled: params.editFlags.canSelectAll },
-      );
-    } else if (params.selectionText.trim()) {
-      template.push({ role: "copy" });
-    }
-
-    if (template.length === 0) return;
-    Menu.buildFromTemplate(template).popup({ window });
-  });
 }
 
 function openExternalDesktopUrl(url: string): void {

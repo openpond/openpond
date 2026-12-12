@@ -329,7 +329,6 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
   const workQueues = createServerWorkQueues(logger);
   const { browserControlQueue, htmlVisuals, http: desktopVisualHttp } = await createDesktopVisualRuntime({ home: storeDir, store, appendRuntimeEvent });
   const codexSessions = new Map<string, RuntimeCodexSession>();
-  const workspaceLocks = new Map<string, Promise<unknown>>();
   let actualPort = port;
   let closing = false;
   const codexStatusService = createCodexStatusService({
@@ -344,21 +343,6 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
 
   async function upsertApproval(approval: Approval): Promise<void> {
     await store.upsertApproval(approval);
-  }
-
-  async function withWorkspaceLock<T>(
-    appId: string,
-    fn: () => Promise<T>
-  ): Promise<T> {
-    const existing = workspaceLocks.get(appId);
-    if (existing) throw new Error("Workspace is busy");
-    const lock = fn();
-    workspaceLocks.set(appId, lock);
-    try {
-      return await lock;
-    } finally {
-      if (workspaceLocks.get(appId) === lock) workspaceLocks.delete(appId);
-    }
   }
 
   const {
@@ -534,6 +518,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
     activeWorkspace,
     appendWorkspaceDiffEvent,
     workspaceDiffBaseline,
+    withWorkspaceLock,
     runPostEditChecks,
     runPostEditWorkflow,
   } = createServerWorkspaceWorkflows({

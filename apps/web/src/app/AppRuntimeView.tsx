@@ -34,6 +34,7 @@ import {
 } from "@openpond/contracts";
 import { api } from "../api";
 import { ApiRequestError } from "../api/api-client";
+import { pendingResourceDraft } from "../lib/chat-resources";
 import { CreateSessionResourceDraftRequestSchema, readSessionProjectOrigin, SessionResourceDraftSchema, type CreateSessionResourceDraftRequest } from "@openpond/contracts/requests";
 import { DesktopNewContext, type DesktopNewKind } from "../components/chat/DesktopNewMenu";
 import { HostedModelServingStatusProvider } from "../components/labs/HostedModelServingStatus";
@@ -96,15 +97,6 @@ interface AppRuntimeViewProps {
 }
 
 const EMPTY_CLOUD_PROJECTS: CloudProject[] = [];
-function pendingResourceDraft(previewKey: string) {
-  try {
-    const key = window.localStorage.getItem(previewKey);
-    return key ? CreateSessionResourceDraftRequestSchema.safeParse(JSON.parse(window.localStorage.getItem(key) ?? "null")).data : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
   const queryClient = useQueryClient();
   const [ponderMode, setPonderMode] = useState<"clean" | "activity" | null>(null);

@@ -23,7 +23,24 @@ export function createServerWorkspaceWorkflows(deps: {
     appendRuntimeEvent: deps.appendRuntimeEvent,
   });
 
+  const workspaceLocks = new Map<string, Promise<unknown>>();
+  async function withWorkspaceLock<T>(
+    appId: string,
+    fn: () => Promise<T>
+  ): Promise<T> {
+    const existing = workspaceLocks.get(appId);
+    if (existing) throw new Error("Workspace is busy");
+    const lock = fn();
+    workspaceLocks.set(appId, lock);
+    try {
+      return await lock;
+    } finally {
+      if (workspaceLocks.get(appId) === lock) workspaceLocks.delete(appId);
+    }
+  }
+
   return {
+    withWorkspaceLock,
     ...sessionWorkflows,
     ...managedWorkflows,
   };

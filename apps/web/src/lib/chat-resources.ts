@@ -1,3 +1,4 @@
+import { CreateSessionResourceDraftRequestSchema } from "@openpond/contracts/requests";
 import { ChatResourceSummarySchema, type RuntimeEvent, type ChatResourceSummary } from "@openpond/contracts";
 import type { ChatMessage } from "./app-models";
 import {asRecord,stringValue} from "./chat-message-utils";
@@ -54,4 +55,13 @@ export function attachChatResources(messages:ChatMessage[],events:RuntimeEvent[]
   });
   for (const [turnId,turn] of turns) output.push({id:`chat-resources:${turnId}`,role:"resources",turnId,resourceSessionId:turn.sessionId,timestamp:turn.timestamp,resources:[...turn.resources.values()].map(r=>r.summary)});
   return output;
+}
+
+export function pendingResourceDraft(previewKey: string) {
+  try {
+    const key = window.localStorage.getItem(previewKey);
+    return key ? CreateSessionResourceDraftRequestSchema.safeParse(JSON.parse(window.localStorage.getItem(key) ?? "null")).data : undefined;
+  } catch {
+    return undefined;
+  }
 }

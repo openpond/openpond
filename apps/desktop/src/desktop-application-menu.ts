@@ -85,3 +85,24 @@ export function installDesktopRecoveryShortcuts(window: BrowserWindow, actions: 
     }
   });
 }
+
+export function installEditContextMenu(window: BrowserWindow): void {
+  window.webContents.on("context-menu", (_event, params) => {
+    const template: MenuItemConstructorOptions[] = [];
+
+    if (params.isEditable) {
+      template.push(
+        { role: "cut", enabled: params.editFlags.canCut },
+        { role: "copy", enabled: params.editFlags.canCopy },
+        { role: "paste", enabled: params.editFlags.canPaste },
+        { type: "separator" },
+        { role: "selectAll", enabled: params.editFlags.canSelectAll },
+      );
+    } else if (params.selectionText.trim()) {
+      template.push({ role: "copy" });
+    }
+
+    if (template.length === 0) return;
+    Menu.buildFromTemplate(template).popup({ window });
+  });
+}
