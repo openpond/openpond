@@ -14,7 +14,7 @@ import { isProjectEvaluation, isProjectExecution, isProjectExperiment } from "./
 import { hostedExperimentExecutionQuery } from "./useHostedExperimentDetail";
 import type { WorkspaceApi } from "./workspace-api";
 
-export function useProjectInventoryAdmission(api: WorkspaceApi | null, route: ModelsRoute) {
+export function useProjectInventoryAdmission(api: WorkspaceApi | null, route: ModelsRoute, installationRead = false) {
   const scope = useProjectLearningScope();
   const id = route.resourceId ?? route.benchmarkId;
   const location = route.collection === "drafts" ? "hosted"
@@ -76,7 +76,7 @@ export function useProjectInventoryAdmission(api: WorkspaceApi | null, route: Mo
           ? { kind: "recorded" as const, id: recorded.id, executionProjectId: recorded.request.projectId } : null;
       }
       const run = location === "local"
-        ? localExperimentRecord(workspace, await localRequest(workspace, LocalExperimentRecordSchema, "read", { id }, signal))
+        ? localExperimentRecord(workspace, await localRequest(workspace, LocalExperimentRecordSchema, "read", { id }, signal), installationRead)
         : hostedExperimentRecord(workspace, await verifyExperimentRunDetails(await workspace.request("experiment", { id }, signal)));
       return run.id === id ? { kind: "benchmark" as const, run } : null;
     },

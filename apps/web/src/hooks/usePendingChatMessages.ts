@@ -23,16 +23,16 @@ export function usePendingChatMessages(input: {
     setPendingChatUserMessages((current) => {
       let next = current;
       for (const [sessionId, pendingMessage] of Object.entries(current)) {
-        const realMessages = buildCachedChatMessages(
-          runtimeEventsForSession(runtimeIndexes, sessionId),
-        );
+        const realMessages = sessionId === selectedSessionId
+          ? chatMessages
+          : buildCachedChatMessages(runtimeEventsForSession(runtimeIndexes, sessionId));
         if (!hasMatchingUserMessage(realMessages, pendingMessage)) continue;
         if (next === current) next = { ...current };
         delete next[sessionId];
       }
       return next;
     });
-  }, [runtimeIndexes]);
+  }, [runtimeIndexes, selectedSessionId, chatMessages]);
   const visibleChatMessages = useMemo(
     () =>
       appendPendingUserChatMessage(

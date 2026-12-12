@@ -1,3 +1,4 @@
+import { isPalDisabled, PAL_DISABLED_RECHECK_MS } from "./ponder-availability.js";
 import { createPonderDesktopProjectService } from "./ponder-desktop-project-service.js";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
@@ -148,7 +149,10 @@ export function createPonderDesktopManager(deps: {
       await previous.runtime.close();
     } else await deps.store.clearPonderDesktopAuthority();
   }
-  async function reconcile() {
+  // Separate from a user's persisted unlink choice. An explicit link or
+  // hosted action can recheck immediately, even during the background pause.
+  let unavailable: { key: string; credentialRevision: string; until: number } | null = null;
+  async function reconcile(mode: "background" | "work" | "manual" = "background") {
     if (closed || authorityChanging) return;
     const generation = authorityGeneration;
     const selected = await current();
@@ -169,10 +173,24 @@ export function createPonderDesktopManager(deps: {
       active.valid
     )
       return;
+    if (mode !== "manual" && unavailable?.key === selected.key &&
+        unavailable.credentialRevision === selected.credentialRevision && unavailable.until > Date.now()) {
+      if (mode === "work") throw new Error("ponder_pal_disabled");
+      return;
+    }
     await disconnect();
-    const binding = BindingSchema.parse(
-      await selected.client.request({ path: "/ponder", method: "POST" }),
-    );
+    unavailable = null;
+    let binding: z.infer<typeof BindingSchema>;
+    try {
+      binding = BindingSchema.parse(await selected.client.request({ path: "/ponder", method: "POST" }));
+    } catch (error) {
+      if (!isPalDisabled(error)) throw error;
+      if (generation === authorityGeneration) {
+        unavailable = { key: selected.key, credentialRevision: selected.credentialRevision, until: Date.now() + PAL_DISABLED_RECHECK_MS };
+      }
+      if (mode === "background") return;
+      throw error;
+    }
     if (closed || authorityChanging || generation !== authorityGeneration) return;
     const client = createPonderDesktopClient({
       installation: deps.installation,
@@ -183,7 +201,7 @@ export function createPonderDesktopManager(deps: {
     });
     const capture = async () => {
       // Authoritative session records contain ownership; sidebar projections do not grant authority.
-      const shells = await deps.store.sessionShells();
+      const shells = await deps.store.sessionShells({ localOwnerOnly: true });
       const sessions = (
         await Promise.all(shells.filter(session => ponderOwnsLocalSession(session, selected.owner))
           .map((session) => deps.store.getSession(session.id)))
@@ -335,6 +353,7 @@ export function createPonderDesktopManager(deps: {
       });
     },
     afterAuthorityChange() {
+      unavailable = null;
       authorityChanging = false;
       void serial(reconcile).catch(error => deps.warn(`Pal desktop: ${String(error)}`));
     },
@@ -350,7 +369,7 @@ export function createPonderDesktopManager(deps: {
         if (action === "link" && selected) {
           disabled.delete(selected.key);
           await persistDisabled();
-          await reconcile();
+          await reconcile("manual");
         }
         return {
           ...(active?.runtime.status() ?? {
@@ -418,7 +437,7 @@ export function createPonderDesktopManager(deps: {
     },
     request(request: HostedRequest) {
       return serial(async () => {
-        await reconcile();
+        await reconcile(request.path === "/ponder/work" ? "work" : "manual");
         const selected = await current();
         if (!selected) throw new Error("Sign in and select a workspace before using Pal.");
         if (request.path === "/ponder/desktop/outputs" && request.method === "POST") {

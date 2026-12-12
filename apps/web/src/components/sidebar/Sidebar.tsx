@@ -1,3 +1,5 @@
+import { PanelHeaderSlot } from "../workspace/dock/PanelHeaderMenu";
+import { CatalogText } from "../labs/CatalogIndicators";
 import { WorkspaceFrame } from "../workspace/ui/WorkspaceFrame";
 import { useCallback, useMemo, type ReactNode } from "react";
 import { useChatResourceIndex } from "../../hooks/useChatResourceIndex";
@@ -9,7 +11,6 @@ import { OPENPOND_ICON_URL } from "../../lib/public-assets";
 import type { SidebarProps } from "./Sidebar.types";
 import { navigateDesktopRoute } from "../labs/lab-primary-tab-state";
 import { useWorkspaceDock } from "../workspace/dock/workspace-dock-context";
-import { CatalogText } from "../labs/CatalogIndicators";
 
 export function Sidebar(props: SidebarProps) {
   const dock = useWorkspaceDock();
@@ -72,13 +73,13 @@ export function Sidebar(props: SidebarProps) {
     onOpen: selectSession,
   });
 
+  // Main chats are tabs in the Chat panel; only split chats have no other place to be found.
+  const splitChats = (props.openChats ?? []).filter(chat => !chat.id.startsWith("main:"));
   function renderLayout(threadControls?: ReactNode, sections?: ReactNode) {
     return (
       <WorkspaceFrame as="aside" panel="conversations" className="sidebar">
         <div className="sidebar-resource-new">
-          <div className="conversation-actions">
-            {threadControls}
-          </div>
+          <PanelHeaderSlot>{threadControls}</PanelHeaderSlot>
           {view === "chat" && productArea === "chat" && props.onOpenPonder ? (
             <button type="button" className="sidebar-row sidebar-ponder-entry" onClick={props.onOpenPonder}>
               <span className="conversation-source-icon" aria-hidden="true"><img src={OPENPOND_ICON_URL} alt="" /></span>
@@ -87,9 +88,9 @@ export function Sidebar(props: SidebarProps) {
           ) : null}
         </div>
         <div className="sidebar-scroll">
-          {props.openChats?.length ? <div className="sidebar-open-chats" role="group" aria-label="Open chats">
-            <h3>Open chats</h3>
-            {props.openChats.map(chat => <div key={chat.id} className="sidebar-row" data-active={chat.active || undefined}>
+          {splitChats.length ? <div className="sidebar-open-chats" role="group" aria-label="Split chats">
+            <h3>Split chats</h3>
+            {splitChats.map(chat => <div key={chat.id} className="sidebar-row" data-active={chat.active || undefined}>
               <CatalogText compact label={chat.title} onClick={chat.select} />
             </div>)}
           </div> : null}

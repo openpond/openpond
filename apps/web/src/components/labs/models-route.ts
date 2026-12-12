@@ -38,11 +38,30 @@ export function isEvaluationInventoryPage(route: Pick<ModelsRoute, "page"> | nul
   return route?.page === "datasets" || route?.page === "graders" || route?.page === "experiments";
 }
 
-export function trainingStateProjection(route: ModelsRoute | null): "models" | "full" | null {
+export type TrainingProjection = "models" | "full" | { entries: string[] };
+
+function routeTrainingProjection(route: ModelsRoute | null): TrainingProjection | null {
   if (!route || isEvaluationInventoryPage(route) || route.page === "inbox" || route.page === "serving" && !route.modelId) return null;
-  if (["home", "serving"].includes(route.page) || route.page === "models" && !route.modelId ||
-      route.page === "runs" && route.collection === "default" && (!route.resourceId || isNativeTrainingResource(route.resourceId))) return "models";
+  if (route.page === "runs" && route.collection !== "default") return "full";
+  if (route.page === "runs" || route.page === "versions") {
+    if (route.resourceId) {
+      return isTrainingExecutionRoute(route.page, route.resourceId) || route.resourceId.startsWith("hosted-version:")
+        ? "models" : { entries: [route.resourceId] };
+    }
+    if (route.page === "versions" && route.modelId) return { entries: [`versions:${route.modelId}`] };
+    return "models";
+  }
+  if (["home", "serving", "get-started", "models"].includes(route.page)) return "models";
   return "full";
+}
+
+// The main window and dock share a query when they show the same resources.
+export function trainingStateProjection(...routes: (ModelsRoute | null)[]): TrainingProjection | null {
+  const projections = routes.map(routeTrainingProjection);
+  if (projections.includes("full")) return "full";
+  const entries = projections.flatMap(item => item && typeof item === "object" ? item.entries : []);
+  if (entries.length) return { entries: [...new Set(entries)].sort() };
+  return projections.includes("models") ? "models" : null;
 }
 
 export function isBenchmarkCollectionRoute(route: ModelsRoute | null): route is ModelsRoute & {

@@ -1,3 +1,4 @@
+import { createCodexHistoryChanges } from "./codex-history-changes.js";
 import { awaitCodexGoalSettled, codexGoalObjective, startCodexTurnWithGoal } from "../runtime/await-codex-turn.js";
 import { assertNativeWorkerDirectInput } from "../runtime/native-worker-capabilities.js";
 import { resolveNativeWorkerParents } from "../native-worker-sessions.js";
@@ -37,6 +38,7 @@ export function createCodexHistoryPayloads(input: {
   store: SqliteStore;
   version: string;
 }) {
+  const historyChanges = createCodexHistoryChanges();
   const activeTurns = new Map<string, ActiveCodexHistoryTurn>();
 
   function turnIsActive(sessionId: string): boolean {
@@ -53,14 +55,14 @@ export function createCodexHistoryPayloads(input: {
   async function threadPayload(sessionId: string, requestUrl?: URL): Promise<unknown> {
     const incremental = requestUrl?.searchParams.get("incremental") === "1";
     const requestedRevision = requestUrl?.searchParams.get("revision") ?? null;
-    const revisionBeforeRead = incremental
-      ? (await readCodexHistoryThreadRevision(sessionId)).revision
-      : null;
+    const before = incremental ? await readCodexHistoryThreadRevision(sessionId) : null;
+    const revisionBeforeRead = before?.revision;
+    const watching = before && historyChanges.track(sessionId, before.thread.filePath) ? { watching: true } : {};
     const liveRevisionBeforeRead = revisionBeforeRead
       ? `${revisionBeforeRead}:${turnIsActive(sessionId) ? "active" : "idle"}`
       : null;
     if (requestedRevision && requestedRevision === liveRevisionBeforeRead) {
-      return { unchanged: true, revision: liveRevisionBeforeRead };
+      return { unchanged: true, revision: liveRevisionBeforeRead, ...watching };
     }
     const [payload, preferences] = await Promise.all([
       readCodexHistoryThreadPayload(sessionId, {
@@ -70,14 +72,18 @@ export function createCodexHistoryPayloads(input: {
       }),
       loadCodexHistorySidebarPreferences(input.store),
     ]);
-    const session = applyCodexHistorySidebarPreference(resolveNativeWorkerParents([payload.session], await input.store.sessionShells())[0]!, preferences);
+    // Only native workers need the session catalog to resolve a parent.
+    const resolved = typeof payload.session.metadata?.nativeParentSessionId === "string"
+      ? resolveNativeWorkerParents([payload.session], await input.store.sessionShells())[0]!
+      : payload.session;
+    const session = applyCodexHistorySidebarPreference(resolved, preferences);
     const resolvedPayload = {
       ...payload,
       session: codexHistorySessionWithLiveStatus(session, turnIsActive(sessionId)),
     };
     if (!incremental) return resolvedPayload;
-    const revisionAfterRead = (await readCodexHistoryThreadRevision(sessionId)).revision;
-    const liveRevisionAfterRead = `${revisionAfterRead}:${turnIsActive(sessionId) ? "active" : "idle"}`;
+    // A write during the read may not be part of the returned tail. Only
+    // acknowledge the checkpoint we know was present before reading it.
     const afterEventId = requestUrl?.searchParams.get("afterEventId") ?? null;
     const afterIndex = afterEventId
       ? resolvedPayload.events.findIndex((event) => event.id === afterEventId)
@@ -85,7 +91,8 @@ export function createCodexHistoryPayloads(input: {
     const reset = Boolean(afterEventId && afterIndex < 0);
     return {
       unchanged: false,
-      revision: liveRevisionAfterRead,
+      ...watching,
+      revision: liveRevisionBeforeRead!,
       reset,
       session: resolvedPayload.session,
       events: afterEventId && afterIndex >= 0
@@ -170,6 +177,7 @@ export function createCodexHistoryPayloads(input: {
       turnId: null,
     };
     activeTurns.set(sessionId, activeTurn);
+    historyChanges.notify(sessionId);
     const stopConfigurationWatch = watchTurnConfiguration(input.store.home, turnId, admission.snapshot.projectRoot, () => {
       activeTurn.interrupted = true;
       controller.abort();
@@ -208,7 +216,10 @@ export function createCodexHistoryPayloads(input: {
       stopConfigurationWatch();
       activeTurn.settled = true;
       activeTurn.resolveReady();
-      if (activeTurns.get(sessionId) === activeTurn) activeTurns.delete(sessionId);
+      if (activeTurns.get(sessionId) === activeTurn) {
+        activeTurns.delete(sessionId);
+        historyChanges.notify(sessionId);
+      }
       await client.stop().catch(() => undefined);
     }
   }
@@ -244,6 +255,7 @@ export function createCodexHistoryPayloads(input: {
     patchCodexHistorySessionPayload: patchSessionPayload,
     sendCodexHistoryTurnPayload: sendTurnPayload,
     codexHistorySessionsWithLiveStatus: sessionsWithLiveStatus,
+    subscribeCodexHistoryChanges: historyChanges.subscribe,
     codexHistoryThreadPayload: threadPayload,
   };
 }

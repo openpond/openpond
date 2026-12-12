@@ -1,8 +1,7 @@
-import { Check, ChevronDown, FolderOpen, Home, Users } from "lucide-react";
 import type { DesktopTrainingProject, DesktopTrainingProjectFolder } from "@openpond/contracts";
 import type { DropdownOption, SidebarProjectItem } from "../../lib/app-models";
 import { DropdownSelect } from "../DropdownSelect";
-import { Cloud, Folder } from "../icons";
+import { Check, ChevronDown, Cloud, Folder, FolderOpen, Home, Users } from "../startup-icons";
 import { projectRepositoryUrl } from "../projects/project-links";
 import { attachedChatProjects, setDefaultChatProject, useDefaultChatProject } from "../../hooks/useDesktopWorkspaceSelection";
 

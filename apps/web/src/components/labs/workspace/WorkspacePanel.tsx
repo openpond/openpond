@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import { PanelRight } from "lucide-react";
+import { PanelRight } from "../../icons";
 import { CreationDialog } from "../../dialogs/CreationDialog";
 const PanelBody = createContext(false);
 export const useWorkspacePanelBody = () => useContext(PanelBody);

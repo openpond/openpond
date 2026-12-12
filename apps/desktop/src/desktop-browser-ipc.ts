@@ -1,3 +1,9 @@
+import {
+  browserExtensionState, closeBrowserExtensions, loadBrowserExtension, observeBrowserExtensions,
+  openBrowserExtension, removeBrowserExtension, reviewBrowserExtension, setExtensionDeveloperMode,
+} from "./desktop-browser-extensions.js";
+import { parseExtensionSites } from "./desktop-browser-extension-sites.js";
+import { installBrowserPermissions } from "./desktop-browser-prompts.js";
 import { appHomePath } from "./desktop-environment.js";
 import { BrowserWindow, ipcMain, type IpcMainInvokeEvent } from "electron";
 import { BrowserSidebarStore } from "./desktop-browser-store.js";
@@ -37,6 +43,26 @@ export function registerBrowserSidebarIpc(
 ): void {
   if (ipcRegistered) return;
   ipcRegistered = true;
+  installBrowserPermissions();
+  observeBrowserExtensions(getWindow);
+  handleIpc("openpond:browser:extensionState", event => {
+    trustedSenderWindow(event, getWindow);
+    return browserExtensionState();
+  });
+  handleIpc("openpond:browser:setExtensionDeveloperMode", (event, enabled) => {
+    trustedSenderWindow(event, getWindow);
+    return setExtensionDeveloperMode(enabled);
+  });
+  handleIpc("openpond:browser:loadExtension", event => loadBrowserExtension(trustedSenderWindow(event, getWindow)));
+  handleIpc("openpond:browser:loadStoreExtension", (event, listing, sites) => {
+    const window = trustedSenderWindow(event, getWindow);
+    if (typeof listing !== "string" || listing.length > 4096) throw new Error("Invalid Store listing.");
+    return loadBrowserExtension(window, listing, sites === undefined ? undefined : parseExtensionSites(sites));
+  });
+  handleIpc("openpond:browser:reviewExtension", (event, id) => reviewBrowserExtension(trustedSenderWindow(event, getWindow), id));
+  handleIpc("openpond:browser:extensionOptions", (event, id) => openBrowserExtension(trustedSenderWindow(event, getWindow), id, true));
+  handleIpc("openpond:browser:removeExtension", (event, id) => removeBrowserExtension(trustedSenderWindow(event, getWindow), id));
+  handleIpc("openpond:browser:openExtension", (event, id) => openBrowserExtension(trustedSenderWindow(event, getWindow), id));
   handleIpc("openpond:browser:open", (event, input) => command(event, getWindow, (manager) => manager.open(parseBrowserUrlInput(input))));
   handleIpc("openpond:browser:newTab", (event, input) => command(event, getWindow, (manager) => manager.newTab(parseBrowserNewTabInput(input))));
   handleIpc("openpond:browser:selectTab", (event, input) => command(event, getWindow, (manager) => manager.selectTab(parseBrowserTabInput(input))));
@@ -95,7 +121,7 @@ export function browserSidebarManagerForWindow(window: BrowserWindow): BrowserSi
 export async function closeBrowserSidebarManagers(): Promise<void> {
   const managers = [...activeManagers];
   activeManagers.clear();
-  await Promise.all(managers.map((manager) => manager.shutdown()));
+  await Promise.all([...managers.map((manager) => manager.shutdown()), closeBrowserExtensions()]);
 }
 
 async function command(

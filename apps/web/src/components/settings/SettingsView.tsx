@@ -84,6 +84,7 @@ function harnessPageForSection(section: SettingsSection) {
   return "overview" as const;
 }
 
+const BrowserExtensionSettings = lazy(() => import("./BrowserExtensionSettings"));
 const ConversationImportsSettings = lazy(() => import("./ConversationImportsSettings").then(module => ({ default: module.ConversationImportsSettings })));
 
 const UsageSettingsSection = lazy(() =>
@@ -260,8 +261,10 @@ export function SettingsView({
             onChange={value => changeSection(value as SettingsSection)} />
           {harnessDiffToggle}
         </div> : null}
-        {!embedded && section !== "configuration" ? <ConfigurationSettings connection={connection} bannerOnly onOpen={() => changeSection("configuration")} /> : null}
-        {section === "appearance" ? <AppearanceSettingsSection /> : section === "account" ? (
+        {!embedded && section !== "configuration" && section !== "extensions" ? <ConfigurationSettings connection={connection} bannerOnly onOpen={() => changeSection("configuration")} /> : null}
+        {section === "extensions" ? (
+          <Suspense fallback={null}><BrowserExtensionSettings /></Suspense>
+        ) : section === "appearance" ? <AppearanceSettingsSection /> : section === "account" ? (
           <AccountSettingsSection
             payload={payload}
             connection={connection}

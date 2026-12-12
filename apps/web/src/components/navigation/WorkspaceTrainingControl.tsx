@@ -1,4 +1,4 @@
-import { Activity, Square } from "lucide-react";
+import { Activity, Square } from "../icons";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ChatTrainingCardSchema, type ChatTrainingCard } from "@openpond/contracts";

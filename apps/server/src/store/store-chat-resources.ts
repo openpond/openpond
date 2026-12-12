@@ -27,9 +27,12 @@ export class SqliteChatResourceStore extends SqliteStoreDomain {
   async readChatTrainingCardMetadata() {
     await this.ready;
     await this.writeQueue;
-    return this.database.all<{ id: string; cards: string }>(
-      `SELECT session_id AS id, cards FROM (
-         SELECT id AS session_id, json_extract(payload, '$.metadata.chatTrainingCards') AS cards FROM projection_session_shells
+    return this.database.all<{ id: string; cards: string; projectOrigin: string | null }>(
+      `SELECT session_id AS id, cards, projectOrigin FROM (
+         SELECT id AS session_id, json_extract(payload, '$.metadata.chatTrainingCards') AS cards,
+                CASE WHEN json_type(payload, '$.metadata.desktopProjectOrigin') = 'object'
+                     THEN json_extract(payload, '$.metadata.desktopProjectOrigin') END AS projectOrigin
+           FROM projection_session_shells
          WHERE json_type(payload, '$.metadata.chatTrainingCards') = 'array'
        ) WHERE ${publicSessionPredicate("session_id")}`,
       [],

@@ -64,7 +64,10 @@ function parseBrowserHarnessInput(
 }
 
 function parseOpenInput(input: Record<string, unknown>): BrowserHarnessOpenInput {
+  const newTab = optionalBoolean(input.newTab, "newTab", false);
+  if (newTab && input.tabId) throw new Error("Choose a new tab or an existing tabId.");
   return {
+    ...(newTab ? { newTab: true } : {}),
     ...baseInput(input),
     ...(optionalString(input.url, "url", MAX_URL_LENGTH) ? { url: optionalString(input.url, "url", MAX_URL_LENGTH)! } : {}),
   };

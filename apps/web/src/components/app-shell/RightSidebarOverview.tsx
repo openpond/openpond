@@ -41,16 +41,14 @@ export function RightSidebarOverview({
 }) {
   const openVisual = useContext(OpenHtmlVisualContext);
   const connectionScope = connectionQueryScope(connection);
-  const outputVersion =
-    events
-      .filter(
-        (event) =>
-          event.name === "visual.published" ||
-          event.name === "workspace_action_result" ||
-          event.name === "tool.completed" ||
-          event.name === "turn.completed",
-      )
-      .at(-1)?.id ?? "";
+  const outputVersion = useMemo(() => {
+    for (let index = events.length - 1; index >= 0; index--) {
+      const event = events[index]!;
+      if (event.name === "visual.published" || event.name === "workspace_action_result" ||
+        event.name === "tool.completed" || event.name === "turn.completed") return event.id;
+    }
+    return "";
+  }, [events]);
   const savedVisuals = useQuery({
     queryKey: ["thread-html-visuals", connectionScope, sessionId, outputVersion],
     enabled: Boolean(connection && sessionId),
@@ -64,7 +62,8 @@ export function RightSidebarOverview({
         ).visuals,
       ),
     staleTime: 15_000,
-    refetchInterval: 5_000,
+    gcTime: 15_000,
+    refetchInterval: 30_000,
   });
   const visuals = useMemo(() => {
     const latest = new Map<string, NonNullable<ChatMessage["visual"]>>();
@@ -88,7 +87,8 @@ export function RightSidebarOverview({
     queryFn: async () => (await api.sessionFiles(connection!, sessionId!)).files,
     staleTime: 15_000,
     refetchOnWindowFocus: true,
-    refetchInterval: 5_000,
+    gcTime: 15_000,
+    refetchInterval: 30_000,
   });
   const files = useMemo(() => {
     // The persisted index owns source identity; old transcript artifacts must

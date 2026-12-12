@@ -1,5 +1,7 @@
 import { useLayoutEffect, useRef } from "react";
 
+const NO_NEW_MESSAGES: ReadonlySet<string> = new Set();
+
 type IdentifiedMessage = { id: string; timestamp?: string | null };
 
 export function unseenMessageIds(
@@ -46,7 +48,7 @@ export function useNewMessageIds(
 ): ReadonlySet<string> {
   const snapshotRef = useRef({
     scopeKey,
-    ids: new Set(messages.map((message) => message.id)),
+    ids: new Set<string>(),
     initialized: false,
     liveCutoff: null as number | null,
   });
@@ -75,5 +77,5 @@ export function useNewMessageIds(
     };
   }, [messages, sameScope, scopeKey]);
 
-  return newIds;
+  return newIds.size ? newIds : NO_NEW_MESSAGES;
 }

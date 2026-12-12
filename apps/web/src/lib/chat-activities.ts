@@ -27,7 +27,7 @@ export {
 } from "./codex-control-messages";
 export { appendHarnessRefinementStatus } from "./chat-refiner-activity";
 
-export function appendActivityMessage(messages: ChatMessage[], item: RuntimeEvent): void {
+export function appendActivityMessage(messages: ChatMessage[], item: RuntimeEvent, runningGroups?: Set<ChatMessage>): void {
   const activity = activityFromEvent(item);
   const terminalSubagent = settleSubagentActivityGroups(messages, item, activity);
   // A native background command can finish after one or more assistant replies.
@@ -40,6 +40,7 @@ export function appendActivityMessage(messages: ChatMessage[], item: RuntimeEven
       const background = owner.activities.filter(entry => entry.backgroundTaskId);
       const running = background.some(entry => entry.state === "running" || entry.state === "pending");
       owner.traceState = running ? "running" : background.some(entry => entry.state === "failed") ? "failed" : "settled";
+      if (running) runningGroups?.add(owner);
       owner.traceCompletedAt = running ? undefined : item.timestamp;
       return;
     }
@@ -79,6 +80,7 @@ export function appendActivityMessage(messages: ChatMessage[], item: RuntimeEven
     activityGroup.timestamp = item.timestamp;
     if (activity.state === "running" || activity.state === "pending") {
       activityGroup.traceState = "running";
+      runningGroups?.add(activityGroup);
       delete activityGroup.traceCompletedAt;
     }
     if (terminalSubagent && !activityGroup.activities.some(entry => entry.state === "running" || entry.state === "pending")) {
@@ -88,8 +90,8 @@ export function appendActivityMessage(messages: ChatMessage[], item: RuntimeEven
     return;
   }
 
-  if (!terminalSubagent) settleRunningActivityGroups(messages, item);
-  messages.push({
+  if (!terminalSubagent) settleRunningActivityGroups(runningGroups ?? messages, item);
+  const group: ChatMessage = {
     id: item.id,
     role: "activity_group",
     activities: [activity],
@@ -98,20 +100,22 @@ export function appendActivityMessage(messages: ChatMessage[], item: RuntimeEven
     traceState: terminalSubagent ? activity.state === "failed" ? "failed" : "settled" : "running",
     traceStartedAt: item.timestamp,
     ...(terminalSubagent ? { traceCompletedAt: item.timestamp } : {}),
-  });
+  };
+  messages.push(group);
+  if (!terminalSubagent) runningGroups?.add(group);
 }
 
-export function settleRunningActivityGroups(messages: ChatMessage[], item: RuntimeEvent): void {
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const candidate = messages[index]!;
-    if (
-      candidate.role !== "activity_group" ||
-      candidate.activities?.some((activity) => activity.subagentMessage)
-    ) {
+// A full replay visits this path on every text delta. Only groups still
+// running can be settled. Background tasks stay pending across replies.
+export function settleRunningActivityGroups(groups: ChatMessage[] | Set<ChatMessage>, item: RuntimeEvent): void {
+  for (const candidate of groups) {
+    if (candidate.traceState !== "running" || candidate.role !== "activity_group" ||
+        candidate.activities?.some(activity => activity.subagentMessage)) {
+      if (groups instanceof Set) groups.delete(candidate);
       continue;
     }
-    if (candidate.traceState !== "running") continue;
     if (candidate.activities?.some(activity => activity.backgroundTaskId && (activity.state === "running" || activity.state === "pending"))) continue;
+    if (groups instanceof Set) groups.delete(candidate);
     candidate.traceState = "settled";
     candidate.traceCompletedAt = item.timestamp;
   }
@@ -202,7 +206,8 @@ export function appendActivityToList(
   if (mergeCommandActivity(next, item, activity)) return next;
   if (mergeToolActivity(next, item, activity)) return next;
   if (mergeWorkspaceActionActivity(next, item, activity)) return next;
-  return [...next, activity];
+  next.push(activity);
+  return next;
 }
 
 export function isCompactionEvent(item: RuntimeEvent): boolean {
@@ -271,7 +276,22 @@ function compactionReason(item: RuntimeEvent): "auto" | "manual" {
   return data?.reason === "auto" ? "auto" : "manual";
 }
 
+// Reconciliation reuses immutable events. Give each replay its own mutable
+// row for command merging and peer attribution.
+const activityTemplates = new WeakMap<RuntimeEvent, ActivityItem>();
+
 function activityFromEvent(item: RuntimeEvent): ActivityItem {
+  let template = activityTemplates.get(item);
+  if (!template) {
+    template = describeActivity(item);
+    activityTemplates.set(item, template);
+  }
+  return template.subagentMessage
+    ? { ...template, subagentMessage: { ...template.subagentMessage } }
+    : { ...template };
+}
+
+function describeActivity(item: RuntimeEvent): ActivityItem {
   item=chatResourceToolEvent(item);
   const imagePreview = activityImagePreview(item);
   const kind = item.name === "assistant.reasoning.delta" ? "reasoning" : commandActivityKind(item);
@@ -344,7 +364,7 @@ function mergeCommandActivity(activities: ActivityItem[], item: RuntimeEvent, ac
   if (item.name === "command.output") {
     const existing = findMatchingCommandActivity(activities, item);
     if (!existing) return false;
-    const output = commandOutputFromEvent(item);
+    const output = activity.detail;
     if (output) existing.detail = appendCommandOutput(existing.detail, output);
     existing.terminal = { ...existing.terminal, ...activity.terminal };
     existing.timestamp = item.timestamp;
@@ -731,7 +751,7 @@ function commandFromJsonString(value: string | null): string | null {
   return stringValue(record, ["command", "cmd"]);
 }
 
-function activityCallId(item: RuntimeEvent): string | null {
+export function activityCallId(item: RuntimeEvent): string | null {
   const data = asRecord(item.data);
   return stringValue(data, [
     "callId",

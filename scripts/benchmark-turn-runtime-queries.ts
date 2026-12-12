@@ -19,9 +19,8 @@ async function main(): Promise<void> {
     const seedMs = performance.now() - seedStarted;
     const heapBefore = process.memoryUsage().heapUsed;
     const preflightStarted = performance.now();
-    const [events, currentGoal, latestAssistant, turnCount] = await Promise.all([
+    const [events, latestAssistant, turnCount] = await Promise.all([
       store.runtimeEventsForSession(TARGET_SESSION_ID, { afterSequence: 50_000 }),
-      store.currentOpenPondThreadGoal(TARGET_SESSION_ID),
       store.latestAssistantTextForSession(TARGET_SESSION_ID),
       store.countTurnsForSession(TARGET_SESSION_ID),
     ]);
@@ -36,14 +35,13 @@ async function main(): Promise<void> {
       heapDeltaBytes,
       result: {
         events: events.length,
-        currentGoalId: currentGoal?.id ?? null,
         latestAssistant,
         turnCount,
       },
-      queryCount: 4,
+      queryCount: 3,
     };
     console.log(JSON.stringify(report, null, 2));
-    if (events.length !== 5 || currentGoal?.id !== "goal-benchmark" || latestAssistant !== "assistant-100000") {
+    if (events.length !== 5 || latestAssistant !== "assistant-100000") {
       throw new Error("Focused query benchmark returned an unexpected result set.");
     }
   } finally {
@@ -62,33 +60,22 @@ async function seedEvents(filePath: string): Promise<void> {
     for (let sequence = 1; sequence <= EVENT_COUNT; sequence += 1) {
       const target = sequence % TARGET_EVENT_INTERVAL === 0;
       const sessionId = target ? TARGET_SESSION_ID : `noise-${sequence % 100}`;
-      const name = target && sequence === 90_000 ? "diagnostic" : "assistant.delta";
+      const name = "assistant.delta";
+      const turnId = `turn-${sequence}`;
       const event = {
         id: `event-${sequence}`,
         sequence,
+        turnId,
         sessionId,
         name,
         timestamp: "2026-07-10T00:00:00.000Z",
         source: "server",
         output: target ? `assistant-${sequence}` : "noise",
-        ...(name === "diagnostic"
-          ? {
-              data: {
-                kind: "thread_goal",
-                goal: {
-                  id: "goal-benchmark",
-                  objective: "Benchmark focused goal lookup",
-                  status: "running",
-                  provider: "openpond",
-                },
-              },
-            }
-          : {}),
       };
       statement.run(...normalizeSqliteParameters([
         event.id,
         sessionId,
-        null,
+        turnId,
         name,
         event.timestamp,
         sequence,
@@ -97,10 +84,6 @@ async function seedEvents(filePath: string): Promise<void> {
       ]));
     }
     db.exec("COMMIT");
-    db.exec(
-      `INSERT INTO openpond_thread_goals (session_id, goal_id, status, updated_at)
-       VALUES ('${TARGET_SESSION_ID}', 'goal-benchmark', 'running', '2026-07-10T00:00:00.000Z')`,
-    );
   } catch (error) {
     try {
       db.exec("ROLLBACK");

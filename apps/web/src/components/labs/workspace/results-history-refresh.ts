@@ -1,6 +1,6 @@
-import { hashKey, useInfiniteQuery, useQuery, useQueryClient, type InfiniteData, type QueryClient, type QueryKey, type UseInfiniteQueryOptions } from "@tanstack/react-query";
+import { hashKey, replaceEqualDeep, useInfiniteQuery, useQuery, useQueryClient, type InfiniteData, type QueryClient, type QueryKey, type UseInfiniteQueryOptions } from "@tanstack/react-query";
 import { useEffect } from "react";
-import { catalogAccessDenied } from "./workspace-transport";
+import { catalogAccessDenied, catalogStatus } from "./workspace-transport";
 
 export const resultsHistoryKeyPart = "results-history";
 export const resultsLiveHistoryFamily = "results-live-history";
@@ -44,7 +44,12 @@ export async function refreshResultsHistory<Page extends CursorPage>(
         reconcile = true;
         break;
       }
-      refreshed[index] = next;
+      // Snapshot status lives outside the response object. Reuse a page only
+      // when both its data and its refresh/authority metadata are identical.
+      const status = catalogStatus(page);
+      if (replaceEqualDeep(status, catalogStatus(next)) !== status || replaceEqualDeep(page, next) !== page) {
+        refreshed[index] = next;
+      }
     }
   } catch (error) {
     signal.throwIfAborted();
@@ -61,7 +66,7 @@ export async function refreshResultsHistory<Page extends CursorPage>(
   if (reconcile) {
     // Existing continuation cursors can point at the wrong rows after membership changes.
     await queries.refetchQueries({ queryKey: historyKey, exact: true, type: "active" }, { cancelRefetch: false });
-  } else {
+  } else if (refreshed.some((page, index) => page !== pages[index])) {
     queries.setQueryData<HistoryData<Page>>(historyKey, { pages: refreshed, pageParams });
   }
   return null;
@@ -76,7 +81,10 @@ export function useResultsHistoryQuery<Page extends CursorPage, Key extends Quer
 ) {
   const queries = useQueryClient();
   // A full authorized read establishes a new head even when its rows have not changed.
-  const history = useInfiniteQuery(bounded ? { ...options, structuralSharing: false } : options);
+  const history = useInfiniteQuery({
+    ...options, subscribed: active,
+    ...(bounded ? { structuralSharing: false } : {}),
+  });
   const state = queries.getQueryState(options.queryKey);
   const currentFailure = (failure: RefreshFailure | null | undefined) => {
     if (!failure) return null;
@@ -89,6 +97,7 @@ export function useResultsHistoryQuery<Page extends CursorPage, Key extends Quer
   const historyQueryHash = hashKey(options.queryKey);
   const live = useQuery<RefreshFailure | null>({
     queryKey: liveKey,
+    subscribed: bounded && active,
     enabled: query => Boolean(bounded && active && history.data && !history.error &&
       !catalogAccessDenied(currentFailure(query.state.data))),
     initialData: null,

@@ -1,5 +1,5 @@
 import type { MouseEvent, ReactNode } from "react";
-import { Cloud, Folder, HardDrive } from "lucide-react";
+import { Cloud, Folder, HardDrive } from "../icons";
 import { useRunEvidenceTooltip } from "../training/useRunEvidenceTooltip";
 import { labStatusTone, type LabStatusTone } from "./LabStatusBadge";
 import "../training/run-flow-diagram.css";

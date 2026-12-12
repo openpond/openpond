@@ -125,8 +125,7 @@ export function useThreadNotifications(input: {
       const current = latest.current;
       if (current.scope !== input.scope || current.afterSequence === null) return;
       if (!engine.current) engine.current = { scope: current.scope, projector: new ThreadNotificationProjector(current.afterSequence) };
-      engine.current.projector.ingest(events, Date.now());
-      setRevision(value => value + 1);
+      if (engine.current.projector.ingest(events, Date.now())) setRevision(value => value + 1);
     });
   }, [input.scope, input.store, input.dispatch]);
 

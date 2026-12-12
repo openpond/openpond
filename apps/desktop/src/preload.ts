@@ -60,6 +60,21 @@ contextBridge.exposeInMainWorld("openpond", {
     stop: (payload: unknown) => ipcRenderer.invoke("openpond:browser:stop", payload),
     close: (payload: unknown) => ipcRenderer.invoke("openpond:browser:close", payload),
     clearData: (payload: unknown) => ipcRenderer.invoke("openpond:browser:clearData", payload),
+    extensions: {
+      getState: () => ipcRenderer.invoke("openpond:browser:extensionState"),
+      setDeveloperMode: (enabled: boolean) => ipcRenderer.invoke("openpond:browser:setExtensionDeveloperMode", enabled),
+      load: () => ipcRenderer.invoke("openpond:browser:loadExtension"),
+      loadStore: (listing: string, sites?: string) => ipcRenderer.invoke("openpond:browser:loadStoreExtension", listing, sites),
+      review: (id: string) => ipcRenderer.invoke("openpond:browser:reviewExtension", id),
+      options: (id: string) => ipcRenderer.invoke("openpond:browser:extensionOptions", id),
+      remove: (id: string) => ipcRenderer.invoke("openpond:browser:removeExtension", id),
+      open: (id: string) => ipcRenderer.invoke("openpond:browser:openExtension", id),
+      onChange: (callback: () => void) => {
+        const listener = () => callback();
+        ipcRenderer.on("openpond:browser:extensionsChanged", listener);
+        return () => ipcRenderer.removeListener("openpond:browser:extensionsChanged", listener);
+      },
+    },
     openExternal: (payload: unknown) => ipcRenderer.invoke("openpond:browser:openExternal", payload),
     setBounds: (payload: unknown) => ipcRenderer.invoke("openpond:browser:setBounds", payload),
     getState: (payload: unknown) => ipcRenderer.invoke("openpond:browser:getState", payload),
@@ -86,6 +101,7 @@ contextBridge.exposeInMainWorld("openpond", {
     saveAs: (payload: unknown) => ipcRenderer.invoke("openpond:file:saveAs", payload),
     saveImage: (payload: unknown) => ipcRenderer.invoke("openpond:file:saveImage", payload),
   },
+  presentStartup: (ready: boolean) => ipcRenderer.invoke("openpond:startup:present", ready),
   retryStartup: () => ipcRenderer.invoke("openpond:startup:retry"),
   openLogsFolder: () => ipcRenderer.invoke("openpond:logs:open"),
   readRecentLogs: (lineLimit?: number) => ipcRenderer.invoke("openpond:logs:readRecent", { lineLimit }),

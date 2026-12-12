@@ -67,7 +67,7 @@ import { attachModelTargetRefs } from "../runtime/create-pipeline/target-adapter
 import { createEvidenceSnapshot, createTasksetRef } from "./create-improve-taskset-lineage.js";
 import { legacyBaseModelPreference } from "./base-model-candidates.js";
 import { createTrainingStateReader } from "./training-state.js";
-import { readModelLibraryState } from "./model-library-state.js";
+import { createModelLibraryReader } from "./model-library-state.js";
 import {
   linkHarnessReviewTaskset,
   startHarnessReviewTasksetAuthoring,
@@ -137,6 +137,7 @@ export function createTrainingApi(deps: TrainingApiDependencies) {
     storeDir: deps.storeDir,
     modelStream: deps.modelStream,
   });
+  const modelLibrary = createModelLibraryReader(deps);
   const { state, activity } = createTrainingStateReader(deps, async profileId => {
     await deps.benchmarkTasksets.ensureHarnessRefiner({ profileId });
     await comparisonSeries.reconcileEntries();
@@ -222,9 +223,22 @@ export function createTrainingApi(deps: TrainingApiDependencies) {
     if (action === "state") {
       const profileId = string(input.profileId) ?? requestUrl?.searchParams.get("profileId") ?? "default";
       const projection = requestUrl?.searchParams.get("projection") ?? "full";
-      if (projection === "models") return readModelLibraryState(deps, profileId);
+      if (projection === "models") return modelLibrary(profileId);
       if (projection !== "full") throw new Error("Unknown training state projection.");
-      return state(profileId);
+      const sessionId = requestUrl?.searchParams.get("chatSessionId");
+      if (sessionId) {
+        const [sources, creations] = await Promise.all([
+          deps.store.listTrainingSources(profileId, sessionId),
+          deps.store.listTaskCreationSnapshots(profileId, sessionId),
+        ]);
+        return { sources, creations };
+      }
+      const entries = requestUrl?.searchParams.getAll("entry");
+      if (entries?.length) return modelLibrary(profileId, entries);
+      const snapshot = await state(profileId);
+      // Desktop reconstructs the profile subset from the ordered library.
+      return requestUrl?.searchParams.get("tasksets") === "library"
+        ? { ...snapshot, tasksets: [] } : snapshot;
     }
     if (action === "activity") return activity(string(input.profileId) ?? requestUrl?.searchParams.get("profileId") ?? "default");
     if (action === "portable_catalog") {

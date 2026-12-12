@@ -106,7 +106,7 @@
 
 td[data-results-status-pulse="waiting"] {
   --result-status-highlight: var(--status-warning);
-  animation: results-status-pulse 2s ease-in-out infinite;
+  animation: results-status-pulse 2s ease-in-out 2;
 }
 
 td[data-results-status-pulse="complete"] {
@@ -122,22 +122,92 @@ td[data-results-status-pulse="complete"] {
   td[data-results-status-pulse] { animation: none; }
 }
 
-:is(.results-history-table, .comparison-results-table):not([data-manual-columns]) .results-run-name { width: 55%; }
-:is(.results-history-table, .comparison-results-table):not([data-manual-columns]) .results-model-name { width: 45%; }
+.comparison-results-table:not([data-manual-columns]) .results-run-name { width: 55%; }
+.comparison-results-table:not([data-manual-columns]) .results-model-name { width: 45%; }
 :is(.results-history-table, .comparison-results-table) :is(.results-run-name, .results-model-name) .catalog-text {
   max-inline-size: 100%;
 }
 
-:is(.results-history-table, .comparison-results-table):not([data-manual-columns]) .results-model-name .catalog-text {
+.comparison-results-table:not([data-manual-columns]) .results-model-name .catalog-text {
   /* Keep the full names from setting the auto table's minimum width. */
   inline-size: 0;
   min-inline-size: 100%;
 }
 
-:is(.results-history-table, .comparison-results-table):not([data-manual-columns]) .results-run-name .catalog-text {
+.comparison-results-table:not([data-manual-columns]) .results-run-name .catalog-text {
   flex: 1 1 0;
   min-inline-size: 0;
 }
+
+/* Size from the header even while run sources are still arriving. Only the
+   run title takes the remaining width. Explicit user resizing stays in charge. */
+.results-history-scroll:has(> .results-history-table) { container: run-history / inline-size; }
+.results-history-scroll .results-history-table:not([data-manual-columns]) {
+  table-layout: fixed;
+  width: 100%;
+  min-width: 475px;
+}
+
+.results-history-table:not([data-manual-columns]) {
+  & th.results-eval { width: 140px; }
+  & th.results-cost { width: 76px; }
+  & th.results-status { width: 104px; }
+  & th.results-model-name { width: clamp(103px, 9.5cqw, 150px); }
+  & th.results-started { width: 186px; }
+  & th.catalog-chat-attachment { width: 28px; }
+}
+
+.results-history-table td, .results-start-time {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.results-start-time { display: block; min-width: 0; }
+.results-duration { color: var(--text-secondary); }
+.results-history-table td.results-cost { font-variant-numeric: tabular-nums; }
+.results-history-table .results-run-status { max-width: 100%; }
+.results-history-table .results-run-status .catalog-indicator > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@container run-history (width < 890px) {
+  .results-history-table:not([data-manual-columns]) {
+    & th.results-eval { width: 121px; }
+    & th.results-cost { width: 64px; }
+    & th.results-status { width: 84px; }
+    & th.results-model-name { width: 96px; }
+    & th.results-started { width: 165px; }
+    & :is(th, td) { padding-inline: 4px; }
+    & .results-score-change { display: none; }
+  }
+}
+
+@container run-history (width < 720px) {
+  .results-history-table:not([data-manual-columns]) {
+    & th.results-status { width: 48px; }
+    & th.results-model-name { width: 13cqw; }
+    & th.results-started { width: 24cqw; }
+    & th.results-cost { width: 54px; }
+    & th.results-eval { width: 115px; }
+    & > :is(thead, tbody) > tr > :is(th, td) { padding-inline: 3px; font-size: var(--ui-caption); }
+    & .results-run-status .catalog-indicator > span:not(.catalog-indicator-icon),
+    & .results-run-name .catalog-indicator { display: none; }
+    & .results-run-status { display: flex; justify-content: center; }
+    & .benchmark-model-name { gap: 3px; }
+  }
+}
+
+.catalog-cost-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding-block: 6px;
+  font-size: var(--ui-row);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+.catalog-cost-summary :is(strong, .catalog-text) { color: var(--text-primary); }
 
 .results-history-table .results-date-sort {
   border: 0;
@@ -161,7 +231,7 @@ td[data-results-status-pulse="complete"] {
 button.results-split-pill { cursor: pointer; }
 
 @container dock-panel (width < 680px) {
-  :is(.results-history-table, .comparison-results-table):not([data-manual-columns]) :is(.results-run-name, .results-model-name) {
+  .comparison-results-table:not([data-manual-columns]) :is(.results-run-name, .results-model-name) {
     width: 24cqw;
     min-width: 24cqw;
     max-width: 24cqw;

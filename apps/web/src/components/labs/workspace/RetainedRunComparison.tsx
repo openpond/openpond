@@ -1,4 +1,4 @@
-import { Plus, X } from "lucide-react";
+import { Plus, X } from "../../icons";
 import type { ProjectWorkspaceReference, RetainedProjectEvaluation } from "@openpond/contracts";
 import type { LocalRunReceipt } from "@openpond/contracts/workspaces";
 import { DropdownSelect } from "../../DropdownSelect";
@@ -26,6 +26,7 @@ export type ComparisonEntry = {
   location?: "retained" | "hosted" | "local";
   role: string;
   coverage?: string;
+  trainingCost?: { label: string; detail: string } | null;
   score?: number;
   scoring?: RetainedProjectEvaluation["scoreCohort"];
   scoringGroup?: string;
@@ -73,6 +74,7 @@ export function RetainedRunComparison({ runs, selected, panelId, onSelectPanel, 
   const panel = panelId && panels.has(panelId) ? panelId : options.find(option => (panels.get(option.value)?.length ?? 0) > 1)?.value ?? options[0]?.value;
   const rows = selected ?? (panels.get(panel ?? "") ?? []).map(run => retainedComparisonEntry(run, displayLocalName(run.name)));
   const metricColumns = new Map(rows.flatMap(row => row.metrics?.map(metric => [metricKey(metric), metric] as const) ?? []));
+  const showTrainingCost = rows.some(row => row.trainingCost !== undefined);
   const showScoring = !metricColumns.size || rows.some(row => !row.metrics);
   const groups = new Map<string, { label: string; count: number; best: number }>();
   for (const row of rows) {
@@ -95,6 +97,7 @@ export function RetainedRunComparison({ runs, selected, panelId, onSelectPanel, 
     {ordered.length ? <div className="training-table-wrap results-history-scroll">
       <table className="training-data-table comparison-results-table" aria-label={selected ? "Selected run comparison" : "Test set comparison"}>
         <TechnicalTableHead><tr><ProjectChatAttachmentHeading /><th className="results-run-name">Run</th><th className="results-model-name">Model</th><th>Split</th><th>Role</th>
+          {showTrainingCost && <th>Training cost</th>}
           {showScoring && <><th>Scored</th><th>Mean score</th><th>Scoring rules</th></>}
           {Array.from(metricColumns, ([key, metric]) => <th key={key} scope="col">{metric.label}{metric.unit ? ` (${metric.unit})` : ""}</th>)}
           <th><span className="sr-only">{selected ? "Remove run" : "Select run"}</span></th></tr></TechnicalTableHead>
@@ -112,6 +115,7 @@ export function RetainedRunComparison({ runs, selected, panelId, onSelectPanel, 
             <td>{row.split ? row.metrics ? <CatalogText compact label={row.split} />
               : <span className="results-split-pill" title={row.testDetails ?? row.testSet}>{row.split}</span> : "—"}</td>
             <td>{row.role}</td>
+            {showTrainingCost && <td>{row.trainingCost ? <CatalogText label={row.trainingCost.detail} shortLabel={row.trainingCost.label} /> : "—"}</td>}
             {showScoring && <>
               <td>{row.coverage ?? "—"}</td>
               <td>{score === undefined ? "—" : `${score} / 1`}{best && <span className="sr-only"> Best in matching test set</span>}</td>

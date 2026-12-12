@@ -305,7 +305,7 @@ function renderLink(label: string, href: string, context: MarkdownContext, key: 
   const cleanHref = cleanLinkHref(href);
   const workspaceReference = parseProjectWorkspaceReference(cleanHref);
   if (workspaceReference) return <ProjectWorkspaceBadge key={key} reference={workspaceReference} label={label} />;
-  const fileBadge = parseChatFileBadgeHref(cleanHref);
+  const fileBadge = label === href ? null : parseChatFileBadgeHref(cleanHref);
   if (fileBadge && context.onOpenFileInSidebar) return <button type="button" key={key} className="chat-workspace-badge"
     aria-label={`Open ${label} in Editor`} onClick={() => context.onOpenFileInSidebar?.(fileBadge, { source: true })}>
     <span>{label}</span>

@@ -49,15 +49,16 @@
   display: flex;
   align-items: center;
   min-width: 0;
-  gap: 7px;
-  border-bottom: 1px solid var(--border-default);
-  background: var(--surface-page);
-  padding: 5px 8px;
+  gap: 4px;
+  border-bottom: 0;
+  background: var(--surface-raised);
+  padding: 4px 6px 0;
 }
 
 .guake-terminal-tab-list {
   display: flex;
-  align-items: center;
+  align-self: stretch;
+  align-items: stretch;
   min-width: 0;
   max-width: min(64vw, 760px);
   gap: 4px;
@@ -74,18 +75,19 @@
   align-items: center;
   min-width: 118px;
   max-width: 188px;
-  height: 28px;
+  height: 100%;
   flex: 0 0 auto;
   border: 0;
-  border-radius: 7px;
+  border-radius: 10px 10px 0 0;
   background: transparent;
   color: var(--text-muted);
   overflow: hidden;
 }
 
-.guake-terminal-tab.active,
-.guake-terminal-tab:hover {
-  background: var(--state-hover);
+.guake-terminal-tab:hover { background: var(--state-hover); color: var(--text-secondary); }
+
+.guake-terminal-tab.active {
+  background: var(--surface-page);
   color: var(--text-primary);
 }
 
@@ -155,9 +157,9 @@
 }
 
 .guake-terminal-icon-button {
-  width: 28px;
-  height: 28px;
-  border-radius: 7px;
+  width: var(--control-md);
+  height: var(--control-md);
+  border-radius: var(--radius-control);
 }
 
 .guake-terminal-spacer {

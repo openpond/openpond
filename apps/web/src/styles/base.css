@@ -97,6 +97,11 @@ button:disabled {
   --ui-label: 14px;
   --ui-row: 13px;
   --ui-caption: 12px;
+  /* Sizing scale: controls 24 or 28px, radius 6px for controls and 8px for cards and menus. */
+  --control-sm: 24px;
+  --control-md: 28px;
+  --radius-control: 6px;
+  --radius-card: 8px;
   --font-mono: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
 }
 .sr-only {

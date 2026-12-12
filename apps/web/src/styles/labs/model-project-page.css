@@ -79,11 +79,11 @@
   min-width: 0;
   gap: 4px;
   align-content: start;
-  min-height: 72px;
+  min-height: 64px;
   border: 1px solid var(--border-default);
-  border-radius: 9px;
+  border-radius: 8px;
   background: color-mix(in srgb, var(--surface-panel) 82%, var(--surface-page));
-  padding: 12px 13px;
+  padding: 10px 12px;
 }
 
 .model-project-page-metric-link {
@@ -112,8 +112,8 @@
   text-underline-offset: 2px;
 }
 .model-project-page-metrics dt,
-.model-project-page-metrics small { color: var(--text-muted); font-size: 10px; line-height: 1.35; }
-.model-project-page-metrics dd { min-width: 0; margin: 0; overflow-wrap: anywhere; font-size: 17px; font-weight: 650; line-height: 1.25; }
+.model-project-page-metrics small { color: var(--text-muted); font-size: var(--ui-caption); line-height: 1.35; }
+.model-project-page-metrics dd { min-width: 0; margin: 0; overflow-wrap: anywhere; font-size: 15px; font-weight: 600; line-height: 1.25; }
 
 .labs-resource-page,
 .labs-model-overview {

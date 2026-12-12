@@ -46,6 +46,17 @@ export function createModelLearningHostingService(input: {
       const definitions = await Promise.all(refs.map(ref => client.get("definition", ref.id, ref.revision)));
       return { sources, definitions };
     },
+    // The sidebar only shows a state when there is exactly one hosted policy.
+    // The list already contains its current revision, including the enabled flag.
+    async status(value: Scope) {
+      const { client, project } = await scoped(value);
+      const policies = await client.list("policy", { parentId: project.portableProjectId, limit: 2 });
+      if (policies.items.some(policy => policy.modelProjectId !== project.portableProjectId)) {
+        throw new Error("Learning policies differ from the selected Model.");
+      }
+      const policy = policies.items.length === 1 && !policies.nextCursor ? policies.items[0] : null;
+      return { policy: policy?.executionOwner === "hosted" ? { enabled: policy.enabled } : null };
+    },
     async overview(value: Scope & { policyId?: string; afterId?: string }) {
       const { client, project } = await scoped(value);
       const policies = await client.list("policy", { parentId: project.portableProjectId, limit: 30, ...(value.afterId ? { afterId: value.afterId } : {}) });

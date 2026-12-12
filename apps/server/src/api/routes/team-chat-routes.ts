@@ -59,14 +59,14 @@ export async function handleTeamChatRoutes({
     request.method === "GET" &&
     requestUrl.pathname === "/v1/team-chat/realtime-session"
   ) {
-    sendJson(
-      response,
-      200,
-      await deps.teamChatPayload({
-        type: "realtime_session",
-        teamId: requiredTeamId(requestUrl),
-      }),
-    );
+    const teamId = requiredTeamId(requestUrl);
+    try {
+      sendJson(response, 200, await deps.teamChatPayload({ type: "realtime_session", teamId }));
+    } catch (error) {
+      if (!(error instanceof Error) || (error.message !== "team_chat_realtime_unconfigured" &&
+          error.message !== "team_chat_realtime_auth_unconfigured")) throw error;
+      sendJson(response, 503, { code: error.message, error: error.message, retryable: false });
+    }
     return true;
   }
   if (request.method === "POST" && requestUrl.pathname === "/v1/team-chat/threads/general") {

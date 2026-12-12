@@ -42,6 +42,7 @@ export type BrowserHarnessBaseInput = {
 
 export type BrowserHarnessOpenInput = BrowserHarnessBaseInput & {
   url?: string;
+  newTab?: boolean;
 };
 
 export type BrowserHarnessSnapshotInput = BrowserHarnessBaseInput & {
@@ -168,6 +169,10 @@ export function createBrowserModelToolDefinitions(
             minLength: 1,
             maxLength: BROWSER_URL_MAX_LENGTH,
             description: "Optional URL to open or focus in the current chat's browser context.",
+          },
+          newTab: {
+            type: "boolean",
+            description: "Open a new tab and preserve the current page. Omit tabId when creating a tab.",
           },
           tabId: browserTabIdSchema(),
         },
@@ -372,7 +377,10 @@ export function isBrowserToolName(toolName: string): toolName is BrowserHarnessT
 }
 
 function openInput(context: ModelToolExecutionContext): BrowserHarnessOpenInput {
+  const newTab = booleanArg(context.args, "newTab", false);
+  if (newTab && optionalTabId(context.args)) throw new Error("Choose a new tab or an existing tabId.");
   return {
+    ...(newTab ? { newTab: true } : {}),
     ...baseInput(context),
     ...(optionalTabId(context.args) ? { tabId: optionalTabId(context.args)! } : {}),
     ...(optionalString(context.args, "url", BROWSER_URL_MAX_LENGTH) ? { url: optionalString(context.args, "url", BROWSER_URL_MAX_LENGTH)! } : {}),

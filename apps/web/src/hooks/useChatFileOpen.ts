@@ -95,6 +95,7 @@ export function useChatFileOpen({
       }
       // Load the document renderer alongside its bytes rather than beginning
       // a second download only after the file response completes.
+      if (/\.pdf$/i.test(path)) void import("../components/workspace-diff/pdf-renderer").catch(() => {});
       if (/\.pptx$/i.test(path)) void import("../components/workspace-diff/WorkspacePresentationPreview").catch(() => {});
       if (/\.docx$/i.test(path)) {
         void import("../components/workspace-diff/FilePagePreview").catch(() => {});

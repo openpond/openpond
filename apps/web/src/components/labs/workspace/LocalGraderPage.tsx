@@ -1,5 +1,5 @@
 import { ErrorToast } from "../../common/ErrorToast";
-import { Code2 } from "lucide-react";
+import { Code2 } from "../../icons";
 import { WorkspaceActionButton } from "../../workspace/ui/WorkspaceFrame";
 import { WorkspaceCodeViewer } from "../../workspace/ui/WorkspaceViewer";
 import { useOpenWorkspaceSource } from "../../workspace-diff/workspace-source-context";

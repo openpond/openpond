@@ -1,3 +1,4 @@
+import { codexHistoryChanged, codexHistoryConnected } from "../lib/codex-history-live-refresh";
 import { useEffect } from "react";
 import { projectMembershipQueryKey } from "./useProjectMemberships";
 import { desktopTrainingProjectQueryKey } from "./useDesktopTrainingProjects";
@@ -9,7 +10,7 @@ import { connectionStatus, reportConnectionFailure } from "../api/connection-sta
 import type { SidebarSectionMenuId } from "../app/app-state";
 import { upsertSessionPreservingLocalSidebarState } from "../lib/session-state";
 import { connectionQueryScope } from "../lib/query-scope";
-import { catalogStatus, isHostedWorkspaceQueryKey, markCatalogSettled, matchesWorkspaceQueryKey } from "../components/labs/workspace/workspace-transport";
+import { catalogStatus, invalidatePendingCatalogReads, isHostedWorkspaceQueryKey, markCatalogSettled, matchesWorkspaceQueryKey } from "../components/labs/workspace/workspace-transport";
 import { resultsHistoryKeyPart, resultsLiveHistoryFamily } from "../components/labs/workspace/results-history-refresh";
 
 const workspaceAuthorityQueries = new Set([
@@ -17,6 +18,7 @@ const workspaceAuthorityQueries = new Set([
   desktopTrainingProjectQueryKey(null)[0],
   "desktop-project-route-evidence",
   "desktop-project-benchmark-inputs",
+  "desktop-model-workspace-inputs",
   "desktop-project-dataset-release",
   "hosted-training-run",
 ]);
@@ -89,11 +91,14 @@ export function useRuntimeEvents({
     let disconnectTimer: number | null = null;
     let pendingRuntimeEvents: RuntimeEvent[] = [];
     let flushTimer: number | null = null;
+    let scheduledFlushMs = 0;
     let refinerPollTimer: number | null = null;
     let refinerPollInFlight = false;
     const pendingRefinerSessions = new Map<string, number>();
     let lastFlushMs = 0;
-    const MIN_FLUSH_INTERVAL_MS = 16;
+    // Coalesce bursts of text/tool output without delaying approvals or status changes.
+    const STREAM_FLUSH_INTERVAL_MS = 64;
+    const BACKGROUND_FLUSH_INTERVAL_MS = 250;
 
     function clearDisconnectTimer() {
       if (disconnectTimer === null) return;
@@ -132,6 +137,7 @@ export function useRuntimeEvents({
         catalogUpdates.set(kind, ids);
       }
       if (catalogUpdates.size) {
+        invalidatePendingCatalogReads();
         const authorityChanged = catalogUpdates.has("authority");
         const connectionScope = connectionQueryScope(eventConnection);
         const matches = (kind: string, snapshotId?: string) => {
@@ -211,6 +217,7 @@ export function useRuntimeEvents({
           liveSessions.reduce(upsertSessionPreservingLocalSidebarState, current),
         );
       }
+      if (!nextEvents.some(event => event.name === "approval.requested" || event.name === "approval.resolved")) return;
       setApprovals((current) => {
         let next = current;
         for (const runtimeEvent of nextEvents) {
@@ -226,9 +233,16 @@ export function useRuntimeEvents({
       });
     }
 
-    function scheduleFlush() {
+    function scheduleFlush(event: RuntimeEvent) {
+      const streaming = event.name === "assistant.delta" || event.name === "assistant.reasoning.delta" ||
+        event.name === "command.output";
+      const urgent = event.name.startsWith("approval.") || event.name.startsWith("turn.") ||
+        event.name.startsWith("user_question.");
+      const interval = urgent || pendingRuntimeEvents.length >= 128 ? 0
+        : !streaming ? 16
+        : document.visibilityState === "hidden" ? BACKGROUND_FLUSH_INTERVAL_MS : STREAM_FLUSH_INTERVAL_MS;
       const elapsedMs = Date.now() - lastFlushMs;
-      if (elapsedMs >= MIN_FLUSH_INTERVAL_MS) {
+      if (elapsedMs >= interval) {
         if (flushTimer !== null) {
           window.clearTimeout(flushTimer);
           flushTimer = null;
@@ -236,10 +250,15 @@ export function useRuntimeEvents({
         flushRuntimeEvents();
         return;
       }
-      if (flushTimer !== null) return;
+      const deadline = lastFlushMs + interval;
+      if (flushTimer !== null) {
+        if (scheduledFlushMs <= deadline) return;
+        window.clearTimeout(flushTimer);
+      }
+      scheduledFlushMs = deadline;
       flushTimer = window.setTimeout(
         flushRuntimeEvents,
-        MIN_FLUSH_INTERVAL_MS - elapsedMs
+        interval - elapsedMs
       );
     }
 
@@ -247,7 +266,7 @@ export function useRuntimeEvents({
       if (disposed) return;
       trackRefinerEvent(runtimeEvent);
       pendingRuntimeEvents.push(runtimeEvent);
-      scheduleFlush();
+      scheduleFlush(runtimeEvent);
     }
 
     function trackRefinerEvent(runtimeEvent: RuntimeEvent) {
@@ -283,26 +302,22 @@ export function useRuntimeEvents({
       if (refinerPollInFlight || pendingRefinerSessions.size === 0) return;
       refinerPollInFlight = true;
       try {
-        await Promise.all(
+        await Promise.allSettled(
           [...pendingRefinerSessions].map(async ([sessionId, afterSequence]) => {
             const page = await api.runtimeEventsPage(eventConnection, {
               sessionId,
               afterSequence,
               limit: 100,
             });
-            if (disposed) return;
+            // The stream may have completed or replaced this run while we read.
+            if (disposed || pendingRefinerSessions.get(sessionId) !== afterSequence) return;
             for (const entry of page.events) {
-              const runtimeEvent = entry.event;
-              pendingRefinerSessions.set(
-                sessionId,
-                Math.max(pendingRefinerSessions.get(sessionId) ?? 0, entry.sequence),
-              );
-              queueRuntimeEvent(runtimeEvent);
+              // Ordinary events after completion must not restart polling.
+              if (pendingRefinerSessions.has(sessionId)) pendingRefinerSessions.set(sessionId, entry.sequence);
+              queueRuntimeEvent(entry.event);
             }
           }),
         );
-      } catch {
-        // The event stream remains primary; retry only while a Refiner is pending.
       } finally {
         refinerPollInFlight = false;
         scheduleRefinerCompletionPoll();
@@ -340,10 +355,13 @@ export function useRuntimeEvents({
         if (disposed) return;
         clearDisconnectTimer();
         clearEventStreamError();
+        codexHistoryConnected(eventConnection);
         window.dispatchEvent(new Event("openpond-runtime-connected"));
         if (connectionStatus(eventConnection).error) onDisconnected?.();
       },
-      { afterSequence },
+      { afterSequence, onHistoryChange: id => {
+        if (!disposed) codexHistoryChanged(eventConnection, id);
+      } },
     );
     return () => {
       disposed = true;

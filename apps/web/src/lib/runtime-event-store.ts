@@ -10,6 +10,8 @@ const UNSCOPED_RUNTIME_EVENT_KEY = "\u0000openpond-unscoped-runtime-events";
 const EMPTY_RUNTIME_EVENTS: RuntimeEvent[] = [];
 
 export type SessionRuntimeEventSnapshot = {
+  // Stable through output-only batches for panels that display usage and goals.
+  metadataEvents: RuntimeEvent[];
   events: RuntimeEvent[];
   latestSequence: number | null;
   revision: number;
@@ -32,9 +34,7 @@ export type RuntimeEventStoreStats = {
 };
 
 type SessionEntry = {
-  eventIds: Set<string>;
   lastTouched: number;
-  retained: boolean;
   snapshot: SessionRuntimeEventSnapshot;
 };
 
@@ -50,9 +50,10 @@ export class RuntimeEventStore {
   private readonly liveListeners = new Set<(events: readonly RuntimeEvent[]) => void>();
   private readonly allListeners = new Set<Listener>();
   private readonly summaryListeners = new Set<Listener>();
-  private readonly retainedKeys = new Set<string>();
+  private readonly retentionCounts = new Map<string, number>();
   private allEventsSnapshot: RuntimeEvent[] | null = EMPTY_RUNTIME_EVENTS;
   private summaryEventsSnapshot: RuntimeEvent[] | null = EMPTY_RUNTIME_EVENTS;
+  private summaryTimer: ReturnType<typeof setTimeout> | null = null;
   private clock = 0;
   private eventCount = 0;
 
@@ -75,10 +76,7 @@ export class RuntimeEventStore {
 
   /** Only the stream path publishes live batches; history/bootstrap never does. */
   appendLive(events: readonly RuntimeEvent[]): RuntimeEventStoreAppendResult {
-    const fresh = events.filter(event => !this.eventKeyById.has(event.id));
-    const result = this.append(events);
-    if (fresh.length) for (const listener of this.liveListeners) listener(fresh);
-    return result;
+    return this.appendBatch(events, true);
   }
 
   subscribeLive = (listener: (events: readonly RuntimeEvent[]) => void): (() => void) => {
@@ -87,9 +85,14 @@ export class RuntimeEventStore {
   };
 
   append(events: readonly RuntimeEvent[]): RuntimeEventStoreAppendResult {
+    return this.appendBatch(events, false);
+  }
+
+  private appendBatch(events: readonly RuntimeEvent[], live: boolean): RuntimeEventStoreAppendResult {
     if (events.length === 0) return emptyAppendResult();
 
     const pendingByKey = new Map<string, RuntimeEvent[]>();
+    const fresh = live && this.liveListeners.size ? [] as RuntimeEvent[] : null;
     let duplicateEventCount = 0;
     for (const event of events) {
       if (this.eventKeyById.has(event.id)) {
@@ -101,6 +104,7 @@ export class RuntimeEventStore {
       if (pending) pending.push(event);
       else pendingByKey.set(key, [event]);
       this.eventKeyById.set(event.id, key);
+      fresh?.push(event);
     }
     if (pendingByKey.size === 0) {
       return {
@@ -114,7 +118,8 @@ export class RuntimeEventStore {
     let evictedEventCount = 0;
     let summaryChanged = false;
     for (const [key, pending] of pendingByKey) {
-      if (pending.some(isRuntimeSummaryEvent)) summaryChanged = true;
+      const metadataChanged = pending.some(isRuntimeSummaryEvent);
+      if (metadataChanged) summaryChanged = true;
       const current = this.entries.get(key);
       const currentEvents = current?.snapshot.events ?? EMPTY_RUNTIME_EVENTS;
       const keepCurrentCount = Math.max(
@@ -125,44 +130,51 @@ export class RuntimeEventStore {
         pending.length > this.perSessionLimit
           ? pending.slice(pending.length - this.perSessionLimit)
           : pending;
-      const retainedCurrent =
-        keepCurrentCount === currentEvents.length
-          ? currentEvents
-          : currentEvents.slice(currentEvents.length - keepCurrentCount);
-      const nextEvents =
-        retainedCurrent.length === 0
-          ? acceptedPending
-          : [...retainedCurrent, ...acceptedPending];
-      const removedEvents = currentEvents.slice(
-        0,
-        currentEvents.length - retainedCurrent.length,
-      );
-      if (removedEvents.some(isRuntimeSummaryEvent)) summaryChanged = true;
-      for (const event of removedEvents) this.eventKeyById.delete(event.id);
-      for (const event of pending.slice(0, pending.length - acceptedPending.length)) {
+      const removed = currentEvents.length - keepCurrentCount;
+      const nextEvents = keepCurrentCount === 0 ? acceptedPending : currentEvents.slice(removed);
+      if (keepCurrentCount) for (const event of acceptedPending) nextEvents.push(event);
+      const previousMax = current?.snapshot.latestSequence ?? null;
+      let droppedMax = false;
+      for (let index = 0; index < removed; index++) {
+        const event = currentEvents[index]!;
         this.eventKeyById.delete(event.id);
+        if (isRuntimeSummaryEvent(event)) summaryChanged = true;
+        if (event.sequence === previousMax) droppedMax = true;
       }
-      const nextEventIds = new Set(nextEvents.map((event) => event.id));
+      for (let index = 0; index < pending.length - acceptedPending.length; index++) {
+        this.eventKeyById.delete(pending[index]!.id);
+      }
+      // A full window drops a prefix on every append, usually far behind the maximum.
+      const appendedMax = latestRuntimeEventSequence(acceptedPending);
+      const latestSequence = previousMax === null || (appendedMax !== null && appendedMax >= previousMax)
+        ? appendedMax : droppedMax ? latestRuntimeEventSequence(nextEvents) : previousMax;
       const nextEntry: SessionEntry = {
-        eventIds: nextEventIds,
         lastTouched: ++this.clock,
-        retained: current?.retained ?? this.retainedKeys.has(key),
         snapshot: {
+          metadataEvents: !metadataChanged && !removed && current ? current.snapshot.metadataEvents : nextEvents,
           events: nextEvents,
-          latestSequence: latestRuntimeEventSequence(nextEvents),
+          latestSequence,
           revision: (current?.snapshot.revision ?? 0) + 1,
         },
       };
       this.entries.set(key, nextEntry);
       this.eventCount += nextEvents.length - currentEvents.length;
       acceptedEventCount += acceptedPending.length;
-      evictedEventCount += removedEvents.length + pending.length - acceptedPending.length;
+      evictedEventCount += removed + pending.length - acceptedPending.length;
       changedKeys.add(key);
     }
 
     const totalLimitEvictions = this.enforceTotalLimit(changedKeys);
     evictedEventCount += totalLimitEvictions;
-    this.publish(changedKeys, summaryChanged || totalLimitEvictions > 0);
+    // Session subscribers receive every batch. Coalesce shell-only work for
+    // command bursts and usage meters until the next state change or deadline.
+    // Rolling a full session window should not defeat coalescing. Cross-session
+    // evictions and incoming decisions or lifecycle changes still publish now.
+    const batchSummary = live && summaryChanged && !totalLimitEvictions &&
+      events.every(event => !isRuntimeSummaryEvent(event) || event.name === "session.context.updated" ||
+        (event.action === "commandExecution" && (event.name === "tool.started" || event.name === "tool.completed")));
+    this.publish(changedKeys, summaryChanged || totalLimitEvictions > 0, batchSummary);
+    if (fresh?.length) for (const listener of this.liveListeners) listener(fresh);
     return appendResult({
       acceptedEventCount,
       duplicateEventCount,
@@ -172,15 +184,53 @@ export class RuntimeEventStore {
   }
 
   mergeBootstrap(events: readonly RuntimeEvent[]): RuntimeEventStoreAppendResult {
-    const bootstrapByKey = partitionEvents(events);
-    const keys = new Set([...this.entries.keys(), ...bootstrapByKey.keys()]);
-    const nextEvents: RuntimeEvent[] = [];
-    for (const key of keys) {
-      const bootstrapEvents = bootstrapByKey.get(key) ?? EMPTY_RUNTIME_EVENTS;
-      const currentEvents = this.entries.get(key)?.snapshot.events ?? EMPTY_RUNTIME_EVENTS;
-      nextEvents.push(...mergeBootstrapRuntimeEvents(bootstrapEvents, currentEvents));
+    // Recovery pages are scoped. Replacing the entire store would invalidate
+    // unrelated transcripts and reset their eviction order on every page.
+    const changedKeys = new Set<string>();
+    const incomingIds = new Set<string>();
+    let duplicateEventCount = 0;
+    let acceptedEventCount = 0;
+    let evictedEventCount = 0;
+    for (const [key, page] of partitionEvents(events)) {
+      const current = this.entries.get(key);
+      const existing = current?.snapshot.events ?? EMPTY_RUNTIME_EVENTS;
+      const incoming = page.filter(event => {
+        const owner = this.eventKeyById.get(event.id);
+        if (incomingIds.has(event.id) || (owner !== undefined && owner !== key)) {
+          duplicateEventCount++;
+          return false;
+        }
+        incomingIds.add(event.id);
+        return true;
+      });
+      if (!incoming.length) continue;
+      const merged = mergeBootstrapRuntimeEvents(incoming, existing, this.perSessionLimit);
+      if (merged.length === existing.length && merged.every((event, index) => existing[index] === event)) continue;
+      const kept = new Set(merged.map(event => event.id));
+      for (const event of existing) {
+        if (kept.has(event.id)) continue;
+        this.eventKeyById.delete(event.id);
+        evictedEventCount++;
+      }
+      for (const event of incoming) {
+        if (!kept.has(event.id)) continue;
+        if (this.eventKeyById.has(event.id)) duplicateEventCount++;
+        else acceptedEventCount++;
+        this.eventKeyById.set(event.id, key);
+      }
+      this.eventCount += merged.length - existing.length;
+      this.entries.set(key, {
+        lastTouched: ++this.clock,
+        snapshot: {
+          metadataEvents: merged, events: merged, latestSequence: latestRuntimeEventSequence(merged),
+          revision: (current?.snapshot.revision ?? 0) + 1,
+        },
+      });
+      changedKeys.add(key);
     }
-    return this.replace(nextEvents);
+    evictedEventCount += this.enforceTotalLimit(changedKeys);
+    this.publish(changedKeys, true);
+    return appendResult({ acceptedEventCount, duplicateEventCount, evictedEventCount, changedKeys });
   }
 
   replace(events: readonly RuntimeEvent[]): RuntimeEventStoreAppendResult {
@@ -193,10 +243,6 @@ export class RuntimeEventStore {
     this.summaryEventsSnapshot = EMPTY_RUNTIME_EVENTS;
 
     const result = this.append(events);
-    for (const key of this.retainedKeys) {
-      const entry = this.entries.get(key);
-      if (entry) entry.retained = true;
-    }
     const nextIds = this.eventKeyById;
     let removedCount = 0;
     for (const id of previousIds) {
@@ -230,10 +276,10 @@ export class RuntimeEventStore {
   }
 
   retainSession(sessionId: string, retained = true): void {
-    if (retained) this.retainedKeys.add(sessionId);
-    else this.retainedKeys.delete(sessionId);
-    const entry = this.entries.get(sessionId);
-    if (entry) entry.retained = retained;
+    // A chat can be visible in both the main view and a side pane.
+    const count = (this.retentionCounts.get(sessionId) ?? 0) + (retained ? 1 : -1);
+    if (count > 0) this.retentionCounts.set(sessionId, count);
+    else this.retentionCounts.delete(sessionId);
   }
 
   getSessionSnapshot = (sessionId: string | null): SessionRuntimeEventSnapshot => {
@@ -241,13 +287,20 @@ export class RuntimeEventStore {
     return this.entries.get(sessionId)?.snapshot ?? emptySessionSnapshot;
   };
 
+  hasSessionEvent(sessionId: string, eventId: string): boolean {
+    return this.eventKeyById.get(eventId) === sessionId;
+  }
+
   getSessionEvents(sessionId: string | null): RuntimeEvent[] {
     return this.getSessionSnapshot(sessionId).events;
   }
 
   getAllEvents = (): RuntimeEvent[] => {
     if (this.allEventsSnapshot) return this.allEventsSnapshot;
-    const events = [...this.entries.values()].flatMap((entry) => entry.snapshot.events);
+    const events: RuntimeEvent[] = [];
+    for (const entry of this.entries.values()) {
+      for (const event of entry.snapshot.events) events.push(event);
+    }
     events.sort(compareRuntimeEvents);
     this.allEventsSnapshot = events;
     return events;
@@ -261,8 +314,8 @@ export class RuntimeEventStore {
 
   getStats(): RuntimeEventStoreStats {
     let retainedSessionCount = 0;
-    for (const [key, entry] of this.entries) {
-      if (key !== UNSCOPED_RUNTIME_EVENT_KEY && entry.retained) retainedSessionCount += 1;
+    for (const key of this.retentionCounts.keys()) {
+      if (key !== UNSCOPED_RUNTIME_EVENT_KEY && this.entries.has(key)) retainedSessionCount += 1;
     }
     return {
       eventCount: this.eventCount,
@@ -281,7 +334,10 @@ export class RuntimeEventStore {
 
   subscribeSummary = (listener: Listener): (() => void) => {
     this.summaryListeners.add(listener);
-    return () => this.summaryListeners.delete(listener);
+    return () => {
+      this.summaryListeners.delete(listener);
+      if (!this.summaryListeners.size && this.summaryTimer !== null) this.publishSummary();
+    };
   };
 
   subscribeSession(sessionId: string, listener: Listener): () => void {
@@ -304,7 +360,7 @@ export class RuntimeEventStore {
       if (!candidate) break;
       const [key, entry] = candidate;
       const overflow = this.eventCount - this.totalLimit;
-      if (!entry.retained || entry.snapshot.events.length <= overflow) {
+      if (!this.retentionCounts.has(key) || entry.snapshot.events.length <= overflow) {
         evictedCount += entry.snapshot.events.length;
         this.removeEntry(key);
         changedKeys.add(key);
@@ -313,9 +369,8 @@ export class RuntimeEventStore {
       const removed = entry.snapshot.events.slice(0, overflow);
       const events = entry.snapshot.events.slice(overflow);
       for (const event of removed) this.eventKeyById.delete(event.id);
-      entry.eventIds = new Set(events.map((event) => event.id));
       entry.snapshot = {
-        events,
+        metadataEvents: events, events,
         latestSequence: latestRuntimeEventSequence(events),
         revision: entry.snapshot.revision + 1,
       };
@@ -329,7 +384,7 @@ export class RuntimeEventStore {
   private oldestEvictionCandidate(includeRetained: boolean): [string, SessionEntry] | null {
     let candidate: [string, SessionEntry] | null = null;
     for (const entry of this.entries) {
-      if (!includeRetained && entry[1].retained) continue;
+      if (!includeRetained && this.retentionCounts.has(entry[0])) continue;
       if (!candidate || entry[1].lastTouched < candidate[1].lastTouched) candidate = entry;
     }
     return candidate;
@@ -343,21 +398,30 @@ export class RuntimeEventStore {
     this.entries.delete(key);
   }
 
-  private publish(changedKeys: ReadonlySet<string>, summaryChanged = false): void {
+  private publishSummary(): void {
+    if (this.summaryTimer !== null) clearTimeout(this.summaryTimer);
+    this.summaryTimer = null;
+    this.summaryEventsSnapshot = null;
+    for (const listener of this.summaryListeners) listener();
+  }
+
+  private publish(changedKeys: ReadonlySet<string>, summaryChanged = false, batchSummary = false): void {
     if (changedKeys.size === 0) return;
     this.allEventsSnapshot = null;
-    if (summaryChanged) this.summaryEventsSnapshot = null;
+    const defer = batchSummary && this.summaryListeners.size > 0;
+    if (summaryChanged && !defer) this.summaryEventsSnapshot = null;
     for (const key of changedKeys) {
       for (const listener of this.listenersByKey.get(key) ?? []) listener();
     }
     for (const listener of this.allListeners) listener();
-    if (summaryChanged) {
-      for (const listener of this.summaryListeners) listener();
-    }
+    if (!summaryChanged) return;
+    if (defer) this.summaryTimer ??= setTimeout(() => this.publishSummary(), 2_000);
+    else this.publishSummary();
   }
 }
 
 const emptySessionSnapshot: SessionRuntimeEventSnapshot = Object.freeze({
+  metadataEvents: EMPTY_RUNTIME_EVENTS,
   events: EMPTY_RUNTIME_EVENTS,
   latestSequence: null,
   revision: 0,
@@ -418,6 +482,10 @@ function positiveInteger(value: number, label: string): number {
 }
 
 export function isRuntimeSummaryEvent(event: RuntimeEvent): boolean {
+  // Catalog notifications already invalidate their specific queries in the
+  // stream handler. They have no transcript or sidebar state to rebuild.
+  if (!event.sessionId && event.name === "diagnostic" && event.source === "server" &&
+      event.action?.startsWith("desktop.catalog.")) return false;
   return event.name !== "assistant.delta" &&
     event.name !== "assistant.reasoning.delta" &&
     event.name !== "command.output";

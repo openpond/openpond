@@ -9,6 +9,9 @@ const LARGE_BACKLOG_LENGTH = 120;
 const VERY_LARGE_BACKLOG_LENGTH = 600;
 const MAX_FRAME_ELAPSED_MS = 100;
 const REVEAL_INTERVAL_MS = 33;
+// Limit the delay between receiving the last delta and showing its footer.
+// A provider may send a complete, multi-page response in one chunk.
+const MAX_REVEAL_LAG_MS = 450;
 const visibilitySubscribers = new Set<() => void>();
 let visibilityListenerAttached = false;
 
@@ -98,6 +101,7 @@ export function useSmoothStreamingText(
   const visibleContentRef = useRef(visibleContent);
   const targetContentRef = useRef(content);
   const revealTimerRef = useRef<number | null>(null);
+  const revealDeadlineRef = useRef(0);
   const lastFrameTimeRef = useRef<number | null>(null);
   const remainderRef = useRef(0);
   const mountedRef = useRef(true);
@@ -115,6 +119,8 @@ export function useSmoothStreamingText(
 
   useEffect(() => {
     targetContentRef.current = content;
+    if (visibleContentRef.current === content && revealTimerRef.current === null) return;
+    revealDeadlineRef.current = performance.now() + MAX_REVEAL_LAG_MS;
 
     if (!shouldAnimate() || !content.startsWith(visibleContentRef.current)) {
       if (revealTimerRef.current !== null) {
@@ -172,14 +178,18 @@ export function useSmoothStreamingText(
       lastFrameTimeRef.current = timestamp;
       remainderRef.current = step.remainder;
 
-      if (step.characterCount > 0) {
-        const nextContent = nextStreamingText(
-          current,
-          target,
-          step.characterCount
-        );
+      const framesLeft = Math.max(1, Math.ceil((revealDeadlineRef.current - timestamp) / REVEAL_INTERVAL_MS));
+      const count = Math.max(step.characterCount, Math.ceil(backlogLength / framesLeft));
+      if (count > 0) {
+        const nextContent = nextStreamingText(current, target, count);
         visibleContentRef.current = nextContent;
         setVisibleContent(nextContent);
+        if (nextContent === target) {
+          revealTimerRef.current = null;
+          lastFrameTimeRef.current = null;
+          remainderRef.current = 0;
+          return;
+        }
       }
 
       revealTimerRef.current = window.setTimeout(
@@ -192,12 +202,9 @@ export function useSmoothStreamingText(
       revealNextCharacters,
       REVEAL_INTERVAL_MS
     );
-    return () => {
-      if (revealTimerRef.current !== null) {
-        window.clearTimeout(revealTimerRef.current);
-        revealTimerRef.current = null;
-      }
-    };
+    // A pending timer reads the latest target via the ref. Cancelling on
+    // every delta starves the reveal when tokens arrive faster than 33 ms.
+    // Unmount and visibility changes cancel it instead.
   }, [content]);
 
   useEffect(() => {

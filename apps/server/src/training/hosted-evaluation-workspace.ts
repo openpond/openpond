@@ -27,7 +27,7 @@ import { OpenPondDatasetPopulationClient, DatasetPopulationQuerySchema, OpenPond
 import { OpenPondDatasetMarketplaceClient, CatalogBrowse, CatalogCategoriesQuerySchema, AdoptCatalogDataset, PublishCatalogDataset, CatalogVisibilityChange } from "openpond-sdk/dataset-marketplace";
 import { OpenPondTasksetCatalogClient } from "openpond-sdk/taskset-catalog";
 import { OpenPondTasksetPackageClient, inspectDatasetTrainingReviewPackage } from "openpond-sdk/taskset-packages";
-import { catalogReadFetch, DesktopCatalogAccessError, type DesktopCatalogCache } from "./desktop-catalog-cache.js";
+import { catalogReadFetch, DesktopCatalogAccessError, DesktopCatalogReadError, type DesktopCatalogCache } from "./desktop-catalog-cache.js";
 import { evaluationCatalogInvalidation, readDesktopEvaluationCatalog } from "./desktop-evaluation-catalog.js";
 import { readProjectTrainingRequestIds } from "./project-training-requests.js";
 
@@ -43,7 +43,7 @@ type Access = { apiBaseUrl: string; token: string; teamId: string; actorId?: str
 /** The Desktop process owns credentials; the hosted service owns all dispatch,
  * accounting, immutable evidence and authorization. A transport retry carries
  * its original operation ID and never becomes another execution locally. */
-export function createHostedEvaluationWorkspace(input: { store:Pick<SqliteStore,"prepareEvaluationOperation"|"acknowledgeEvaluationOperation"|"retainEvaluationOperation"|"pendingEvaluationOperations"|"readPendingEvaluationOperation"|"readChatTrainingCardMetadata"|"getSession">;
+export function createHostedEvaluationWorkspace(input: { store:Pick<SqliteStore,"prepareEvaluationOperation"|"acknowledgeEvaluationOperation"|"retainEvaluationOperation"|"pendingEvaluationOperations"|"readPendingEvaluationOperation"|"readChatTrainingCardMetadata">;
   resolveAccess: () => Promise<Access>;resolveActorId?:()=>Promise<string>; fetch?: typeof fetch; catalogCache?: DesktopCatalogCache }) {
   const readFeedback=createFeedbackSummaryReader();
   const readCatalogFetch = catalogReadFetch(input.fetch);
@@ -101,8 +101,12 @@ export function createHostedEvaluationWorkspace(input: { store:Pick<SqliteStore,
         throw new Error("The signed-in account or workspace changed. Refresh before continuing.");
       return result;
     }
-    const options = { baseUrl: access.apiBaseUrl, apiKey: access.token, teamId: access.teamId, fetch:
-      request.catalog ? signal ? catalogReadFetch(input.fetch, signal) : readCatalogFetch : input.fetch };
+    // A shared project or page read has a server-owned timeout. One tab
+    // closing must not cancel a second tab's request.
+    const sharedOperations = request.operation === "trainingRequests" ? input.catalogCache : undefined;
+    const catalogFetch = request.catalog && signal ? catalogReadFetch(input.fetch, signal) : readCatalogFetch;
+    const options = { baseUrl: access.apiBaseUrl, apiKey: access.token, teamId: access.teamId,
+      fetch: sharedOperations || request.catalog ? catalogFetch : input.fetch };
     if (request.operation === "modelNativeRuns") {
       const query = z.object({ modelProjectId: z.string().trim().min(1).max(500), limit: z.number().int().min(1).max(100).optional(), cursor: z.string().min(1).max(2048).optional() }).strict().parse(request.value);
       const { modelProjectId, ...pagination } = query;
@@ -157,7 +161,11 @@ export function createHostedEvaluationWorkspace(input: { store:Pick<SqliteStore,
         :await input.store.acknowledgeEvaluationOperation({...scope,id:z.uuid().parse("id" in data?data.id:undefined),...("expectedPhase" in data&&data.expectedPhase!==undefined?{expectedPhase:z.literal("reviewed").parse(data.expectedPhase)}:{})});
       await fence();return result;
     }
-    const selectedProject = knownProject !== undefined ? knownProject : request.projectId ? await projects.get(request.projectId) : null;
+    const selectedProjectId = request.projectId;
+    const selectedProject = knownProject !== undefined ? knownProject : !selectedProjectId ? null
+      : sharedOperations
+        ? await sharedOperations.readProject(access, selectedProjectId, () => projects.get(selectedProjectId))
+        : await projects.get(selectedProjectId);
     if (selectedProject) {
       const project = selectedProject;
       if (project.archived) throw new Error("This Project is archived. Select an available Project or All projects.");
@@ -218,15 +226,17 @@ export function createHostedEvaluationWorkspace(input: { store:Pick<SqliteStore,
     }
     if (request.operation === "trainingRequests") {
       const query = TrainingOperationListQuerySchema.omit({ projectId: true }).strict().parse(request.value ?? {});
-      const actorId = await input.resolveActorId?.();
+      const actorId = access.actorId ?? await input.resolveActorId?.();
       if (!actorId) throw new DesktopCatalogAccessError();
       const client = createTrainingClient({
         baseUrl: access.apiBaseUrl, headers: { Authorization: `Bearer ${access.token}`, "X-OpenPond-Team-Id": access.teamId },
-        fetch: signal ? catalogReadFetch(input.fetch, signal) : input.fetch,
+        fetch: sharedOperations || !signal ? options.fetch : catalogReadFetch(input.fetch, signal),
       });
       const projectId = request.projectId;
+      const load = () => client.listOperations(access.teamId, { ...query, ...(projectId ? { projectId } : {}) });
+      const scope = { kind: "trainingRequests", projectId, revision: selectedProject && contentHash(selectedProject), query };
       const [page, linkedIds] = await Promise.all([
-        client.listOperations(access.teamId, { ...query, ...(projectId ? { projectId } : {}) }),
+        sharedOperations ? sharedOperations.sharePage(access, scope, load) : load(),
         projectId && !query.afterId ? readProjectTrainingRequestIds(input.store, { ...access, actorId, projectId }) : undefined,
       ]);
       const items = page.items.filter(item => !projectId || item.request.projectId === projectId);
@@ -234,11 +244,13 @@ export function createHostedEvaluationWorkspace(input: { store:Pick<SqliteStore,
       const linked = await Promise.all((linkedIds ?? []).filter(id => !listed.has(id)).slice(0, 100 - items.length).map(async id => {
         try { return await client.getOperation(access.teamId, id); }
         catch (error) {
-          if (error instanceof OpenPondTrainingApiError && [403, 404].includes(error.status)) return null;
+          if ((error instanceof OpenPondTrainingApiError || error instanceof DesktopCatalogReadError) &&
+              [403, 404].includes(error.status)) return null;
           throw error;
         }
       }));
-      if (contentHash(await input.resolveAccess()) !== contentHash(access) || await input.resolveActorId?.() !== actorId)
+      const current = await input.resolveAccess();
+      if (contentHash(current) !== contentHash(access) || (current.actorId ?? await input.resolveActorId?.()) !== actorId)
         throw new DesktopCatalogAccessError();
       return { ...page, items: [...items, ...linked.filter(operation => operation && (!operation.request.projectId || operation.request.projectId === projectId))] };
     }
@@ -287,6 +299,10 @@ export function createHostedEvaluationWorkspace(input: { store:Pick<SqliteStore,
       if(!run.summary.resultAvailable)throw new Error("This Experiment has no retained result yet.");
       return readFeedback(contentHash({origin:access.apiBaseUrl,teamId:access.teamId,projectId:request.projectId,credentialHash:contentHash(access.token),id:data.id,manifestHash:run.summary.manifestHash}),async()=> {
         const evidence=await experiments.result(data.id);
+        const execution = evidence.manifest.lineage?.execution;
+        if (evidence.executionId !== data.id || evidence.manifest.teamId !== access.teamId ||
+            execution?.id !== data.id || execution.contentHash !== run.summary.manifestHash)
+          throw new Error("Result evidence belongs to another Experiment manifest.");
         return experimentFeedbackSummary({experimentId:data.id,executionManifestHash:run.summary.manifestHash,total:run.summary.totalCount,graders:run.configuration.graders,evidence});
       });
     }

@@ -198,10 +198,11 @@ export function applyTeamChatEvent(
   current: TeamChatState,
   event: TeamChatEvent,
   currentUserId: string | null,
+  viewing = true,
 ): TeamChatState {
   const message = messageFromEvent(event);
   if (message) {
-    const selected = current.selectedThreadId === message.threadId;
+    const selected = viewing && current.selectedThreadId === message.threadId;
     const detail =
       current.detail?.thread.id === message.threadId
         ? {
@@ -235,6 +236,7 @@ export function applyTeamChatEvent(
     if (!userId || !Number.isSafeInteger(sequence) || sequence < 0) return current;
     const updateParticipants = (thread: TeamChatThread): TeamChatThread => ({
       ...thread,
+      unreadCount: userId === currentUserId && sequence >= thread.lastMessageSequence ? 0 : thread.unreadCount,
       participants: thread.participants.map((participant) =>
         participant.userId === userId
           ? { ...participant, lastReadSequence: Math.max(participant.lastReadSequence, sequence) }
@@ -274,7 +276,7 @@ export function updateThreadFromMessage(
     unreadCount:
       selected || message.authorUserId === currentUserId
         ? 0
-        : isCreated
+        : isCreated && message.sequence > thread.lastMessageSequence
           ? thread.unreadCount + 1
           : thread.unreadCount,
   };

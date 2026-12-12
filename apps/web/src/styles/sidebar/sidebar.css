@@ -999,7 +999,7 @@ button.sidebar-project-location-row:disabled {
 
 .sidebar-terminal-indicator.running {
   color: var(--status-warning);
-  animation: sidebar-terminal-running-blink 1.05s ease-in-out infinite;
+  animation: sidebar-terminal-running-blink 1.05s ease-in-out 2;
 }
 
 .sidebar-terminal-indicator.success {
@@ -1021,7 +1021,7 @@ button.sidebar-project-location-row:disabled {
   margin: 0 4px;
   border-radius: 999px;
   background: var(--sidebar-running-dot-color);
-  animation: sidebar-running-pulse 2.65s ease-in-out infinite;
+  animation: sidebar-running-pulse 2.65s ease-in-out 2;
 }
 
 .sidebar-running-dot.goal {
@@ -1044,7 +1044,7 @@ button.sidebar-project-location-row:disabled {
   background: var(--sidebar-running-dot-ring);
   opacity: 0;
   transform: scale(0.28);
-  animation: sidebar-running-ring-pulse 2.65s ease-in-out infinite;
+  animation: sidebar-running-ring-pulse 2.65s ease-in-out 2;
 }
 
 @keyframes sidebar-running-pulse {

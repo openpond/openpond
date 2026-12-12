@@ -29,7 +29,24 @@ export function experimentFeedbackSummary(input: {
       if (casePassed) passed++;
     }
   }
+  const receipts = input.evidence.result.cases;
+  // A missing receipt or field makes that total unknown, never zero.
+  const sum = (key: "inputTokens" | "outputTokens" | "totalTokens" | "costUsd") => {
+    if (!receipts.length || receipts.length !== input.total) return null;
+    let total = 0;
+    for (const row of receipts) {
+      const amount = row.usage[key];
+      if (amount == null) return null;
+      total += amount;
+    }
+    return total;
+  };
+  const costUsd = sum("costUsd");
   return {
+    costUsd,
+    usage: {
+      costUsd, inputTokens: sum("inputTokens"), outputTokens: sum("outputTokens"), totalTokens: sum("totalTokens"),
+    },
     experimentId: input.experimentId,
     executionManifestHash: input.executionManifestHash,
     manifest: { id: input.evidence.manifest.id, contentHash: input.evidence.manifest.contentHash },

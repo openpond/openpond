@@ -89,16 +89,14 @@ export function userMessageNavigationState(
 ): UserMessageNavigationState {
   const anchor = userMessageNavigationAnchor(element);
   const previousThreshold = previousUserMessageThreshold(element);
-  let canGoPrevious = false;
-  let canGoNext = false;
-  for (const row of userMessageRows(element)) {
-    const top = messageScrollTop(element, row);
-    if (messageScrollBottom(element, row) < previousThreshold)
-      canGoPrevious = true;
-    if (top > anchor + 8) canGoNext = true;
-    if (canGoPrevious && canGoNext) break;
-  }
-  return { canGoPrevious, canGoNext };
+  // User anchors are direct children ordered from top to bottom.
+  const rows = userMessageRows(element);
+  const first = rows[0];
+  const last = rows[rows.length - 1];
+  return {
+    canGoPrevious: !!first && messageScrollBottom(element, first) < previousThreshold,
+    canGoNext: !!last && messageScrollTop(element, last) > anchor + 8,
+  };
 }
 
 export function nextUserMessageTarget(

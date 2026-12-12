@@ -1,7 +1,8 @@
-import { Suspense, useEffect, useState, type ReactNode } from "react";
+import { PanelLoading } from "../common/PanelState";
+import { Suspense, useEffect, useState } from "react";
 import { profileStateForRef } from "../../lib/profile-selection";
 import { useWorkspaceDock } from "../workspace/dock/workspace-dock-context";
-import { WorkspaceTabs } from "../workspace/ui/WorkspaceTabs";
+import { ActivityMonitor } from "../schedules/ActivityMonitor";
 import { DockedMainBody } from "./DockedMainBody";
 import {
   CollaborationTabs,
@@ -16,12 +17,12 @@ export function DockedWorkspacePages({
   pane,
   workspaceHidden,
   accountTeamScopeKey,
-  runningAgents,
+  selectionRequest,
 }: {
   pane: MainPaneProps;
   workspaceHidden?: boolean;
   accountTeamScopeKey: string;
-  runningAgents: ReactNode;
+  selectionRequest?: { sessionId: string; version: number };
 }) {
   const {
     bootstrap,
@@ -38,8 +39,7 @@ export function DockedWorkspacePages({
     onOpenSession,
   } = pane;
   const dock = useWorkspaceDock();
-  const agentSection = dock.resume["agents.section"] === "scheduled" ? "scheduled" : "running";
-  const scheduledVisible = !workspaceHidden && dock.isVisible("agents") && agentSection === "scheduled";
+  const scheduledVisible = !workspaceHidden && dock.isVisible("agents");
   const [scheduledVisited, setScheduledVisited] = useState(false);
   useEffect(() => {
     if (scheduledVisible) setScheduledVisited(true);
@@ -63,24 +63,21 @@ export function DockedWorkspacePages({
           {communities ? (
             <CommunityView {...community} active={!workspaceHidden && dock.isVisible("team")} />
           ) : teamChat.teamId ? (
-            <TeamChatView {...teamChat} />
+            <TeamChatView {...teamChat} active={!workspaceHidden && dock.isVisible("team")} />
           ) : (
             <TeamChatProView />
           )}
         </Suspense>
       </DockedMainBody>
+      <ActivityMonitor pane={pane} scopeKey={accountTeamScopeKey} active={!workspaceHidden} visible={scheduledVisible}>
       <DockedMainBody tool="agents" chrome={view === "scheduled"}>
         <div className="workspace-integrated-tool">
-          <WorkspaceTabs className="workspace-integrated-tabs" label="Agents" value={agentSection} onSelect={section => dock.setResume("agents", { section })}
-            tabs={[{ value: "running", label: "Running" }, { value: "scheduled", label: "Scheduled" }]} />
-          <div className="workspace-integrated-body" hidden={agentSection !== "running"} inert={agentSection !== "running"}>
-            {runningAgents}
-          </div>
-          <div className="workspace-integrated-body" hidden={agentSection !== "scheduled"} inert={agentSection !== "scheduled"}>
-          {scheduledVisible || scheduledVisited ? <Suspense fallback={<p role="status">Loading schedules…</p>}>
+          <div className="workspace-integrated-body">
+          {scheduledVisible || scheduledVisited ? <Suspense fallback={<PanelLoading label="Loading schedules" />}>
           <ScheduledWorkPage
             key={accountTeamScopeKey}
             active={scheduledVisible}
+            selectionRequest={selectionRequest}
             scopeKey={accountTeamScopeKey}
             connection={connection}
             hostedAvailable={bootstrap?.account.state === "signed_in"}
@@ -100,6 +97,7 @@ export function DockedWorkspacePages({
           </div>
         </div>
       </DockedMainBody>
+      </ActivityMonitor>
     </>
   );
 }

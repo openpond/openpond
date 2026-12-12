@@ -14,7 +14,7 @@ import { createDesktopSavedWork, createHostedSavedWork } from "./saved-work.js";
 export function createHostedSavedWorkRoutePayloads(defaultTeam: () => Promise<string | null>) {
   const savedWork = createDesktopSavedWork(defaultTeam);
   return {
-    automationDraftPayload,
+    automationDraftPayload: (input: DraftRequest) => automationDraftPayload(input, savedWork.draftRequest),
     listHostedSavedWorkPayload: savedWork.list,
     createHostedSavedWorkPayload: (payload: unknown) =>
       createHostedSavedWork(CreateHostedSavedWorkRequestSchema.parse(payload)),
@@ -27,13 +27,20 @@ export function createHostedSavedWorkRoutePayloads(defaultTeam: () => Promise<st
   };
 }
 
-async function automationDraftPayload(input: {
+type DraftRequest = {
   method: "GET" | "POST" | "PATCH";
+  scope?: { teamId: string; actorId: string };
   taskId?: string;
   publish?: boolean;
   definitionId?: string;
   payload?: unknown;
-}) {
+};
+
+async function automationDraftPayload(input: DraftRequest,
+  scopedRequest: ReturnType<typeof createDesktopSavedWork>["draftRequest"]) {
+  const { scope } = input;
+  const request = (params: Parameters<typeof scopedRequest>[1]) =>
+    scope ? scopedRequest(scope, params) : requestOpenPondPublicApi(params);
   if (input.definitionId) {
     const body = z.object({ clientRequestId: z.string().uuid() }).strict().parse(input.payload);
     return requestOpenPondPublicApi({
@@ -47,17 +54,17 @@ async function automationDraftPayload(input: {
   if (input.publish) {
     const body = PublishAutomationDraftRequestSchema.parse(input.payload);
     return PublishAutomationDraftResponseSchema.parse(
-      await requestOpenPondPublicApi({ path: `${path}/publish`, method: "POST", body }),
+      await request({ path: `${path}/publish`, method: "POST", body }),
     );
   }
   if (input.method === "GET") {
-    const response = await requestOpenPondPublicApi({ path });
+    const response = await request({ path });
     return input.taskId ? AutomationDraftResponseSchema.parse(response) : AutomationDraftListSchema.parse(response);
   }
   const body = input.method === "POST"
     ? CreateAutomationDraftRequestSchema.parse(input.payload)
     : SaveAutomationDraftRequestSchema.parse(input.payload);
   return AutomationDraftResponseSchema.parse(
-    await requestOpenPondPublicApi({ path, method: input.method, body }),
+    await request({ path, method: input.method, body }),
   );
 }

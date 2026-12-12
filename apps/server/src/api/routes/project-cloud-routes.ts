@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { ZodError } from "zod";
 import { ProjectFolderError } from "../../workspace/local-projects.js";
 import { LocalProjectSourceReviewError } from "../../workspace/local-project-source-upload.js";
@@ -27,7 +28,16 @@ export async function handleProjectCloudRoutes({ deps, request, requestUrl, resp
   if (request.method === "POST" && requestUrl.pathname === "/v1/project-memberships" && deps.projectMemberships) {
     response.setHeader("Cache-Control", "no-store");
     try {
-      sendJson(response, 200, await deps.projectMemberships.request(await readJson(request)));
+      const command = await readJson(request);
+      // Always re-authorize the read, even when the client has a matching list.
+      const payload = await deps.projectMemberships.request(command);
+      const revision = requestUrl.searchParams.get("revision");
+      if (revision !== null && command && typeof command === "object" && "action" in command && command.action === "list") {
+        const current = createHash("sha256").update(JSON.stringify(payload)).digest("base64url");
+        sendJson(response, 200, current === revision ? { unchanged: true, revision } : { revision: current, list: payload });
+      } else {
+        sendJson(response, 200, payload);
+      }
     } catch (error) {
       if (error instanceof ZodError) sendJson(response, 400, { error: "Invalid project membership request." });
       else throw error;

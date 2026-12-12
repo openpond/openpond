@@ -52,6 +52,17 @@ import { ChatActivitySummary } from "./ChatActivitySummary";
 import { ActivityFileArtifact } from "./ActivityFileArtifact";
 import { SubagentMessageDetailRow, SubagentMessageActivityGroup } from "./SubagentMessage";
 
+// Only rows with plans need to subscribe to changes in the composer checklist.
+function InlineActivityPlan({ message, plan }: {
+  message: ChatMessage;
+  plan: NonNullable<ActivityItem["plan"]>;
+}) {
+  const dockedProgress = useDockedTaskProgress();
+  const planIsDocked = dockedProgress?.messageIds.has(message.id)
+    || message.activityMessages?.some(item => dockedProgress?.messageIds.has(item.id));
+  return planIsDocked ? null : <ActivityPlanCard entries={plan} />;
+}
+
 export function ActivityGroup({
   activeWorkspaceAppId,
   connection,
@@ -85,9 +96,6 @@ export function ActivityGroup({
     activities.find((activity) => activity.imagePreview)?.imagePreview ?? null;
   const artifacts = message.deliverables ?? [];
   const plan = latestActivityPlan(activities);
-  const dockedProgress = useDockedTaskProgress();
-  const planIsDocked = dockedProgress?.messageIds.has(message.id)
-    || message.activityMessages?.some(item => dockedProgress?.messageIds.has(item.id));
   const openImageSrc = useActivityImageUrl(
     openImage,
     connection,
@@ -179,7 +187,7 @@ export function ActivityGroup({
           {created.length ? <ActivityAgentLinks createdOnly activities={activities}
             messages={message.activityMessages ?? []} connection={connection}
             onOpenSession={onOpenSession} onOpenPonder={onOpenPonder}/> : null}
-          {plan && !planIsDocked ? <ActivityPlanCard entries={plan} /> : null}
+          {plan ? <InlineActivityPlan message={message} plan={plan} /> : null}
           {artifacts.length > 0 ? (
             <ActivityArtifacts
               artifacts={artifacts}

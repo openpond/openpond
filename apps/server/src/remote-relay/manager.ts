@@ -171,7 +171,7 @@ export function createRemoteRelayManager(deps: RemoteRelayDependencies) {
     }
     if (!catalogDirty) return;
     catalogDirty = false;
-    const allSessions = await sessions();
+    const allSessions = await deps.store.sessionShells({ localOwnerOnly: true });
     const approvals = await deps.store.pendingApprovals();
     if (!catalogCurrent()) return;
     const tasks = await captureRemoteTaskCatalog({
@@ -181,19 +181,13 @@ export function createRemoteRelayManager(deps: RemoteRelayDependencies) {
       approvals,
       latestTurn: (id) => deps.store.latestTurnForSession(id),
     });
+    if (!catalogCurrent()) return;
+    const sequences = await deps.store.latestEventSequencesForSessions(tasks.map(task => task.localSessionId));
+    if (!catalogCurrent()) return;
+    const workIds = new Set(allSessions.filter(session => session.experience === "work").map(session => session.id));
     for (const task of tasks) {
-      if (!catalogCurrent()) return;
-      const session = allSessions.find(
-        (session) => session.id === task.localSessionId,
-      )!;
-      task.capabilities.artifacts = session.experience === "work";
-      const last = await deps.store.runtimeEventPageRows({
-        sessionId: session.id,
-        afterSequence: 0,
-        beforeSequence: (await deps.store.latestEventSequence()) + 1,
-        limit: 1,
-      });
-      task.lastEventSequence = last.entries[0]?.sequence ?? 0;
+      task.capabilities.artifacts = workIds.has(task.localSessionId);
+      task.lastEventSequence = sequences.get(task.localSessionId) ?? 0;
     }
     const starters = [
       ...captureRemoteStarters(allSessions, catalogOwner.owner).values(),

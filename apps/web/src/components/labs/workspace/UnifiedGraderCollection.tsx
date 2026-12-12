@@ -227,7 +227,7 @@ export function UnifiedGraderCollection({ nextPage, api, inventory, route, navig
           <CollectionDetailCell label="Dataset"><span className="evaluation-cell-text" title={row.dataset}>{row.dataset}</span></CollectionDetailCell>
           <CollectionDetailCell label="Checks" column="checks" priority="wide" className="evaluation-numeric">{row.checks}</CollectionDetailCell>
         </tr>;
-      })}<EvaluationTableState columns={6 + Number(hasChat) + Number(profiles) + Number(workflows)} loading={!rows.length && (scope.loading || scope.evidencePending || loading || local.isPending || localArtifacts.loading || (folderCatalog.enabled && folderCatalog.query.isPending) || Boolean(api.projectId && associations.isPending) || datasetQueries.some(query => query.isPending))} empty={!rows.length}>{filterGraders ? "No graders could be verified for the selected inputs." : scope.projectKey ? "No graders linked to this project match this view." : "No graders associated with this selection."}</EvaluationTableState></tbody>
+      })}<EvaluationTableState columns={6 + Number(hasChat) + Number(profiles) + Number(workflows)} loading={!rows.length && (scope.loading || scope.evidencePending || loading || local.isPending || localArtifacts.loading || (folderCatalog.enabled && folderCatalog.query.isPending) || Boolean(api.projectId && associations.isPending) || datasetQueries.some(query => query.isPending))} empty={!rows.length}>{filterGraders ? "No graders could be verified for the selected inputs." : scope.projectKey ? "No graders linked to this project match this view." : "No graders yet. Create one from the panel menu."}</EvaluationTableState></tbody>
     </table>{moreLoadedRows ?? nextPage}</div>
   </>;
 }

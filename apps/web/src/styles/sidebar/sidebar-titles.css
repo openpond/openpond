@@ -1,0 +1,11 @@
+/* Long model and benchmark names wrap to two lines in the sidebar instead of being cut to a stub, and the
+   16 character cap used in tables does not apply here. The full name is still in the tooltip. */
+.sidebar .sidebar-task-project-group-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.3;
+}
+.sidebar .catalog-text-compact { max-inline-size: 100%; }

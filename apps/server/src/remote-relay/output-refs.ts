@@ -14,7 +14,7 @@ export function createRemoteOutputReader(store: Pick<SqliteStore, "runtimeEventP
     const refs = createOutputReferenceAccumulator(5000);
     let after = 0;
     while (after < watermark) {
-      const page = await store.runtimeEventPageRows({ sessionId: session.id, afterSequence: after, beforeSequence: null, limit: 100 });
+      const page = await store.runtimeEventPageRows({ entriesOnly: true, sessionId: session.id, afterSequence: after, beforeSequence: null, limit: 100 });
       const entries = page.entries.filter(entry => entry.sequence <= watermark);
       for (const entry of entries) refs.accept(entry.event);
       if (entries.length < 100) break;

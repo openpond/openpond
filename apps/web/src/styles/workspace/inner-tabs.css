@@ -1,0 +1,104 @@
+/* Inner tab strips (Results, research detail, chat tabs): tabs shaped like the Editor's file tabs,
+   and pin and close controls that only appear on hover, focus or the active tab. */
+:is(.results-tabs, .research-detail-tabs, .chat-tabs).workspace-tabs {
+  align-items: stretch;
+  gap: 4px;
+  min-height: 40px;
+  padding: 0 12px;
+  border-bottom: 0;
+  background: transparent;
+}
+
+/* Open-item tabs (chat conversations, opened runs) are a second row inside the panel, so they share the panel's
+   color and flow from the dock tab above: a hairline under the row, and the active tab as a soft chip. */
+:is(.results-tabs, .research-detail-tabs, .chat-tabs).workspace-tabs {
+  align-items: center;
+  gap: 2px;
+  min-height: 40px;
+  padding: 4px 8px;
+  background: var(--surface-page);
+  box-shadow: inset 0 -1px var(--border-subtle);
+}
+
+:is(.results-tabs, .research-detail-tabs, .chat-tabs).workspace-tabs [role="tab"] {
+  height: 28px;
+  min-height: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-muted);
+  padding: 0 10px;
+  box-shadow: none;
+}
+
+:is(.results-tabs, .research-detail-tabs, .chat-tabs).workspace-tabs [role="tab"]:hover {
+  background: var(--state-hover);
+  color: var(--text-primary);
+}
+
+:is(.results-tabs, .research-detail-tabs, .chat-tabs).workspace-tabs [role="tab"][aria-selected="true"] {
+  background: var(--state-selected);
+  color: var(--text-primary);
+  box-shadow: none;
+}
+
+:is(.results-tabs, .chat-tabs).workspace-tabs .workspace-tab-with-close {
+  align-items: center;
+  border-radius: var(--radius-control);
+  background: transparent;
+}
+
+:is(.results-tabs, .chat-tabs).workspace-tabs .workspace-tab-with-close:has([role="tab"][aria-selected="true"]) {
+  background: var(--state-selected);
+  box-shadow: none;
+}
+
+:is(.results-tabs, .chat-tabs).workspace-tabs .workspace-tab-with-close:hover:not(:has([role="tab"][aria-selected="true"])) { background: var(--state-hover); }
+
+:is(.results-tabs, .chat-tabs).workspace-tabs .workspace-tab-with-close [role="tab"],
+:is(.results-tabs, .chat-tabs).workspace-tabs .workspace-tab-with-close [role="tab"][aria-selected="true"],
+:is(.results-tabs, .chat-tabs).workspace-tabs .workspace-tab-with-close [role="tab"]:hover { background: transparent; box-shadow: none; padding-right: 4px; }
+
+:is(.results-tabs, .chat-tabs).workspace-tabs .workspace-tab-with-close :is(.workspace-tab-close, .workspace-tab-pin) {
+  align-self: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  padding: 0;
+  opacity: 0;
+  color: var(--text-muted);
+}
+
+:is(.results-tabs, .chat-tabs).workspace-tabs .workspace-tab-with-close:is(:hover, :focus-within) :is(.workspace-tab-close, .workspace-tab-pin),
+:is(.results-tabs, .chat-tabs).workspace-tabs .workspace-tab-with-close:has([role="tab"][aria-selected="true"]) .workspace-tab-close,
+:is(.results-tabs, .chat-tabs).workspace-tabs .workspace-tab-with-close .workspace-tab-pin[aria-pressed="true"] {
+  opacity: 1;
+}
+
+:is(.results-tabs, .chat-tabs).workspace-tabs .workspace-tab-with-close :is(.workspace-tab-close, .workspace-tab-pin):hover {
+  background: var(--state-pressed);
+  color: var(--text-primary);
+}
+
+/* The tab strip's own controls: the add button sits right after the last tab, the conversation list at the far end. */
+.workspace-tabs-trailing {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  min-width: 0;
+  gap: 2px;
+}
+.workspace-tab-add {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: var(--control-md);
+  height: var(--control-md);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-muted);
+  padding: 0;
+}
+.workspace-tab-add:hover { background: var(--state-hover); color: var(--text-primary); }
+.workspace-tabs-end { margin-inline-start: auto; }
+.workspace-tabs-end .chat-history-picker .dropdown-trigger { width: auto; height: var(--control-md); padding-inline: 6px; gap: 4px; }

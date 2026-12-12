@@ -53,7 +53,7 @@ export async function startConfiguredTaskCreation(input: {
 }
 
 export function trainingCreationForSession(
-  state: TrainingStateResponse | null | undefined,
+  state: Pick<TrainingStateResponse, "sources" | "creations"> | null | undefined,
   sessionId: string | null | undefined,
 ): TaskCreationSnapshot | null {
   if (!state || !sessionId) return null;

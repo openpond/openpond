@@ -89,7 +89,7 @@ export function createDesktopProjectMemberships({ home, defaultTeam, store, read
 }
 
 export function createProjectMemberships({
-  home, defaultTeam, getSession, notify, readChatModels,
+  home, defaultTeam, getSession, notify: publishChange, readChatModels,
 }: {
   home: string;
   defaultTeam(): Promise<string | null | undefined>;
@@ -100,6 +100,28 @@ export function createProjectMemberships({
   const authority = createProjectMembershipAuthority(defaultTeam, home);
   const store = createProjectMembershipStore(home);
   const mutations = new Map<string, Promise<unknown>>();
+
+  // Every caller still authorizes its own scope. Never reuse a completed
+  // response, or attach a post-write read to a request from before the write.
+  const reads = new Map<string, { signal: AbortSignal; response: Promise<unknown> }>();
+  function notify() {
+    reads.clear();
+    publishChange();
+  }
+
+  async function shareRead<T>(access: ProjectMembershipAccess, key: string, load: () => Promise<T>): Promise<T> {
+    const current = reads.get(key);
+    if (current && current.signal === access.signal) {
+      const result = await current.response;
+      await access.assertCurrent();
+      return result as T;
+    }
+    const response = load().finally(() => {
+      if (reads.get(key)?.response === response) reads.delete(key);
+    });
+    reads.set(key, { signal: access.signal, response });
+    return response;
+  }
 
   function mutate<T>(access: ProjectMembershipAccess, action: () => Promise<T>): Promise<T> {
     const previous = mutations.get(access.ownerKey) ?? Promise.resolve();
@@ -378,7 +400,12 @@ export function createProjectMemberships({
         return { ok: true };
       }
       const access = await authority.authorize(command.scope);
-      if (command.action === "list") return list(access, command.projectKey);
+      if (command.action === "list" || command.action === "training_catalog") {
+        const key = JSON.stringify([access.ownerKey, command]);
+        return command.action === "list"
+          ? shareRead(access, key, () => list(access, command.projectKey))
+          : shareRead(access, key, () => readTrainingProjectCatalog(access, home, store));
+      }
       if (command.action === "authored_dataset_sources" || command.action === "read_authored_dataset") {
         const locals = await authoredDatasetLocals(access, command.projectKey);
         const result = command.action === "authored_dataset_sources"
@@ -441,7 +468,6 @@ export function createProjectMemberships({
         await access.assertCurrent();
         return evidence;
       }
-      if (command.action === "training_catalog") return readTrainingProjectCatalog(access, home, store);
       if (command.action === "training_backfill") return mutate(access, () => assignDefaultTrainingResources(access, home));
       if (command.action === "available_training_resources") {
         const { projectKey, kind, cursor, search } = command;

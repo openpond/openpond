@@ -113,7 +113,7 @@ export function useAppSecondaryRuntime(primary: AppPrimaryRuntime) {
     sessions,
     setAppPreferences,
     setCodexHistorySessions,
-    setEvents,
+    mergeSessionEvents,
     setSessions,
     cloudProjectById,
     localProjectById,
@@ -123,7 +123,6 @@ export function useAppSecondaryRuntime(primary: AppPrimaryRuntime) {
     selectedProjectLinkedOpenPondApp,
     selectedSession,
     sidebarSessions,
-    runtimeIndexes,
     connectedAppMentions,
     codexHistoryEvents,
     setCodexHistoryEvents,
@@ -489,7 +488,7 @@ export function useAppSecondaryRuntime(primary: AppPrimaryRuntime) {
     onCodexHistoryTurnActivityChange: setCodexHistoryTurnLocallyActive,
     onCodexHistoryTurnPayload: applyRightCodexHistoryPayload,
     onPendingUserMessage: recordPendingChatUserMessage,
-    setEvents,
+    mergeSessionEvents,
     setSelectedAppId,
     setSelectedProjectId,
     setSelectedSessionId,
@@ -845,7 +844,6 @@ export function useAppSecondaryRuntime(primary: AppPrimaryRuntime) {
     applyRightCodexHistoryPayload,
     codexHistoryEvents,
     connectedAppMentions,
-    connection,
     contextCompaction: appDefaults.contextCompaction,
     locallyActiveCodexHistorySessionIds,
     openPondCommandAccessMode,
@@ -854,7 +852,6 @@ export function useAppSecondaryRuntime(primary: AppPrimaryRuntime) {
     rightChatHistoryEvents,
     rightChatPanels,
     rightPanelMode,
-    runtimeIndexes,
     runtimeEventStore,
     runningSessionIds,
     selectedSessionId,
@@ -877,12 +874,11 @@ export function useAppSecondaryRuntime(primary: AppPrimaryRuntime) {
     navigateDesktopRoute({ kind: "settings", section: "profile" });
   }, [setSectionMenuOpen, setSettingsSection, setView]);
   const diagnosticEvents = useMemo(
-    () =>
-      mergeLiveRuntimeEventLists(
-        bootstrap?.diagnostics ?? EMPTY_RUNTIME_EVENTS,
-        events.filter((event) => event.name === "diagnostic")
-      ),
-    [bootstrap?.diagnostics, events]
+    () => view === "settings" ? mergeLiveRuntimeEventLists(
+      bootstrap?.diagnostics ?? EMPTY_RUNTIME_EVENTS,
+      events.filter(event => event.name === "diagnostic")
+    ) : EMPTY_RUNTIME_EVENTS,
+    [view, bootstrap?.diagnostics, events]
   );
   const toggleRightSidebar = useCallback(() => {
     if (diffPanelOpen) {

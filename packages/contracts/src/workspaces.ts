@@ -18,6 +18,11 @@ export const LocalRunReceiptSchema = z.object({
   method: localRunText(280),
   model: localRunText(280).optional(),
   harness: localRunText(280).optional(),
+  usage: z.object({
+    costUsd: z.number().finite().nonnegative().optional(),
+    inputTokens: z.number().int().nonnegative().optional(),
+    outputTokens: z.number().int().nonnegative().optional(),
+  }).strict().optional(),
   sampleCount: z.number().int().positive().optional(),
   split: localRunText(500),
   metrics: z.array(z.object({ label: localRunText(100), value: z.number().finite(), unit: localRunText(24).optional() }).strict()).min(1).max(24),

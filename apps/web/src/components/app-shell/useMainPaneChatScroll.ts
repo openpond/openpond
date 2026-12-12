@@ -15,7 +15,7 @@ import {
   type ChatHistoryScrollAnchor,
 } from "./chat-history-scroll-anchor";
 import type { ChatMessage } from "../../lib/app-models";
-import { buildChatTimelineRows } from "../../lib/chat-timeline-rows";
+import { useChatTimelineRows } from "../../hooks/useChatTimelineRows";
 import {
   CHAT_HISTORY_TOP_THRESHOLD_PX,
   CHAT_USER_MESSAGE_SCROLL_OFFSET_PX,
@@ -98,10 +98,7 @@ export function useMainPaneChatScroll({
   const [chatComposerReservePx, setChatComposerReservePx] = useState(132);
   const [userMessageNavigation, setUserMessageNavigation] =
     useState<UserMessageNavigationState>(EMPTY_USER_MESSAGE_NAVIGATION);
-  const chatTimelineRows = useMemo(
-    () => buildChatTimelineRows(chatMessages, { showThinkingIndicator }),
-    [chatMessages, showThinkingIndicator]
-  );
+  const chatTimelineRows = useChatTimelineRows(chatMessages, showThinkingIndicator);
   const chatColumnStyle = useMemo(
     () =>
       ({

@@ -489,6 +489,11 @@ export async function createChatResourceRuntime(deps:{store:SqliteStore;home:str
       const unique=new Map<string,ChatResourceSummary>();
       const access=links.some(link=>link.summary.owner) ? await deps.access() : null;
       const visible=links.filter(link=>!link.summary.owner || link.summary.owner.teamId===access?.teamId && link.summary.owner.actorId===access?.actorId);
+      // Sidebar badges need only the authorized session IDs. Avoid loading
+      // every local dataset and constructing its full summary on each poll.
+      if (input.view === "sessions") {
+        return { links: [...new Set(visible.map(link => link.sessionId))].map(sessionId => ({ sessionId })) };
+      }
       for(const link of visible)unique.set(link.summary.kind+":"+link.summary.id,link.summary);
       for(const record of await deps.store.listLocalDatasetListings())unique.set("dataset:"+record.workspace.draft.id,localDatasetSummary(record));
       return {resources:[...unique.values()],links:visible.map(link=>({sessionId:link.sessionId,key:link.summary.kind+":"+link.summary.id}))};

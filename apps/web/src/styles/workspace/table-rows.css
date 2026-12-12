@@ -1,0 +1,92 @@
+/* One row design for every dock table:
+   select on hover, name in medium weight, status as a dot plus one word, and row actions that appear on hover. */
+
+/* Status: a colored dot and a short word instead of a pill with an icon. */
+.workspace-dock-host table .evaluation-status {
+  gap: 6px;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--ui-row);
+  line-height: 1.4;
+}
+.workspace-dock-host table .evaluation-status > svg { display: none; }
+.workspace-dock-host table .evaluation-status::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+.workspace-dock-host table .evaluation-status-success::before { background: var(--status-success); }
+.workspace-dock-host table .evaluation-status-error::before { background: var(--status-danger); }
+.workspace-dock-host table .evaluation-status-progress::before { background: var(--status-info); }
+@media (prefers-reduced-motion: no-preference) {
+  .workspace-dock-host table .evaluation-status-progress::before { animation: table-status-pulse 1.6s ease-in-out infinite; }
+}
+@keyframes table-status-pulse { 50% { opacity: 0.35; } }
+
+/* Names: medium weight, one line, full name in the tooltip. */
+.workspace-dock-host table .catalog-named-cell .catalog-text-button { font-weight: 500; }
+
+/* The source icon is context, not content. */
+.workspace-dock-host table .catalog-named-cell > .catalog-indicator:first-child { color: var(--text-muted); }
+
+/* Select, add to chat and row actions appear on hover or focus. They stay visible once something is selected,
+   while a menu is open, and always on touch screens. */
+@media (hover: hover) {
+  .workspace-dock-host table tbody tr:not(:hover, :focus-within, [data-collection-expanded], :has(:popover-open)) :is(
+    .catalog-add-chat,
+    input[type="checkbox"]:not(:checked),
+    .dock-collection-disclosure-content
+  ) { opacity: 0; }
+  .workspace-dock-host table:has(tbody input[type="checkbox"]:checked) tbody tr input[type="checkbox"] { opacity: 1; }
+}
+.workspace-dock-host table :is(.catalog-add-chat, input[type="checkbox"], .dock-collection-disclosure-content) {
+  transition: opacity 100ms ease;
+}
+
+/* Selecting rows in Results shows what you can do with them, instead of leaving Compare in a tab. */
+.workspace-dock-host .results-selection-bar {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 6px 12px;
+  background: var(--surface-raised);
+  color: var(--text-secondary);
+  font-size: var(--ui-row);
+}
+.workspace-dock-host .results-selection-bar > span { margin-inline-end: auto; color: var(--text-primary); }
+.workspace-dock-host .results-selection-bar .training-button {
+  min-height: var(--control-md);
+  padding: 3px 12px;
+  font-size: var(--ui-row);
+}
+
+/* A quiet row count under the table, counted from the rendered rows so it needs no extra data.
+   Results and Benchmarks load in pages, so a count there would mislead and they are left out. */
+.workspace-dock-host table:is(.labs-models-table, .dataset-collection-table, .grader-collection-table) { counter-reset: table-rows; }
+.workspace-dock-host table:is(.labs-models-table, .dataset-collection-table, .grader-collection-table) > tbody >
+  tr:not([aria-hidden="true"], .sr-only, .labs-model-run-history, :has(> td[colspan])) { counter-increment: table-rows; }
+.workspace-dock-host table:is(.labs-models-table, .dataset-collection-table, .grader-collection-table)::after {
+  display: block;
+  padding: 8px 8px 10px;
+  color: var(--text-muted);
+  font-size: var(--ui-caption);
+  font-variant-numeric: tabular-nums;
+}
+.workspace-dock-host table.labs-models-table::after { content: counter(table-rows) " models"; }
+.workspace-dock-host table.dataset-collection-table::after { content: counter(table-rows) " datasets"; }
+.workspace-dock-host table.grader-collection-table::after { content: counter(table-rows) " graders"; }
+.workspace-dock-host table:is(.labs-models-table, .dataset-collection-table, .grader-collection-table):not(:has(> tbody >
+  tr:not([aria-hidden="true"], .sr-only, .labs-model-run-history, :has(> td[colspan]))))::after { display: none; }
+
+/* The sort arrow stays quiet until the header is hovered or focused. */
+.workspace-dock-host th .sort-arrow { opacity: 0.35; transition: opacity 100ms ease; }
+.workspace-dock-host th:is(:hover, :focus-within) .sort-arrow { opacity: 1; }

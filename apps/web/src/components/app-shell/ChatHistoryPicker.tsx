@@ -1,4 +1,4 @@
-import { ChevronDown, MessagesSquare } from "lucide-react";
+import { ChevronDown, MessagesSquare } from "../icons";
 import type { Session } from "@openpond/contracts";
 import { DropdownSelect } from "../DropdownSelect";
 import { ConversationSourceIcon } from "../sidebar/ConversationSourceIcon";

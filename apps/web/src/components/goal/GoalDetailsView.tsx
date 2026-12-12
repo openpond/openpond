@@ -5,7 +5,8 @@ import {
   type SubagentLifecycleAction,
   type SubagentRun,
 } from "@openpond/contracts";
-import type { GoalRuntimeStatus } from "../../lib/goal-runtime";
+import { useGoalRuntimeClock } from "../../hooks/useGoalRuntimeClock";
+import { projectGoalRuntimeTo, type GoalRuntimeStatus } from "../../lib/goal-runtime";
 import type { SubagentFinalResultSummary, SubagentRuntimeStatus } from "../../lib/subagent-runtime";
 import { CircleAlert, FileText } from "../icons";
 import { useErrorToast } from "../../app/AppToastContext";
@@ -285,7 +286,7 @@ function CreateContextDetails({
 }
 
 function GoalRuntimeDetails({
-  goalRuntime,
+  goalRuntime: snapshot,
   subagentRuntime,
   onRunSubagentLifecycleAction,
 }: {
@@ -293,6 +294,8 @@ function GoalRuntimeDetails({
   subagentRuntime: SubagentRuntimeStatus | null;
   onRunSubagentLifecycleAction?: (input: { runId: string; action: SubagentLifecycleAction }) => Promise<void>;
 }) {
+  const observedAt = useGoalRuntimeClock(snapshot?.tone === "active");
+  const goalRuntime = projectGoalRuntimeTo(snapshot, observedAt);
   return (
     <>
       {goalRuntime ? (

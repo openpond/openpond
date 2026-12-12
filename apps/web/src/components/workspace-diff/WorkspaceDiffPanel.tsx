@@ -1,5 +1,5 @@
 import { registerDesktopNavigationGuard } from "../labs/lab-primary-tab-state";
-import { Code2 } from "lucide-react";
+import { Code2 } from "../icons";
 import { WorkspaceActionButton, WorkspaceFrame, WorkspaceHeader } from "../workspace/ui/WorkspaceFrame";
 import { ErrorToast } from "../common/ErrorToast";
 import { htmlContentPreviewUrl, htmlPreviewUrl, isHtmlFilePath } from "../../lib/html-preview";
@@ -69,6 +69,8 @@ type FileDockSurfaces = {
   explorer: HTMLElement | null;
   editor: HTMLElement | null;
   editorVisible: boolean;
+  /** The Files panel is open, so the Editor does not need its own copy of the file tree. */
+  explorerVisible?: boolean;
   editorSwitcher: WorkspaceFileSourceSwitcher | null;
   editorAddFolder?: ReactNode;
   returnToOrigin: (origin: WorkspaceDocumentOrigin) => void;
@@ -404,6 +406,10 @@ function WorkspaceDiffPanelInner({
   const lastRecoveryCopy = useRef(recoveredDrafts);
   const [filesTabOpen, setFilesTabOpen] = useState(!renderOutputs || tabRequest?.tab === "files" || initialViewState.filesTabOpen);
   const [fileSidebarOpen, setFileSidebarOpen] = useState(true);
+  const explorerVisible = dockSurfaces?.explorerVisible;
+  useEffect(() => {
+    if (explorerVisible !== undefined) setFileSidebarOpen(!explorerVisible);
+  }, [explorerVisible]);
   const fileSidebarId = useId();
   const fileSidebarToggle = useRef<HTMLButtonElement>(null);
   const [overviewTabs, setOverviewTabs] = useState<number[]>(initialViewState.overviewTabs);

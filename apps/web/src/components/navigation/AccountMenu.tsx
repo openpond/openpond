@@ -3,7 +3,6 @@ import { ChevronDown, Power, Settings, Shapes, UserRound } from "../icons";
 import type { AccountState } from "@openpond/contracts";
 import type { OpenPondOrganization } from "../../lib/organization-types";
 import { personalModelWorkspaceId } from "../../lib/hosted-model-scope";
-import { AccountHelpSubmenu } from "./AccountHelpSubmenu";
 import { DesktopUpdateMenu } from "./DesktopUpdateMenu";
 import { DropdownSelect } from "../DropdownSelect";
 import { AppearanceMenuItem } from "./AppearanceMenuItem";
@@ -15,7 +14,6 @@ type AccountMenuProps = {
   selectedTeamId: string | null;
   onOpenChange: (open: boolean) => void;
   onOpenSettings: () => void;
-  onOpenAbout?: () => void;
   onSelectTeam?: (teamId: string | null) => Promise<void>;
   onLogOut?: () => Promise<void>;
   railTooltip?: string;
@@ -72,7 +70,6 @@ export function AccountMenu({
   selectedTeamId,
   onOpenChange,
   onOpenSettings,
-  onOpenAbout,
   onSelectTeam,
   onLogOut,
   railTooltip,
@@ -84,6 +81,7 @@ export function AccountMenu({
   const identity = useMemo(() => userAuthIdentity(account), [account]);
   const { showSignIn } = identity;
   const initial = identity.label.trim().slice(0, 1).toUpperCase();
+  const accountEmail = firstPresentText(account?.email, account?.profile?.email);
   const personalTeamId = personalModelWorkspaceId(organizations);
   const teams = organizations.filter(team => team.teamId !== personalTeamId && team.status === "active");
   useEffect(() => {
@@ -138,11 +136,12 @@ export function AccountMenu({
             </span>
             <span className="user-auth-menu-identity">
               <strong>{identity.label}</strong>
-              {account?.state === "signed_in" && account.environment ? (
-                <small title={account.baseUrl ?? undefined}>
-                  {account.environment.slice(0, 1).toUpperCase() + account.environment.slice(1)}
-                </small>
-              ) : null}
+              {accountEmail ? <small title={account?.baseUrl ?? undefined}>{accountEmail}</small>
+                : account?.state === "signed_in" && account.environment ? (
+                  <small title={account.baseUrl ?? undefined}>
+                    {account.environment.slice(0, 1).toUpperCase() + account.environment.slice(1)}
+                  </small>
+                ) : null}
             </span>
           </div>
           {onSelectTeam && (teams.length > 0 || selectedTeamId && selectedTeamId !== personalTeamId) ? (
@@ -190,8 +189,9 @@ export function AccountMenu({
             <span>Settings</span>
           </button>
           <DesktopUpdateMenu hasRunningWork={hasRunningWork} />
-          <AccountHelpSubmenu onCloseAccount={() => onOpenChange(false)} onOpenAbout={onOpenAbout} />
           {account?.state === "signed_in" && onLogOut ? (
+            <>
+            <div className="user-auth-menu-divider" />
             <button
               type="button"
               className="user-auth-menu-link"
@@ -212,6 +212,7 @@ export function AccountMenu({
               <Power size={15} />
               <span>{loggingOut ? "Logging out…" : "Log out"}</span>
             </button>
+            </>
           ) : null}
         </div>
       ) : null}

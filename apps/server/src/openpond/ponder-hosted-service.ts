@@ -111,6 +111,20 @@ export function createPonderHostedService(deps:{store:SqliteStore;access:()=>Pro
    return {enabled:saved.enabled,revision:saved.revision,account:saved.account,available:hosted!.available,reason:hosted!.reason};
   }),
   list,
+  // Reading the activity monitor must not advance placement, submission or delivery.
+  async snapshot() {
+    const current = await deps.store.localPonderState();
+    if (!current?.sessionId) return { items: [] };
+    const access = await deps.access();
+    if (!access) return { items: [] };
+    const jobs = await deps.store.hostedPonderJobs(current.id);
+    return { items: jobs.filter(job => same(job.account, access.account)).map(job => project(job)) };
+  },
+  async snapshotDetail(id: string): Promise<PonderHostedAssignmentDetail> {
+    const job = await currentJob(id);
+    await authorized(job);
+    return { assignment: project(job), events: readableEvents(job.events), outputs: job.outputs };
+  },
   discover:async()=>{const state=await status();if(!state.enabled||!state.available) return {connection:state,models:[]};const access=await deps.access();return {connection:state,catalog:await access!.client.request({signal:lifecycle.signal,path:"/models/catalog?experience=work"})};},
   start:(sessionId:string,payload:unknown)=>serial.run("start",async()=>{
    const input=HostedAssignmentInput.parse(payload),current=await coordinator();if(current.sessionId!==sessionId)throw new Error("local_ponder_required");

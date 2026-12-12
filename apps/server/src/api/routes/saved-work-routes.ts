@@ -38,6 +38,9 @@ export async function handleSavedWorkRoutes({
         method === "PATCH" && taskId && !publish) {
       const result = await deps.automationDraftPayload({
         method,
+        scope: requestUrl.searchParams.has("teamId") || requestUrl.searchParams.has("actorId")
+          ? { teamId: requestUrl.searchParams.get("teamId") ?? "", actorId: requestUrl.searchParams.get("actorId") ?? "" }
+          : undefined,
         taskId,
         publish,
         payload: method === "GET" ? undefined : await readJson(request),

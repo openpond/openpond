@@ -1,7 +1,6 @@
 import type { BootstrapPayload } from "@openpond/contracts";
 import { apiFetch, type ClientConnection } from "../api/api-client";
 import { resolveConnection } from "../api/connection";
-import { connectClientChoices } from "../lib/client-choice-storage";
 import { startupRequest } from "./startup-request";
 
 export function readDesktopBootstrap(connection: ClientConnection, signal: AbortSignal) {
@@ -11,7 +10,12 @@ export function readDesktopBootstrap(connection: ClientConnection, signal: Abort
 export async function loadDesktopStartup(connection: ClientConnection, signal: AbortSignal) {
   const [payload] = await Promise.all([
     readDesktopBootstrap(connection, signal),
-    connectClientChoices(connection, { signal }),
+    // Start the bootstrap request and splash before loading the preference
+    // schemas. Both reads still have to finish before the workspace opens.
+    import("../lib/client-choice-storage").then(({ connectClientChoices }) => {
+      signal.throwIfAborted();
+      return connectClientChoices(connection, { signal });
+    }),
   ]);
   return payload;
 }

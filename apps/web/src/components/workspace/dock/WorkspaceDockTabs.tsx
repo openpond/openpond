@@ -1,6 +1,6 @@
 import { createContext, useContext, useLayoutEffect, useRef } from "react";
 import type { IDockviewHeaderActionsProps, IDockviewPanelHeaderProps } from "dockview-react";
-import { Maximize2, Minimize2, MoreHorizontal, Plus, X } from "lucide-react";
+import { Minimize2, MoreHorizontal, Plus, X } from "../../icons";
 import { WorkspaceCommandMenu } from "../ui/WorkspaceFrame";
 import { useWorkspaceDock } from "./workspace-dock-context";
 import { isConsoleTool, isWorkspaceTool, workspaceTool, type WorkspaceToolId } from "./workspace-tools";
@@ -45,13 +45,11 @@ export function ToolHeaderActions({ activePanel, group }: IDockviewHeaderActions
   return <div className="workspace-dock-header-actions">
     {scopeLabel && <span className="workspace-dock-scope catalog-text catalog-text-compact" aria-label={scopeLabel}>{scopeLabel}</span>}
     <div ref={slot} className="workspace-dock-header-slot" />
-    <button type="button" aria-label={`${name} placement`} title={scopeLabel ? `${name} placement · ${scopeLabel}` : `${name} placement`}
+    <button type="button" className="app-tooltip" data-tooltip-placement="bottom" aria-label={`${name} placement`} data-tooltip={scopeLabel ? `${name} placement (${scopeLabel})` : `${name} placement`}
       onClick={event => dock.openToolMenu(event, id, group.id)}><MoreHorizontal size={16} /></button>
-    <button type="button" aria-label={maximized ? `Restore ${name} layout` : `Maximize ${name}`}
-      title={maximized ? `Restore ${name} layout` : `Maximize ${name}`} onClick={() => dock.toggleFocus(id)}>
-      {maximized ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
-    </button>
-    <button type="button" className="workspace-dock-close" aria-label={`Close ${name} panel`} title={`Close ${name}`}
+    {maximized && <button type="button" aria-label={`Restore ${name} layout`} className="app-tooltip" data-tooltip-placement="bottom"
+      data-tooltip={`Restore ${name} layout`} onClick={() => dock.toggleFocus(id)}><Minimize2 size={14} /></button>}
+    <button type="button" className="workspace-dock-close app-tooltip" data-tooltip-placement="bottom" aria-label={`Close ${name} panel`} data-tooltip={`Close ${name}`}
       onClick={() => dock.close(id)}><X size={16} aria-hidden /></button>
   </div>;
 }

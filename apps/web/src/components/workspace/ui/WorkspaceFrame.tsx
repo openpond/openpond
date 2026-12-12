@@ -1,7 +1,9 @@
-import { ArrowLeft, Check, ChevronRight, Square } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentPropsWithoutRef, type ReactNode } from "react";
-import { MoreHorizontal, X } from "../../icons";
+import { ArrowLeft, Check, ChevronRight, MoreHorizontal, Square, X } from "../../startup-icons";
 import "../../../styles/workspace/panels.css";
+import "../../../styles/workspace/inner-tabs.css";
+import "../../../styles/workspace/panel-bars.css";
+import "../../../styles/workspace/table-rows.css";
 
 type FrameProps = ComponentPropsWithoutRef<"section"> & {
   as?: "main" | "section" | "aside" | "div";
@@ -18,6 +20,8 @@ export type ToolbarAction = {
   icon?: ReactNode;
   description?: string;
   descriptionLeading?: ReactNode;
+  /** Actions with the same section are grouped under a small heading. */
+  section?: string;
   hint?: string;
   action: () => void;
   disabled?: boolean;
@@ -28,7 +32,7 @@ export type ToolbarAction = {
 
 export function WorkspaceActionButton({ label, icon, action, disabled, active, description, busy }: Omit<ToolbarAction, "id"> & { busy?: boolean }) {
   return (
-    <button type="button" className="workspace-action-button" title={description ?? label} aria-label={label}
+    <button type="button" className="workspace-action-button app-tooltip" data-tooltip={description ?? label} data-tooltip-placement="bottom" aria-label={label}
       aria-busy={busy || undefined} aria-pressed={active} disabled={disabled} onClick={action}>
       {icon ? <span aria-hidden="true">{icon}</span> : label}
     </button>
@@ -130,8 +134,8 @@ export function WorkspaceCommandMenu({ label, actions = [], groups, icon, showLa
           if (hoverOpened.current && menu?.matches(":popover-open")) menu.hidePopover();
         }, hoverCloseDelayMs);
       }}>
-      <button type="button" ref={trigger} className={["workspace-action-button", "workspace-command-trigger", triggerClassName].filter(Boolean).join(" ")}
-        title={label} aria-label={label} aria-haspopup="menu" aria-expanded={expanded}
+      <button type="button" ref={trigger} className={["workspace-action-button", "workspace-command-trigger", "app-tooltip", triggerClassName].filter(Boolean).join(" ")}
+        data-tooltip={label} data-tooltip-placement="bottom" aria-label={label} aria-haspopup="menu" aria-expanded={expanded}
         onPointerDown={onTriggerFocus ? () => onTriggerFocus(document.activeElement) : undefined}
         onFocus={onTriggerFocus ? event => onTriggerFocus(event.relatedTarget) : undefined}
         onClick={() => {
@@ -188,8 +192,9 @@ export function WorkspaceCommandMenu({ label, actions = [], groups, icon, showLa
         {canSearch ? <input type="search" aria-label={`Search ${(currentGroup?.label ?? label).toLowerCase()}`}
           value={query} placeholder="Search tools…" onChange={event => setQuery(event.target.value)} /> : null}
         {(!groups || currentGroup) && visibleActions.length === 0 ? <p role="status" className="workspace-command-empty">No tools match.</p> : null}
-        {visibleActions.map(({ id, label: itemLabel, icon: itemIcon, description, descriptionLeading, hint, action, disabled, active, shortcut, trailingAction }) => (
-          <div key={id} className="workspace-command-row" role="presentation">
+        {visibleActions.map(({ id, label: itemLabel, icon: itemIcon, description, descriptionLeading, hint, action, disabled, active, shortcut, trailingAction, section }, index) => (
+          <div key={id} className="workspace-command-row" role="presentation" data-section={section}
+            data-section-start={section && section !== visibleActions[index - 1]?.section ? "" : undefined}>
           <button role={active === undefined ? "menuitem" : "menuitemcheckbox"} type="button"
             aria-checked={active} aria-description={hint} title={hint} disabled={disabled} onClick={() => {
               popover.current?.hidePopover();

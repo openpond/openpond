@@ -1,3 +1,4 @@
+import { localBenchmarkUsage } from "./local-benchmark-usage.js";
 import { ScheduledTransportNotInvokedError, currentScheduledAdmissionGuard } from "../evaluations/evaluation-schedule-admission-guard.js";
 import { readLocalExecutionActivity } from "./local-execution-activity.js";
 import { contentHash } from "@openpond/harness";
@@ -136,8 +137,14 @@ export class SqliteLocalExperimentStore extends SqliteStoreDomain {
     if(!input.actorId.trim()||!input.teamId.trim())throw new LocalExperimentError("local_activity_scope_missing","Activity requires a signed-in workspace owner.",403);
     return this.localWrite(db=>readLocalExecutionActivity(db,{...input,limit:Math.min(100,Math.max(1,input.limit??100))}));
   }
-  async listLocalExperimentRecords(input:{teamId:string;ownerActorId:string;projectId?:string;status?:LocalExperimentExecution["status"];datasetHash?:string;search?:string;afterId?:string;limit:number}) {
+  async listLocalExperimentRecords(input:{newestFirst?:boolean;localDatasetIds?:string[];includeUsage?:boolean;teamId:string;ownerActorId:string;projectId?:string;status?:LocalExperimentExecution["status"];datasetHash?:string;search?:string;afterId?:string;limit:number}) {
     return this.localWrite(db=> {
+      // Keep the original ID cursor for CLI callers. Catalog pages use the
+      // creation time with the same ID as a stable tie-breaker.
+      const order = input.newestFirst ? "json_extract(e.payload,'$.createdAt') DESC, e.id DESC" : "e.id";
+      const cursor = input.newestFirst
+        ? "AND (json_extract(e.payload,'$.createdAt'), e.id) < (SELECT json_extract(p.payload,'$.createdAt'), p.id FROM local_experiment_executions p WHERE p.team_id=e.team_id AND p.id=?)"
+        : "AND e.id>?";
       const rows=db.all<{id:string}>(`SELECT e.id FROM local_experiment_executions e
         LEFT JOIN local_experiment_configurations c ON c.team_id=e.team_id AND c.execution_id=e.id
         JOIN local_experiment_definitions d ON d.team_id=e.team_id AND d.id=e.definition_id AND d.revision=e.definition_revision
@@ -146,9 +153,18 @@ export class SqliteLocalExperimentStore extends SqliteStoreDomain {
         ${input.status?"AND json_extract(e.payload,'$.status')=?":""}
         ${input.datasetHash?"AND COALESCE(json_extract(c.payload,'$.configuration.request.taskset.contentHash'),json_extract(d.payload,'$.configuration.request.taskset.contentHash'))=?":""}
         ${input.search?"AND instr(lower(COALESCE(json_extract(c.payload,'$.configuration.request.name'),json_extract(d.payload,'$.configuration.request.name'))),lower(?))>0":""}
-        ${input.afterId?"AND e.id>?":""} ORDER BY e.id LIMIT ?`,[input.teamId,input.ownerActorId,
-        ...(input.projectId?[input.projectId]:[]),...(input.status?[input.status]:[]),...(input.datasetHash?[input.datasetHash]:[]),...(input.search?[input.search]:[]),...(input.afterId?[input.afterId]:[]),input.limit+1]);
-      const items=rows.slice(0,input.limit).map(row=>localListedRecord(db,input.teamId,row.id));
+        ${input.localDatasetIds ? `AND EXISTS (SELECT 1 FROM json_each(?) AS dataset
+          WHERE json_extract(c.payload,'$.configuration.request.taskset.id') =
+            'taskset-release-' || dataset.value || '-r' || json_extract(c.payload,'$.configuration.request.taskset.revision'))` : ""}
+        ${input.afterId ? cursor : ""} ORDER BY ${order} LIMIT ?`,[input.teamId,input.ownerActorId,
+        ...(input.projectId?[input.projectId]:[]),...(input.status?[input.status]:[]),...(input.datasetHash?[input.datasetHash]:[]),...(input.search?[input.search]:[]),
+        ...(input.localDatasetIds ? [JSON.stringify(input.localDatasetIds)] : []),...(input.afterId?[input.afterId]:[]),input.limit+1]);
+      const items=rows.slice(0,input.limit).map(row => {
+        const record = localListedRecord(db, input.teamId, row.id);
+        return input.includeUsage && record.completedAt
+          ? { ...record, catalogUsage: localBenchmarkUsage(db, record) }
+          : record;
+      });
       return {items,nextCursor:rows.length>input.limit?items.at(-1)!.id:null};
     });
   }

@@ -40,6 +40,9 @@ export type LocalExperimentDefinition = z.infer<typeof LocalExperimentDefinition
 export const LocalExperimentStartSchema = z.object({ operationId: Id, definition: ExperimentDefinitionRefSchema }).strict();
 export const LocalExperimentReadSchema = z.object({ teamId: Id, id: Id }).strict();
 export const LocalExperimentListSchema = z.object({
+  includeUsage: z.boolean().optional(),
+  newestFirst: z.boolean().optional(),
+  localDatasetIds: z.array(Id).min(1).max(1000).optional(),
   teamId: Id, projectId: Id.optional(), status:LocalExperimentStatusSchema.optional(), datasetHash:Hash.optional(), search:z.string().max(100).optional(), afterId: Id.optional(), limit: z.number().int().min(1).max(100).default(30),
 }).strict();
 export type LocalCaseStatus = "pending" | "running" | "completed" | "failed" | "cancelled" | "unknown";
@@ -100,7 +103,15 @@ export const LocalExperimentRecordSchema=z.object({...execution,
     context.addIssue({code:"custom",message:"Local Experiment differs from its sealed admission."});
 });
 export type LocalExperimentRecord=z.infer<typeof LocalExperimentRecordSchema>;
-export const LocalExperimentRecordPageSchema=z.object({items:z.array(LocalExperimentRecordSchema).max(100),nextCursor:z.string().nullable()}).strict();
+// Catalog-only presentation data stays outside the immutable execution receipt.
+const LocalExperimentListItemSchema = LocalExperimentRecordSchema.safeExtend({
+  catalogUsage: z.object({
+    inputTokens: z.number().int().nonnegative().nullable(),
+    outputTokens: z.number().int().nonnegative().nullable(),
+    reportedCostUsd: z.number().finite().nonnegative().nullable(),
+  }).strict().optional(),
+});
+export const LocalExperimentRecordPageSchema=z.object({items:z.array(LocalExperimentListItemSchema).max(100),nextCursor:z.string().nullable()}).strict();
 export const LocalExperimentRecordReadSchema=z.object({teamId:z.string().min(1).max(200),id:z.string().min(1).max(200),
   configurationHash:z.string().regex(/^[a-f0-9]{64}$/).optional()}).strict();
 

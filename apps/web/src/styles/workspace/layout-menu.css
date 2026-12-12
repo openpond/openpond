@@ -7,7 +7,7 @@
   padding: 8px 8px 4px;
   border-top: 1px solid var(--border-subtle);
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--ui-caption);
   font-weight: 500;
 }
 .workspace-layout-menu .workspace-layout-row {
@@ -39,7 +39,11 @@
   font: inherit;
 }
 
-.workspace-layout-menu .workspace-arrangement-check { margin-left: auto; }
+.workspace-layout-menu .workspace-arrangement-check { margin-left: auto; width: 14px; height: 14px; color: var(--accent-primary); }
+/* Saved-layout actions appear on hover or focus, like row actions in tables. */
+.workspace-layout-menu .workspace-layout-row button:not(:first-child) { opacity: 0; color: var(--text-muted); }
+.workspace-layout-menu .workspace-layout-row:is(:hover, :focus-within) button:not(:first-child) { opacity: 1; }
+.workspace-layout-menu .workspace-layout-row button:not(:first-child):hover { color: var(--text-primary); }
 .workspace-command-anchor.workspace-arrangement {
   display: inline-flex;
   align-items: center;

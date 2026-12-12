@@ -1,5 +1,5 @@
 .git-dialog.getting-started-dialog {
-  width: min(800px, calc(100vw - 34px));
+  width: min(960px, calc(100vw - 34px));
   max-height: calc(100dvh - 34px);
   overflow-y: auto;
   gap: 32px;
@@ -9,7 +9,7 @@
 
 .getting-started-header { display: grid; gap: 10px; padding-right: 20px; }
 .getting-started-header h2 { margin: 0; font-size: 23px; font-weight: 500; letter-spacing: -0.5px; }
-.getting-started-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
+.getting-started-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
 .getting-started-card { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; min-width: 0; aspect-ratio: 1; padding: 24px 16px; border: 1px solid var(--border-default); border-radius: 12px; background: var(--surface-panel); text-align: center; }
 .getting-started-provider-icon { width: 30px; height: 30px; object-fit: contain; }
 .getting-started-card h3 { margin: 0; font-size: 14px; font-weight: 500; white-space: nowrap; }
@@ -28,7 +28,11 @@
 .getting-started-account-dialog .getting-started-error { margin: 0; color: var(--accent-primary); font-size: 12px; line-height: 1.5; }
 .getting-started-dialog :is(button, a):focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 3px; }
 
-@media (max-width: 620px) {
+@media (max-width: 910px) {
+  .getting-started-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .getting-started-card { aspect-ratio: auto; min-height: 168px; }
+}
+@media (max-width: 520px) {
   .git-dialog.getting-started-dialog { gap: 24px; padding: 24px; }
   .getting-started-cards { grid-template-columns: 1fr; gap: 12px; }
   .getting-started-card { aspect-ratio: auto; gap: 12px; min-height: 180px; padding: 24px 16px; }

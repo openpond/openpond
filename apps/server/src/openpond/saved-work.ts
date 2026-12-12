@@ -59,6 +59,18 @@ export function createDesktopSavedWork(defaultTeam: () => Promise<string | null>
   }
 
   return {
+    async draftRequest(scope: { teamId: string; actorId: string }, request: {
+      path: string; method?: "GET" | "POST" | "PATCH"; body?: Record<string, unknown>;
+    }) {
+      const access = await capture();
+      if (!access.teams.has(scope.teamId) || access.context.accountState.profile?.id !== scope.actorId) {
+        throw new SavedWorkScopeError(403, "The automation workspace changed. Reopen Scheduled.");
+      }
+      await access.assertCurrent();
+      const result = await access.client(scope.teamId).request({ ...request, redirect: "error" });
+      await access.assertCurrent();
+      return result;
+    },
     async list(): Promise<DesktopHostedSavedWorkResponse> {
       const access = await capture();
       const inventories = await inventory(access);

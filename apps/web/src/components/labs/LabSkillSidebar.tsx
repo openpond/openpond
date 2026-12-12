@@ -1,5 +1,4 @@
 import { WorkspaceFrame } from "../workspace/ui/WorkspaceFrame";
-import { Code2 } from "lucide-react";
 import { contentHash } from "@openpond/harness/common";
 import { WorkspaceActionButton } from "../workspace/ui/WorkspaceFrame";
 import { useOpenWorkspaceSource } from "../workspace-diff/workspace-source-context";
@@ -10,6 +9,7 @@ import type { SkillSourceFile } from "@openpond/contracts";
 import { api, type ClientConnection } from "../../api";
 import { connectionQueryScope } from "../../lib/query-scope";
 import {
+  Code2,
   File,
   FileText,
   ImageIcon,

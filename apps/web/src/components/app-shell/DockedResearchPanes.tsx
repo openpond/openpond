@@ -1,3 +1,5 @@
+import { ResearchPanelLifetime } from "../labs/DraftNavigationBoundary";
+import { PanelLoading, PanelMessage } from "../common/PanelState";
 import { lazy, Suspense, useCallback, useContext, useState, type ComponentProps } from "react";
 import type { Session } from "@openpond/contracts";
 import { useProjectLearningScope } from "../../hooks/useProjectLearningScope";
@@ -139,14 +141,17 @@ export function DockedResearchPanes({
       dockedModelRoutes[tool] ?? (fallback?.kind === "models" ? fallback.route : null),
     ] as const;
   });
-  const trainingProjections = labRoutes.flatMap(([tool, route]) =>
-    dock.isOpen(tool) ? [trainingStateProjection(route)] : [],
-  );
+  const visibleTraining = trainingStateProjection(...labRoutes.flatMap(([tool, route]) =>
+    !workspaceHidden && dock.isVisible(tool) ? [route] : [],
+  ));
+  // Keep model links available to the chat without hydrating a hidden editor.
+  const needsLibrary = labRoutes.some(([tool, route]) => dock.isOpen(tool) && trainingStateProjection(route));
   const dockedTraining = useTraining({
     connection,
     profileId: bootstrap?.profile.activeProfile ?? "default",
-    projection: trainingProjections.includes("full") ? "full" : "models",
-    enabled: trainingProjections.some(Boolean),
+    projection: visibleTraining ?? "models",
+    enabled: needsLibrary,
+    visible: Boolean(visibleTraining),
   });
   const { chatTarget, clearSelection, selection, modelScope } = useOpenProjectWorkspaceReference(pane, liveSessionId, selectedNativeSession, dockedTraining);
   const [trainingLaunchRequest, setTrainingLaunchRequest] = useState<TrainingLaunchRequest | null>(
@@ -264,8 +269,8 @@ export function DockedResearchPanes({
         const fromChat = direct || related && Boolean(activeChatModel || activeChatBenchmark);
         const clear = () => clearCard(tool, route, direct);
         return (
-          <DockedMainBody
-            key={tool}
+          <ResearchPanelLifetime key={tool} open={dock.isOpen(tool)}>
+            <DockedMainBody
             tool={tool}
             clearChatScope={fromChat ? clear : undefined}
             onInspect={tool === "benchmarks" ? reportInspection : undefined}
@@ -277,15 +282,11 @@ export function DockedResearchPanes({
           >
             {canClear && <ResearchCardClear fromChat={fromChat} onClear={clear} />}
             {migratedRoute && tool === "models" ? (
-              <p role="status">This workspace view is unavailable.</p>
+              <PanelMessage>This workspace view is unavailable.</PanelMessage>
             ) : (
               <CatalogVisibility.Provider value={!workspaceHidden && dock.isVisible(tool)}>
                 <Suspense
-                  fallback={
-                    <p className="labs-table-empty" role="status">
-                      Loading workspace…
-                    </p>
-                  }
+                  fallback={<PanelLoading label="Loading workspace" />}
                 >
                   <LabsRoute
                     onResearchSetup={() => {
@@ -383,7 +384,8 @@ export function DockedResearchPanes({
                 </Suspense>
               </CatalogVisibility.Provider>
             )}
-          </DockedMainBody>
+            </DockedMainBody>
+          </ResearchPanelLifetime>
         );
       })}
     </ResultChatTarget.Provider>

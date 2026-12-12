@@ -147,6 +147,7 @@ export type HttpRouteDeps = {
   loadMoreOpenPondAppsPayload: (requestUrl: URL) => Promise<unknown>;
   workspaceTemplateConfigPayload: (appId: string) => Promise<unknown>;
   refreshOpenPondPayload: () => Promise<unknown>;
+  subscribeCodexHistoryChanges?: (listener: (sessionId: string) => void) => () => void;
   codexHistoryThreadPayload: (
     sessionId: string,
     requestUrl?: URL

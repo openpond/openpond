@@ -1,3 +1,4 @@
+import { PanelLoading, PanelMessage } from "../common/PanelState";
 import { useContext, type ReactNode } from "react";
 import { useProjectMemberships } from "../../hooks/useProjectMemberships";
 import { ClearProjectChatScope } from "../labs/ProjectWorkspaceReference";
@@ -32,11 +33,10 @@ export function DockedMainBody({
           tabIndex={-1}
           className="main-pane workspace-main-pane page-active"
         >
-          {projectInventoryBlocked ? <div className="labs-table-empty">
-            <p role="status">{projectInventoryBlocked === "pending" ? "Verifying project access…" : "Project unavailable"}</p>
-            {projectInventoryBlocked === "unavailable" &&
-              <button type="button" className="training-button secondary" onClick={recheckFolders}>Refresh</button>}
-          </div> : <ClearProjectChatScope.Provider value={clearChatScope ?? null}>
+          {projectInventoryBlocked === "pending" ? <PanelLoading label="Verifying project access" />
+            : projectInventoryBlocked ? <PanelMessage action={<button type="button" className="training-button secondary" onClick={recheckFolders}>Refresh</button>}>
+              Project unavailable
+            </PanelMessage> : <ClearProjectChatScope.Provider value={clearChatScope ?? null}>
             <ResultsLogOwner.Provider value={tool === "results"}>{children}</ResultsLogOwner.Provider>
           </ClearProjectChatScope.Provider>}
         </WorkspaceFrame>

@@ -1,24 +1,17 @@
-import { listConfiguredProfiles, loadGlobalConfig, setActiveProfile } from "@openpond/cloud";
-import type { ConfiguredProfile } from "@openpond/cloud";
+import { configuredProfilesFromConfig, loadGlobalConfig, setActiveProfile } from "@openpond/cloud";
 import type { RuntimeAccountContext, RuntimeLocalConfig } from "./types.js";
 import { toAccountState } from "./account-state.js";
-import { accountToken, fallbackProfilesFromConfig, findActiveAccount, normalizeProfiles } from "./selectors.js";
+import { accountToken, findActiveAccount, normalizeProfiles } from "./selectors.js";
 import { normalizeBaseUrl, resolveHostedChatApiBaseUrl, resolvePublicApiBaseUrl } from "./urls.js";
-
-async function loadProfiles(config: RuntimeLocalConfig): Promise<ConfiguredProfile[]> {
-  try {
-    return normalizeProfiles(await listConfiguredProfiles());
-  } catch {
-    return fallbackProfilesFromConfig(config);
-  }
-}
 
 export async function loadOpenPondAccountContext(
   requestedHandle?: string | null,
   requestedBaseUrl?: string | null
 ): Promise<RuntimeAccountContext> {
-  const config = (await loadGlobalConfig()) as RuntimeLocalConfig;
-  const profiles = await loadProfiles(config);
+  // Derive the profile selector and credentials from the same account snapshot.
+  const global = await loadGlobalConfig();
+  const config = global as RuntimeLocalConfig;
+  const profiles = normalizeProfiles(configuredProfilesFromConfig(global));
   const account = findActiveAccount(config, requestedHandle, requestedBaseUrl);
   const token = accountToken(account);
   const apiBaseUrl = resolvePublicApiBaseUrl(account, config);

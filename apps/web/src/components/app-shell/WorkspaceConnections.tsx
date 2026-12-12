@@ -1,5 +1,5 @@
 import { lazy, Suspense, useId, type ComponentProps } from "react";
-import { X } from "lucide-react";
+import { X } from "../icons";
 import { CreationDialog } from "../dialogs/CreationDialog";
 import { WorkspaceTabs } from "../workspace/ui/WorkspaceTabs";
 import { AppsView } from "./MainPaneLazyViews";

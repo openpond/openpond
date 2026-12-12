@@ -210,6 +210,8 @@ type BrowserHarnessResult = {
   };
 };
 
+type BrowserExtension = { fromStore: boolean; hasOptions: boolean; id: string; name: string; version: string; icon?: string };
+
 type BrowserTabState = {
   id: string;
   url: string;
@@ -287,6 +289,17 @@ interface Window {
       stop: (input: BrowserTabInput) => Promise<BrowserCommandResult>;
       close: (input: BrowserConversationInput) => Promise<BrowserCommandResult>;
       clearData: (input: BrowserConversationInput) => Promise<BrowserCommandResult>;
+      extensions?: {
+        getState: () => Promise<{ developerMode: boolean; items: BrowserExtension[] }>;
+        setDeveloperMode: (enabled: boolean) => Promise<void>;
+        load: () => Promise<string | undefined>;
+        loadStore: (listing: string, sites?: string) => Promise<string | undefined>;
+        review: (id: string) => Promise<void>;
+        options: (id: string) => Promise<void>;
+        remove: (id: string) => Promise<void>;
+        open: (id: string) => Promise<void>;
+        onChange: (callback: () => void) => () => void;
+      };
       openExternal: (input: BrowserTabInput | BrowserUrlInput) => Promise<BrowserCommandResult>;
       setBounds: (input: BrowserBoundsInput) => Promise<BrowserCommandResult>;
       getState: (input: BrowserConversationInput) => Promise<BrowserConversationState>;
@@ -312,6 +325,7 @@ interface Window {
         error?: string;
       }>;
     };
+    presentStartup?: (ready: boolean) => Promise<void>;
     retryStartup?: () => Promise<{ ok: boolean; error?: string }>;
     openLogsFolder?: () => Promise<{ ok: boolean; error?: string }>;
     readRecentLogs?: (lineLimit?: number) => Promise<

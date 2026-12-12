@@ -1,0 +1,82 @@
+import { useImperativeHandle, useState, type Ref } from "react";
+import type { AutomationDraft } from "@openpond/contracts";
+import { api, type AutomationOwner, type ClientConnection } from "../../api";
+import { useErrorToast } from "../../app/AppToastContext";
+import { DetailSection } from "./ScheduledWorkDetailParts";
+import type { ScheduledRow } from "./scheduleRowLogic";
+
+type Props = {
+  connection: ClientConnection;
+  owner: AutomationOwner;
+  row: ScheduledRow;
+  discardGuard: Ref<() => boolean>;
+  refresh: () => Promise<void>;
+};
+
+/** Draft updates must not change the active schedule until explicitly published. */
+export function HostedPromptRevision({ connection, owner, row, refresh, discardGuard }: Props) {
+  const [draft, setDraft] = useState<AutomationDraft>();
+  const [name, setName] = useState("");
+  const [prompt, setPrompt] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>();
+  useErrorToast(error, { prefix: "Cloud automation" });
+  const dirty = !!draft && (draft.source.name !== name.trim() || draft.source.markdown !== prompt);
+  const valid = Boolean(name.trim() && prompt.trim());
+  useImperativeHandle(discardGuard, () => () => !busy && (!dirty || window.confirm("Discard unsaved prompt changes?")), [busy, dirty]);
+
+  async function perform(action: "open" | "save" | "publish") {
+    const taskId = row.definition.taskId;
+    if (busy || !taskId) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      if (action === "open") {
+        const { draft: current } = await api.automationDraft(connection, owner, taskId);
+        if (current.activeVersionChanged || current.activeVersion !== row.definition.version) {
+          throw new Error("The published version changed. Refresh Scheduled before editing.");
+        }
+        if (Object.values(current.source.options ?? {}).some(Boolean)) {
+          throw new Error("This draft has additional steps. Edit it in the original automation editor.");
+        }
+        setDraft(current);
+        setName(current.source.name);
+        setPrompt(current.source.markdown);
+      } else if (draft && valid) {
+        const revision = { baseRevision: draft.revision, activeVersion: draft.activeVersion };
+        if (action === "save" && dirty) {
+          const result = await api.saveAutomationDraft(connection, owner, taskId, {
+            ...revision, source: { ...draft.source, name: name.trim(), markdown: prompt, initialRecurrence: null },
+          });
+          setDraft(result.draft);
+        } else if (action === "publish" && draft.hasUnpublishedChanges && !dirty) {
+          await api.publishAutomationDraft(connection, owner, taskId, revision);
+          setDraft(undefined);
+          await refresh();
+        }
+      }
+    } catch (cause) { setError(cause); }
+    finally { setBusy(false); }
+  }
+
+  if (!draft) return <button type="button" className="training-button secondary"
+    disabled={busy} onClick={() => void perform("open")}>Edit cloud prompt</button>;
+
+  return <DetailSection title="Cloud draft">
+    <p>Publishing replaces the prompt for all schedules using this automation. Timing stays unchanged.</p>
+    <label className="scheduled-field"><span>Draft name</span>
+      <input disabled={busy} value={name} maxLength={180} onChange={event => setName(event.target.value)} />
+    </label>
+    <label className="scheduled-field"><span>Draft instructions</span>
+      <textarea disabled={busy} value={prompt} maxLength={200_000} onChange={event => setPrompt(event.target.value)} />
+    </label>
+    {!dirty && draft.hasUnpublishedChanges && <p role="status">Draft saved. The previous prompt is still active.</p>}
+    <div className="scheduled-detail-actions">
+      <button type="button" disabled={busy} onClick={() => {
+        if (!dirty || window.confirm("Discard unsaved prompt changes?")) setDraft(undefined);
+      }}>Close draft</button>
+      <button type="button" disabled={busy || !valid || !dirty} onClick={() => void perform("save")}>Save draft</button>
+      <button type="button" disabled={busy || dirty || !draft.hasUnpublishedChanges} onClick={() => void perform("publish")}>Publish changes</button>
+    </div>
+  </DetailSection>;
+}

@@ -1,6 +1,17 @@
-import { useId, useMemo, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from "react";
-import { ChevronDown, ChevronRight, File, FileText, Folder, FolderOpen } from "../icons";
-import { Code2, ExternalLink, FileImage, FileJson } from "lucide-react";
+import { useEventCallback } from "../../hooks/useEventCallback";
+import { memo, useId, useMemo, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from "react";
+import {
+  ChevronDown,
+  ChevronRight,
+  Code2,
+  ExternalLink,
+  File,
+  FileImage,
+  FileJson,
+  FileText,
+  Folder,
+  FolderOpen,
+} from "../icons";
 import type { SidebarFileStatus, WorkspaceDiffFile } from "@openpond/contracts";
 import { endWorkspaceFileDrag } from "../../lib/workspace-file-drag";
 import { buildFileTree, type FileTreeNode } from "./workspace-diff-summary-model";
@@ -57,6 +68,10 @@ export function WorkspaceFileTree({
   onToggleRoot?: (value: string) => void;
   onRootContextMenu?: WorkspaceRootContextMenu;
 }) {
+  const openFile = useEventCallback(onOpenFile);
+  const dragFile = useEventCallback((transfer: DataTransfer, path: string) => onDragFile?.(transfer, path));
+  const previewFile = useEventCallback((path: string) => onPreviewFile?.(path));
+  const setBookmark = useEventCallback((path: string, status: SidebarFileStatus | "none") => onSetFileBookmarkStatus?.(path, status));
   const tree = useMemo(() => buildFileTree(repoFiles), [repoFiles]);
   const rootsByPath = useMemo(() => new Map(
     roots?.map(root => [`workspace-root:${encodeURIComponent(root.value)}`, root]),
@@ -142,10 +157,10 @@ export function WorkspaceFileTree({
             onFocusPath={ide ? setFocusedPath : undefined}
             dirtyFilePaths={dirtyFilePaths}
             getFileBookmarkStatus={getFileBookmarkStatus}
-            onOpenFile={onOpenFile}
-            onDragFile={onDragFile}
-            onPreviewFile={onPreviewFile}
-            onSetFileBookmarkStatus={onSetFileBookmarkStatus}
+            onOpenFile={openFile}
+            onDragFile={onDragFile && dragFile}
+            onPreviewFile={onPreviewFile && previewFile}
+            onSetFileBookmarkStatus={onSetFileBookmarkStatus && setBookmark}
             onToggleFolder={toggleFolder}
           />
         ))}
@@ -197,7 +212,6 @@ function FileTreeNodeRow({
   onToggleFolder: (path: string) => void;
 }) {
   const resolvedPath = rootPath && !workspaceRoot ? `${rootPath}/${node.path}` : node.path;
-  const tooltip = useRunEvidenceTooltip(node.type === "file" ? resolvedPath : null);
   const groupId = useId();
   const open = node.type === "folder" && (workspaceRoot?.expanded ?? expandedFolderPaths.has(resolvedPath));
   const changed = changedByPath.get(resolvedPath);
@@ -210,14 +224,6 @@ function FileTreeNodeRow({
     "data-tree-parent": parentPath,
     tabIndex: tabPath === resolvedPath ? 0 : -1,
   } : {};
-  const tooltipProps = {
-    ...tooltip.triggerProps,
-    onFocus: (event: React.FocusEvent<HTMLButtonElement>) => {
-      onFocusPath?.(resolvedPath);
-      tooltip.triggerProps.onFocus(event);
-    },
-  };
-
   if (node.type === "folder") {
     return (
       <div className="workspace-file-tree-node" role={ide ? "none" : undefined}>
@@ -269,20 +275,57 @@ function FileTreeNodeRow({
       </div>
     );
   }
-  const Icon = !ide ? File : /\.(?:json|jsonl|ya?ml|toml)$/i.test(node.name) ? FileJson
-    : /\.(?:ts|tsx|js|jsx|mjs|py|rs|go|java|css|html?)$/i.test(node.name) ? Code2
-      : /\.(?:svg|png|jpe?g|webp|gif)$/i.test(node.name) ? FileImage : FileText;
+  return <FileTreeLeaf
+    name={node.name} resolvedPath={resolvedPath} rowPadding={rowPadding}
+    depth={depth} parentPath={parentPath} tabStop={tabPath === resolvedPath}
+    selected={selectedPath === resolvedPath} dirty={dirtyFilePaths?.has(resolvedPath)}
+    additions={changed?.additions} deletions={changed?.deletions}
+    bookmark={onSetFileBookmarkStatus ? getFileBookmarkStatus?.(resolvedPath) ?? null : null}
+    onFocusPath={onFocusPath} onDragFile={onDragFile} onOpenFile={onOpenFile}
+    onPreviewFile={onPreviewFile} onSetFileBookmarkStatus={onSetFileBookmarkStatus}
+  />;
+}
+
+// Changes to a different file, the selected path or the root maps should
+// not rebuild every leaf's tooltip, icons and bookmark controls.
+const FileTreeLeaf = memo(function FileTreeLeaf({
+  name, resolvedPath, rowPadding, depth, parentPath, tabStop, selected, dirty,
+  additions, deletions, bookmark, onFocusPath, onDragFile, onOpenFile, onPreviewFile, onSetFileBookmarkStatus,
+}: Pick<Parameters<typeof FileTreeNodeRow>[0], "parentPath" | "onFocusPath" | "onDragFile" | "onOpenFile" | "onPreviewFile" | "onSetFileBookmarkStatus"> & {
+  name: string;
+  resolvedPath: string;
+  rowPadding: string;
+  depth: number;
+  tabStop: boolean;
+  selected: boolean;
+  dirty?: boolean;
+  additions?: number;
+  deletions?: number;
+  bookmark: SidebarFileStatus | null;
+}) {
+  const tooltip = useRunEvidenceTooltip(resolvedPath);
+  const ide = Boolean(onFocusPath);
+  const changed = additions !== undefined;
+  const Icon = !ide ? File : /\.(?:json|jsonl|ya?ml|toml)$/i.test(name) ? FileJson
+    : /\.(?:ts|tsx|js|jsx|mjs|py|rs|go|java|css|html?)$/i.test(name) ? Code2
+      : /\.(?:svg|png|jpe?g|webp|gif)$/i.test(name) ? FileImage : FileText;
   return (
     <div
-      className={`workspace-file-tree-row file ${changed ? "changed" : ""} ${selectedPath === resolvedPath ? "selected" : ""}`}
+      className={`workspace-file-tree-row file ${changed ? "changed" : ""} ${selected ? "selected" : ""}`}
       style={{ paddingInlineStart: rowPadding }}
       role={ide ? "none" : undefined}
     >
       <button
         type="button"
-        {...treeItem}
-        {...(!ide ? tooltipProps : { onFocus: () => onFocusPath?.(resolvedPath) })}
-        aria-selected={ide ? selectedPath === resolvedPath : undefined}
+        {...(!ide ? tooltip.triggerProps : {
+          role: "treeitem",
+          "aria-level": depth + 1,
+          "data-tree-path": resolvedPath,
+          "data-tree-parent": parentPath,
+          tabIndex: tabStop ? 0 : -1,
+          onFocus: () => onFocusPath?.(resolvedPath),
+        })}
+        aria-selected={ide ? selected : undefined}
         className="workspace-file-tree-row-main"
         draggable={Boolean(onDragFile)}
         onDragStart={onDragFile ? event => {
@@ -293,18 +336,18 @@ function FileTreeNodeRow({
         onClick={() => onOpenFile(resolvedPath)}
       >
         <Icon size={13} />
-        <span>{node.name}</span>
+        <span>{name}</span>
         <span className="workspace-file-tree-status">
-          {dirtyFilePaths?.has(resolvedPath) ? <small className="workspace-diff-tab-dirty" aria-label="Unsaved changes" />
-            : changed && <small><span className="diff-addition">+{changed.additions}</span>
-              <span className="diff-deletion">-{changed.deletions}</span></small>}
+          {dirty ? <small className="workspace-diff-tab-dirty" aria-label="Unsaved changes" />
+            : changed && <small><span className="diff-addition">+{additions}</span>
+              <span className="diff-deletion">-{deletions}</span></small>}
         </span>
       </button>
       {!ide && tooltip.tooltip}
       {/\.html?$/i.test(resolvedPath) && (
         <button type="button" className="workspace-file-tree-bookmark-actions workspace-file-tree-preview"
           title={onPreviewFile ? "Preview in Browser" : "View source"}
-          aria-label={onPreviewFile ? `Preview ${node.name} in Browser` : `View source for ${node.name}`}
+          aria-label={onPreviewFile ? `Preview ${name} in Browser` : `View source for ${name}`}
           onClick={() => onPreviewFile ? onPreviewFile(resolvedPath) : onOpenFile(resolvedPath, { source: true })}>
           {onPreviewFile ? <ExternalLink size={13} aria-hidden /> : <>&lt;/&gt;</>}
         </button>
@@ -312,10 +355,10 @@ function FileTreeNodeRow({
       {onSetFileBookmarkStatus ? (
         <WorkspaceFileBookmarkActions
           className="workspace-file-tree-bookmark-actions"
-          currentStatus={getFileBookmarkStatus?.(resolvedPath) ?? null}
+          currentStatus={bookmark}
           onSetStatus={(status) => onSetFileBookmarkStatus(resolvedPath, status)}
         />
       ) : null}
     </div>
   );
-}
+});

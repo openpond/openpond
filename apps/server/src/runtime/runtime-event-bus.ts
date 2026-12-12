@@ -145,6 +145,7 @@ export function createRuntimeEventBus({
           afterSequence: cursor,
           beforeSequence: null,
           limit: EVENT_CATCHUP_PAGE_SIZE,
+          entriesOnly: true,
           publicOnly: true,
         });
         for (const entry of page.entries) {

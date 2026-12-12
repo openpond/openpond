@@ -16,7 +16,7 @@ type NavigationMode = "push" | "replace";
 type NavigationGuard = (destination: string, changingProject?: boolean) => boolean | Promise<boolean>;
 const guards = new Set<NavigationGuard>();
 const listeners = new Set<() => void>();
-const settingsSections = new Set<SettingsSection>(["appearance", "account", "notifications", "harness", "harness-refiner", "harness-continuous-review", "harness-contents", "harness-releases", "profile", "skills", "configuration", "context", "training", "subagents", "editor", "providers", "conversation-imports", "dataset-storage", "remote", "usage", "personalization", "diagnostics"]);
+const settingsSections = new Set<SettingsSection>(["appearance", "account", "notifications", "harness", "harness-refiner", "harness-continuous-review", "harness-contents", "harness-releases", "profile", "skills", "configuration", "context", "training", "subagents", "editor", "providers", "extensions", "conversation-imports", "dataset-storage", "remote", "usage", "personalization", "diagnostics"]);
 const viewPaths = { apps: "/apps", outputs: "/outputs", projects: "/projects", scheduled: "/workflows", team: "/team", community: "/community" } as const;
 let listening = false;
 let cacheKey = "";
@@ -197,7 +197,11 @@ export async function navigateDesktopRoute(route: DesktopRoute, mode: Navigation
   const path = desktopPath(route);
   // A scope switch can unmount editors even if the URL is unchanged.
   if (locationPath() === path && !changingProject) return true;
+  const origin = acceptedPath;
+  const index = acceptedIndex;
   if (!await permit(path, changingProject) || !isCurrent()) return false;
+  // The layout or history may have changed while a draft dialog was open.
+  if (popDecisionPending || acceptedPath !== origin || acceptedIndex !== index || locationPath() !== origin) return false;
   if (locationPath() === path) return true;
   if (mode === "push") acceptedIndex++;
   window.history[mode === "replace" ? "replaceState" : "pushState"](historyState(acceptedIndex), "", path);

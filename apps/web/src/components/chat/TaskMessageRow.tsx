@@ -1,3 +1,4 @@
+import "../../styles/chat/task-message-row.css";
 import { ConversationPeerLink } from "./ConversationPeerLink";
 import type { ChatMessage } from "../../lib/app-models";
 import { ChatActivitySummary } from "./ChatActivitySummary";
@@ -41,7 +42,7 @@ export function TaskMessageRow({
           icon={<MessageSquare aria-hidden className="activity-summary-kind-icon" size={12}/>}>
           <span>{direction === "sent" ? "Sent to" : "Received from"}</span>{" "}
           <ConversationPeerLink peer={peer} connection={connection} onOpenSession={onOpenSession} onOpenPonder={onOpenPonder}/>
-          <span className="task-message-state" role="img" aria-label={state} title={state}>
+          <span className="task-message-state" data-state={delivered ? "delivered" : failed ? "failed" : undefined} role="img" aria-label={state} title={state}>
             <StatusIcon aria-hidden size={12}/>
           </span>
         </ChatActivitySummary>

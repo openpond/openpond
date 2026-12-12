@@ -30,7 +30,7 @@
 .composer-task-progress .activity-plan-card {
   margin: 0;
   border-bottom: 0;
-  border-radius: 20px 20px 0 0;
+  border-radius: 14px 14px 0 0;
   padding: 12px 14px 16px;
   background: var(--state-hover);
   box-shadow: 0 8px 18px var(--shadow-panel-color);
@@ -65,7 +65,7 @@
 }
 
 .composer-steer-row:first-child {
-  border-radius: 20px 20px 0 0;
+  border-radius: 14px 14px 0 0;
 }
 
 .composer-steer-row + .composer-steer-row {
@@ -170,7 +170,7 @@
   margin: 0 65px;
   border: 1px solid var(--border-default);
   border-bottom: 0;
-  border-radius: 13px 13px 0 0;
+  border-radius: 14px 14px 0 0;
   background: var(--surface-raised);
   color: var(--text-primary);
   padding: 9px 14px 10px;

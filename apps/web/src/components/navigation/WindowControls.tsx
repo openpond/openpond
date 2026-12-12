@@ -1,4 +1,4 @@
-import { ChevronDown, Maximize2, X } from "../icons";
+import { ChevronDown, Maximize2, X } from "../startup-icons";
 
 export function WindowControls({ platform }: { platform?: string | null }) {
   if (!isDesktopShell()) return null;

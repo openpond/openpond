@@ -1,4 +1,4 @@
-import { Square } from "lucide-react";
+import { Square } from "../icons";
 import { createPortal } from "react-dom";
 import { ErrorToast } from "../common/ErrorToast";
 import { AppDialog } from "../dialogs/AppDialog";

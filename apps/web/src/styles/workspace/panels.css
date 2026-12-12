@@ -55,7 +55,7 @@
   gap: 5px;
   padding: 2px 5px;
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--text-secondary);
   font: inherit;
@@ -73,13 +73,25 @@
 .workspace-action-button:is(:hover, [aria-pressed="true"]):not(:disabled) { color: var(--text-primary); background: var(--state-hover); }
 .workspace-action-button:disabled, .workspace-command-menu button:disabled { opacity: 0.45; }
 .workspace-action-button:focus-visible, .workspace-command-menu button:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: -2px; }
-.workspace-command-trigger.workspace-activity-count { border: 1px solid var(--accent-primary); }
+/* Pulse on entry, then hold the border so a long chat can stop producing frames. */
+.workspace-command-trigger.workspace-activity-count {
+  position: relative;
+  border: 1px solid transparent;
+}
+.workspace-command-trigger.workspace-activity-count::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border: 1px solid var(--accent-primary);
+  border-radius: inherit;
+  pointer-events: none;
+}
 @media (prefers-reduced-motion: no-preference) {
-  .workspace-command-trigger.workspace-activity-count { animation: workspace-activity-border 2.8s ease-in-out infinite; }
+  .workspace-command-trigger.workspace-activity-count::after { animation: workspace-activity-border 2.8s ease-in-out 2; }
 }
 @keyframes workspace-activity-border {
-  0%, 100% { border-color: transparent; }
-  50% { border-color: var(--accent-primary); }
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0; }
 }
 
 .workspace-command-anchor { display: flex; flex: 0 0 auto; min-width: 0; }
@@ -92,11 +104,11 @@
   overflow-y: auto;
   margin: 0;
   padding: 4px;
-  border: 1px solid var(--border-default);
+  border: 1px solid var(--border-floating);
   border-radius: 8px;
   background: var(--surface-floating);
   color: var(--text-primary);
-  box-shadow: 0 8px 22px var(--shadow-color);
+  box-shadow: 0 10px 28px var(--shadow-color);
 }
 
 .workspace-command-menu button {
@@ -104,16 +116,17 @@
   align-items: center;
   gap: 8px;
   width: 100%;
-  min-height: 32px;
+  min-height: 28px;
   padding: 4px 8px;
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: transparent;
-  color: inherit;
+  color: var(--text-secondary);
   font: inherit;
+  font-size: var(--ui-row);
   text-align: start;
 }
-.workspace-command-menu button:is(:hover, [aria-checked="true"]):not(:disabled) { background: var(--state-hover); }
+.workspace-command-menu button:is(:hover, [aria-checked="true"]):not(:disabled) { background: var(--state-hover); color: var(--text-primary); }
 
 .desktop-panel-shell > .app-titlebar {
   grid-area: 1 / 1 / 2 / -1;
@@ -261,7 +274,7 @@
   font-size: 12px;
 }
 
-:is(.results-tabs, .research-detail-tabs, .chat-tabs) [role="tab"], :is(.results-tabs, .chat-tabs) .workspace-tab-close {
+:is(.results-tabs, .research-detail-tabs, .chat-tabs) [role="tab"], :is(.results-tabs, .chat-tabs) :is(.workspace-tab-close, .workspace-tab-pin) {
   min-width: 0;
   height: 26px;
   padding: 0 7px;
@@ -273,7 +286,7 @@
   cursor: pointer;
 }
 
-:is(.results-tabs, .research-detail-tabs, .chat-tabs) [role="tab"]:is(:hover, [aria-selected="true"]), :is(.results-tabs, .chat-tabs) .workspace-tab-close:hover {
+:is(.results-tabs, .research-detail-tabs, .chat-tabs) [role="tab"]:is(:hover, [aria-selected="true"]), :is(.results-tabs, .chat-tabs) :is(.workspace-tab-close, .workspace-tab-pin):hover {
   color: var(--text-primary);
   background: var(--state-hover);
 }
@@ -299,11 +312,20 @@
   text-overflow: ellipsis;
 }
 
-:is(.results-tabs, .chat-tabs) .workspace-tab-close {
+:is(.results-tabs, .chat-tabs) :is(.workspace-tab-close, .workspace-tab-pin) {
   justify-content: center;
   width: 23px;
   padding: 0;
 }
+
+.chat-tabs.workspace-tabs {
+  min-height: 42px;
+  padding-block: 6px;
+}
+.chat-tabs .workspace-tab-with-close { max-width: min(192px, 58cqw); }
+.chat-tabs .workspace-tab-pin[aria-pressed="true"] { color: var(--text-primary); }
+.chat-tabs .workspace-tab-pin[aria-pressed="false"]:not(:focus-visible) { opacity: 0.55; }
+.chat-tabs .workspace-tab-with-close:hover .workspace-tab-pin { opacity: 1; }
 
 .desktop-panel-shell .sidebar > .workspace-header { position: relative; z-index: 2; flex: 0 0 auto; }
 

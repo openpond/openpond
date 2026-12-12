@@ -11,7 +11,8 @@ import { HostedAgentDetails, hostedLocation, hostedStateLabels } from "./HostedA
 import { useRunLogs } from "../labs/workspace/logs/WorkspaceLogs";
 export type AgentPanelItem = {session:Session; status:string; assignment:string; latestActivity:string|null; owner?:"ponder"|"user"};
 
-export function PonderAgentsPanel({connection, accountScopeKey, agents, hostedAgents = [], onControl, onOpenChat, selectionRequest, docked = false}: {
+export function PonderAgentsPanel({connection, accountScopeKey, agents, hostedAgents = [], onControl, onOpenChat, selectionRequest, docked = false, onBack}: {
+  onBack?: () => void;
   docked?: boolean; connection: ClientConnection; accountScopeKey: string; agents: AgentPanelItem[]; hostedAgents?: PonderHostedAssignment[]; onOpenChat(sessionId:string): Promise<void> | void;
   selectionRequest?: {sessionId:string; version:number};
   onControl(agent: AgentPanelItem, owner: "user" | "ponder"): Promise<void>;
@@ -69,7 +70,7 @@ export function PonderAgentsPanel({connection, accountScopeKey, agents, hostedAg
   }
   return <section className="ponder-agents-view" aria-label="Pal agents">
     {(!docked || selected || selectedHosted) ? <header>
-      {selected || selectedHosted ? <button ref={backButton} type="button" aria-label="Back to agents" onClick={() => setSelection(null)}><ArrowLeft size={16}/></button> : null}
+      {selected || selectedHosted ? <button ref={backButton} type="button" aria-label="Back to agents" onClick={() => onBack ? onBack() : setSelection(null)}><ArrowLeft size={16}/></button> : null}
       <h2>{selectedHosted?.title ?? selected?.session.title ?? "Agents"}</h2>
     </header> : null}
     {selectedHosted ? <HostedAgentDetails connection={connection} accountScopeKey={accountScopeKey} assignment={selectedHosted}/> : selected ? <>

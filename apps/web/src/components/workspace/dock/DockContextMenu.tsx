@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ArrowDown, ArrowUp, Maximize2, Minimize2, MoreHorizontal } from "lucide-react";
+import { ArrowDown, ArrowUp, Maximize2, Minimize2, MoreHorizontal } from "../../icons";
 import { DropdownSelect } from "../../DropdownSelect";
 import { dockPositions, isConsoleTool, isWorkspaceTool, workspaceTool, type WorkspaceToolId } from "./workspace-tools";
 import type { DockTarget } from "./dock-placement";
@@ -40,6 +40,22 @@ export function DockContextMenu() {
     setLocal(state === "customize" ? "" : state.group ?? "");
     setSection("workspace");
     if (!element.matches(":popover-open")) element.showPopover();
+    if (state !== "customize") {
+      const position = () => {
+        const bounds = state.origin.getBoundingClientRect();
+        const height = Math.min(element.scrollHeight + 2, window.innerHeight - 16);
+        const top = state.y + height <= window.innerHeight - 8 ? state.y
+          : Math.min(state.y, bounds.top - 4, window.innerHeight - 8) - height;
+        element.style.setProperty("--workspace-menu-left", Math.max(8, Math.min(state.x, window.innerWidth - element.offsetWidth - 8)) + "px");
+        element.style.setProperty("--workspace-menu-top", Math.max(8, top) + "px");
+      };
+      position();
+      const observer = new ResizeObserver(position);
+      observer.observe(element);
+      window.addEventListener("resize", position);
+      element.querySelector<HTMLElement>("button, input")?.focus({ preventScroll: true });
+      return () => { observer.disconnect(); window.removeEventListener("resize", position); };
+    }
     element.querySelector<HTMLElement>("button, input")?.focus();
 
   }, [state]);
@@ -67,8 +83,6 @@ export function DockContextMenu() {
     action();
   };
   return <div className="workspace-command-menu workspace-dock-menu" ref={popover} popover="auto" role="dialog" aria-label={`${name} commands`}
-    style={{ "--workspace-menu-left": `${Math.max(8, Math.min(state.x, window.innerWidth - 288))}px`,
-      "--workspace-menu-top": `${Math.max(8, Math.min(state.y, window.innerHeight - 385))}px` } as React.CSSProperties}
     onToggle={event => { if (event.newState === "closed") dock.dismissMenu(); }}
     onKeyDown={event => {
       if (event.defaultPrevented || (event.target as HTMLElement).closest(".dropdown-select")) return;

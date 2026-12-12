@@ -30,12 +30,16 @@ Use the supported local experiment workflow when it can run the requested benchm
   "sampleCount": 60,
   "split": "Three group-disjoint development folds; final holdout untouched",
   "metrics": [{ "label": "Development MAE", "value": 3.71, "unit": "USD" }],
-  "sourcePaths": ["evaluations/linear_baseline.py"],
+  "sourcePaths": ["evaluations/linear_baseline.py", "evaluations/linear-baseline-01/parameters.json", "evaluations/linear-baseline-01/predictions.jsonl"],
   "notes": "Exploratory result carried forward as a comparison point."
 }
 ```
 
 Capture `startedAt` when computation begins and `finishedAt` on completion. For recovered runs, omit `startedAt` when there is no recorded start. Use actual split counts, metrics, and project-relative paths. Put the primary metric first. Include optional `model` and `harness` names when recorded, and `sourceChatId` when the originating OpenPond chat is known. For comparisons, keep the same data revision and split across variants, and record known limitations in `notes`. Keep raw rows, credentials, model weights, and large logs out of the receipt. Save only measured values from a completed run or retained tool output. This workflow works on-device and does not require uploading the data, publishing a model, or starting another job.
+
+For each fitted variant, preserve the fitted parameters, feature order, preprocessing, data revision, split assignments and per-example predictions in a run-specific directory when permitted. For cross-validation, distinguish fold fits from a final full-data fit. Link only files that exist using `sourcePaths`. Record missing evidence in `notes`. Use the versioned receipt above for fold and checkpoint comparisons too. Keep provider exports outside `.openpond/local-runs`. Reuse a native execution when one already exists so the same cost is counted once.
+
+If a run reports measured usage, add the optional top-level field `"usage": {"costUsd": 0.125, "inputTokens": 1200, "outputTokens": 320}` using the actual amounts. Omit unknown fields. Use zero only for a confirmed zero. Keep errors such as MAE in `metrics` with their units. Never use dollar errors, spending limits, reservations or subscription estimates as a charge. Verify that the run appears in Results with its primary metric, and register reusable fitted predictors in Models.
 
 ### Save a reusable local predictor or grader
 

@@ -10,14 +10,15 @@
   gap: 8px;
   width: 100%;
   min-width: 0;
-  height: 36px;
+  height: 32px;
   border: 1px solid var(--border-default);
-  border-radius: 8px;
+  border-radius: 6px;
   background: var(--surface-input);
   color: var(--text-primary);
-  padding: 0 10px;
-  font-size: var(--ui-label);
+  padding: 0 8px 0 10px;
+  font-size: var(--ui-row);
   text-align: left;
+  transition: background-color 120ms ease, border-color 120ms ease;
 }
 
 .dropdown-trigger span {
@@ -34,8 +35,13 @@
 
 .dropdown-trigger:hover:not(:disabled),
 .dropdown-trigger.active {
-  border-color: var(--border-default);
+  border-color: var(--border-strong);
   background: var(--state-hover);
+}
+
+.dropdown-trigger:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
 }
 
 .dropdown-trigger:disabled {
@@ -49,11 +55,17 @@
 .dropdown-select.compact .dropdown-trigger {
   width: auto;
   max-width: 178px;
-  height: 29px;
+  height: 28px;
   border-color: transparent;
   background: transparent;
-  padding: 0 7px;
-  font-size: var(--ui-label);
+  border-radius: 5px;
+  padding: 0 6px;
+  font-size: var(--ui-row);
+}
+
+.dropdown-select.compact .dropdown-trigger:hover:not(:disabled),
+.dropdown-select.compact .dropdown-trigger.active {
+  border-color: transparent;
 }
 
 .dropdown-select.compact .dropdown-trigger:hover:not(:disabled),
@@ -97,10 +109,10 @@
   width: max-content;
   min-width: 178px;
   max-width: min(260px, 78vw);
-  border: 0;
+  border: 1px solid var(--border-floating);
   border-radius: 8px;
   background: var(--surface-floating);
-  box-shadow: 0 14px 36px var(--shadow-color);
+  box-shadow: 0 10px 28px var(--shadow-color);
   padding: 4px;
 }
 
@@ -127,21 +139,22 @@
 .dropdown-menu button {
   display: grid;
   gap: 2px;
+  position: relative;
   width: 100%;
-  min-height: 30px;
+  min-height: 28px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 5px;
   background: transparent;
-  color: var(--text-primary);
-  padding: 6px 9px;
+  color: var(--text-secondary);
+  padding: 5px 9px;
   text-align: left;
-  font-size: var(--ui-label);
+  font-size: var(--ui-row);
 }
 
 .dropdown-menu button.separator-before {
   margin-top: 5px;
-  border-top: 1px solid var(--border-default);
-  border-radius: 0 0 6px 6px;
+  border-top: 1px solid var(--border-subtle);
+  border-radius: 0 0 5px 5px;
   padding-top: 9px;
 }
 
@@ -175,12 +188,32 @@
   color: var(--text-muted);
 }
 
-.dropdown-menu button:hover,
-.dropdown-menu button:focus-visible,
-.dropdown-menu button.selected {
+.dropdown-menu button:hover:not(:disabled),
+.dropdown-menu button:focus-visible {
   outline: 0;
   background: var(--state-hover);
   color: var(--text-primary);
+}
+
+.dropdown-menu button.selected {
+  color: var(--text-primary);
+}
+
+/* The chosen option carries a check instead of the hover background, so hover and selection read differently. */
+.dropdown-menu:not([data-compact-text]) button[role="menuitemradio"].selected:not(:disabled) {
+  padding-right: 28px;
+}
+
+.dropdown-menu:not([data-compact-text]) button[role="menuitemradio"].selected:not(:disabled)::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 9px;
+  width: 13px;
+  height: 13px;
+  margin-top: -6px;
+  background: var(--accent-primary);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 
 .dropdown-menu button:disabled {
@@ -192,6 +225,8 @@
   background: transparent;
   color: var(--text-secondary);
 }
+
+.dropdown-menu button:disabled:not(.selected) { color: var(--text-muted); }
 
 .dropdown-menu button small {
   color: var(--text-muted);
@@ -226,12 +261,13 @@
   background: var(--surface-panel);
   color: var(--text-primary);
   font: inherit;
-  padding: 7px 8px;
+  font-size: var(--ui-row);
+  padding: 6px 8px;
   outline: none;
 }
 
 .dropdown-search input:focus {
-  border-color: var(--text-secondary);
+  border-color: var(--focus-ring);
 }
 
 .dropdown-empty {

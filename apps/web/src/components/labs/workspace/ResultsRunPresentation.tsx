@@ -78,9 +78,7 @@ export function ResultsTrainingScores({ run, open }: { run: TrainingExperimentCo
   const score = candidate?.score;
   const change = comparable && score != null && base != null ? score - base : null;
   const gain = change != null && base != null && base > 0 ? formatScoreChange(change / base, "percent") : null;
-  return <>
-    <td className="results-run-score" title="Held-out baseline score">{base?.toFixed(3) ?? "—"}</td>
-    <td className="results-run-score"><span ref={cell}>
+  return <td className="results-run-score"><span ref={cell}>
       {!available ? "—" : validation.isPending ? (
         <span className="evaluation-score-skeleton" role="status" aria-label="Loading held-out score" />
       ) : validation.isError ? (
@@ -95,8 +93,7 @@ export function ResultsTrainingScores({ run, open }: { run: TrainingExperimentCo
           {score.toFixed(3)} {gain && <span className="results-score-change">({gain})</span>}
         </button>
       ) : <span aria-label="No held-out checkpoint score retained">—</span>}
-    </span></td>
-  </>;
+    </span></td>;
 }
 
 const relativeChange = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 1, signDisplay: "exceptZero" });

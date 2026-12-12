@@ -22,8 +22,9 @@ const ACTIVE_RUN_STATES = new Set<CreateImproveRun["state"]>([
 export function useCreateImproveRuns(input: {
   connection: ClientConnection | null;
   profileId: string;
+  visible?: boolean;
 }) {
-  const { connection, profileId } = input;
+  const { connection, profileId, visible = true } = input;
   const [runs, setRuns] = useState<CreateImproveRun[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -58,8 +59,8 @@ export function useCreateImproveRuns(input: {
       setError(null);
       return;
     }
-    void refresh();
-  }, [connection, profileId, refresh]);
+    if (visible) void refresh();
+  }, [connection, profileId, refresh, visible]);
 
   const hasActiveRun = useMemo(
     () => runs.some((run) => ACTIVE_RUN_STATES.has(run.state)),
@@ -67,11 +68,11 @@ export function useCreateImproveRuns(input: {
   );
 
   useEffect(() => {
-    if (!connection) return undefined;
+    if (!connection || !visible) return undefined;
     let active = true;
     let timer: number | null = null;
     const poll = async () => {
-      await refresh();
+      if (document.visibilityState !== "hidden") await refresh();
       if (active) {
         timer = window.setTimeout(
           () => void poll(),
@@ -84,7 +85,7 @@ export function useCreateImproveRuns(input: {
       active = false;
       if (timer !== null) window.clearTimeout(timer);
     };
-  }, [connection, hasActiveRun, refresh]);
+  }, [connection, hasActiveRun, refresh, visible]);
 
   return { runs, loading, error, refresh };
 }

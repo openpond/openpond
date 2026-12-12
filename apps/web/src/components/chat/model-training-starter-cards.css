@@ -1,19 +1,20 @@
 .model-training-starters {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+  /* Two columns at most, so every title such as "Weight-space programming" stays on one line. */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
   justify-self: center;
-  gap: 10px;
-  width: min(730px, calc(100% - 28px));
+  gap: 8px;
+  width: min(640px, calc(100% - 2 * var(--composer-inset, 14px)));
 }
 .model-training-starter {
   display: flex;
   min-width: 0;
   flex-direction: column;
   align-items: flex-start;
-  gap: 10px;
-  padding: 14px;
+  gap: 6px;
+  padding: 12px 14px;
   border: 1px solid var(--border-default);
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--surface-panel);
   color: var(--text-primary);
   text-align: left;

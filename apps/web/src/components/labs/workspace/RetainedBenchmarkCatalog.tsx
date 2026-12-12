@@ -1,8 +1,9 @@
-import { useContext, useEffect, useRef } from "react";
+import { memo, useContext, useEffect, useRef } from "react";
 import type { RetainedProjectEvaluation } from "@openpond/contracts";
 import { ProjectChatAttachmentCell, ProjectWorkspaceSelection } from "../ProjectWorkspaceReference";
 import { CollectionDetailCell, CollectionDetailsToggle } from "../../common/CollectionRowDetails";
-import { EvaluationTime } from "./EvaluationPresentation";
+import { BenchmarkUsageCells } from "./BenchmarkUsageCells";
+import { BenchmarkModelCell, EvaluationTime } from "./EvaluationPresentation";
 import { CatalogStatusDot, CatalogText } from "../CatalogIndicators";
 import { matchesLocalRunSearch, ResultsLocalRunInspection, type LocalReceiptRow } from "./ResultsLocalRuns";
 import type { LocalHistoryFocus } from "./research-results-focus";
@@ -87,19 +88,19 @@ export function RetainedBenchmarkCatalog({ retained, localRuns, selection, onSel
   </section>;
 }
 
-export function BenchmarkHistoryTableRow({ row, selected, expanded, onToggle, onSelect, scoreColumns, showRunEvidence }: {
+export const BenchmarkHistoryTableRow = memo(function BenchmarkHistoryTableRow({ row, selected, expanded, onToggle, onSelect: select, scoreColumns }: {
   row: BenchmarkHistoryRow;
   selected: boolean;
   expanded: boolean;
-  onToggle: () => void;
-  onSelect: () => void;
-  scoreColumns: { key: string; label: string }[];
-  showRunEvidence: boolean;
+  onToggle: (key: string) => void;
+  onSelect: BenchmarkHistory["onSelect"];
+  scoreColumns?: { key: string; label: string }[];
 }) {
+  const onSelect = () => select(selected ? null : row.selection);
   const receipt = row.kind === "local-receipt" ? row.receipt.run : null;
   const panel = row.kind === "retained-panel" ? row.panel : null;
   const { name, id } = row.selection;
-  const model = receipt?.model ?? (panel ? [...panel.models].sort().join(", ") : "");
+  const models = receipt ? [receipt.model ?? receipt.method] : panel ? [...panel.models].sort() : [];
   const tasks = receipt?.sampleCount ?? panel?.tasks;
   return <tr tabIndex={0} aria-selected={selected} data-collection-expanded={expanded || undefined}
     onClick={onSelect} onKeyDown={event => { if (event.key === "Enter" && event.target === event.currentTarget) onSelect(); }}>
@@ -111,18 +112,15 @@ export function BenchmarkHistoryTableRow({ row, selected, expanded, onToggle, on
     <td className="evaluation-centered" data-row-column="status">
       <CatalogStatusDot label={receipt ? "Complete" : "Retained"} tone="positive" />
     </td>
-    {showRunEvidence ? <td className="evaluation-numeric" data-row-column="cost">—</td> : null}
     <td data-row-column="name"><CatalogText compact label={name} onClick={event => { event.stopPropagation(); onSelect(); }} /></td>
-    <CollectionDetailsToggle name={name} expanded={expanded} onToggle={onToggle} />
+    <CollectionDetailsToggle name={name} expanded={expanded} onToggle={() => onToggle(row.key)} />
     <CollectionDetailCell label="Type" column="type" priority="medium">{receipt ? "Local" : "Retained"}</CollectionDetailCell>
     <CollectionDetailCell label="Profile">—</CollectionDetailCell>
     <CollectionDetailCell label="Workflow">—</CollectionDetailCell>
     <CollectionDetailCell label="Model" column="model" priority="wide">
-      <span className="evaluation-cell-text" title={model || undefined}>{model || "—"}</span>
+      <BenchmarkModelCell names={models} />
     </CollectionDetailCell>
-    <CollectionDetailCell label="Harness" column="harness" priority="wide">
-      <span className="evaluation-cell-text" title={receipt?.harness}>{receipt?.harness ?? "—"}</span>
-    </CollectionDetailCell>
+    <BenchmarkUsageCells receipt={receipt ?? undefined} />
     <CollectionDetailCell label="Elapsed">—</CollectionDetailCell>
     <CollectionDetailCell label="Location">Desktop</CollectionDetailCell>
     <CollectionDetailCell label="Dataset">
@@ -132,10 +130,10 @@ export function BenchmarkHistoryTableRow({ row, selected, expanded, onToggle, on
     <CollectionDetailCell label="Tasks" column="progress" priority="medium" className="evaluation-numeric">
       {tasks?.toLocaleString() ?? "—"}
     </CollectionDetailCell>
-    {scoreColumns.map(({ key, label }) => <CollectionDetailCell key={key} label={label} className="evaluation-numeric">—</CollectionDetailCell>)}
+    {scoreColumns?.map(({ key, label }) => <CollectionDetailCell key={key} label={label} className="evaluation-numeric">—</CollectionDetailCell>)}
     <CollectionDetailCell label="Errors">—</CollectionDetailCell>
     <CollectionDetailCell label="Started" column="started" priority="wide" className="evaluation-time-cell">
       {receipt?.startedAt ? <EvaluationTime value={receipt.startedAt} absolute /> : "—"}
     </CollectionDetailCell>
   </tr>;
-}
+});

@@ -177,7 +177,7 @@ function LocalResults({ run, exact, onSelectCase, onSelectPass, onOpenGrader, on
     <EvaluationLogsAction run={run} passId={pass?.execution.id} verified={Boolean(verifiedExecution)} modelProjectId={logModel.projectId} />
     <ResultsEvaluationControls run={run} passId={exact.passId} refresh={detail.refresh} onOpenRun={onOpenRun}
       source={onOpenRun && verifiedExecution ? { location: "local", execution: verifiedExecution, pass } : undefined}>
-    {onReviewRerun => visible && execution && result && <LocalExperimentCases key={exact.passId ?? "original"} previewOnly
+    {onReviewRerun => visible && execution && result && <LocalExperimentCases key={exact.passId ?? "original"} previewOnly installationRead={run.installationRead}
       api={run.api} result={result} model={execution.model} humanDataset={execution.configuration.request.taskset}
       projectId={execution.configuration.request.project?.id} followedModel={followedModel}
       graders={exact.passId ? detail.selectedPass.data?.graders ?? [] : execution.graders}
@@ -206,7 +206,7 @@ function EvaluationLogsAction({ run, passId, verified, caseScope, modelProjectId
 }) {
   const logs = useRunLogs();
   const source: EvaluationLogSource | null = verified ? {
-    api: run.api, id: run.id, manifestHash: run.manifestHash, label: run.name, passId,
+    api: run.api, id: run.id, manifestHash: run.manifestHash, label: run.name, passId, deviceLocal: run.installationRead,
     executionProjectId: run.executionProjectId, modelProjectId, sourceBenchmarkId: run.sourceBenchmarkId,
   } : null;
   useFollowRunLogs(source && { ...source, ...caseScope }, "results");

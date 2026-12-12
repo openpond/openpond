@@ -1,6 +1,9 @@
+import { EvaluationTime } from "./workspace/EvaluationPresentation";
+import { EvaluationTableState } from "./workspace/EvaluationTableState";
+import { CostValue, type trainingSpend } from "./workspace/RunCosts";
 import { TechnicalTableHead } from "../common/TechnicalTableHead";
 import { CollectionDetailCell, CollectionDetailsHeading, CollectionDetailsToggle } from "../common/CollectionRowDetails";
-import { Fragment, useState } from "react";
+import { Fragment, memo, useState } from "react";
 import type {
   CreateImproveRun,
   TaskCreationSnapshot,
@@ -242,7 +245,7 @@ export function WorkproductsTable({
   );
 }
 
-export function ModelsTable({
+export const ModelsTable = memo(function ModelsTable({
   rows,
   organization,
   nextPage,
@@ -252,6 +255,8 @@ export function ModelsTable({
   state,
   servingApi,
   hostedRuns,
+  modelCosts,
+  costModelId,
   emptyMessage = "No Models yet.",
   onPull,
   onOpenHosted,
@@ -270,6 +275,8 @@ export function ModelsTable({
   state: TrainingStateResponse | null;
   servingApi: WorkspaceApi | null;
   hostedRuns: ReadonlyMap<string, HostedModelTableRun>;
+  modelCosts: ReadonlyMap<string, ReturnType<typeof trainingSpend>>;
+  costModelId: (row: ModelTableRow) => string | null | undefined;
   emptyMessage?: string;
   onPull: (item: HostedModelProjectCatalog["projects"][number]) => void;
   onOpenHosted: (item: HostedModelProjectCatalog["projects"][number]) => void;
@@ -293,6 +300,7 @@ export function ModelsTable({
             <th scope="col" data-row-column="base-model">Base</th>
             <th scope="col" data-row-column="method" data-row-priority="medium" aria-label="Training method">Method</th>
             <th scope="col" data-row-column="adapter" data-row-priority="medium" aria-label="Adapter format">LoRA</th>
+            <th scope="col" data-row-column="cost" data-row-priority="medium" title="Total training cost for this model">Cost</th>
             <th scope="col" data-row-column="elapsed">Elapsed</th>
             <th scope="col" data-row-column="updated" data-row-priority="wide" aria-sort="descending">Activity</th>
             <th scope="col" data-row-priority="detail">
@@ -302,17 +310,12 @@ export function ModelsTable({
           </tr>
         </TechnicalTableHead>
         <tbody>
-          {!rows.length ? <tr>
-            <td colSpan={8 + Number(hasChat)}>
-              <div className="labs-table-empty">
-                {loading ? <span role="status">Loading Models…</span> : emptyMessage}
-              </div>
-            </td>
-          </tr> : null}
+          {!rows.length ? <EvaluationTableState columns={9 + Number(hasChat)} loading={loading} empty={!loading}>{emptyMessage}</EvaluationTableState> : null}
           {rows.map((row) => {
             const item = row.local;
             const hosted = row.hosted;
             const project = row.deviceLinked ? hosted?.project : (item ? localProjects.get(item.id) : null) ?? hosted?.project;
+            const costId = costModelId(row);
             const setup = project?.trainingSetup;
             const baseModelId = setup?.baseModel?.modelId ?? project?.defaultBaseModel?.modelId;
             const method = row.artifact?.method ?? (setup?.method === "grpo" || setup?.method === "ppo" ? `RL (${setup.method.toUpperCase()})` :
@@ -391,8 +394,11 @@ export function ModelsTable({
                   {baseModelId ? <CatalogText compact label={baseModelId} shortLabel={baseModelId.split("/").at(-1)} /> : "—"}</span></td>
                 <CollectionDetailCell label="Training method" column="method" priority="medium">{method ?? "—"}</CollectionDetailCell>
                 <CollectionDetailCell label="Adapter format" column="adapter" priority="medium">{adapter ?? "—"}</CollectionDetailCell>
+                <CollectionDetailCell label="Cost" column="cost" priority="medium">
+                  <CostValue value={costId ? modelCosts.get(costId) ?? null : null} />
+                </CollectionDetailCell>
                 <td data-row-column="elapsed"><ModelRunElapsed startedAt={startedAt} completedAt={completedAt} status={recentRunStatus} /></td>
-                <CollectionDetailCell label="Activity" column="updated" priority="wide" className="labs-models-updated">{compactUpdatedAt(row.updatedAt)}</CollectionDetailCell>
+                <CollectionDetailCell label="Activity" column="updated" priority="wide" className="labs-models-updated"><EvaluationTime value={row.updatedAt} /></CollectionDetailCell>
                 <CollectionDetailCell label="Actions">
                   <div className="labs-workproduct-actions">
                     {servingApi && hosted && hosted.project.teamId === servingApi.teamId ? <HostedModelServeAction
@@ -445,7 +451,7 @@ export function ModelsTable({
                   onToggle={() => setDetailsKey(detailsExpanded ? null : row.key)} />
               </tr>
               {isExpanded && item ? <tr className="labs-model-run-history">
-                <td colSpan={8 + Number(hasChat)}>
+                <td colSpan={9 + Number(hasChat)}>
                   <ul aria-label={`Recent runs for ${name}`}>
                     {runEntries.slice(0, 5).map(({ key, lifecycleRun, job }) => {
                       const status = lifecycleRun?.status ?? job?.status ?? "not_run";
@@ -468,7 +474,7 @@ export function ModelsTable({
       {nextPage}
     </div>
   );
-}
+});
 
 function hostedPullTitle(state: HostedModelProjectLocalState): string {
   if (state === "not_pulled") return "Pull this hosted project locally";

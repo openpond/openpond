@@ -7,15 +7,18 @@ export function mergeRuntimeEventLists(first: RuntimeEvent[], second: RuntimeEve
   if (second.length === 0) return first;
   const seen = new Set<string>();
   const merged: RuntimeEvent[] = [];
-  for (const event of [...first, ...second]) {
-    if (seen.has(event.id)) continue;
-    seen.add(event.id);
-    merged.push(event);
+  let ordered = true;
+  for (const list of [first, second]) {
+    for (const event of list) {
+      if (seen.has(event.id)) continue;
+      seen.add(event.id);
+      if (ordered && merged.length && compareRuntimeEventOrder(merged[merged.length - 1]!, event) > 0) ordered = false;
+      merged.push(event);
+    }
   }
   // A history page can begin after the live window. Keep persisted sequence
   // order instead of letting merge argument order reorder conversation turns.
-  return merged.map((event, index) => ({ event, index }))
-    .sort(compareRuntimeEventOrder).map(({ event }) => event);
+  return ordered ? merged : merged.sort(compareRuntimeEventOrder);
 }
 
 export function mergeLiveRuntimeEventLists(
@@ -49,24 +52,15 @@ export function mergeRuntimeEventsIntoSessionPageCache(
 export function mergeBootstrapRuntimeEvents(
   bootstrapEvents: RuntimeEvent[],
   currentEvents: RuntimeEvent[],
+  limit = MAX_LIVE_RUNTIME_EVENTS,
 ): RuntimeEvent[] {
-  if (currentEvents.length === 0) return limitRuntimeEventList(bootstrapEvents);
-  if (bootstrapEvents.length === 0) return limitRuntimeEventList(currentEvents);
+  if (currentEvents.length === 0) return limitRuntimeEventList(bootstrapEvents, limit);
+  if (bootstrapEvents.length === 0) return limitRuntimeEventList(currentEvents, limit);
 
   // Bootstrap only provides a bounded event window. It must augment—not
   // replace—the live stream, otherwise an interrupt followed by bootstrap can
   // collapse a visible transcript to the tail event(s) in that response.
-  const eventsById = new Map<string, { event: RuntimeEvent; index: number }>();
-  let index = 0;
-  for (const event of [...bootstrapEvents, ...currentEvents]) {
-    if (!eventsById.has(event.id)) eventsById.set(event.id, { event, index });
-    index += 1;
-  }
-  return limitRuntimeEventList(
-    [...eventsById.values()]
-      .sort((left, right) => compareRuntimeEventOrder(left, right))
-      .map(({ event }) => event),
-  );
+  return mergeLiveRuntimeEventLists(bootstrapEvents, currentEvents, limit);
 }
 
 export function latestRuntimeEventSequence(events: RuntimeEvent[]): number | null {
@@ -88,20 +82,20 @@ export function oldestRuntimeEventSequence(events: RuntimeEvent[]): number | nul
 }
 
 function compareRuntimeEventOrder(
-  left: { event: RuntimeEvent; index: number },
-  right: { event: RuntimeEvent; index: number },
+  left: RuntimeEvent,
+  right: RuntimeEvent,
 ): number {
-  const leftSequence = left.event.sequence;
-  const rightSequence = right.event.sequence;
+  const leftSequence = left.sequence;
+  const rightSequence = right.sequence;
   if (typeof leftSequence === "number" && typeof rightSequence === "number") {
     const difference = leftSequence - rightSequence;
     if (difference !== 0) return difference;
   }
-  const leftTimestamp = Date.parse(left.event.timestamp);
-  const rightTimestamp = Date.parse(right.event.timestamp);
+  const leftTimestamp = Date.parse(left.timestamp);
+  const rightTimestamp = Date.parse(right.timestamp);
   if (Number.isFinite(leftTimestamp) && Number.isFinite(rightTimestamp)) {
     const difference = leftTimestamp - rightTimestamp;
     if (difference !== 0) return difference;
   }
-  return left.index - right.index;
+  return 0; // Stable sort preserves arrival order for ties.
 }

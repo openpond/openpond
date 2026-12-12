@@ -19,6 +19,11 @@ export function isProjectExperiment(scope: ProjectLearningScope, row: ResultsRun
   if (!scope.projectKey) return true;
   if (row.kind === "draft") return scope.directlyAllows("benchmark", "hosted", row.id);
   if (row.kind === "managed-modification") return isProjectExecution(scope, row.execution.projectId);
+  if (row.kind === "evaluation" && row.installationRead) {
+    const { id, revision } = row.dataset;
+    const release = id.match(/^taskset-release-(.+)-r(\d+)$/);
+    return Boolean(release && Number(release[2]) === revision && scope.directlyAllows("dataset", "local", release[1]));
+  }
   if (row.kind === "evaluation") return isProjectEvaluation(scope, row.location, row);
   return row.kind === "training" && (isProjectExecution(scope, row.executionProjectId) ||
     Boolean(row.executionProjectId && scope.deviceTrainingRunProject(row.id, row.execution.job.modelProjectId) === row.executionProjectId));

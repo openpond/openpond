@@ -15,6 +15,7 @@ export function LocalExperimentCollection({ api, route, navigate, datasetHash }:
     enabled: Boolean(datasetHash) || !route.resourceId,
     refetchInterval: query => query.state.data?.items.some(item => ["queued", "running", "cancelling"].includes(item.status)) ? 2000 : false,
     queryFn: ({ signal }) => localRequest(api, LocalExperimentRecordPageSchema, "list", {
+      includeUsage: true,
       ...(api.projectId ? { projectId: api.projectId } : {}), ...(datasetHash ? { datasetHash } : {}),
       ...(route.query ? { search: route.query } : {}), ...(route.after ? { afterId: route.after } : {}),
     }, signal),

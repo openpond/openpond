@@ -16,8 +16,8 @@ export function usePonderSession(connection:ClientConnection,sessionId:string|nu
   const scope=connectionQueryScope(connection);
   const key=useMemo(()=>["ponder-history",scope,sessionId] as const,[scope,sessionId]);
   const projector=useRef(new IncrementalChatProjector());
-  const history=useQuery({queryKey:key,enabled:Boolean(sessionId),staleTime:Infinity,gcTime:10*60*1000,
-    queryFn:async()=>ponderHistoryPage(await api.runtimeEventsPage(connection,{sessionId,beforeSequence:Number.MAX_SAFE_INTEGER,limit:200})),
+  const history=useQuery({queryKey:key,enabled:Boolean(sessionId),staleTime:Infinity,gcTime:60_000,structuralSharing:false,
+    queryFn:async({signal})=>ponderHistoryPage(await api.runtimeEventsPage(connection,{sessionId,beforeSequence:Number.MAX_SAFE_INTEGER,limit:200},signal)),
   });
   const [older,setOlder]=useState<{key:typeof key;loading:boolean;error:string|null}|null>(null);
   const ready=Boolean(history.data);
@@ -25,16 +25,29 @@ export function usePonderSession(connection:ClientConnection,sessionId:string|nu
     if(!sessionId||!ready)return;
     const snapshot=queries.getQueryData<PonderHistorySnapshot>(key);
     if(!snapshot)return;
-    const stream=openEventStream(connection,event=>{
-      if(event.sessionId!==sessionId)return;
-      queries.setQueryData<PonderHistorySnapshot>(key,current=>current?mergePonderHistoryEvents(current,[event]):current);
-    },()=>{/* The shell owns connection outage notifications. */},undefined,{
-      afterSequence:snapshot.cursor,
-      fetchImpl:(input,init)=>{
-        const url=new URL(String(input));url.searchParams.set("sessionId",sessionId);return fetch(url,init);
-      },
+    // Publish bursts together, including the last partial batch on a tab switch.
+    let pending: RuntimeEvent[] = [];
+    let timer: number | undefined;
+    const flush = () => {
+      window.clearTimeout(timer);
+      timer = undefined;
+      if (!pending.length) return;
+      const batch = pending;
+      pending = [];
+      queries.setQueryData<PonderHistorySnapshot>(key, current =>
+        current ? mergePonderHistoryEvents(current, batch) : current);
+    };
+    const stream = openEventStream(connection, event => {
+      pending.push(event);
+      if (pending.length >= 128 || event.name.startsWith("turn.")) flush();
+      else timer ??= window.setTimeout(flush, 50);
+    }, () => { /* The shell owns connection outage notifications. */ }, undefined, {
+      afterSequence: snapshot.cursor, sessionId,
     });
-    return()=>stream.close();
+    return () => {
+      stream.close();
+      flush();
+    };
   },[connection,sessionId,ready,key,queries]);
   async function loadOlder(){
     const snapshot=queries.getQueryData<PonderHistorySnapshot>(key);
@@ -51,8 +64,20 @@ export function usePonderSession(connection:ClientConnection,sessionId:string|nu
   }
   const events=history.data?.events??EMPTY_EVENTS;
   const messages=useMemo(()=>projector.current.project(events),[events]);
-  const latest=[...events].reverse().find(event=>["turn.started","turn.completed","turn.failed","turn.interrupted"].includes(event.name));
+  const running = useMemo(() => latestTurnRunning(events), [events]);
   return {events,messages,error:older?.key===key&&older.error?older.error:history.error?.message??null,
     loading:(Boolean(sessionId)&&history.isPending)||(older?.key===key&&older.loading===true),
-    hasMore:history.data?.hasMore??false,loadOlder,running:latest?.name==="turn.started"};
+    hasMore:history.data?.hasMore??false,loadOlder,running};
+}
+
+export function latestTurnRunning(events: RuntimeEvent[]) {
+  for (let index = events.length - 1; index >= 0; index--) {
+    switch (events[index]!.name) {
+      case "turn.started": return true;
+      case "turn.completed":
+      case "turn.failed":
+      case "turn.interrupted": return false;
+    }
+  }
+  return false;
 }

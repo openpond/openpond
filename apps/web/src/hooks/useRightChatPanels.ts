@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useEffect, type Dispatch, type SetStateAction } from "react";
 import type {
   AppPreferences,
   Approval,
@@ -8,7 +8,6 @@ import type {
   RuntimeEvent,
   Session,
 } from "@openpond/contracts";
-import { api, type ClientConnection } from "../api";
 import type { RightChatPanel, RightPanelMode, ShowAppToast } from "../app/app-state";
 import type { ComposerSubmitOptions } from "../components/chat/Composer";
 import type { WorkspaceDiffTabRequest } from "../components/workspace-diff/workspace-diff-panel-model";
@@ -23,7 +22,6 @@ import {
   createRightChatPanel,
 } from "../lib/right-chat-panels";
 import { loadCodexHistoryThreadPayload } from "../lib/codex-history-thread-cache";
-import { buildRuntimeIndexes } from "../lib/runtime-indexes";
 import { buildCachedChatMessages } from "../lib/chat-messages";
 import { isCodexHistorySessionId } from "../lib/sidebar-session-projects";
 import { hasGitHubIssueSubmitConnection } from "../lib/submit-issue-command";
@@ -34,7 +32,6 @@ import { rightChatCommandPolicy } from "../lib/right-chat-command-policy";
 import type { RuntimeEventStore } from "../lib/runtime-event-store";
 import type { useChatActions } from "./useChatActions";
 import { useRightChatPanelViews } from "./useRightChatPanelViews";
-import { useRightChatHistorySubscriptions } from "./useRightChatHistorySubscriptions";
 
 const EMPTY_RUNTIME_EVENTS: RuntimeEvent[] = [];
 
@@ -47,7 +44,6 @@ export function useRightChatPanels(input: {
   ) => void;
   codexHistoryEvents: RuntimeEvent[];
   connectedAppMentions: ConnectedAppMentionOption[];
-  connection: ClientConnection | null;
   contextCompaction: AppPreferences["contextCompaction"];
   locallyActiveCodexHistorySessionIds: ReadonlySet<string>;
   openPondCommandAccessMode: OpenPondCommandAccessMode;
@@ -56,7 +52,6 @@ export function useRightChatPanels(input: {
   rightChatHistoryEvents: Record<string, RuntimeEvent[]>;
   rightChatPanels: RightChatPanel[];
   rightPanelMode: RightPanelMode;
-  runtimeIndexes: ReturnType<typeof buildRuntimeIndexes>;
   runtimeEventStore: RuntimeEventStore;
   runningSessionIds: ReadonlySet<string>;
   selectedSessionId: string | null;
@@ -79,7 +74,6 @@ export function useRightChatPanels(input: {
     applyRightCodexHistoryPayload,
     codexHistoryEvents,
     connectedAppMentions,
-    connection,
     contextCompaction,
     locallyActiveCodexHistorySessionIds,
     openPondCommandAccessMode,
@@ -88,7 +82,6 @@ export function useRightChatPanels(input: {
     rightChatHistoryEvents,
     rightChatPanels,
     rightPanelMode,
-    runtimeIndexes,
     runtimeEventStore,
     runningSessionIds,
     selectedSessionId,
@@ -104,48 +97,14 @@ export function useRightChatPanels(input: {
     showToast,
     sidebarSessions,
   } = input;
-  const loadingSessionHistoryIdsRef = useRef<Set<string>>(new Set());
-
+  // Native panels read directly from the event store. Only open Codex
+  // panels need a separate history, including their optimistic messages.
   useEffect(() => {
-    if (!connection) return undefined;
-    const sessionIds = rightChatPanels.flatMap((panel) =>
-      panel.sessionId && !isCodexHistorySessionId(panel.sessionId)
-        ? [panel.sessionId]
-        : []
-    );
-    for (const sessionId of sessionIds) {
-      if (
-        Object.hasOwn(rightChatHistoryEvents, sessionId)
-        || loadingSessionHistoryIdsRef.current.has(sessionId)
-      ) continue;
-      loadingSessionHistoryIdsRef.current.add(sessionId);
-      void api.runtimeEventsPage(connection, {
-        sessionId,
-        beforeSequence: Number.MAX_SAFE_INTEGER,
-        limit: 500,
-      }).then((page) => {
-        const events = page.events.map((entry) => entry.event);
-        setRightChatHistoryEvents((current) => ({
-          ...current,
-          [sessionId]: mergeRuntimeEventLists(
-            current[sessionId] ?? EMPTY_RUNTIME_EVENTS,
-            events,
-          ),
-        }));
-      }).catch((historyError) => {
-        setError(historyError instanceof Error ? historyError.message : String(historyError));
-      }).finally(() => {
-        loadingSessionHistoryIdsRef.current.delete(sessionId);
-      });
-    }
-    return undefined;
-  }, [
-    connection,
-    rightChatHistoryEvents,
-    rightChatPanels,
-    setError,
-    setRightChatHistoryEvents,
-  ]);
+    const ids = new Set(rightChatPanels.map(panel => panel.sessionId));
+    if (Object.keys(rightChatHistoryEvents).every(id => ids.has(id))) return;
+    setRightChatHistoryEvents(current =>
+      Object.fromEntries(Object.entries(current).filter(([id]) => ids.has(id))));
+  }, [rightChatHistoryEvents, rightChatPanels, setRightChatHistoryEvents]);
 
   const showRightPanelDiffTab = useCallback(
     (tab: WorkspaceDiffTabRequest["tab"], overview?: WorkspaceDiffTabRequest["overview"]) => {
@@ -265,16 +224,13 @@ export function useRightChatPanels(input: {
     },
     [providerSettings, setRightChatPanels],
   );
-  useRightChatHistorySubscriptions({
-    applyPayload: applyRightCodexHistoryPayload,
-    connection,
-    locallyActiveSessionIds: locallyActiveCodexHistorySessionIds,
-    panels: rightChatPanels,
-    sessions: sidebarSessions,
-    setError,
-  });
-
+  const reportHistoryError = useCallback((error: unknown) => {
+    setError(error instanceof Error ? error.message : String(error));
+  }, [setError]);
   const rightChatPanelViews = useRightChatPanelViews({
+    applyRightCodexHistoryPayload,
+    reportHistoryError,
+    locallyActiveCodexHistorySessionIds,
     approvals,
     codexHistoryEvents,
     contextCompaction,
@@ -418,7 +374,6 @@ export function useRightChatPanels(input: {
       connectedAppMentions,
       rightChatHistoryEvents,
       rightChatPanels,
-      runtimeIndexes,
       runtimeEventStore,
       selectedSessionId,
       openPondCommandAccessMode,

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKe
 import { createPortal } from "react-dom";
 import { useAppToast } from "../../app/AppToastContext";
 import { copyToClipboard } from "../../lib/clipboard";
-import { Copy, Unlink } from "lucide-react";
+import { Copy, Unlink } from "../icons";
 
 type FolderActions = { onUnlink?: () => void; removeLabel?: string };
 type FilePathMenu = { path: string; title: string; x: number; y: number; trigger: HTMLElement; folder?: FolderActions };

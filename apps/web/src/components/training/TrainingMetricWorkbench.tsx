@@ -1,14 +1,7 @@
-import { memo, useMemo, useState } from "react";
+import { lazy, memo, Suspense, useMemo, useState } from "react";
 import { DropdownSelect } from "../DropdownSelect";
-import {
-  CartesianGrid,
-  Line,
-  LineChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+
+const TrainingMetricPlot = lazy(() => import("./TrainingMetricPlot"));
 
 export type TrainingMetricSeries = {
   id: string;
@@ -99,11 +92,11 @@ const TrainingMetricChartCard = memo(function TrainingMetricChartCard({
   pending: boolean;
 }) {
   const points = useMemo(
-    () => (display === "smoothed" ? movingAverage(metric.points, 3) : metric.points),
+    () => (display === "smoothed" ? movingAverage(metric.points) : metric.points),
     [display, metric.points],
   );
   const stats = useMemo(
-    () => (metric.points.length ? summarize(metric.points.map((point) => point.value)) : null),
+    () => (metric.points.length ? summarize(metric.points) : null),
     [metric.points],
   );
   const format = (value: number) => formatMetric(value, metric.format);
@@ -132,53 +125,9 @@ const TrainingMetricChartCard = memo(function TrainingMetricChartCard({
           className="training-metric-card-chart"
           aria-label={`${metric.label} by ${xLabel}`}
         >
-          <ResponsiveContainer height="100%" width="100%">
-            <LineChart data={points} margin={{ top: 18, right: 18, bottom: 4, left: 0 }}>
-              <CartesianGrid
-                stroke="var(--border-default)"
-                strokeDasharray="3 4"
-                vertical={false}
-              />
-              <XAxis
-                axisLine={false}
-                dataKey="step"
-                fontSize={10}
-                stroke="var(--text-muted)"
-                tickLine={false}
-              />
-              <YAxis
-                axisLine={false}
-                dataKey="value"
-                domain={metric.bounds ?? (metric.format === "percent" ? [0, 1] : ["auto", "auto"])}
-                fontSize={10}
-                stroke="var(--text-muted)"
-                tickFormatter={format}
-                tickLine={false}
-                width={66}
-              />
-              <Tooltip
-                content={(props) => (
-                  <MetricChartTooltip
-                    active={props.active}
-                    format={format}
-                    label={metric.label}
-                    payload={props.payload}
-                    xLabel={xLabel}
-                  />
-                )}
-                isAnimationActive={false}
-              />
-              <Line
-                activeDot={{ fill: "var(--accent-primary)", r: 5 }}
-                dataKey="value"
-                dot={{ fill: "var(--accent-primary)", r: 2.5 }}
-                isAnimationActive={false}
-                stroke="var(--accent-primary)"
-                strokeWidth={2}
-                type="monotone"
-              />
-            </LineChart>
-          </ResponsiveContainer>
+          <Suspense fallback={null}>
+            <TrainingMetricPlot metric={metric} points={points} format={format} xLabel={xLabel} />
+          </Suspense>
         </div>
       ) : (
         <div
@@ -203,39 +152,6 @@ const TrainingMetricChartCard = memo(function TrainingMetricChartCard({
   );
 });
 
-function MetricChartTooltip({
-  active,
-  payload,
-  label: metricLabel,
-  format,
-  xLabel,
-}: {
-  active: boolean;
-  payload: ReadonlyArray<{ payload?: unknown }>;
-  label: string;
-  format: (value: number) => string;
-  xLabel: string;
-}) {
-  if (!active || !payload.length) return null;
-  const point = payload[0]?.payload as { step?: unknown; value?: unknown } | undefined;
-  if (typeof point?.value !== "number") return null;
-  return (
-    <div className="training-chart-tooltip">
-      <strong>{sentenceCase(xLabel)} {String(point.step ?? "—")}</strong>
-      <dl>
-        <div>
-          <dt>{metricLabel}</dt>
-          <dd>{format(point.value)}</dd>
-        </div>
-      </dl>
-    </div>
-  );
-}
-
-function sentenceCase(value: string): string {
-  return value.replace(/^./, (character) => character.toUpperCase());
-}
-
 function MetricStat({ label, value }: { label: string; value: string }) {
   return (
     <div>
@@ -245,27 +161,27 @@ function MetricStat({ label, value }: { label: string; value: string }) {
   );
 }
 
-function movingAverage(points: Array<{ step: number; value: number }>, windowSize: number) {
-  return points.map((point, index) => {
-    const window = points.slice(Math.max(0, index - windowSize + 1), index + 1);
-    return {
-      step: point.step,
-      value: window.reduce((sum, item) => sum + item.value, 0) / window.length,
-    };
+function movingAverage(points: TrainingMetricSeries["points"]) {
+  const windowSize = 3;
+  return points.map(({ step, value }, index) => {
+    let sum = 0;
+    for (let i = Math.max(0, index + 1 - windowSize); i < index; i++) sum += points[i]!.value;
+    return { step, value: (sum + value) / Math.min(index + 1, windowSize) };
   });
 }
 
-function summarize(values: number[]) {
-  const sorted = [...values].sort((left, right) => left - right);
-  const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
-  const variance = values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / values.length;
-  return {
-    latest: values.at(-1)!,
-    mean,
-    min: sorted[0]!,
-    max: sorted.at(-1)!,
-    standardDeviation: Math.sqrt(variance),
-  };
+function summarize(points: TrainingMetricSeries["points"]) {
+  let sum = 0;
+  let min = Infinity;
+  let max = -Infinity;
+  for (const { value } of points) {
+    sum += value;
+    min = Math.min(min, value);
+    max = Math.max(max, value);
+  }
+  const mean = sum / points.length;
+  const variance = points.reduce((total, { value }) => total + (value - mean) ** 2, 0) / points.length;
+  return { latest: points.at(-1)!.value, mean, min, max, standardDeviation: Math.sqrt(variance) };
 }
 
 function formatMetric(

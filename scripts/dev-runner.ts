@@ -203,6 +203,8 @@ export function buildDevRunnerPlan(
   const serverEnv = { ...baseEnv, OPENPOND_REMOTE_ACCESS_TARGET: webUrl, OPENPOND_COLLECTOR_CLI: path.join(root, "apps", "cli", "dist", "cli.js"), OPENPOND_COLLECTOR_EXECUTABLE: process.execPath };
   const rendererEnv = {
     ...baseEnv,
+    // Limit concurrent Rolldown transforms while the desktop and API start up.
+    RAYON_NUM_THREADS: env.RAYON_NUM_THREADS ?? "2",
     VITE_OPENPOND_SERVER_URL: serverUrl,
   };
   const desktopEnv = {
@@ -231,7 +233,7 @@ export function buildDevRunnerPlan(
   }
 
   if (options.mode === "desktop") {
-    setupCommands.push(command("build-desktop", pnpmBinary(env), ["run", "build:desktop"], root));
+    setupCommands.push(command("build-desktop", pnpmBinary(env), ["exec", "tsx", "scripts/build/bundle-desktop.ts"], root));
     processes.push(watchedServerCommand(root, env, serverPort, serverEnv, options.watch));
     processes.push(command("renderer", pnpmBinary(env), ["--dir", "apps/web", "run", "dev"], root, rendererEnv));
     processes.push(command(
@@ -380,7 +382,8 @@ export async function runDevPlan(plan: DevRunnerPlan): Promise<void> {
     if (rendererProcess) {
       const renderer = startProcess(rendererProcess);
       running.push({ id: rendererProcess.id, child: renderer.child });
-      await waitForUrl(plan.urls.web);
+      // The HTML shell can be served while Vite is still optimizing dependencies.
+      await waitForUrl(new URL("/src/main.tsx", plan.urls.web).href, renderer.child);
       console.log(`OpenPond renderer ready at ${plan.urls.web}`);
     }
 
@@ -595,15 +598,17 @@ function waitForReady(
   });
 }
 
-async function waitForUrl(url: string, timeoutMs = 20000): Promise<void> {
+async function waitForUrl(url: string, child: ChildProcessWithoutNullStreams, timeoutMs = 60000): Promise<void> {
   const startedAt = Date.now();
   while (Date.now() - startedAt < timeoutMs) {
     try {
-      const response = await fetch(url);
-      if (response.ok) return;
+      const response = await fetch(url, { signal: AbortSignal.timeout(Math.max(1, timeoutMs - (Date.now() - startedAt))) });
+      await response.text();
+      if (response.ok && response.headers.get("content-type")?.includes("javascript")) return;
     } catch {
       // Keep polling until the renderer is ready or the timeout expires.
     }
+    if (child.exitCode !== null || child.signalCode !== null) throw new Error("Vite exited before the renderer was ready.");
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
   throw new Error(`Timed out waiting for ${url}`);

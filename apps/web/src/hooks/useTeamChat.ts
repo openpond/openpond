@@ -1,7 +1,7 @@
 import { useHydratedClientChoice } from "../lib/client-choice-storage";
 import { useQuery } from "@tanstack/react-query";
 import { teamMemberQueryOptions } from "../lib/team-member-query";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import type {
   ChatAttachment,
   TeamChatAttachment,
@@ -10,6 +10,7 @@ import type {
 } from "@openpond/contracts";
 import type { TeamChatRealtimeSession } from "@openpond/contracts";
 import { api, type ClientConnection } from "../api";
+import { ApiRequestError } from "../api/api-client";
 import { openTeamChatRealtime } from "../api/team-chat-realtime";
 import {
   applyCanonicalMessage,
@@ -134,7 +135,6 @@ export function useTeamChat(input: {
   teamId: string | null;
   currentUserId: string | null;
   accountScopeKey: string | null;
-  refreshToken?: string | null;
 }) {
   const memberQuery = useQuery(teamMemberQueryOptions(input));
   const members = memberQuery.isError ? INITIAL_STATE.members : memberQuery.data ?? INITIAL_STATE.members;
@@ -146,6 +146,20 @@ export function useTeamChat(input: {
   useHydratedClientChoice(() => setNotificationModeState(readTeamChatNotificationMode()));
   const [incomingNotification, setIncomingNotification] =
     useState<TeamChatIncomingNotification | null>(null);
+  // Selection persists while the dock is closed. Only a visible conversation may acknowledge messages.
+  const markViewed = useCallback((threadId: string, sequence: number) => {
+    if (!input.connection || !input.teamId || sequence < 1) return;
+    setState(current => {
+      if (current.detail?.thread.id !== threadId || current.detail.thread.lastMessageSequence > sequence) return current;
+      return {
+        ...current,
+        threads: clearTeamChatThreadUnreadCount(current.threads, threadId),
+        detail: clearTeamChatDetailUnreadCount(current.detail),
+      };
+    });
+    void markOpenedTeamChatThreadRead({ connection: input.connection, teamId: input.teamId, threadId, lastMessageSequence: sequence });
+  }, [input.connection, input.teamId]);
+  const drafts = useMemo(() => new Map<string, string>(), [input.accountScopeKey, input.teamId]);
   const selectedThreadIdRef = useRef<string | null>(null);
   const aiConversationIdRef = useRef<string | null>(null);
   const aiSelectionVersionRef = useRef(0);
@@ -214,19 +228,10 @@ export function useTeamChat(input: {
         current.selectedThreadId === id
           ? {
               ...current,
-              threads: clearTeamChatThreadUnreadCount(current.threads, id),
-              detail: clearTeamChatDetailUnreadCount(mergeThreadDetail(current.detail, detail)),
+              detail: mergeThreadDetail(current.detail, detail),
             }
           : current,
       );
-      if (
-        selectedThreadIdRef.current === id &&
-        detail.thread.lastMessageSequence > 0
-      ) {
-        await api
-          .markTeamChatRead(input.connection, id, input.teamId, detail.thread.lastMessageSequence)
-          .catch(() => undefined);
-      }
       return detail;
     },
     [input.connection, input.teamId],
@@ -327,17 +332,24 @@ export function useTeamChat(input: {
       loading: true,
       error: null,
     }));
-    void (async () => {
+    let retryTimer: number | undefined;
+    let retryDelay = 10_000;
+    const bootstrapTeamChat = async () => {
       try {
         const baseline = await api.teamChatEvents(input.connection!, input.teamId!);
         if (cancelled) return;
         eventCursorRef.current = baseline.cursor;
-        const agentsPromise = api.teamChatAgents(input.connection!, input.teamId!);
-        const general = await api.teamChatGeneral(input.connection!, input.teamId!);
-        const [agents, threads] = await Promise.all([
-          agentsPromise,
-          api.teamChatThreads(input.connection!, input.teamId!),
+        // General must exist before listing threads. Agent discovery is independent.
+        const [agents, threadState] = await Promise.all([
+          api.teamChatAgents(input.connection!, input.teamId!),
+          api.teamChatGeneral(input.connection!, input.teamId!).then(async general => {
+            if (cancelled) return null;
+            const threads = await api.teamChatThreads(input.connection!, input.teamId!);
+            return { general, threads };
+          }),
         ]);
+        if (!threadState) return;
+        const { general, threads } = threadState;
         if (cancelled) return;
         const selectedThreadId =
           selectedThreadIdRef.current &&
@@ -349,22 +361,15 @@ export function useTeamChat(input: {
             ? general
             : await api.teamChatThread(input.connection!, input.teamId!, selectedThreadId);
         if (cancelled) return;
-        const readDetail = clearTeamChatDetailUnreadCount(detail);
         setState((current) => ({
           ...current,
           agents: agents.agents,
-          threads: clearTeamChatThreadUnreadCount(threads.threads, selectedThreadId),
+          threads: threads.threads,
           selectedThreadId,
-          detail: readDetail,
+          detail,
           loading: false,
           error: null,
         }));
-        void markOpenedTeamChatThreadRead({
-          connection: input.connection!,
-          teamId: input.teamId!,
-          threadId: selectedThreadId,
-          lastMessageSequence: readDetail?.thread.lastMessageSequence ?? 0,
-        });
         setRealtimeBootstrapTeamId(input.teamId!);
       } catch (error) {
         if (cancelled) return;
@@ -373,12 +378,18 @@ export function useTeamChat(input: {
           loading: false,
           error: errorMessage(error),
         }));
+        if (error instanceof ApiRequestError && (error.retryable === false ||
+            (error.status < 500 && error.status !== 408 && error.status !== 429))) return;
+        retryTimer = window.setTimeout(bootstrapTeamChat, retryDelay);
+        retryDelay = Math.min(60_000, retryDelay * 2);
       }
-    })();
+    };
+    void bootstrapTeamChat();
     return () => {
       cancelled = true;
+      window.clearTimeout(retryTimer);
     };
-  }, [input.connection, input.currentUserId, input.refreshToken, input.teamId]);
+  }, [input.connection, input.currentUserId, input.accountScopeKey, input.teamId]);
 
   const applyRealtimeEvent = useCallback(
     (event: TeamChatEvent) => {
@@ -431,7 +442,7 @@ export function useTeamChat(input: {
         pendingMessagesRef.current.delete(message.clientRequestId);
         pendingAttachmentsRef.current.delete(message.clientRequestId);
       }
-      setState((current) => applyTeamChatEvent(current, event, input.currentUserId));
+      setState((current) => applyTeamChatEvent(current, event, input.currentUserId, false));
       if (event.type === "thread.created") {
         void refreshThreads().catch((error) => {
           setState((current) => ({ ...current, error: errorMessage(error) }));
@@ -446,18 +457,6 @@ export function useTeamChat(input: {
             setState((current) => ({ ...current, error: errorMessage(error) }));
           });
         }
-      }
-      if (
-        message &&
-        event.type === "message.created" &&
-        selectedThreadIdRef.current === message.threadId &&
-        message.authorUserId !== input.currentUserId &&
-        input.connection &&
-        input.teamId
-      ) {
-        void api
-          .markTeamChatRead(input.connection, message.threadId, input.teamId, message.sequence)
-          .catch(() => undefined);
       }
     },
     [
@@ -490,28 +489,42 @@ export function useTeamChat(input: {
     }
   }, [applyRealtimeEvent, input.connection, input.teamId]);
 
+  // A notification preference change should not renew the push session.
+  const catchUpAfterRenewal = useEffectEvent(catchUpEvents);
   useEffect(() => {
     if (!input.connection || !input.teamId || realtimeBootstrapTeamId !== input.teamId) {
       return;
     }
     let cancelled = false;
+    let retryDelay = 10_000;
     let renewalTimer: number | null = null;
     const loadSession = async () => {
       try {
         const session = await api.teamChatRealtimeSession(input.connection!, input.teamId!);
         if (cancelled) return;
-        await catchUpEvents();
+        await catchUpAfterRenewal();
         if (cancelled) return;
+        retryDelay = 10_000;
         setRealtimeSession(session);
         const renewIn = Math.max(
           30_000,
           new Date(session.expiresAt).getTime() - Date.now() - 30_000,
         );
         renewalTimer = window.setTimeout(() => void loadSession(), renewIn);
-      } catch {
+      } catch (error) {
         if (!cancelled) {
-          void catchUpEvents().catch(() => undefined);
-          renewalTimer = window.setTimeout(() => void loadSession(), 10_000);
+          // Missing hosted configuration cannot recover by renewing this session.
+          // The cursor reader stays active until the next account/team connection.
+          if (error instanceof ApiRequestError && (error.retryable === false ||
+              error.message === "team_chat_realtime_unconfigured" ||
+              error.message === "team_chat_realtime_auth_unconfigured")) {
+            setRealtimeSession(null);
+            return;
+          }
+          // The regular catch-up interval keeps messages current during outages.
+          if (retryDelay === 10_000) void catchUpAfterRenewal().catch(() => undefined);
+          renewalTimer = window.setTimeout(() => void loadSession(), retryDelay);
+          retryDelay = Math.min(60_000, retryDelay * 2);
         }
       }
     };
@@ -521,7 +534,7 @@ export function useTeamChat(input: {
       if (renewalTimer !== null) window.clearTimeout(renewalTimer);
       setRealtimeSession(null);
     };
-  }, [catchUpEvents, input.connection, input.teamId, realtimeBootstrapTeamId]);
+  }, [input.connection, input.teamId, realtimeBootstrapTeamId]);
 
   const subscribedThreadIds = state.threads
     .map((thread) => thread.id)
@@ -571,11 +584,10 @@ export function useTeamChat(input: {
       }
       setState((current) => ({
         ...current,
-        threads: clearTeamChatThreadUnreadCount(current.threads, threadId),
         selectedThreadId: threadId,
         detail:
           current.detail?.thread.id === threadId
-            ? clearTeamChatDetailUnreadCount(current.detail)
+            ? current.detail
             : null,
         aiThread: threadChanged ? null : current.aiThread,
         agentConversation: threadChanged ? null : current.agentConversation,
@@ -598,18 +610,9 @@ export function useTeamChat(input: {
         const detail = mergePendingThreadDetail(hostedDetail, pendingMessagesRef.current);
         setState((current) => ({
           ...current,
-          threads: clearTeamChatThreadUnreadCount(current.threads, threadId),
-          detail: clearTeamChatDetailUnreadCount(detail),
+          detail,
           loading: false,
         }));
-        await api
-          .markTeamChatRead(
-            input.connection,
-            threadId,
-            input.teamId,
-            detail.thread.lastMessageSequence,
-          )
-          .catch(() => undefined);
       } catch (error) {
         if (threadSelectionVersionRef.current !== selectionVersion) return;
         setState((current) => ({ ...current, loading: false, error: errorMessage(error) }));
@@ -647,12 +650,6 @@ export function useTeamChat(input: {
           agentConversation: threadChanged ? null : current.agentConversation,
           busy: false,
         }));
-        await markOpenedTeamChatThreadRead({
-          connection: input.connection,
-          teamId: input.teamId,
-          threadId: detail.thread.id,
-          lastMessageSequence: detail.thread.lastMessageSequence,
-        });
         await refreshThreads();
         return detail;
       } catch (error) {
@@ -1222,6 +1219,8 @@ export function useTeamChat(input: {
     dismissIncomingNotification,
     setThreadMuted,
     selectThread,
+    markViewed,
+    drafts,
     openDm,
     loadMoreMessages,
     sendMessage,

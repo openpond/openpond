@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 type PageQuery = {
   hasNextPage: boolean;
@@ -54,7 +54,7 @@ export function useCollectionWindow<T>(rows: T[], minimum = 0) {
   const limit = Math.max(expanded, minimum);
   const more = useCallback(() => setExpanded(limit + 25), [limit]);
   return {
-    visible: rows.slice(0, limit),
-    nextPage: rows.length > limit ? <PageBoundary load={more} /> : null,
+    visible: useMemo(() => rows.slice(0, limit), [rows, limit]),
+    nextPage: useMemo(() => rows.length > limit ? <PageBoundary load={more} /> : null, [rows.length, limit, more]),
   };
 }

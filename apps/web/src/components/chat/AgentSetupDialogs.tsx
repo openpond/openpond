@@ -4,7 +4,7 @@ import type { SandboxProjectSourceType } from "../../lib/sandbox-types";
 import { starterManifestPreview } from "./workspace-environment-helpers";
 import { useErrorToast } from "../../app/AppToastContext";
 
-export type ProjectAgentDialogKind = "config" | "connect" | "sync" | "agent" | "run";
+export type ProjectAgentDialogKind = "config" | "connect" | "sync" | "run";
 
 export type AgentConfigDialogInput = {
   name: string;
@@ -19,11 +19,6 @@ export type ConnectProjectDialogInput = {
   sourceIdentity: string;
   defaultBranch: string;
   syncNow: boolean;
-};
-
-export type CreateAgentDialogInput = {
-  agentName: string;
-  createTestRun: boolean;
 };
 
 export function AgentConfigDialog({
@@ -141,43 +136,6 @@ export function ConnectProjectDialog({
             syncNow,
           })
         }
-      />
-    </AgentSetupDialogFrame>
-  );
-}
-
-export function CreateAgentDialog({
-  busy,
-  defaultName,
-  error,
-  onClose,
-  onSubmit,
-}: {
-  busy: boolean;
-  defaultName: string;
-  error: string | null;
-  onClose: () => void;
-  onSubmit: (input: CreateAgentDialogInput) => void;
-}) {
-  const [agentName, setAgentName] = useState(defaultName);
-  const [createTestRun, setCreateTestRun] = useState(true);
-  return (
-    <AgentSetupDialogFrame title="Create Agent" busy={busy} error={error} onClose={onClose}>
-      <label>
-        <span>Agent name</span>
-        <input value={agentName} onChange={(event) => setAgentName(event.target.value)} disabled={busy} />
-      </label>
-      <div className="agent-setup-summary">Entire manifest, Manual trigger, Package defaults</div>
-      <label className="agent-setup-check">
-        <input type="checkbox" checked={createTestRun} onChange={(event) => setCreateTestRun(event.target.checked)} disabled={busy} />
-        <span>Create and test run</span>
-      </label>
-      <AgentSetupDialogActions
-        busy={busy}
-        actionLabel="Create Agent"
-        canSubmit={Boolean(agentName.trim())}
-        onClose={onClose}
-        onSubmit={() => onSubmit({ agentName: agentName.trim(), createTestRun })}
       />
     </AgentSetupDialogFrame>
   );

@@ -2,8 +2,10 @@ import { chatModelLabel } from "../../../lib/app-models";
 import { modelDisplayLabel } from "../../../lib/model-display";
 import dayjs from "dayjs";
 import relativeTime from "dayjs/plugin/relativeTime";
-import { Check, Circle, LoaderCircle, X } from "lucide-react";
-import type { ReactNode } from "react";
+import { Boxes, Check, Circle, LoaderCircle, X } from "../../icons";
+import { memo, type ReactNode } from "react";
+import { BaseModelIcon } from "../BaseModelIcon";
+import { CatalogText } from "../CatalogIndicators";
 import { useRunEvidenceTooltip } from "../../training/useRunEvidenceTooltip";
 
 dayjs.extend(relativeTime);
@@ -26,6 +28,41 @@ export function EvaluationModel({ name, onOpen }: { name: string; onOpen?: () =>
   const label = modelDisplayLabel(chatModelLabel(name));
   return onOpen ? <button type="button" title={label} className="evaluation-model" onClick={event => { event.stopPropagation(); onOpen(); }}>{label}</button> : <span title={label} className="evaluation-model">{label}</span>;
 }
+
+// Keep provider IDs and custom project names intact in the tooltip. Only
+// shorten recognized model families in the benchmark table.
+function modelFamily(name: string) {
+  const label = modelDisplayLabel(chatModelLabel(name));
+  return label.replace(/^openpond\/(?:ponder-)?(?=qwen)/i, "")
+    .replace(/^(?:codex|anthropic|google|openai|claude(?:[- ]code)?|gemini)\s*[:/]\s*/i, "");
+}
+
+function benchmarkModelLabel(value: string) {
+  const claude = value.match(/^(?:claude[- ])?(sonnet|opus|haiku)[- ](\d+)(?:[.-](\d{1,2})\b)?\b/i);
+  if (claude) {
+    const [, family, major, minor] = claude;
+    return `${family[0].toUpperCase()}${family.slice(1).toLowerCase()} ${major}${minor ? "." + minor : ""}`;
+  }
+  const gemini = value.match(/^gemini[- ](\d+(?:\.\d+)?)\b/i);
+  if (gemini) return `Gemini ${gemini[1]}`;
+  const qwen = value.match(/^qwen[- ]?(\d+(?:\.\d+)?)\b(?:[- ](\d+(?:\.\d+)?b)\b)?/i);
+  if (qwen) return `Qwen${qwen[1]}${qwen[2] ? " " + qwen[2].toUpperCase() : ""}`;
+  const gpt = value.match(/^gpt[- ](?:\d+(?:\.\d+)?[- ])?(astra|sol|luna|terra)\b/i);
+  if (gpt) return `GPT ${gpt[1][0].toUpperCase()}${gpt[1].slice(1).toLowerCase()}`;
+  return value;
+}
+
+export const BenchmarkModelCell = memo(function BenchmarkModelCell({ names }: { names: string[] }) {
+  const label = names.join(", ");
+  if (!label) return <>—</>;
+  const values = names.map(modelFamily);
+  const icon = values[0].replace(/^(sonnet|opus|haiku)\b/i, "claude-$1").replaceAll(" ", "-");
+  return <span className="benchmark-model-name">
+    <BaseModelIcon modelId={icon} fallback={<Boxes size={14} aria-hidden />} />
+    <CatalogText label={label} shortLabel={values.map(benchmarkModelLabel).join(", ")} />
+  </span>;
+}, (previous, next) => previous.names.length === next.names.length &&
+  previous.names.every((name, index) => name === next.names[index]));
 
 const evaluationTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 

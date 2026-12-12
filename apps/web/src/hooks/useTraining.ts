@@ -53,8 +53,10 @@ import type {
   LearnedPreferenceRewardBinding,
 } from "@openpond/contracts";
 import { api, type ClientConnection } from "../api";
-import { ModelProjectSchema, TrainingStateResponseSchema } from "@openpond/contracts";
+import { ModelProjectSchema } from "@openpond/contracts";
 import { checkModelConfiguration, modelConfigurationRequest } from "../lib/model-project-configuration";
+import type { TrainingProjection } from "../components/labs/models-route";
+import { trainingCreationForSession } from "../components/training/training-flow";
 import { createModelStarterActions } from "./model-starter-actions";
 export type { ModelStarterPreview, ModelStarterPage } from "./model-starter-actions";
 
@@ -113,20 +115,37 @@ export type PreferenceDatasetReleaseView = {
 const ACTIVE_TRAINING_POLL_INTERVAL_MS = 10_000;
 const IDLE_TRAINING_POLL_INTERVAL_MS = 30_000;
 
-export function useTraining(input: { connection: ClientConnection | null; profileId: string; enabled?: boolean; projection?: "full" | "models" }) {
-  const { connection, profileId, enabled = true, projection: requestedProjection = "full" } = input;
+export function useTraining(input: { connection: ClientConnection | null; profileId: string; enabled?: boolean; visible?: boolean; chatSessionId?: string | null; projection?: TrainingProjection }) {
+  const { connection, profileId, enabled = true, visible = true, projection: requestedProjection = "full" } = input;
   const [fullStateRequired, setFullStateRequired] = useState(false);
   const projection = fullStateRequired ? "full" : requestedProjection;
+  const selection = typeof projection === "string"
+    ? `projection=${projection}`
+    : new URLSearchParams(projection.entries.map(entry => ["entry", entry])).toString();
   const queries = useQueryClient();
   const connectionScope = connectionQueryScope(connection);
-  const queryKey = useMemo(() => ["training", connectionScope, profileId, projection] as const, [connectionScope, profileId, projection]);
-  const queryFn = useCallback(async ({ signal }: { signal: AbortSignal }) => TrainingStateResponseSchema.parse(await api.trainingState(connection!, profileId, signal, projection)), [connection, profileId, projection]);
+  const queryKey = useMemo(() => ["training", connectionScope, profileId, selection] as const, [connectionScope, profileId, selection]);
+  const queryFn = useCallback(({ signal }: { signal: AbortSignal }) =>
+    api.trainingState(connection!, profileId, signal, selection), [connection, profileId, selection]);
+  const chatSessionId = input.chatSessionId;
+  const creationQuery = useQuery({
+    queryKey: ["training", connectionScope, profileId, "chat", chatSessionId],
+    enabled: Boolean(connection && chatSessionId),
+    queryFn: async ({ signal }) => trainingCreationForSession(
+      await api.chatTrainingCreation(connection!, profileId, chatSessionId!, signal), chatSessionId,
+    ),
+    staleTime: 10_000,
+    gcTime: 30_000,
+    refetchInterval: query => query.state.data && ["planning", "materializing", "validating"].includes(query.state.data.state)
+      ? ACTIVE_TRAINING_POLL_INTERVAL_MS : IDLE_TRAINING_POLL_INTERVAL_MS,
+  });
   const stateQuery = useQuery({
     queryKey: enabled ? queryKey : ["training-inactive", connectionScope, profileId],
     queryFn,
     enabled: Boolean(connection) && enabled,
     // Release large histories after navigating away; navigation has its own compact query.
-    gcTime: 60_000,
+    gcTime: projection === "models" ? 60_000 : 15_000,
+    staleTime: 10_000,
   });
   const payload = stateQuery.data ?? null;
   const loading = Boolean(connection) && enabled && stateQuery.isPending;
@@ -151,8 +170,12 @@ export function useTraining(input: { connection: ClientConnection | null; profil
     await queries.invalidateQueries({ queryKey: stateKeys, refetchType: "none" });
     await queries.invalidateQueries({ queryKey: ["task-inventory", connectionScope, profileId] });
     await queries.invalidateQueries({ queryKey: ["training-navigation", connectionScope, profileId] });
+    if (!enabled) {
+      await queries.refetchQueries({ queryKey: stateKeys, type: "active" });
+      return null;
+    }
     return refresh();
-  }, [queries, connectionScope, profileId, refresh]);
+  }, [queries, connectionScope, profileId, enabled, refresh]);
 
   const mutate = useCallback(async <T,>(key: string, path: string, body: unknown, method: "POST" | "PUT" | "PATCH" | "DELETE" = "POST", options: { silent?: boolean } = {}): Promise<T | null> => {
     if (!connection) return null;
@@ -179,7 +202,7 @@ export function useTraining(input: { connection: ClientConnection | null; profil
       ].some(Boolean)
     : false;
   useEffect(() => {
-    if (!connection || !enabled) return undefined;
+    if (!connection || !enabled || !visible) return undefined;
     let active = true;
     let timer: number | null = null;
     // The state projection includes immutable training and evaluation history and
@@ -224,7 +247,7 @@ export function useTraining(input: { connection: ClientConnection | null; profil
       active = false;
       if (timer !== null) window.clearTimeout(timer);
     };
-  }, [connection, connectionScope, enabled, hasActiveWork, profileId, queries, refresh]);
+  }, [connection, connectionScope, enabled, visible, hasActiveWork, profileId, queries, refresh]);
 
   const actions = useMemo(() => ({
     ...createModelStarterActions(connection, mutate),
@@ -960,7 +983,8 @@ export function useTraining(input: { connection: ClientConnection | null; profil
     finally { setBusyAction(null); }
   }
 
-  return { connection, payload, loading, busyAction, error: error ?? stateQuery.error?.message ?? null, refresh, actions, setFullStateRequired };
+  return { connection, payload, chatCreation: creationQuery.data, loading, busyAction,
+    error: error ?? stateQuery.error?.message ?? creationQuery.error?.message ?? null, refresh, actions, setFullStateRequired };
 }
 
 function message(error: unknown): string { return error instanceof Error ? error.message : String(error); }

@@ -10,6 +10,7 @@ export async function sessionsWithTasksetNames<
 ): Promise<SessionShell[]> {
   const ids = new Set(
     sessions.flatMap((session) => {
+      if (sessionTasksetName(session)) return [];
       const id = sessionTasksetId(session);
       return id ? [id] : [];
     })

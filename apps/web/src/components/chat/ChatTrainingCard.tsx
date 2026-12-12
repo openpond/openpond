@@ -1,4 +1,4 @@
-import { Activity, ArrowUpRight } from "lucide-react";
+import { Activity, ArrowUpRight } from "../icons";
 import type { ChatTrainingCard as TrainingCard } from "@openpond/contracts";
 import { experimentElapsed, useExperimentClock } from "../labs/workspace/ExperimentIdentity";
 import { modelsLocation, navigateDesktopRoute } from "../labs/lab-primary-tab-state";

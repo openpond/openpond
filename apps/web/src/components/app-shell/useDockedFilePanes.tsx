@@ -293,6 +293,7 @@ export function useDockedFilePanes({
                 explorer: explorerTarget,
                 editor: editorTarget,
                 editorVisible: editorActive,
+                explorerVisible: dock.isVisible("files") && !generated,
                 editorSwitcher,
                 editorAddFolder: (fileProject || fileScopeProject) && localFileProject?.kind === "local" && onChangeProjectFolder
                   ? <ProjectFolderAddButton compact project={localFileProject} onChange={async (project, folder, action) => {

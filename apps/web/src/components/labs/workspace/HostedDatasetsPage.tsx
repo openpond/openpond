@@ -1,8 +1,9 @@
 import { authoredDatasetReferenceId, type AuthoredDatasetSourceRef } from "@openpond/contracts";
 import { TechnicalTableHead } from "../../common/TechnicalTableHead";
 import { WorkspaceCollectionSearch } from "../../workspace/dock/WorkspaceCollectionSearch";
-import { WorkspaceActionButton } from "../../workspace/ui/WorkspaceFrame";
-import { ArrowDownWideNarrow, Compass, FolderOpen, History } from "lucide-react";
+import { PanelHeaderMenu } from "../../workspace/dock/PanelHeaderMenu";
+import { useCatalogRefreshAction, type CatalogRefreshInput } from "./CatalogRefreshButton";
+import { Archive, History } from "../../icons";
 import { useEvaluationSetup } from "./EvaluationSetupState";
 import { ErrorToast } from "../../common/ErrorToast";
 import { useProjectLearningScope } from "../../../hooks/useProjectLearningScope";
@@ -10,7 +11,7 @@ import { useCatalogVisible } from "./catalog-visibility";
 import { catalogAccessDenied } from "./workspace-transport";
 import { useProjectResourceLink } from "../../../hooks/useProjectResourceLink";
 import { DatasetCollectionTable } from "./DatasetCollectionTable";
-import { CatalogArchiveToggle, useCatalogRowOrganization } from "../CatalogRowOrganization";
+import { useCatalogRowOrganization } from "../CatalogRowOrganization";
 import { DismissProjectWorkspaceSelection, ProjectWorkspaceSelection } from "../ProjectWorkspaceReference";
 import { authoredDatasetRef, useAuthoredDatasetCatalog } from "./authored-dataset-catalog";
 import { useAppToast } from "../../../app/AppToastContext";
@@ -35,8 +36,7 @@ import { DatasetVersions } from "./DatasetVersions";
 import { HostedDatasetEditor } from "./HostedDatasetEditor";
 import { WorkspacePanel } from "./WorkspacePanel";
 import { WorkspaceActionMenu, type WorkspaceMenuAction } from "./WorkspaceActionMenu";
-import { DropdownSelect } from "../../DropdownSelect";
-import { useContext, useEffect, useRef, useState } from "react";
+import { isValidElement, useContext, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { DatasetWorkspaceListSchema, type DatasetWorkspaceReceipt } from "openpond-sdk/dataset-workspaces";
 import { draftPublishIssues } from "openpond-sdk/taskset-drafts";
@@ -49,6 +49,9 @@ export function HostedDatasetsPage({ refreshControl, nextPage, api, inventory, r
   releaseError?: string;
 }) {
   const { projectKey } = useProjectLearningScope();
+  // The refresh control arrives as an element; its props drive the same action in the panel's view menu.
+  const refreshInput = isValidElement<CatalogRefreshInput>(refreshControl) ? refreshControl.props : null;
+  const refreshAction = useCatalogRefreshAction(refreshInput ?? { label: "datasets", snapshots: [], onRefresh: () => undefined });
   const visible = useCatalogVisible();
   const organization = useCatalogRowOrganization("dataset");
   const linkProjectResource = useProjectResourceLink();
@@ -183,7 +186,8 @@ export function HostedDatasetsPage({ refreshControl, nextPage, api, inventory, r
     ...(recordedSource ? [{ id: "score-recorded", label: "Score recorded outputs", onSelect: () => setRecordedScoring(true) }] : []),
     { id: "connected-sources", label: "Recorded activity and imports", disabled: busy, onSelect: () => selectSidebarAction("connected-sources") },
     { id: "workflow-evaluations", label: "Use existing evaluation", disabled: busy, onSelect: () => selectSidebarAction("workflow-evaluations") },
-    ...(dataset ? [{ id: "discover", label: "Discover datasets", disabled: busy, onSelect: () => selectSidebarAction("discover") }] : []),
+    { id: "discover", label: "Discover datasets", disabled: busy, onSelect: () => selectSidebarAction("discover") },
+    ...(projectKey ? [{ id: "browse-authored", label: "Browse authored datasets", onSelect: () => setAuthored({ projectKey }) }] : []),
     { id: "import-folder", label: "Import authored folder", disabled: busy, onSelect: () => { if (window.openpond?.selectFolder) void upload(); else setImportOpen(true); } },
     { id: "local-authoring", label: "Local authoring and import", onSelect: onLocalDatasets },
   ];
@@ -191,22 +195,22 @@ export function HostedDatasetsPage({ refreshControl, nextPage, api, inventory, r
       <h1>{dataset?.workspace.draft.name ?? "Datasets"}</h1>
       {!route.resourceId ? <>
         <WorkspaceCollectionSearch label="Search datasets" value={route.query} onChange={query => navigate({ ...route, query, after: null })} />
-        <DropdownSelect compact floating topLayer floatingMenuWidth={176}
-          label="Sort datasets" triggerContent={<ArrowDownWideNarrow size={14} aria-hidden />}
-          tooltip={route.sort === "name" ? "Name" : route.sort === "id" ? "Dataset identity" : "Latest update"}
-          value={route.sort ?? "updated"} options={[{ value: "name", label: "Name" }, { value: "updated", label: "Latest update" }, { value: "id", label: "Dataset identity" }]}
-          onChange={value => navigate({ ...route, sort: value as "id" | "name" | "updated", after: null })} />
-        <WorkspaceActionButton label="Discover datasets" icon={<Compass />} disabled={busy} action={() => selectSidebarAction("discover")} />
-        {projectKey && <WorkspaceActionButton label="Browse authored datasets" icon={<FolderOpen />} action={() => setAuthored({ projectKey })} />}
-        <WorkspaceActionButton label={showHistory ? "Hide history datasets" : "Show history datasets"} icon={<History />}
-          active={showHistory} action={() => setShowHistory(value => !value)} />
-        <CatalogArchiveToggle organization={organization} />
-        {refreshControl}
+        <PanelHeaderMenu actions={[
+          ...([["updated", "Sort by latest update"], ["name", "Sort by name"], ["id", "Sort by dataset identity"]] as const).map(([value, label]) => ({
+            id: `sort-${value}`, label, section: "Sort", active: (route.sort ?? "updated") === value,
+            action: () => navigate({ ...route, sort: value, after: null }) })),
+          { id: "history", label: showHistory ? "Hide history datasets" : "Show history datasets", section: "View", icon: <History size={15} />,
+            active: showHistory, action: () => setShowHistory(value => !value) },
+          ...(organization.showArchived || organization.hasArchived ? [{ id: "archived", label: organization.showArchived ? "Show active items" : "Show archived items",
+            section: "View", icon: <Archive size={15} />, active: organization.showArchived, action: organization.toggleArchive }] : []),
+          ...(refreshInput ? [{ ...refreshAction, section: "Actions" }] : []),
+          ...moreActions.map(item => ({ id: item.id, section: "Actions", label: item.label, description: item.description, disabled: item.disabled, action: item.onSelect })),
+        ]} />
       </> : null}
       {executableRelease ? <DatasetExperimentButton release={executableRelease} route={route} /> : null}
       {dataset && dataset.workspace.draft.status === "draft" ? <button className="training-button secondary" disabled={busy || selected.isFetching} onClick={() => void publish()}>{busy ? "Checking…" : "Check and publish"}</button> : null}
       {dataset ? <button className="training-button" disabled={busy || selected.isFetching || Boolean(versionRevision)} onClick={() => { if (published) void beginVersion(); else setEditing(true); }}>{published ? "Create editable version" : "Edit Dataset"}</button> : null}
-      <WorkspaceActionMenu label="More dataset actions" actions={moreActions} triggerClassName={route.resourceId ? undefined : ""} />
+      {route.resourceId ? <WorkspaceActionMenu label="More dataset actions" actions={moreActions} /> : null}
     </header>
     {visibilityMenu.error ? <ErrorToast error={visibilityMenu.error} /> : null}
     {readsHead && head.error ? <ErrorToast error={head.error.message} /> : null}

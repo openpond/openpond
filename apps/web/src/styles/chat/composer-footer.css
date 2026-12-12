@@ -76,9 +76,9 @@
 
 .composer-icon {
   position: relative;
-  width: 29px;
-  height: 29px;
-  border-radius: 15px;
+  width: var(--control-md);
+  height: var(--control-md);
+  border-radius: var(--radius-control);
 }
 
 .composer-icon.active,

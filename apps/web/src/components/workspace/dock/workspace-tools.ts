@@ -1,8 +1,8 @@
 import {
-  Network, Bot, ChartColumnIncreasing, Code2, Database, FlaskConical, Folder, Globe2,
+  Network, CalendarClock, ChartColumnIncreasing, Code2, Database, FlaskConical, Folder, Globe2,
   Inbox, Layers3, ListChecks, Logs, MessageCircle, MessagesSquare, MessageSquare,
   Settings2, SquareTerminal, type LucideIcon,
-} from "lucide-react";
+} from "../../startup-icons";
 import { modelsLocation, type DesktopRoute, type ModelsPage, type ModelsRoute } from "../../labs/lab-primary-tab-state";
 
 export type DockPosition = "top-left" | "top" | "top-right" | "left" | "center" | "right" | "bottom-left" | "bottom" | "bottom-right";
@@ -39,7 +39,7 @@ export const workspaceTools = {
   graders: { label: "Graders", Icon: ListChecks, position: "bottom-right", width: 320, section: 1, route: models("graders") },
   results: { label: "Results", Icon: ChartColumnIncreasing, position: "bottom", width: 320, section: 1, route: { kind: "models", route: modelsLocation("experiments", null, { area: "console", collection: "results" }) } },
   inbox: { label: "Inbox", Icon: Inbox, position: "right", width: 320, section: 2, route: models("inbox") },
-  agents: { label: "Agents", Icon: Bot, position: "right", width: 320, section: 2 },
+  agents: { label: "Scheduled", Icon: CalendarClock, position: "right", width: 320, section: 2 },
   harness: { label: "Harness", Icon: Settings2, position: "right", width: 320, section: 3, shortcut: false, route: { kind: "settings", section: "harness" } },
   team: { label: "Team chat", Icon: MessageSquare, position: "right", width: 320, section: 2, route: { kind: "view", view: "team" } },
   terminal: { label: "Terminal", Icon: SquareTerminal, position: "bottom", width: 240, section: 2 },

@@ -40,163 +40,44 @@ export function buildRuntimeIndexesWithReuse(
   approvals: Approval[],
   previous: RuntimeIndexReuseState | null,
 ): RuntimeIndexes {
-  const eventIndexes =
-    previous && canReuseAppendOnlyEvents(previous.events, events)
-      ? appendRuntimeEventIndexes(previous.indexes, previous.events.length, events)
-      : buildRuntimeEventIndexes(events);
   const approvalIndexes = buildApprovalIndexes(approvals);
-  return {
-    ...eventIndexes,
-    ...approvalIndexes,
-  };
-}
+  if (previous?.events === events) return { ...previous.indexes, ...approvalIndexes };
 
-function buildRuntimeEventIndexes(events: RuntimeEvent[]): Pick<
-  RuntimeIndexes,
-  | "eventsBySessionId"
-  | "latestContextUsageBySessionId"
-  | "latestGoalRuntimeBySessionId"
-  | "latestSubagentRuntimeBySessionId"
-  | "activeGoalSessionIds"
-  | "activeSubagentSessionIds"
-> {
-  const eventsBySessionId = new Map<string, RuntimeEvent[]>();
-  for (const item of events) {
-    if (!item.sessionId) continue;
-    const sessionEvents = eventsBySessionId.get(item.sessionId);
-    if (sessionEvents) {
-      sessionEvents.push(item);
-    } else {
-      eventsBySessionId.set(item.sessionId, [item]);
-    }
+  // The global window can roll, reorder or recover a missing event in the
+  // middle. Match each session independently so those changes don't rebuild
+  // the goals, usage and subagent reports for all other conversations.
+  const prior = previous?.indexes;
+  const prefix = previous && previous.events.length < events.length &&
+    previous.events.every((event, i) => event === events[i]) ? previous.events.length : 0;
+  const eventsBySessionId = new Map<string, RuntimeEvent[]>(prefix ? prior?.eventsBySessionId : undefined);
+  for (let i = prefix; i < events.length; i++) {
+    const event = events[i];
+    if (!event.sessionId) continue;
+    const sessionEvents = eventsBySessionId.get(event.sessionId);
+    if (!sessionEvents) eventsBySessionId.set(event.sessionId, [event]);
+    else if (prefix && sessionEvents === prior?.eventsBySessionId.get(event.sessionId)) {
+      eventsBySessionId.set(event.sessionId, [...sessionEvents, event]);
+    } else sessionEvents.push(event);
   }
 
-  return runtimeEventDerivedIndexes(eventsBySessionId);
-}
-
-function appendRuntimeEventIndexes(
-  previous: RuntimeIndexes,
-  previousEventCount: number,
-  events: RuntimeEvent[],
-): Pick<
-  RuntimeIndexes,
-  | "eventsBySessionId"
-  | "latestContextUsageBySessionId"
-  | "latestGoalRuntimeBySessionId"
-  | "latestSubagentRuntimeBySessionId"
-  | "activeGoalSessionIds"
-  | "activeSubagentSessionIds"
-> {
-  const eventsBySessionId = new Map(previous.eventsBySessionId);
-  const latestContextUsageBySessionId = new Map(previous.latestContextUsageBySessionId);
-  const latestGoalRuntimeBySessionId = new Map(previous.latestGoalRuntimeBySessionId);
-  const latestSubagentRuntimeBySessionId = new Map(previous.latestSubagentRuntimeBySessionId);
-  const activeGoalSessionIds = new Set(previous.activeGoalSessionIds);
-  const activeSubagentSessionIds = new Set(previous.activeSubagentSessionIds);
-  const changedSessionIds = new Set<string>();
-
-  for (let index = previousEventCount; index < events.length; index += 1) {
-    const item = events[index]!;
-    if (!item.sessionId) continue;
-    if (changedSessionIds.has(item.sessionId)) {
-      eventsBySessionId.get(item.sessionId)!.push(item);
-      continue;
-    }
-    const currentSessionEvents = eventsBySessionId.get(item.sessionId);
-    eventsBySessionId.set(item.sessionId, currentSessionEvents ? [...currentSessionEvents, item] : [item]);
-    changedSessionIds.add(item.sessionId);
-  }
-
-  for (const sessionId of changedSessionIds) {
-    const sessionEvents = eventsBySessionId.get(sessionId) ?? EMPTY_RUNTIME_EVENTS;
-    const contextUsage = latestContextUsageFromEvents(sessionEvents);
-    if (contextUsage) {
-      latestContextUsageBySessionId.set(sessionId, contextUsage);
-    } else {
-      latestContextUsageBySessionId.delete(sessionId);
-    }
-
-    const goalRuntime = latestVisibleGoalRuntimeFromEvents(sessionEvents);
-    if (goalRuntime) {
-      latestGoalRuntimeBySessionId.set(sessionId, goalRuntime);
-      if (goalRuntime.tone === "active") {
-        activeGoalSessionIds.add(sessionId);
-      } else {
-        activeGoalSessionIds.delete(sessionId);
-      }
-    } else {
-      latestGoalRuntimeBySessionId.delete(sessionId);
-      activeGoalSessionIds.delete(sessionId);
-    }
-
-    const subagentRuntime = latestSubagentRuntimeFromEvents(sessionEvents, sessionId);
-    if (subagentRuntime) {
-      latestSubagentRuntimeBySessionId.set(sessionId, subagentRuntime);
-      preserveGoalRuntimeForSubagent({
-        sessionEvents,
-        sessionId,
-        latestGoalRuntimeBySessionId,
-        activeGoalSessionIds,
-      });
-      if (subagentRuntime.activeCount > 0) {
-        activeSubagentSessionIds.add(sessionId);
-      } else {
-        activeSubagentSessionIds.delete(sessionId);
-      }
-    } else {
-      latestSubagentRuntimeBySessionId.delete(sessionId);
-      activeSubagentSessionIds.delete(sessionId);
-    }
-  }
-
-  return {
-    eventsBySessionId,
-    latestContextUsageBySessionId,
-    latestGoalRuntimeBySessionId,
-    latestSubagentRuntimeBySessionId,
-    activeGoalSessionIds,
-    activeSubagentSessionIds,
-  };
-}
-
-function runtimeEventDerivedIndexes(
-  eventsBySessionId: Map<string, RuntimeEvent[]>,
-): Pick<
-  RuntimeIndexes,
-  | "eventsBySessionId"
-  | "latestContextUsageBySessionId"
-  | "latestGoalRuntimeBySessionId"
-  | "latestSubagentRuntimeBySessionId"
-  | "activeGoalSessionIds"
-  | "activeSubagentSessionIds"
-> {
   const latestContextUsageBySessionId = new Map<string, ContextUsageSnapshot>();
   const latestGoalRuntimeBySessionId = new Map<string, GoalRuntimeStatus>();
   const latestSubagentRuntimeBySessionId = new Map<string, SubagentRuntimeStatus>();
   const activeGoalSessionIds = new Set<string>();
   const activeSubagentSessionIds = new Set<string>();
-  for (const [sessionId, sessionEvents] of eventsBySessionId) {
-    const contextUsage = latestContextUsageFromEvents(sessionEvents);
-    if (contextUsage) latestContextUsageBySessionId.set(sessionId, contextUsage);
-
-    const goalRuntime = latestVisibleGoalRuntimeFromEvents(sessionEvents);
-    if (!goalRuntime) continue;
-    latestGoalRuntimeBySessionId.set(sessionId, goalRuntime);
-    if (goalRuntime.tone === "active") activeGoalSessionIds.add(sessionId);
-  }
-  for (const [sessionId, sessionEvents] of eventsBySessionId) {
-    const subagentRuntime = latestSubagentRuntimeFromEvents(sessionEvents, sessionId);
-    if (!subagentRuntime) continue;
-    latestSubagentRuntimeBySessionId.set(sessionId, subagentRuntime);
-    preserveGoalRuntimeForSubagent({
-      sessionEvents,
-      sessionId,
-      latestGoalRuntimeBySessionId,
-      activeGoalSessionIds,
-    });
-    if (subagentRuntime.activeCount > 0) {
-      activeSubagentSessionIds.add(sessionId);
-    }
+  for (const [id, sessionEvents] of eventsBySessionId) {
+    const old = prior?.eventsBySessionId.get(id);
+    const reuse = old && (old === sessionEvents ||
+      (old.length === sessionEvents.length && old.every((event, i) => event === sessionEvents[i]))) ? prior : null;
+    if (reuse && old) eventsBySessionId.set(id, old);
+    const usage = reuse ? reuse.latestContextUsageBySessionId.get(id) : latestContextUsageFromEvents(sessionEvents);
+    if (usage) latestContextUsageBySessionId.set(id, usage);
+    const goal = reuse ? reuse.latestGoalRuntimeBySessionId.get(id) : latestVisibleGoalRuntimeFromEvents(sessionEvents);
+    if (goal) latestGoalRuntimeBySessionId.set(id, goal);
+    if (goal?.tone === "active") activeGoalSessionIds.add(id);
+    const subagent = reuse ? reuse.latestSubagentRuntimeBySessionId.get(id) : latestSubagentRuntimeFromEvents(sessionEvents, id);
+    if (subagent) latestSubagentRuntimeBySessionId.set(id, subagent);
+    if (subagent && subagent.activeCount > 0) activeSubagentSessionIds.add(id);
   }
 
   return {
@@ -206,20 +87,8 @@ function runtimeEventDerivedIndexes(
     latestSubagentRuntimeBySessionId,
     activeGoalSessionIds,
     activeSubagentSessionIds,
+    ...approvalIndexes,
   };
-}
-
-function preserveGoalRuntimeForSubagent(input: {
-  sessionEvents: RuntimeEvent[];
-  sessionId: string;
-  latestGoalRuntimeBySessionId: Map<string, GoalRuntimeStatus>;
-  activeGoalSessionIds: Set<string>;
-}): void {
-  if (input.latestGoalRuntimeBySessionId.has(input.sessionId)) return;
-  const goalRuntime = latestKnownActiveGoalRuntimeFromEvents(input.sessionEvents);
-  if (!goalRuntime) return;
-  input.latestGoalRuntimeBySessionId.set(input.sessionId, goalRuntime);
-  if (goalRuntime.tone === "active") input.activeGoalSessionIds.add(input.sessionId);
 }
 
 function latestVisibleGoalRuntimeFromEvents(events: RuntimeEvent[]): GoalRuntimeStatus | null {
@@ -268,14 +137,6 @@ function buildApprovalIndexes(approvals: Approval[]): Pick<
     pendingApprovalsBySessionId,
     latestPendingApprovalBySessionId,
   };
-}
-
-function canReuseAppendOnlyEvents(previous: RuntimeEvent[], next: RuntimeEvent[]): boolean {
-  if (previous === next) return true;
-  if (previous.length > next.length) return false;
-  if (previous.length === next.length) return false;
-  if (previous.length === 0) return true;
-  return previous[0] === next[0] && previous[previous.length - 1] === next[previous.length - 1];
 }
 
 export function runtimeEventsForSession(indexes: RuntimeIndexes, sessionId: string | null): RuntimeEvent[] {

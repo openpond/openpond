@@ -1,10 +1,13 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { ProviderSettings } from "@openpond/contracts";
 import { apiFetch, type ClientConnection } from "../../api/api-client";
 import { useAppToast, useErrorToast } from "../../app/AppToastContext";
 import type { NativeProviderCheck } from "../settings/native-provider-check";
 import type { TerminalSetupCommand } from "./terminal-overlay-types";
-import { NativeBrowserLogin } from "./NativeBrowserLogin";
+
+const NativeBrowserLogin = lazy(() =>
+  import("./NativeBrowserLogin").then(module => ({ default: module.NativeBrowserLogin })),
+);
 
 type NativeLogin = { active: boolean; result: NativeProviderCheck | null; start(command: TerminalSetupCommand): void; resume(): void };
 const NativeLoginContext = createContext<NativeLogin | null>(null);
@@ -68,7 +71,10 @@ export function NativeLoginProvider({ connection, onProviders, children }: {
 
   return <NativeLoginContext.Provider value={{ active, result, start, resume }}>
     {children}
-    {active && session ? <NativeBrowserLogin key={session.id} connection={session.connection} {...session.command} openRequest={openRequest} onClose={() => setSession(null)} onComplete={() => void finish()} /> : null}
+    {active && session ? <Suspense fallback={null}>
+      <NativeBrowserLogin key={session.id} connection={session.connection} {...session.command}
+        openRequest={openRequest} onClose={() => setSession(null)} onComplete={() => void finish()} />
+    </Suspense> : null}
   </NativeLoginContext.Provider>;
 }
 

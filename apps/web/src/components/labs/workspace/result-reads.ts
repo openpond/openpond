@@ -1,36 +1,43 @@
-// Keep optional history and retained evidence from occupying all browser
-// connections when several cards become visible together.
-async function waitForActiveRead(active: Set<Promise<unknown>>, signal: AbortSignal) {
-  let abort: (() => void) | undefined;
-  const stopped = new Promise<never>((_resolve, reject) => {
-    abort = () => reject(signal.reason);
-    signal.addEventListener("abort", abort, { once: true });
-  });
-  try {
-    await Promise.race([...active, stopped]);
-  } catch {
-    // A failed request also frees a slot. Only cancellation belongs to this caller.
-    signal.throwIfAborted();
-  } finally {
-    if (abort) signal.removeEventListener("abort", abort);
-  }
-}
-
+// A project can queue a read for every retained run. Hand a freed slot to
+// one waiter instead of racing every waiting read against every active one.
 function limitReads(limit: number, spareSlots = 0) {
-  const active = new Set<Promise<unknown>>();
+  let active = 0;
+  const waiting = new Set<() => void>();
+  const expedited = new Set<() => void>();
+
+  function release() {
+    active--;
+    const next = active < limit ? waiting.values().next().value : undefined;
+    (next ?? expedited.values().next().value)?.();
+  }
+
   return async function read<T>(load: () => Promise<T>, signal: AbortSignal, useSpareSlot = false): Promise<T> {
-    const capacity = useSpareSlot ? limit + spareSlots : limit;
-    while (active.size >= capacity) {
-      signal.throwIfAborted();
-      await waitForActiveRead(active, signal);
-    }
     signal.throwIfAborted();
-    const pending = load();
-    active.add(pending);
+    const capacity = useSpareSlot ? limit + spareSlots : limit;
+    if (active < capacity) {
+      active++;
+    } else {
+      const queue = useSpareSlot ? expedited : waiting;
+      await new Promise<void>((resolve, reject) => {
+        const admit = () => {
+          queue.delete(admit);
+          signal.removeEventListener("abort", cancel);
+          active++;
+          resolve();
+        };
+        const cancel = () => {
+          queue.delete(admit);
+          reject(signal.reason);
+        };
+        queue.add(admit);
+        signal.addEventListener("abort", cancel, { once: true });
+      });
+    }
     try {
-      return await pending;
+      signal.throwIfAborted();
+      return await load();
     } finally {
-      active.delete(pending);
+      release();
     }
   };
 }
@@ -38,3 +45,7 @@ function limitReads(limit: number, spareSlots = 0) {
 export const readFeedbackSummary = limitReads(2);
 export const readOptionalHistory = limitReads(2, 1);
 export const readLogPreview = limitReads(3);
+
+// Discovering a project's linked inputs can fan out to dozens of models and
+// releases. Leave one extra slot for a directly opened model.
+export const readProjectEvidence = limitReads(3, 1);

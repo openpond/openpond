@@ -307,6 +307,14 @@ export async function handleSandboxRoutes({ deps, request, requestUrl, response 
       return true;
     }
   }
+  const history = /^\/v1\/sandbox-agents\/([^/]+)\/runs$/.exec(requestUrl.pathname);
+  if (request.method === "GET" && history) {
+    sendJson(response, 200, await sandboxPayload({
+      type: "agent_history", agentId: decodeURIComponent(history[1]!),
+      payload: { teamId: requestUrl.searchParams.get("teamId") },
+    }));
+    return true;
+  }
   const sandboxAgentRunMatch = /^\/v1\/sandbox-agents\/([^/]+)\/run$/.exec(
     requestUrl.pathname,
   );

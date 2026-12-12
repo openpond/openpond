@@ -7,14 +7,16 @@ import {
 } from "react";
 import type { RuntimeEvent, Session } from "@openpond/contracts";
 import type { ClientConnection } from "../api";
-import type { CodexHistoryThreadPayload } from "../lib/codex-history-thread-cache";
+import { CODEX_HISTORY_THREAD_MAX_EVENT_LIMIT, type CodexHistoryThreadPayload } from "../lib/codex-history-thread-cache";
 import { isCodexHistorySessionId } from "../lib/sidebar-session-projects";
 import { upsertSessionPreservingLocalSidebarStateAndRecency } from "../lib/session-state";
 import {
   codexHistoryPayloadWithLiveStatus,
   subscribeCodexHistoryLiveRefresh,
 } from "../lib/codex-history-live-refresh";
-import { mergeLiveRuntimeEventLists } from "../lib/runtime-event-lists";
+import { MAX_LIVE_RUNTIME_EVENTS, mergeLiveRuntimeEventLists } from "../lib/runtime-event-lists";
+
+const EMPTY_EVENTS: RuntimeEvent[] = [];
 
 export function useCodexHistoryEvents({
   connection,
@@ -41,7 +43,7 @@ export function useCodexHistoryEvents({
   const codexHistoryEvents =
     historySessionId && historyState.sessionId === historySessionId
       ? historyState.events
-      : [];
+      : EMPTY_EVENTS;
   const setCodexHistoryEvents = useCallback<
     Dispatch<SetStateAction<RuntimeEvent[]>>
   >(
@@ -78,7 +80,9 @@ export function useCodexHistoryEvents({
           return { events: livePayload.events, sessionId: historySessionId };
         }
         return {
-          events: mergeLiveRuntimeEventLists(current.events, livePayload.events),
+          // Keep explicitly requested older pages while this thread is open.
+          events: mergeLiveRuntimeEventLists(current.events, livePayload.events,
+            current.events.length > MAX_LIVE_RUNTIME_EVENTS ? CODEX_HISTORY_THREAD_MAX_EVENT_LIMIT : MAX_LIVE_RUNTIME_EVENTS),
           sessionId: historySessionId,
         };
       });

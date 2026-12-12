@@ -12,7 +12,7 @@
   display: grid;
   gap: 16px;
   width: min(420px, calc(100vw - 34px));
-  border: 1px solid var(--border-default);
+  border: 1px solid var(--border-floating);
   border-radius: 14px;
   background: var(--surface-floating);
   box-shadow: 0 22px 70px var(--shadow-color);
@@ -356,10 +356,10 @@
   right: 12px;
   display: inline-grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
+  width: var(--control-md);
+  height: var(--control-md);
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--text-muted);
   padding: 0;

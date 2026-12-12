@@ -1,11 +1,9 @@
-import { useMemo, useState, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { lazy, Suspense, useMemo, useState, type ReactNode } from "react";
+import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TrainingNavigationResponse } from "@openpond/contracts";
 import type { ClientConnection } from "../../api";
-import { createHostedModelLearningApi } from "../../api/model-learning-api";
 import { Boxes, ChevronDown, ChevronRight, RadioTower, RefreshCw } from "../icons";
 import { BaseModelIcon } from "../labs/BaseModelIcon";
-import { HostedModelServingSetup } from "../labs/HostedModelServingSetup";
 import { ModelServingDialog } from "../labs/ModelServingDialog";
 import { useHostedModelManaging } from "../labs/HostedModelServingStatus";
 import { LabStatusBadge } from "../labs/LabStatusBadge";
@@ -13,6 +11,10 @@ import { createWorkspaceApi } from "../labs/workspace/workspace-api";
 import { WorkspaceActionMenu } from "../labs/workspace/WorkspaceActionMenu";
 import { SidebarTaskProjectGroup } from "./SidebarTaskProjectGroup";
 import "./sidebar-model-resource.css";
+
+const HostedModelServingSetup = lazy(() =>
+  import("../labs/HostedModelServingSetup").then(module => ({ default: module.HostedModelServingSetup })),
+);
 
 type SidebarModelControlsProps = {
   model: TrainingNavigationResponse["projects"][number];
@@ -38,13 +40,19 @@ export function SidebarModelResource({ model, activity, onOpen, onOpenRuns, onAc
   const toggle = () => { setExpanded(!expanded); onToggle(!expanded); };
   const Chevron = expanded ? ChevronDown : ChevronRight;
   const { workspace, serveLabel, openServe, dialog } = useSidebarModelServing({ model, ...controls });
+  const { policy, reveal } = useSidebarLearningStatus(workspace, model);
+  const learningLabel = policy ? (policy.enabled ? "Continual learning on" : "Continual learning paused") : "Continual learning";
   const gpu = activity?.activeRuns === 1 && activity.gpuType && activity.gpuCount
     ? `${activity.gpuCount} × ${activity.gpuType.replaceAll("_", " ")}` : null;
   return <><SidebarTaskProjectGroup label={name} groupKey={`model-${model.id}`} kind="project" selected={selected} showInlineCaret={false}
     expanded={expanded} onToggle={children ? toggle : undefined} onOpen={children ? undefined : onActivate}
     icon={<BaseModelIcon modelId={baseModelId} fallback={<Boxes size={15} />} />}
+    onRevealActions={reveal}
     actions={<>
-      <SidebarModelLearning model={model} workspace={workspace} onOpenLearning={controls.onOpenLearning} />
+      {workspace && <button type="button" className={`sidebar-row-action${policy?.enabled ? " active" : ""}`}
+        aria-label={learningLabel} title={learningLabel} onClick={controls.onOpenLearning}>
+        <RefreshCw size={14} aria-hidden="true" />
+      </button>}
       {children ? <button type="button" className="sidebar-row-action" aria-label={`${expanded ? "Collapse" : "Expand"} ${name} chats`}
         aria-expanded={expanded} onClick={toggle}><Chevron size={13} aria-hidden="true" /></button> : null}
       <SidebarModelServeButton label={serveLabel} name={name} onClick={openServe} />
@@ -72,7 +80,9 @@ function useSidebarModelServing({ model, connection, actorId, apiBaseUrl, active
   const serveLabel = useHostedModelManaging(workspace, hostedProjectId ?? "") ? "Manage" : "Serve";
   const close = () => setServing(false);
   const dialog = !serving ? null : workspace && hostedProjectId
-    ? <HostedModelServingSetup api={workspace} modelId={hostedProjectId} name={name} onClose={close} />
+    ? <Suspense fallback={null}>
+        <HostedModelServingSetup api={workspace} modelId={hostedProjectId} name={name} onClose={close} />
+      </Suspense>
     : <ModelServingDialog ariaLabel={`Serve ${name}`} onClose={close}>
         <h2>Serve {name}</h2>
         <p>Choose a saved version to review serving options.</p>
@@ -81,33 +91,25 @@ function useSidebarModelServing({ model, connection, actorId, apiBaseUrl, active
   return { workspace, serveLabel, openServe: () => setServing(true), dialog };
 }
 
-function SidebarModelLearning({ model, workspace, onOpenLearning }: Pick<SidebarModelControlsProps, "model" | "onOpenLearning"> & {
-  workspace: ReturnType<typeof createWorkspaceApi> | null;
-}) {
-  const { id, profileId = "default" } = model;
-  const learning = useQuery({
+function useSidebarLearningStatus(
+  workspace: ReturnType<typeof createWorkspaceApi> | null,
+  { id, profileId = "default" }: SidebarModelControlsProps["model"],
+) {
+  const client = useQueryClient();
+  const status = queryOptions({
     queryKey: ["sidebar-model-learning", workspace?.key, profileId, id],
-    enabled: Boolean(workspace),
-    queryFn: () => createHostedModelLearningApi(workspace!.connection, id, profileId).overview(),
+    queryFn: async () => {
+      if (!workspace) return null;
+      const { createHostedModelLearningApi } = await import("../../api/model-learning-api");
+      return createHostedModelLearningApi(workspace.connection, id, profileId).status();
+    },
     staleTime: 60_000,
     retry: false,
-    refetchOnWindowFocus: false,
   });
-  const policy = learning.data?.policy;
-  const learningLabel = policy ? (policy.enabled ? "Continual learning on" : "Continual learning paused") : "Continual learning";
-  return workspace ? <button type="button" className={`sidebar-row-action${policy?.enabled ? " active" : ""}`}
-    aria-label={learningLabel} title={learningLabel} onClick={onOpenLearning}>
-    <RefreshCw size={14} aria-hidden="true" />
-  </button> : null;
-}
-
-export function SidebarModelControls(props: SidebarModelControlsProps) {
-  const { workspace, serveLabel, openServe, dialog } = useSidebarModelServing(props);
-  return <>
-    <SidebarModelLearning model={props.model} workspace={workspace} onOpenLearning={props.onOpenLearning} />
-    <SidebarModelServeButton label={serveLabel} name={props.model.name} onClick={openServe} />
-    {dialog}
-  </>;
+  // Header actions are hidden until pointer entry or keyboard focus. Let Query
+  // coalesce both events and reuse fresh results when a row is revisited.
+  const { data: policy } = useQuery({ ...status, enabled: false });
+  return { policy, reveal: workspace ? () => { void client.prefetchQuery(status); } : undefined };
 }
 
 function SidebarModelServeButton({ label, name, onClick }: { label: string; name: string; onClick(): void }) {

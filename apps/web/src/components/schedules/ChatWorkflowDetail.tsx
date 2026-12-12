@@ -67,6 +67,8 @@ export function ChatWorkflowDetail({
       <DetailSection title="Schedule">
         <dl className="scheduled-detail-fields">
           <DetailField label={workflow.executionConversation ? "Work setup" : "Runs in"} value={workflow.sessionTitle} />
+          <DetailField label="Target" value="This computer" />
+          <DetailField label="Time zone" value={workflow.recurrence.timeZone} />
           <DetailField label="Cadence" value={recurrenceCadence(workflow.recurrence)} />
           <DetailField label="Next run" value={formatScheduledRunAt(workflow.nextRunAt, workflow.recurrence.timeZone)} />
           <DetailField label="Last run" value={formatScheduledRunAt(workflow.lastRunAt, workflow.recurrence.timeZone)} />

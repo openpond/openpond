@@ -46,6 +46,8 @@ export type MessageRowProps = {
   connection?: ClientConnection | null;
   conversationLinks?: readonly { conversationId: string; title: string }[];
   message: ChatMessage;
+  schedulePrompt?: string;
+  scheduleSessionId?: string | null;
   codexRecoveryEnabled?: boolean;
   kvCacheSummary?: Pick<UsageTurnCacheSummary, "cacheHitRate"> | null;
   onOpenBrowserLink?: (
@@ -77,6 +79,8 @@ export const MessageRow = memo(function MessageRow({
   connection = null,
   conversationLinks,
   message,
+  schedulePrompt,
+  scheduleSessionId,
   codexRecoveryEnabled = true,
   kvCacheSummary = null,
   onOpenBrowserLink,
@@ -181,7 +185,8 @@ export const MessageRow = memo(function MessageRow({
         onOpenBrowserLink={onOpenBrowserLink}
         onOpenFileInSidebar={onOpenFileInSidebar}
         workspaceRootPath={workspaceRootPath}
-        footer={showFooter && message.finalAnswer ? <MessageFooter content={message.content} timestamp={message.timestamp} kvCacheSummary={kvCacheSummary} /> : null}
+        footer={showFooter && message.finalAnswer ? <MessageFooter content={message.content} timestamp={message.timestamp}
+          schedulePrompt={schedulePrompt} scheduleSessionId={scheduleSessionId} kvCacheSummary={kvCacheSummary} /> : null}
       >
       {message.sources?.length ? (
         <MessageSources

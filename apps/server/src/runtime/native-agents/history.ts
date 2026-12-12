@@ -42,6 +42,7 @@ export function createNativeHistory(deps: { store: SqliteStore; storeDir: string
     const warnings: string[] = [];
     const nextCursors: Record<string, string> = {};
     const shells = retain ? await deps.store.sessionShells() : [];
+    let shellsChanged = false;
     for (const source of sources) {
       if (parent && (providerFor[source.source as keyof typeof providerFor] !== parent.provider ||
         (parent.metadata?.sourceInstanceId ? parent.metadata.sourceInstanceId !== source.instanceId :
@@ -64,7 +65,10 @@ export function createNativeHistory(deps: { store: SqliteStore; storeDir: string
               (shell.metadata?.nativeHistoryId === id || shell.id === `native-${id}`));
             if (retained && !retained.archived) {
               const updated = await deps.store.updateSession(retained.id, (current) => ({ ...current, archived: true }));
-              if (updated) await deps.appendRuntimeEvent(event({ sessionId: updated.id, name: "session.updated", source: "server", data: { session: updated } }));
+              if (updated) {
+                shellsChanged = true;
+                await deps.appendRuntimeEvent(event({ sessionId: updated.id, name: "session.updated", source: "server", data: { session: updated } }));
+              }
             }
             continue;
           }
@@ -72,14 +76,17 @@ export function createNativeHistory(deps: { store: SqliteStore; storeDir: string
           items.push({ id, source: provider, title: session.title, cwd: session.cwd, updatedAt: session.updatedAt, nativeSessionId: session.nativeSessionId, sourceInstanceId: source.instanceId });
           if (retain) {
             const result = await retainNativeSidebarShell(deps.store, shells, { id, source, session, provider, instanceId: launch.instanceId });
-            if (result.changed) await deps.appendRuntimeEvent(event({ sessionId: result.session.id, name: "session.updated", source: "server", data: { session: result.session, retainedHistory: true } }));
+            if (result.changed) {
+              shellsChanged = true;
+              await deps.appendRuntimeEvent(event({ sessionId: result.session.id, name: "session.updated", source: "server", data: { session: result.session, retainedHistory: true } }));
+            }
           }
         }
         if (page.nextCursor) nextCursors[source.instanceId] = page.nextCursor;
       } catch (error) { warnings.push(`${provider}: ${error instanceof Error ? error.message : "History unavailable"}`); }
     }
     if (retain) {
-      const currentShells = await deps.store.sessionShells();
+      const currentShells = shellsChanged ? await deps.store.sessionShells() : shells;
       for (const child of currentShells) {
         const parentNativeId = child.metadata?.nativeParentSessionId;
         if (typeof parentNativeId !== "string") continue;
@@ -310,9 +317,9 @@ export function createNativeHistory(deps: { store: SqliteStore; storeDir: string
       }
       if (parent.provider === "claude-code") {
         const page = await list(input.cursors, true, parent);
-        return { items: (await deps.store.sessionShells()).filter(child => child.parentSessionId === parent.id), cursors: page.nextCursors, beforeOffset: null };
+        return { items: await deps.store.sessionShells({ parentSessionId: parent.id }), cursors: page.nextCursors, beforeOffset: null };
       }
-      return { items: (await deps.store.sessionShells()).filter(child => child.parentSessionId === parent.id), beforeOffset: null };
+      return { items: await deps.store.sessionShells({ parentSessionId: parent.id }), beforeOffset: null };
     }
     if (action === "list") { const input = z.object({ cursors: z.record(z.string().max(200), z.string().max(4096)).optional(), retain: z.boolean().optional() }).parse(payload ?? {}); return list(input.cursors, input.retain); }
     if (action === "branches") {

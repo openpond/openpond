@@ -7,7 +7,7 @@ type ProjectAgentCatalog = {
   projectCreatedAt: string;
   projectName: string;
   scopeId: string;
-  agents: { id: string; createdAt: string; needsApproval: boolean }[];
+  agents: { id: string; title: string; status: string; createdAt: string; needsApproval: boolean }[];
 };
 
 export function projectAgentPath(projectKey: string, id?: string, action?: "page" | "events" | "approval") {

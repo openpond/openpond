@@ -1,6 +1,6 @@
 import { useContext } from "react";
 import { createPortal } from "react-dom";
-import { ArrowLeft, MessageCircle } from "lucide-react";
+import { ArrowLeft, MessageCircle } from "../icons";
 import { useRunEvidenceTooltip } from "../training/useRunEvidenceTooltip";
 import { WorkspaceDockHeaderContext } from "../workspace/dock/workspace-dock-context";
 import { toolForModelRoute, workspaceTool } from "../workspace/dock/workspace-tools";

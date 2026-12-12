@@ -1,10 +1,10 @@
 import { useState, type ComponentProps } from "react";
 import { OPENPOND_ICON_URL } from "../../lib/public-assets";
-import { Search, Settings } from "../icons";
-import { Menu } from "lucide-react";
+import { Menu, Search, Settings } from "../icons";
 import { useWorkspaceDock } from "../workspace/dock/workspace-dock-context";
 import { navigateDesktopRoute } from "../labs/lab-primary-tab-state";
 import { AccountMenu } from "./AccountMenu";
+import { openExternalUrl, SIDEBAR_HELP_ITEMS } from "./AccountHelpSubmenu";
 import { TeamAvatars } from "./TeamAvatars";
 import type { SidebarProps } from "../sidebar/Sidebar.types";
 import { WorkspaceCommandMenu } from "../workspace/ui/WorkspaceFrame";
@@ -56,12 +56,14 @@ export function DesktopWorkspaceMenus({
       { id: "help", label: "Help", actions: [
         ...(showAbout ? [{ id: "about", label: "About OpenPond", action: showAbout }] : []),
         { id: "diagnostics", label: "Diagnostics", action: () => void commands.open({ kind: "route", route: { kind: "settings", section: "diagnostics" } }) },
+        ...SIDEBAR_HELP_ITEMS.map(item => ({ id: `help-${item.label}`, label: item.label, icon: <item.icon size={16} />,
+          action: () => void openExternalUrl(item.url) })),
       ] },
     ]} />
     {dock.menu}
     <div className="workspace-title-account">
       <AccountMenu account={sidebar.account} open={accountOpen} onOpenChange={setAccountOpen}
-        hasRunningWork={hasRunningWork} onOpenAbout={showAbout}
+        hasRunningWork={hasRunningWork}
         organizations={sidebar.organizations} selectedTeamId={sidebar.selectedTeamId}
         onSelectTeam={sidebar.onSelectTeam} onLogOut={sidebar.onLogOut}
         onOpenSettings={settings} />

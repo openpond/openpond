@@ -28,7 +28,17 @@ import { isCloudWorkspaceKind } from "../lib/workspace-location";
 
 const EMPTY_RUNTIME_EVENTS: RuntimeEvent[] = [];
 
+// Scroll position, drafts and other tabs change independently of the
+// immutable event window. Only rebuild these projections for a new window.
+function projectHistory(events: RuntimeEvent[]) {
+  return { indexes: buildRuntimeIndexes(events, []), run: latestCreateImproveRunProjection({ events }) };
+}
+const historyProjections = new WeakMap<RuntimeEvent[], ReturnType<typeof projectHistory>>();
+
 export function useRightChatPanelViews(input: {
+  applyRightCodexHistoryPayload: RightChatPanelView["onHistoryPayload"];
+  reportHistoryError: RightChatPanelView["onHistoryError"];
+  locallyActiveCodexHistorySessionIds: ReadonlySet<string>;
   approvals: Approval[];
   codexHistoryEvents: RuntimeEvent[];
   contextCompaction: AppPreferences["contextCompaction"];
@@ -40,6 +50,9 @@ export function useRightChatPanelViews(input: {
   sidebarSessions: Session[];
 }): RightChatPanelView[] {
   const {
+    applyRightCodexHistoryPayload,
+    reportHistoryError,
+    locallyActiveCodexHistorySessionIds,
     approvals,
     codexHistoryEvents,
     contextCompaction,
@@ -52,6 +65,7 @@ export function useRightChatPanelViews(input: {
   } = input;
 
   return useMemo(() => {
+    if (!rightChatPanels.length) return [];
     const sessionById = new Map(
       sidebarSessions.map((session) => [session.id, session]),
     );
@@ -69,14 +83,17 @@ export function useRightChatPanelViews(input: {
             ? codexHistoryEvents
             : EMPTY_RUNTIME_EVENTS)
         : EMPTY_RUNTIME_EVENTS;
-      const panelIndexes = buildRuntimeIndexes(panelEvents, []);
+      let projection = historyProjections.get(panelEvents);
+      if (!projection) {
+        projection = projectHistory(panelEvents);
+        historyProjections.set(panelEvents, projection);
+      }
+      const panelIndexes = projection.indexes;
       const pendingApproval = panel.sessionId
         ? pendingApprovalBySessionId.get(panel.sessionId) ?? null
         : null;
       const running = Boolean(session && runningSessionIds.has(session.id));
-      const createImproveRun = isHistoryPanel
-        ? latestCreateImproveRunProjection({ events: panelEvents })
-        : null;
+      const createImproveRun = isHistoryPanel ? projection.run : null;
       const workspaceRootPath = session?.cwd ?? null;
       const activeWorkspaceAppId =
         session?.appId ??
@@ -93,6 +110,9 @@ export function useRightChatPanelViews(input: {
 
       return {
         ...panel,
+        historyLocallyActive: Boolean(panel.sessionId && locallyActiveCodexHistorySessionIds.has(panel.sessionId)),
+        onHistoryPayload: applyRightCodexHistoryPayload,
+        onHistoryError: reportHistoryError,
         session,
         title: createImproveConversationTitle(
           createImproveRun,
@@ -120,6 +140,9 @@ export function useRightChatPanelViews(input: {
       };
     });
   }, [
+    applyRightCodexHistoryPayload,
+    reportHistoryError,
+    locallyActiveCodexHistorySessionIds,
     approvals,
     codexHistoryEvents,
     contextCompaction,

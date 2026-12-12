@@ -1076,6 +1076,7 @@ export type TrainingNavigationResponse = {
     label: string;
     runKey: string;
     activeRuns: number;
+    activeRunKeys?: string[];
     gpuType: string | null;
     gpuCount: number | null;
   }>;

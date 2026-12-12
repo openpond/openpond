@@ -1014,7 +1014,10 @@ export async function loadConfig(
 }
 
 export async function listConfiguredProfiles(): Promise<ConfiguredProfile[]> {
-  const global = await loadGlobalConfig();
+  return configuredProfilesFromConfig(await loadGlobalConfig());
+}
+
+export function configuredProfilesFromConfig(global: LocalConfig): ConfiguredProfile[] {
   const activeProfile = sanitizeActiveProfile(global.activeProfile);
   return (global.accounts ?? []).map((account) => {
     const handle = normalizeHandle(account.handle) ?? DEFAULT_ACCOUNT_HANDLE;

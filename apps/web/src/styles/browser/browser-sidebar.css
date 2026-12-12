@@ -3,9 +3,11 @@
   flex-direction: column;
 }
 
-/* The header and capture notice are optional. Keep the native viewport in
-   the remaining space regardless of which controls are mounted. */
-.browser-sidebar-panel > .browser-tabs { flex: 0 0 41px; }
+.browser-tab-strip {
+  display: flex; align-items: center; min-width: 0; flex: 0 0 41px;
+  padding-right: 6px; border-bottom: 1px solid var(--border-default);
+}
+.browser-tab-strip > .browser-tabs { flex: 1; height: 100%; border: 0; }
 .browser-sidebar-panel > .browser-toolbar { flex: 0 0 42px; }
 .browser-sidebar-panel > .browser-content {
   flex: 1 1 auto;
@@ -46,7 +48,7 @@
 .browser-tab.active,
 .browser-tab:hover,
 .browser-tab-add:hover,
-.browser-toolbar button:hover:not(:disabled) {
+.browser-toolbar :is(.browser-nav-actions, .browser-panel-actions) > button:hover:not(:disabled) {
   color: var(--text-primary);
   background: var(--state-hover);
 }
@@ -54,7 +56,8 @@
 .browser-tab-main,
 .browser-tab-close,
 .browser-tab-add,
-.browser-toolbar button {
+.browser-toolbar :is(.browser-nav-actions, .browser-panel-actions) > button,
+.browser-toolbar .workspace-command-trigger {
   border: 0;
   background: transparent;
   color: inherit;
@@ -85,7 +88,8 @@
 }
 
 .browser-tab-add,
-.browser-toolbar button {
+.browser-toolbar :is(.browser-nav-actions, .browser-panel-actions) > button,
+.browser-toolbar .workspace-command-trigger {
   display: grid;
   place-items: center;
   width: 27px;
@@ -97,9 +101,9 @@
 .browser-tab-close {
   display: grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
   padding: 0;
 }
 
@@ -108,6 +112,7 @@
 }
 
 .browser-toolbar {
+  container: browser-toolbar / inline-size;
   gap: 8px;
   border-bottom: 1px solid var(--border-default);
   padding: 0 10px 0 12px;
@@ -119,6 +124,55 @@
   color: var(--text-muted);
 }
 
+.browser-toolbar .workspace-command-menu .workspace-command-row {
+  display: flex;
+  align-items: center;
+}
+.browser-toolbar .workspace-command-row[data-section-start]::before { box-sizing: border-box; }
+.browser-toolbar .workspace-command-row > button:first-child { flex: 1; min-width: 0; }
+.browser-toolbar .workspace-command-menu .workspace-command-trailing {
+  flex: 0 0 30px;
+  justify-content: center;
+}
+.browser-toolbar .workspace-command-copy { min-width: 0; }
+.browser-toolbar .workspace-command-label { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.browser-toolbar .workspace-command-menu img { display: block; }
+.browser-extension-letter {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  background: var(--surface-chat-message);
+  color: var(--text-chat-message);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* Centering the last tooltip would extend the panel's horizontal scroll area. */
+.browser-panel-actions > .workspace-command-anchor:last-child .app-tooltip[data-tooltip]::after,
+.browser-tab-strip > .app-tooltip[data-tooltip]:last-child::after {
+  position: absolute;
+  top: calc(100% + 8px);
+  margin-top: 0;
+  left: auto;
+  right: 0;
+  transform: none;
+}
+
+/* Keep the address field usable. All loaded extensions remain in the menu. */
+@container browser-toolbar (width < 440px) {
+  .browser-panel-actions > :nth-child(3 of .browser-extension-shortcut) { display: none; }
+}
+@container browser-toolbar (width < 400px) {
+  .browser-panel-actions > :nth-child(2 of .browser-extension-shortcut) { display: none; }
+}
+@container browser-toolbar (width < 310px) {
+  .browser-panel-actions > .browser-extension-shortcut { display: none; }
+}
+@container browser-toolbar (width < 350px) {
+  .browser-nav-actions, .browser-panel-actions { gap: 1px; }
+}
 .browser-toolbar button:disabled {
   opacity: 0.38;
 }
@@ -177,37 +231,121 @@
   padding: 24px;
 }
 
-.browser-menu-anchor {
-  position: relative;
-  display: grid;
-}
-
-.browser-options-menu {
-  position: absolute;
-  bottom: 32px;
-  right: 0;
-  z-index: 75;
-  width: 190px;
-  border: 0;
-  border-radius: 8px;
-  background: var(--surface-floating);
-  padding: 7px;
-  box-shadow: 0 18px 44px var(--shadow-color);
-}
-
-.browser-options-menu button {
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  width: 100%;
-  height: 30px;
-  padding: 0 8px;
-  font-size: 12px;
-}
-
-.browser-snapshot-menu { top: 32px; bottom: auto; width: 200px; }
 .browser-snapshot-status { margin: 0; padding: 8px 12px; border-bottom: 1px solid var(--border-default); background: var(--surface-floating); color: var(--text-primary); font-size: 12px; }
 .browser-snapshot-preview { height: 100%; overflow: auto; padding: 12px; }
 .browser-snapshot-image img { display: block; width: 100%; height: auto; }
 .browser-snapshot-preview details { margin-top: 12px; color: var(--text-muted); font-size: 12px; }
 .browser-snapshot-preview pre { overflow: auto; max-height: 240px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-primary); }
+
+.browser-store-action {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--border-default);
+  color: var(--text-secondary);
+  font-size: var(--ui-label);
+}
+.browser-store-action > span {
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+@container workspace-panel (width < 430px) {
+  .browser-store-action:has(.browser-limit-sites) > span { display: none; }
+  .browser-store-action .browser-limit-sites { margin-right: auto; }
+}
+.browser-limit-sites {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+.browser-limit-sites input { margin: 0; accent-color: var(--accent-primary-fill); }
+.browser-site-list { display: grid; flex: 1 0 100%; gap: 6px; font-size: var(--ui-row); }
+.browser-site-list input {
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border-default);
+  border-radius: 7px;
+  background: var(--surface-input);
+  color: var(--text-primary);
+}
+.browser-store-action > button:disabled { opacity: 0.55; }
+.browser-store-action > button {
+  border: 1px solid var(--border-default);
+  background: var(--surface-raised);
+  color: var(--text-primary);
+  border-radius: 7px;
+  padding: 5px 10px;
+  font-weight: 500;
+}
+.browser-store-action > button:hover { background: var(--state-hover); }
+.browser-store-action > .browser-store-load,
+.extension-settings-actions > .settings-primary {
+  margin: 0;
+  background: var(--accent-primary-fill);
+  border-color: transparent;
+  color: var(--text-on-accent);
+}
+.browser-store-action > .browser-store-load:hover,
+.extension-settings-actions > .settings-primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent-primary-fill) 90%, var(--text-primary));
+}
+.extension-settings-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.extension-settings h1, .extension-settings p.profile-footline { margin: 0; }
+.extension-settings p.profile-footline { font-size: var(--ui-label); line-height: 1.6; }
+.extension-developer-mode { cursor: pointer; }
+.extension-developer-mode .account-details span { white-space: normal; line-height: 1.5; }
+.extension-developer-mode input {
+  appearance: none;
+  flex: none;
+  width: 32px;
+  height: 18px;
+  margin: 0;
+  padding: 2px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface-raised);
+  cursor: pointer;
+}
+.extension-developer-mode input::before {
+  content: "";
+  display: block;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+.extension-developer-mode input:checked { background: var(--accent-primary-fill); }
+.extension-developer-mode input:checked::before { transform: translateX(14px); background: var(--text-on-accent); }
+.extension-developer-mode input:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 3px; }
+.extension-developer-mode input:disabled { opacity: 0.5; }
+.extension-settings .account-row-actions { flex-wrap: wrap; }
+.extension-settings .account-details { overflow-wrap: anywhere; }
+@container workspace-panel (width < 640px) {
+  .extension-settings .account-row { grid-template-columns: 20px minmax(0, 1fr); }
+  .extension-settings .account-row-actions { grid-column: 1 / -1; justify-content: start; }
+}
+.settings-content:has(> .extension-store-browser) {
+  padding: 48px 16px 16px;
+  overflow: hidden;
+}
+.extension-store-browser {
+  height: 100%;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 12px;
+}
+.extension-store-browser > button { justify-self: start; }
+.extension-store-browser > .browser-sidebar-panel {
+  border: 1px solid var(--border-default);
+  border-radius: 10px;
+}

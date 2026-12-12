@@ -58,6 +58,7 @@ export function useResultsTrainingRequests(api: WorkspaceApi, enabled: boolean) 
   const previous = useRef<{ scope: string; pending: Set<string> } | null>(null);
   const requests = useInfiniteQuery({
     queryKey: trainingRequestsKey(api),
+    subscribed: enabled,
     enabled: enabled && Boolean(api.actorId),
     initialPageParam: undefined as string | undefined,
     queryFn: async ({ pageParam, signal }): Promise<TrainingRequestPage> => {
@@ -72,7 +73,7 @@ export function useResultsTrainingRequests(api: WorkspaceApi, enabled: boolean) 
     retry: (count, error) => !catalogAccessDenied(error) && count < 1,
     refetchInterval: query => {
       if (!enabled || catalogAccessDenied(query.state.error)) return false;
-      return query.state.data?.pages.some(page => page.items.some(isPendingTrainingRequest)) ? 10_000 : 30_000;
+      return query.state.data?.pages.some(page => page.items.some(isPendingTrainingRequest)) ? 10_000 : 60_000;
     },
   });
   useEffect(() => {
@@ -104,13 +105,12 @@ export function ResultsTrainingRequestRow({ operation, api }: { operation: Train
       <CatalogSourceIcon location="hosted" label="Hosted training request" />
       <CatalogText compact label={operation.request.name} />
     </div></td>
-    <td className="results-run-score">—</td>
-    <td className="results-run-score">—</td>
     <td data-results-status-pulse={pulsing ? "waiting" : undefined}><span className="results-run-status">
       <CatalogStatusDot label={label} text={label} value={operation.phase} tone="warning" detail={detail} />
     </span></td>
-    <td className="results-model-name">—</td>
+    <td className="results-run-score">—</td>
     <td>—</td>
+    <td className="results-model-name">—</td>
     <td><div className="results-run-started">
       <EvaluationTime value={operation.createdAt} absolute />
       {api?.actorId && operation.canStop && operation.phase !== "stopping" &&

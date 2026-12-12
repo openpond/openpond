@@ -1,4 +1,4 @@
-import { Bot, Braces, Code2, File, FileDiff, FlaskConical, ListChecks, Package, Radio, Sparkles, Text, UserRound, type LucideIcon } from "lucide-react";
+import { Bot, Braces, Code2, File, FileDiff, FlaskConical, ListChecks, Package, Radio, Sparkles, Text, UserRound, type LucideIcon } from "../../icons";
 import { useRunEvidenceTooltip } from "../../training/useRunEvidenceTooltip";
 
 const types: Record<string, { label: string; Icon: LucideIcon }> = {

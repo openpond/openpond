@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { CircleAlert, Plug } from "lucide-react";
+import { CircleAlert, Plug } from "../icons";
 import { useConnectionStatus } from "../../hooks/useConnectionStatus";
 import { OPENPOND_ICON_URL } from "../../lib/public-assets";
 import { navigateDesktopRoute } from "../labs/lab-primary-tab-state";
@@ -7,7 +7,8 @@ import { useInboxActionCount } from "../human-review/InboxControl";
 import { DesktopToolsMenu, relatedToolAttention } from "./DesktopToolsMenu";
 import type { DockRailSide } from "../workspace/dock/layout-record";
 import { useWorkspaceDock } from "../workspace/dock/workspace-dock-context";
-import { workspaceTool, type WorkspaceToolId } from "../workspace/dock/workspace-tools";
+import { isConsoleTool, workspaceTool, type WorkspaceToolId } from "../workspace/dock/workspace-tools";
+import { arrangementRailTools } from "../workspace/dock/rail-arrangements";
 import { PlanUsageControl } from "./PlanUsageControl";
 import type { ConnectionsSection } from "../app-shell/WorkspaceConnections";
 import type { SidebarProps } from "../sidebar/Sidebar.types";
@@ -27,7 +28,10 @@ export function DesktopNavigationRail({ sidebar, side = "left", connectionsOpen,
   const count = useInboxActionCount(sidebar.connection && scope && actorId && inboxShortcut
     ? { connection: sidebar.connection, scope, actorId, location: "hosted" } : null, !dock.isVisible("inbox"));
   const hint = useRef<HTMLDivElement>(null);
-  const railTools = dock.tools.filter(id => dock.railSide(id) === side && (dock.pinned(id) || dock.isOpen(id)));
+  // Open tools always show; pinned shortcuts show when the current arrangement is for that kind of work.
+  const arrangementTools = arrangementRailTools[dock.arrangement()];
+  const railTools = dock.tools.filter(id => dock.railSide(id) === side &&
+    (dock.isOpen(id) || (dock.pinned(id) && (arrangementTools.has(id) || isConsoleTool(id)))));
   const utilities = railTools.filter(id => id === "terminal" || id === "logs");
   const shortcuts = railTools.filter(id => id !== "terminal" && id !== "logs");
   const pinned = shortcuts.filter(dock.pinned);

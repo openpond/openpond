@@ -1,4 +1,4 @@
-import { RefreshCw, Search } from "lucide-react";
+import { RefreshCw, Search } from "../icons";
 import { useContext, useId, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { ChatContextAccountScope } from "../../hooks/useChatContextSelection";
 import { chatFileBadgeMarkdown } from "../../lib/chat-file-links";

@@ -32,10 +32,6 @@ import { projectFolderFromWorkspaceId, type ChatProvider, type SidebarFileBookma
 import { api } from "../../api";
 import { normalizePreferences } from "../../lib/app-models";
 import { isCodexHistorySessionId } from "../../lib/sidebar-session-projects";
-import { IncrementalChatProjector } from "../../lib/incremental-chat-projector";
-import { mergeRuntimeEventLists } from "../../lib/runtime-event-lists";
-import { appendPendingUserChatMessage } from "../../lib/pending-chat-messages";
-import { useRuntimeEventSession } from "../../hooks/useRuntimeEventSession";
 import type { SandboxActionCatalogEntry } from "../../lib/sandbox-types";
 import type {
     ComposerCreateImproveActions,
@@ -126,8 +122,8 @@ export function MainPane(pane: DockedMainPaneProps) {
     modelContextRequest,
     teamChat,
     bootstrap,
-    runtimeEvents: suppliedRuntimeEvents,
-    chatMessages: suppliedChatMessages,
+    runtimeEvents,
+    chatMessages,
     pendingUserMessage,
     contextWindowStatus,
     goalRuntime,
@@ -236,26 +232,9 @@ export function MainPane(pane: DockedMainPaneProps) {
   } = pane;
   const dock = useWorkspaceDock();
   const [agentSelectionRequest, setAgentSelectionRequest] = useState<{sessionId:string; version:number} | undefined>();
-  const [chatProjector] = useState(() => new IncrementalChatProjector());
   const liveSessionId = selectedSessionId && !isCodexHistorySessionId(selectedSessionId)
     ? selectedSessionId
     : null;
-  const liveSessionSnapshot = useRuntimeEventSession(runtimeEventStore, liveSessionId);
-  const runtimeEvents = useMemo(
-    () => liveSessionId
-      ? mergeRuntimeEventLists(suppliedRuntimeEvents, liveSessionSnapshot.events)
-      : suppliedRuntimeEvents,
-    [liveSessionId, liveSessionSnapshot.events, suppliedRuntimeEvents],
-  );
-  const chatMessages = useMemo(
-    () => liveSessionId
-      ? appendPendingUserChatMessage(
-          chatProjector.project(runtimeEvents),
-          pendingUserMessage,
-        )
-      : suppliedChatMessages,
-    [chatProjector, liveSessionId, pendingUserMessage, runtimeEvents, suppliedChatMessages],
-  );
   const [composerAttachmentRequest, setComposerAttachmentRequest] =
     useState<ComposerAttachmentRequest | null>(null);
   const [chatSubmissionVersion, setChatSubmissionVersion] = useState(0);
@@ -647,8 +626,8 @@ export function MainPane(pane: DockedMainPaneProps) {
     return { taskset, plan, job, lineage, artifacts };
   }, [activeTrainingTasksetId, selectedTrainingJobId, training.payload, view]);
   const selectedTrainingCreation = useMemo(
-    () => trainingCreationForSession(training.payload, selectedSessionId),
-    [selectedSessionId, training.payload]
+    () => training.chatCreation ?? trainingCreationForSession(training.payload, selectedSessionId),
+    [selectedSessionId, training.chatCreation, training.payload]
   );
   const latestCreateRuntime = useMemo(
     () => latestCreatePipelineRuntime(chatMessages),
@@ -1058,6 +1037,7 @@ export function MainPane(pane: DockedMainPaneProps) {
     ) : null;
   const content = <>
     <MainConversationPane
+      stream={{ liveSessionId, runtimeEventStore, runtimeEvents, pendingUserMessage }}
       session={selectedNativeSession}
       sessionId={selectedSessionId}
       onOpenSession={onOpenSession}
@@ -1178,10 +1158,7 @@ export function MainPane(pane: DockedMainPaneProps) {
     />
     <DockedWorkspacePages pane={pane} workspaceHidden={workspaceHidden}
       accountTeamScopeKey={accountTeamScopeKey}
-      runningAgents={<Suspense fallback={null}>{connection ? <PonderAgentsView docked
-        selectionRequest={ponderMode ? agentSelectionRequest : undefined} connection={connection}
-        accountScopeKey={accountTeamScopeKey} ponder={Boolean(ponderMode)} parentSessionId={selectedSessionId}
-        sessions={trainingSessions} onOpenChat={onOpenSession} /> : null}</Suspense>} />
+      selectionRequest={ponderMode ? agentSelectionRequest : undefined} />
     {pane.projectsDialogOpen && bootstrap ? <WorkspaceProjects pane={pane} projectId={pane.projectDetailId}
       onClose={pane.onCloseProjectsDialog} projectFileActions={filePanes.projectFileActions} /> : null}
     <DockedResearchPanes pane={pane} dockedModelRoutes={dockedModelRoutes} activeDockRoute={activeDockRoute}

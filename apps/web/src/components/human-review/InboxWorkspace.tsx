@@ -1,4 +1,4 @@
-import { History } from "lucide-react";
+import { History } from "../icons";
 import { ApiRequestError } from "../../api/api-client";
 import { WorkspaceActionButton } from "../workspace/ui/WorkspaceFrame";
 import { DropdownSelect } from "../DropdownSelect";

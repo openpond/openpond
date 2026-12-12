@@ -6,10 +6,21 @@ import {
 import type { ChatMessage } from "./app-models";
 import { asRecord } from "./chat-message-utils";
 
+const taskInputs = new WeakMap<RuntimeEvent, ReturnType<typeof TaskInputSchema.safeParse>>();
+
+export function taskInputFromEvent(event: RuntimeEvent) {
+  let parsed = taskInputs.get(event);
+  if (!parsed) {
+    parsed = TaskInputSchema.safeParse(asRecord(event.data)?.input);
+    taskInputs.set(event, parsed);
+  }
+  return parsed;
+}
+
 /** Only durable session-qualified events can create a peer message attribution. */
 export function taskMessageFromEvent(event: RuntimeEvent): ChatMessage | null {
   const data = asRecord(event.data);
-  const parsed = TaskInputSchema.safeParse(data?.input);
+  const parsed = taskInputFromEvent(event);
   if (!parsed.success || parsed.data.senderKind === "user") return null;
   const input = parsed.data;
   const delivery = asRecord(data?.delivery);

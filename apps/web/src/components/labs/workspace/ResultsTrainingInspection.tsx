@@ -11,6 +11,8 @@ import { useHostedTrainingRun } from "../use-hosted-training-run";
 import { modelsLocation, type ModelsRoute } from "../models-route";
 import { useCatalogVisible } from "./catalog-visibility";
 import type { TrainingExperimentCollectionRecord } from "./experiment-collection-record";
+import { TrainingUsageDetails } from "./TrainingUsageDetails";
+import { trainingSpend } from "./RunCosts";
 import { ResultTaskHandoff } from "./ResultTaskHandoff";
 import { useResultsEvidenceFollow } from "./results-evidence-follow";
 import { ResultsEvaluationInspection } from "./ResultsEvaluationInspection";
@@ -89,6 +91,7 @@ export function ResultsTrainingInspection({ run, route, navigate }: {
     <ErrorToast error={details.error ?? candidate.error ?? experiment.error ?? reference.error} prefix="Training evidence" />
     {validation.length > 0 && <ResultsTrainingCases run={run} validation={validation} />}
     <dl className="result-binding-list">
+      <dt>Training cost</dt><dd>{trainingSpend(status)?.detail ?? "Unavailable"}</dd>
       <dt>Training progress</dt><dd>{Math.round(status.progress * 100)}%</dd>
       {supervised ? <><dt>Optimizer steps</dt><dd>{supervised.optimizerSteps.toLocaleString()}</dd>
         <dt>Training examples</dt><dd>{supervised.distinctConsumedExamples.toLocaleString()}</dd></>
@@ -97,6 +100,7 @@ export function ResultsTrainingInspection({ run, route, navigate }: {
           <dt>Optimizer updates</dt><dd>{status.rolloutProgress.optimizerUpdatesApplied} applied, {status.rolloutProgress.optimizerUpdatesSkipped} skipped</dd></>}
       {verified && details.detail?.outputs.receipt && <><dt>Job wall time</dt><dd>{details.detail.outputs.receipt.durationSeconds.toLocaleString()} seconds</dd></>}
     </dl>
+    {status.usage && <details><summary>Cost breakdown</summary><TrainingUsageDetails usage={status.usage} /></details>}
     {(isProjectExecution(project, run.executionProjectId) || Boolean(run.executionProjectId &&
       project.deviceTrainingRunProject(id, job.modelProjectId) === run.executionProjectId)) &&
       <HostedTrainingStop key={`${api.key}:${id}`} api={api} onUpdate={details.setSummary} refresh={details.refresh}

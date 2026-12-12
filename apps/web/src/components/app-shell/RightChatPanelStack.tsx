@@ -1,3 +1,5 @@
+import { useWorkspaceDock } from "../workspace/dock/workspace-dock-context";
+import { codexHistoryPayloadWithLiveStatus, subscribeCodexHistoryLiveRefresh } from "../../lib/codex-history-live-refresh";
 import { WorkspaceFrame } from "../workspace/ui/WorkspaceFrame";
 import {
   useCallback,
@@ -49,6 +51,28 @@ import type { RightChatPanelView } from "./right-chat-panel-types";
 import type { WorkspaceDiffOpenFileRequest } from "../workspace-diff/workspace-diff-panel-model";
 
 export type { RightChatPanelView } from "./right-chat-panel-types";
+
+// Keep each tab's subscription and backoff independent. Only the visible
+// conversation needs foreground polling.
+function HistoryRefresh({ panel, connection, visible }: {
+  panel: RightChatPanelView;
+  connection: ClientConnection | null;
+  visible: boolean;
+}) {
+  const { sessionId, historyLocallyActive, onHistoryPayload, onHistoryError } = panel;
+  const reportedActive = panel.session?.status === "active";
+  useEffect(() => {
+    if (!connection || !sessionId) return;
+    return subscribeCodexHistoryLiveRefresh({
+      connection, sessionId, reportedActive,
+      locallyActive: historyLocallyActive,
+      onError: onHistoryError,
+      onPayload: payload => onHistoryPayload(codexHistoryPayloadWithLiveStatus(payload, historyLocallyActive)),
+      surface: visible ? "thread" : "sidebar",
+    });
+  }, [connection, sessionId, reportedActive, historyLocallyActive, onHistoryError, onHistoryPayload, visible]);
+  return null;
+}
 
 export function RightChatPanelStack({
   panels,
@@ -162,6 +186,7 @@ export function RightChatPanelStack({
   ) => Promise<boolean>;
   onWorkspaceTargetChange: (target: WorkspaceTargetValue) => void;
 }) {
+  const visible = useWorkspaceDock().isVisible("beside");
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [activePanelId, setActivePanelId] = useState(
     () => mostRecentlyActivatedRightChatPanel(panels)?.id ?? null,
@@ -315,6 +340,9 @@ export function RightChatPanelStack({
             const active = panel.id === activePanel?.id;
             return (
               <div className={`workspace-diff-tab right-chat-tab ${active ? "active" : ""}`} key={panel.id}>
+                {panel.runtimeSource === "history" && (
+                  <HistoryRefresh panel={panel} connection={connection} visible={active && visible} />
+                )}
                 <button
                   type="button"
                   className="workspace-diff-tab-main"

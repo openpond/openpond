@@ -1,6 +1,6 @@
 import { ErrorToast } from "../common/ErrorToast";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { PptxViewer, RECOMMENDED_ZIP_LIMITS } from "@aiden0z/pptx-renderer";
+import { PptxViewer, RECOMMENDED_ZIP_LIMITS } from "@aiden0z/pptx-renderer/browser";
 import { Download } from "../icons";
 import { FileBreadcrumbs, workspaceFileDisplayName } from "./WorkspaceFileLocation";
 

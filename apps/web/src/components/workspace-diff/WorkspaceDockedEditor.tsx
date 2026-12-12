@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
-import { PanelLeft } from "lucide-react";
+import { PanelLeft } from "../icons";
 import { WorkspaceFrame } from "../workspace/ui/WorkspaceFrame";
 
 export function WorkspaceEditorSidebarToggle({ open, sidebarId, buttonRef, toggle }: {

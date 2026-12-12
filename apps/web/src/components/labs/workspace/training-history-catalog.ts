@@ -12,7 +12,8 @@ export async function readHostedTrainingPage(api: WorkspaceTransport, value: Omi
   return page;
 }
 
-export function useTrainingHistory(api: WorkspaceTransport | null, { active, datasetHash, search, limit, results }: {
+export function useTrainingHistory(api: WorkspaceTransport | null, { active, datasetHash, search, limit, results, projectTotals }: {
+  projectTotals?: boolean;
   active: boolean;
   datasetHash?: string;
   search: string;
@@ -26,13 +27,13 @@ export function useTrainingHistory(api: WorkspaceTransport | null, { active, dat
   const rowIsActive = ({ job }: Awaited<ReturnType<typeof readPage>>["items"][number]) =>
     !["succeeded", "failed", "cancelled", "budget_exhausted"].includes(job.state);
   return useResultsHistoryQuery({
-    queryKey: ["unified-experiments", api?.key, "training", datasetHash, search, limit, ...(results ? [resultsHistoryKeyPart] : [])],
+    queryKey: ["unified-experiments", api?.key, "training", datasetHash, search, limit, ...(projectTotals ? ["project-cost"] : []), ...(results ? [resultsHistoryKeyPart] : [])],
     enabled: active && Boolean(api),
     staleTime: 5_000,
     retry: (attempt, error) => attempt < 2 && !catalogAccessDenied(error),
     structuralSharing: false,
     initialPageParam: undefined as string | undefined,
-    getNextPageParam: page => page.nextCursor ?? undefined,
+    getNextPageParam: (page, _pages, _cursor, cursors) => page.nextCursor && !cursors.includes(page.nextCursor) ? page.nextCursor : undefined,
     refetchInterval: results ? false : query =>
       active && !query.state.error && query.state.data?.pages.some(page => page.items.some(rowIsActive))
         ? 5_000
@@ -40,6 +41,8 @@ export function useTrainingHistory(api: WorkspaceTransport | null, { active, dat
     queryFn: ({ signal, pageParam }) => readPage(pageParam, signal),
   }, { readPage, rowId: row => row.job.id, rowIsActive }, {
     bounded: results, active: active && Boolean(api), interval: 5_000,
-    intervalWhenIdle: api?.projectId ? 15_000 : false,
+    // Keep live jobs at five seconds. Catalog events and explicit refreshes
+    // still invalidate idle projects immediately.
+    intervalWhenIdle: api?.projectId ? 30_000 : false,
   });
 }

@@ -101,11 +101,8 @@ export function useAppBootstrap(params: {
     runtimeEventStore.getSummaryEvents,
     runtimeEventStore.getSummaryEvents,
   );
-  const setEvents = useCallback<Dispatch<SetStateAction<RuntimeEvent[]>>>((action) => {
-    const current = runtimeEventStore.getAllEvents();
-    const next = typeof action === "function" ? action(current) : action;
-    if (next === current) return;
-    runtimeEventStore.replace(next);
+  const mergeSessionEvents = useCallback((page: readonly RuntimeEvent[]) => {
+    runtimeEventStore.mergeBootstrap(page);
   }, [runtimeEventStore]);
   const appendRuntimeEvents = useCallback((nextEvents: readonly RuntimeEvent[]) => {
     runtimeEventStore.appendLive(nextEvents);
@@ -560,7 +557,7 @@ export function useAppBootstrap(params: {
     setAppPreferences,
     setBootstrap,
     setCodexHistorySessions,
-    setEvents,
+    mergeSessionEvents,
     setSessions,
   };
 }

@@ -36,13 +36,24 @@ export async function handleEventRoutes({ deps, request, requestUrl, response }:
     const afterSequence = eventStreamCursor(request, requestUrl);
     const sessionId = normalizedSearchString(requestUrl.searchParams.get("sessionId"));
     const closeSubscriber = await openEventSubscriber({ response, afterSequence, sessionId });
-    if (response.destroyed) return true;
+    if (response.destroyed) {
+      closeSubscriber();
+      return true;
+    }
+    const stopHistory = !sessionId && requestUrl.searchParams.get("historyChanges") === "1"
+      ? deps.subscribeCodexHistoryChanges?.(id => {
+          if (!response.destroyed && !response.writableNeedDrain) {
+            response.write(`event: codex-history\ndata: ${JSON.stringify(id)}\n\n`);
+          }
+        })
+      : undefined;
     response.write(`event: ready\ndata: ${JSON.stringify({ ok: true, sequence: afterSequence })}\n\n`);
     const heartbeat = setInterval(() => {
       if (response.destroyed) return;
       response.write(`: heartbeat ${now()}\n\n`);
     }, 25000);
-    request.on("close", () => {
+    response.once("close", () => {
+      stopHistory?.();
       clearInterval(heartbeat);
       closeSubscriber();
     });

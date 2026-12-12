@@ -12,6 +12,8 @@ export async function bundleDesktop(): Promise<void> {
     entryPoints: [fromRoot("apps", "desktop", "src", "main.ts")],
     outfile: fromRoot("apps", "desktop", "dist", "main.js"),
     external: ["electron"],
+    // A supervised dev launch may reuse a running server and its older contract emits.
+    alias: { "@openpond/contracts/ui-theme.generated": fromRoot("packages", "contracts", "src", "ui-theme.generated.ts") },
     define: {
       __OPENPOND_DESKTOP_ANALYTICS__: JSON.stringify(analytics),
     },

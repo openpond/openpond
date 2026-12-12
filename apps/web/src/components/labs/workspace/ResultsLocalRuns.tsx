@@ -4,7 +4,7 @@ import { LocalRunReceiptListSchema, type LocalRunReceipt } from "@openpond/contr
 import { apiFetch } from "../../../api/api-client";
 import { useProjectMemberships } from "../../../hooks/useProjectMemberships";
 import { useWorkspaceCommands } from "../../workspace/ui/workspace-commands";
-import { CatalogStatusDot } from "../CatalogIndicators";
+import { CatalogStatusDot, CatalogText } from "../CatalogIndicators";
 import { EvaluationTime } from "./EvaluationPresentation";
 import { ResultRunOverview } from "./ResultRunOverview";
 import type { WorkspaceApi } from "./workspace-api";
@@ -18,15 +18,18 @@ export type LocalReceiptRow = {
   run: LocalRunReceipt;
 };
 
-export function useResultsLocalRuns(api: WorkspaceApi | undefined, active: boolean) {
+const emptyReceipts: LocalReceiptRow[] = [];
+
+export function useResultsLocalRuns(api: Pick<WorkspaceApi, "key" | "connection"> | undefined, active: boolean, interval = 30_000) {
   const { sourceFolders, inventoryBlock, authorityLost } = useProjectMemberships();
   const ids = sourceFolders.filter(folder => !folder.unavailable).map(folder => folder.workspaceId);
   const available = active && Boolean(api) && !inventoryBlock && !authorityLost && ids.length > 0;
   const query = useQuery({
     queryKey: ["unified-experiments", api?.key, "local-run-receipts", ids],
     enabled: available,
-    staleTime: 0,
-    refetchInterval: available ? 5_000 : false,
+    staleTime: 10_000,
+    refetchOnWindowFocus: true,
+    refetchInterval: available ? interval : false,
     retry: false,
     queryFn: async ({ signal }) => {
       if (!api) throw new Error("Open a workspace to read local runs.");
@@ -45,7 +48,7 @@ export function useResultsLocalRuns(api: WorkspaceApi | undefined, active: boole
     },
   });
   const data = available ? query.data : undefined;
-  return { rows: data?.rows ?? [], loading: available && query.isPending,
+  return { refresh: available ? query.refetch : undefined, rows: data?.rows ?? emptyReceipts, loading: available && query.isPending,
     hasErrors: Boolean(data?.invalidCount || data?.unavailableCount || available && query.error) };
 }
 
@@ -80,6 +83,14 @@ export function ResultsLocalRunInspection({ run }: { run: LocalRunReceipt }) {
       {run.sourcePaths.length ? <ul>{run.sourcePaths.map((path, index) => <li key={index}><code>{path}</code></li>)}</ul> : null}
     </details>
   </>;
+}
+
+export function LocalRunScore({ metric }: { metric: LocalRunReceipt["metrics"][number] }) {
+  const value = formatLocalRunMetric(metric);
+  const mae = /\bMAE\b/i.test(metric.label);
+  const description = mae ? " (mean absolute error per example, lower is better)" : "";
+  return <CatalogText label={`${metric.label} ${value}${description}`}
+    shortLabel={mae ? `MAE ${value}` : `${value} ${metric.label}`} />;
 }
 
 export function formatLocalRunMetric({ value, unit }: { value: number; unit?: string }) {

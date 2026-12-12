@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { X } from "lucide-react";
+import { X } from "../icons";
 import type { SessionResourceDraftKind } from "@openpond/contracts/requests";
 import { CreationDialog } from "../dialogs/CreationDialog";
 import "../../styles/labs/learning-creation.css";

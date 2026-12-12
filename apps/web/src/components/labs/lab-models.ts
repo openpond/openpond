@@ -161,6 +161,7 @@ export function labModelVersions(
     .sort((left, right) => left.importedAt.localeCompare(right.importedAt));
   const canonical = new Map(state.modelVersions.filter(version => version.modelId === workproduct.id && version.artifactLineageId)
     .map(version => [version.artifactLineageId, version] as const));
+  const tasksetById = new Map(labModelTasksets(state).map(taskset => [taskset.id, taskset]));
   const usedNumbers = new Set([...canonical.values()].map(version => version.version));
   const localRuns = new Map(state.modelRuns.filter(run => run.localSft && run.modelId === workproduct.id)
     .map(run => [run.id, run]));
@@ -176,10 +177,7 @@ export function labModelVersions(
         job,
         localRun: saved?.localSft ? localRuns.get(saved.localSft.modelRunId) : undefined,
         plan: job ? planById.get(job.planId) ?? null : null,
-        taskset:
-          labModelTasksets(state).find(
-            (taskset) => taskset.id === lineage.tasksetId
-          ) ?? null,
+        taskset: tasksetById.get(lineage.tasksetId) ?? null,
         current: currentBinding?.modelArtifactLineageId === lineage.id,
       };
     })

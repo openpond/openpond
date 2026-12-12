@@ -12,6 +12,8 @@ import { ResultRunOverview } from "./ResultRunOverview";
 
 export type LocalExperimentArtifactRow = LocalExperimentArtifact & { key: string; workspaceId: string };
 
+const emptyArtifacts: LocalExperimentArtifactRow[] = [];
+
 export function useLocalExperimentArtifacts(connection: ClientConnection | null) {
   const { authorityLost, inventoryBlock, projectKey, sourceFolders } = useProjectMemberships();
   const visible = useCatalogVisible();
@@ -20,7 +22,9 @@ export function useLocalExperimentArtifacts(connection: ClientConnection | null)
   const query = useQuery({
     queryKey: ["local-experiment-artifacts", connectionQueryScope(connection), projectKey, ids],
     enabled: allowed && visible,
-    refetchInterval: allowed && visible ? 5_000 : false,
+    staleTime: 10_000,
+    refetchOnWindowFocus: true,
+    refetchInterval: allowed && visible ? 30_000 : false,
     retry: false,
     queryFn: async ({ signal }) => {
       if (!connection) throw new Error("Connect to the desktop to read local experiment files.");
@@ -39,7 +43,7 @@ export function useLocalExperimentArtifacts(connection: ClientConnection | null)
   });
   return {
     available: allowed,
-    rows: allowed ? query.data?.rows ?? [] : [],
+    rows: allowed ? query.data?.rows ?? emptyArtifacts : emptyArtifacts,
     loading: allowed && query.isPending,
     error: allowed ? query.error ?? (query.data?.failed ? "Some local experiment files could not be read." : null) : null,
     retry: query.refetch,

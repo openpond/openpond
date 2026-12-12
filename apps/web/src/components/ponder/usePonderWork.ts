@@ -1,10 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { PonderDesktopHandoffPresentationSchema } from "@openpond/contracts";
-import { apiFetch, type ClientConnection } from "../../api/api-client";
+import { apiFetch, ApiRequestError, type ClientConnection } from "../../api/api-client";
 import { connectionQueryScope } from "../../lib/query-scope";
 import type { PonderLinkedLocalWork } from "./ponder-local-work";
 import type { PonderLinkedWork } from "./PonderResultAttention";
+
+function palDisabled(error: unknown) {
+  return error instanceof ApiRequestError && (error.code ?? error.message) === "ponder_pal_disabled";
+}
 
 /** The panel and sidebar share one scoped poll and never retain another connection's projection. */
 export function usePonderWork(
@@ -23,10 +27,6 @@ export function usePonderWork(
     queryKey: ["ponder-work", connectionQueryScope(connection), accountScopeKey],
     enabled: Boolean(connection && enabled && (surface !== "sidebar" || sidebarReady)),
     staleTime: surface === "sidebar" ? 15_000 : 2_000,
-    refetchInterval: surface === "sidebar" ? 30_000 : 3_000,
-    refetchIntervalInBackground: false,
-    refetchOnWindowFocus: true,
-    refetchOnReconnect: true,
     queryFn: async ({ signal }) => {
       const options = { signal, priority: surface === "sidebar" ? "low" : "auto" } as const;
       const work = await apiFetch<{
@@ -50,5 +50,11 @@ export function usePonderWork(
         : null;
       return { ...work, localHandoffs, ownerScope: desktop?.ownerScope ?? null };
     },
+    retry: (attempt, error) => !palDisabled(error) && attempt < 1,
+    refetchInterval: query => palDisabled(query.state.error) ? 5 * 60_000
+      : surface === "sidebar" ? 30_000 : 3_000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: query => !palDisabled(query.state.error),
+    refetchOnReconnect: true,
   });
 }

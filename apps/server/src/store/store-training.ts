@@ -302,12 +302,13 @@ export class SqliteTrainingStore extends SqliteStoreDomain {
     );
   }
 
-  async listTrainingSources(profileId: string): Promise<TrainingSourceRef[]> {
+  async listTrainingSources(profileId: string, sessionId?: string): Promise<TrainingSourceRef[]> {
     await this.ready;
     await this.writeQueue;
     const rows = await this.all<PayloadRow>(
-      "SELECT payload FROM training_sources WHERE profile_id = ? AND source_kind = 'conversation' ORDER BY updated_at DESC",
-      [profileId],
+      `SELECT payload FROM training_sources WHERE profile_id = ? AND source_kind = 'conversation'
+       ${sessionId === undefined ? "" : "AND session_id = ?"} ORDER BY updated_at DESC`,
+      sessionId === undefined ? [profileId] : [profileId, sessionId],
     );
     return rows.map((row) => TrainingSourceRefSchema.parse(JSON.parse(row.payload)));
   }
@@ -390,12 +391,19 @@ export class SqliteTrainingStore extends SqliteStoreDomain {
     await write;
   }
 
-  async listTaskCreationSnapshots(profileId: string): Promise<TaskCreationSnapshot[]> {
+  async listTaskCreationSnapshots(profileId: string, sessionId?: string): Promise<TaskCreationSnapshot[]> {
     await this.ready;
     await this.writeQueue;
     const rows = await this.all<PayloadRow>(
-      "SELECT payload FROM task_creation_snapshots WHERE profile_id = ? ORDER BY updated_at DESC",
-      [profileId],
+      sessionId === undefined
+        ? "SELECT payload FROM task_creation_snapshots WHERE profile_id = ? ORDER BY updated_at DESC"
+        : `SELECT c.payload FROM task_creation_snapshots c
+           WHERE c.profile_id = ? AND EXISTS (
+             SELECT 1 FROM json_each(c.payload, '$.request.sourceIds') source
+             JOIN training_sources s ON s.id = source.value
+             WHERE s.profile_id = c.profile_id AND s.source_kind = 'conversation' AND s.session_id = ?
+           ) ORDER BY c.updated_at DESC`,
+      sessionId === undefined ? [profileId] : [profileId, sessionId],
     );
     const snapshots: TaskCreationSnapshot[] = [];
     for (const row of rows) {
@@ -403,6 +411,7 @@ export class SqliteTrainingStore extends SqliteStoreDomain {
       const parsed = TaskCreationSnapshotSchema.safeParse(value);
       if (parsed.success) {
         snapshots.push(parsed.data);
+        if (sessionId !== undefined) break;
         continue;
       }
       const specificationKind = retiredTaskCreationSpecificationKind(value);
@@ -521,12 +530,27 @@ export class SqliteTrainingStore extends SqliteStoreDomain {
     );
   }
 
+  async listTasksetsById(ids: string[]): Promise<Taskset[]> {
+    if (!ids.length) return [];
+    return this.listParsedPayloads(
+      "SELECT payload FROM tasksets WHERE id IN (SELECT value FROM json_each(?)) ORDER BY updated_at DESC",
+      [JSON.stringify(ids)],
+      parseStoredTaskset,
+    );
+  }
+
   async listTasksetRevisions(profileId: string): Promise<Taskset[]> {
     return this.listParsedPayloads(
       "SELECT payload FROM taskset_revisions WHERE json_extract(payload, '$.profileId') = ? ORDER BY taskset_id, revision DESC",
       [profileId],
       parseStoredTaskset,
     );
+  }
+
+  async getTasksetName(id: string): Promise<Pick<Taskset, "id" | "name"> | null> {
+    await this.ready;
+    await this.writeQueue;
+    return this.get("SELECT id, json_extract(payload, '$.name') AS name FROM tasksets WHERE id = ?", [id]);
   }
 
   async getTaskset(id: string): Promise<Taskset | null> {

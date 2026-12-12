@@ -28,7 +28,7 @@ export function modelAggregateRows(page: "runs" | "versions", state: TrainingSta
       ref: `version:${version.lineage.id}`, modelId: model.id, modelName: model.name,
       kind: "Model version", label: `Version ${version.number}`, status: version.current ? "current"
         : version.localRun?.status === "succeeded" || version.lineage.promotable ? "available" : "pending",
-      tasksetId: version.localRun?.localSft?.datasetName ?? version.taskset?.id ?? "", updatedAt: version.lineage.importedAt,
+      tasksetId: version.localRun?.localSft?.datasetName ?? version.lineage.tasksetId, updatedAt: version.lineage.importedAt,
     }))).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   }
   const lifecycle = state.modelRuns.filter((run) => run.kind !== "evaluation" && modelNames.has(run.modelId));

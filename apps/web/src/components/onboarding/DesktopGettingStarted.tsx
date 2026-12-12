@@ -1,3 +1,4 @@
+import { ANTIGRAVITY_PROVIDER_ID } from "@openpond/contracts";
 import { lazy, Suspense, useEffect, useState } from "react";
 import type { BootstrapPayload } from "@openpond/contracts";
 import type { ClientConnection } from "../../api";
@@ -20,7 +21,8 @@ export function DesktopGettingStarted({ ready, connection, payload, onPayload }:
   const accountSettled = payload?.account.state === "signed_in" || payload?.account.state === "signed_out" || payload?.account.state === "auth_error";
   const complete = payload?.account.state === "signed_in"
     && Boolean(payload.providers.providers.codex?.enabled && payload.providers.statuses.codex?.available
-      || payload.providers.providers["claude-code"]?.enabled && payload.providers.statuses["claude-code"]?.available);
+      || payload.providers.providers["claude-code"]?.enabled && payload.providers.statuses["claude-code"]?.available
+      || payload.providers.providers[ANTIGRAVITY_PROVIDER_ID]?.enabled && payload.providers.statuses[ANTIGRAVITY_PROVIDER_ID]?.available);
 
   useEffect(() => {
     if (!desktop || !ready || !connection || !accountSettled || dismissed || complete || open) return;

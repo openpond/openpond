@@ -254,9 +254,36 @@ export class SqliteTrainingJobsStore extends SqliteStoreDomain {
     };
   }
 
-  async listTrainingJobs(): Promise<TrainingJob[]> {
+  async listTrainingJobActivity(): Promise<Pick<TrainingJob, "id" | "status" | "updatedAt">[]> {
+    await this.ready;
+    await this.writeQueue;
+    return this.all(
+      `SELECT id, status, updated_at AS updatedAt FROM training_jobs WHERE destination_id IN ${ACTIVE_TRAINING_DESTINATIONS_SQL}`,
+    );
+  }
+
+  async findTrainingJobForModelRun(modelRunId: string): Promise<TrainingJob | null> {
+    return this.getParsedPayload(
+      `SELECT payload FROM training_jobs WHERE destination_id IN ${ACTIVE_TRAINING_DESTINATIONS_SQL}
+       AND (id = ? OR json_extract(payload, '$.metadata.modelRunId') = ?) ORDER BY updated_at DESC LIMIT 1`,
+      [modelRunId, modelRunId],
+      TrainingJobSchema.parse,
+    );
+  }
+
+  async listTrainingJobs(options?: { activeOnly?: boolean; library?: boolean }): Promise<TrainingJob[]> {
+    // The run-detail endpoint owns execution inputs and hosted evaluation
+    // evidence. Keep status, project ownership and managed job identity intact.
+    const payload = options?.library
+      ? `json_remove(payload, '$.metadata.hostedEvaluations', '$.metadata.sourceSnapshot',
+          '$.metadata.portableAdapterBindings', '$.metadata.portableReleaseGraph',
+          '$.metadata.portableExecutionRef', '$.metadata.portableValidationReceipt',
+          '$.metadata.resolvedBundleDirectory', '$.metadata.manifestPath')`
+      : "payload";
     return this.listParsedPayloads(
-      `SELECT payload FROM training_jobs WHERE destination_id IN ${ACTIVE_TRAINING_DESTINATIONS_SQL} ORDER BY updated_at DESC`,
+      `SELECT ${payload} AS payload FROM training_jobs WHERE destination_id IN ${ACTIVE_TRAINING_DESTINATIONS_SQL}
+       ${options?.activeOnly ? "AND status IN ('queued','starting','running','cancelling','reconciling')" : ""}
+       ORDER BY updated_at DESC`,
       [],
       TrainingJobSchema.parse,
     );

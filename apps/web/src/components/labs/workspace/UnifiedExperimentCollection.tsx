@@ -9,7 +9,7 @@ import { ErrorToast } from "../../common/ErrorToast";
 import { useEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
-import { useEvaluationCatalogs } from "./experiment-catalog-queries";
+import { localExperimentCatalogQuery, useEvaluationCatalogs } from "./experiment-catalog-queries";
 import { hostedTrainingFirstPageSize, useTrainingHistory } from "./training-history-catalog";
 import { resultsHistoryKeyPart, useResultsHistoryQuery } from "./results-history-refresh";
 import { createWorkspaceApi, workspaceApiForLocation, type WorkspaceApi } from "./workspace-api";
@@ -64,7 +64,7 @@ export function UnifiedExperimentCollection({
   const results = route.page === "experiments" && route.collection === "results";
   const queries = useQueryClient();
   const scope = useProjectLearningScope();
-  const { refresh: refreshProject, available: projectMembershipAvailable } = useProjectMemberships();
+  const { refresh: refreshProject, available: projectMembershipAvailable, membershipsFor } = useProjectMemberships();
   const active = useCatalogVisible();
   const benchmarksOnly = route.page === "experiments" && !results;
   const showManagedTraining = isProjectExecution(scope, api.projectId) && !benchmarksOnly && !datasetHash && !datasetId;
@@ -76,6 +76,15 @@ export function UnifiedExperimentCollection({
   const { local, hosted } = useEvaluationCatalogs(localApi, hostedApi, {
     search: route.query, datasetHash, enabled: active, results,
   });
+  // Device runs have no hosted project ID. Restrict project catalogs to
+  // directly linked local datasets and recheck membership on inspection.
+  const localDatasetIds = scope.projectKey ? membershipsFor(scope.projectKey).flatMap(({ resource }) =>
+    resource.kind === "dataset" && resource.location === "local" ? [resource.id] : []) : undefined;
+  const showDeviceBenchmarks = Boolean((benchmarkHistory || results) && !datasetId && !datasetHash && !scope.loading &&
+    (scope.projectKey ? localDatasetIds?.length : !api.projectId));
+  const deviceBenchmarks = useInfiniteQuery(localExperimentCatalogQuery(localApi, {
+    device: true, localDatasetIds, search: route.query, enabled: active && showDeviceBenchmarks,
+  }));
   const showTraining = !benchmarksOnly && isProjectExecution(scope, hostedApi.projectId);
   const training = useTrainingHistory(hostedApi, { active: active && showTraining, datasetHash, search: route.query,
     limit: results ? hostedTrainingFirstPageSize : 30, results });
@@ -140,6 +149,7 @@ export function UnifiedExperimentCollection({
   const neuronTrainings = useManagedHistory(managedHistory, "managed-neuron-training", neuronTrainingClient.data);
   const weightSpaces = useManagedHistory(managedHistory, "managed-weight-space", weightSpaceClient.data);
   const localEvaluationDenied = catalogAccessDenied(local.error ?? local.failureReason);
+  const deviceBenchmarkDenied = catalogAccessDenied(deviceBenchmarks.error ?? deviceBenchmarks.failureReason);
   const hostedEvaluationDenied = catalogAccessDenied(hosted.error ?? hosted.failureReason);
   const trainingDenied = showTraining && catalogAccessDenied(training.error ?? training.failureReason);
   const deviceTrainingDenied = showDeviceTraining && catalogAccessDenied(deviceTraining.error ?? deviceTraining.failureReason);
@@ -152,7 +162,7 @@ export function UnifiedExperimentCollection({
     };
     return (row: ResultsRunSnapshot) => {
       switch (row.kind) {
-        case "evaluation": return row.location === "local" ? localEvaluationDenied : hostedEvaluationDenied;
+        case "evaluation": return row.installationRead ? deviceBenchmarkDenied : row.location === "local" ? localEvaluationDenied : hostedEvaluationDenied;
         case "training": return showDeviceTraining && row.executionProjectId === deviceProjectId
           ? deviceTrainingDenied : trainingDenied;
         case "modification": return observationsDenied;
@@ -164,7 +174,7 @@ export function UnifiedExperimentCollection({
         default: return false;
       }
     };
-  }, [localEvaluationDenied, hostedEvaluationDenied, showDeviceTraining, deviceProjectId, deviceTrainingDenied, trainingDenied,
+  }, [localEvaluationDenied, deviceBenchmarkDenied, hostedEvaluationDenied, showDeviceTraining, deviceProjectId, deviceTrainingDenied, trainingDenied,
     observationsDenied, showManagedTraining, modificationClient.error, modifications.error, alphaEdits.error, neuronTrainings.error,
     weightSpaces.error, decisions.error, engrams.error]);
   const rows = [
@@ -243,6 +253,10 @@ export function UnifiedExperimentCollection({
           ? (observations.data?.pages.flatMap((page) => page.items) ?? [])
           : []
         ).map((item) => modificationExperimentRecord(localApi, item)),
+        ...(showDeviceBenchmarks && !deviceBenchmarkDenied ? deviceBenchmarks.data?.pages.flatMap(page => page.items) ?? [] : [])
+          .map(item => localExperimentRecord(createWorkspaceApi(api.connection, {
+            teamId: item.teamId, projectId: null, executionLocation: "local", accountKey: api.accountKey,
+          }), item, true)),
         ...(local.data?.pages.flatMap((page) => page.items) ?? []).map((item) =>
           localExperimentRecord(localApi, item),
         ),
@@ -314,6 +328,7 @@ export function UnifiedExperimentCollection({
   }
   const sources = [
     local, hosted,
+    ...(showDeviceBenchmarks ? [deviceBenchmarks] : []),
     ...(showTraining ? [training] : []),
     ...(showTrainingRequests ? [trainingRequests] : []),
     ...(showDeviceTraining ? [deviceTraining] : []),
@@ -338,7 +353,7 @@ export function UnifiedExperimentCollection({
   ] : [];
   const failedHistory = optionalHistory.filter(query => query.error && !query.isFetchNextPageError);
   const identityError = showManagedTraining ? modificationClient.error : null;
-  const loading = scope.loading || local.isLoading || hosted.isLoading || (showTraining && training.isLoading) ||
+  const loading = scope.loading || (showDeviceBenchmarks && deviceBenchmarks.isLoading) || local.isLoading || hosted.isLoading || (showTraining && training.isLoading) ||
     (showTrainingRequests && trainingRequests.isLoading) ||
     (showDeviceTraining && deviceTraining.isLoading) || (!results && drafts.isLoading) ||
     (showManagedTraining && (modificationClient.isLoading || optionalHistory.some(query => query.isLoading))) ||
@@ -356,8 +371,8 @@ export function UnifiedExperimentCollection({
         snapshots={[catalogStatus(hosted.data?.pages[0]),
           ...(showTraining ? [catalogStatus(training.data?.pages[0])] : []),
           ...(showDeviceTraining ? [catalogStatus(deviceTraining.data?.pages[0])] : [])]}
-        fetching={local.isFetching || hosted.isFetching || (showTraining && training.isFetching) || (showTrainingRequests && trainingRequests.isFetching) || (showDeviceTraining && deviceTraining.isFetching)}
-        error={Boolean(local.error || hosted.error || (showTraining && training.error) || (showTrainingRequests && trainingRequests.error) || (showDeviceTraining && deviceTraining.error))}
+        fetching={(showDeviceBenchmarks && deviceBenchmarks.isFetching) || local.isFetching || hosted.isFetching || (showTraining && training.isFetching) || (showTrainingRequests && trainingRequests.isFetching) || (showDeviceTraining && deviceTraining.isFetching)}
+        error={Boolean((showDeviceBenchmarks && deviceBenchmarks.error) || local.error || hosted.error || (showTraining && training.error) || (showTrainingRequests && trainingRequests.error) || (showDeviceTraining && deviceTraining.error))}
         onRefresh={() => {
           if ((results || benchmarkHistory) && scope.projectKey) refreshProject();
           hostedApi.refreshCatalog("experiments");
@@ -367,6 +382,7 @@ export function UnifiedExperimentCollection({
             predicate: ({ queryKey }) => queryKey[1] === localApi.key || queryKey[1] === hostedApi.key || queryKey[1] === deviceApi.key });
           if (identityError) void retryHistory();
         }} />, refreshTarget) : null}
+      {showDeviceBenchmarks && deviceBenchmarks.error && <ErrorToast error={deviceBenchmarks.error} prefix="Device benchmarks" />}
       {local.error ? (
         <ErrorToast error={local.error} prefix={benchmarksOnly ? "Desktop benchmarks" : "Desktop experiments"} />
       ) : null}

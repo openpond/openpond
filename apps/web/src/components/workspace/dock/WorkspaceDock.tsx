@@ -234,6 +234,7 @@ export function useWorkspaceDockController({ scope, conversations, onOpenHiddenT
     // explicit Research arrangement. The rail can still open Conversations.
     if (!notify && !panel && id === "conversations" && view.getPanel("chat")?.group.id === "research-chat") return;
     if (panel) {
+      if (!notify && isActive(id) && isVisible(id)) return;
       if (view.hasMaximizedGroup() && !panel.api.isMaximized()) view.exitMaximizedGroup();
       panel.api.setActive();
       refresh();
@@ -666,8 +667,9 @@ export function useWorkspaceDockController({ scope, conversations, onOpenHiddenT
     event.stopPropagation();
     const origin = event.currentTarget as HTMLElement;
     const bounds = origin.getBoundingClientRect();
-    setMenu({ id, x: "clientX" in event && event.clientX ? event.clientX : bounds.left,
-      y: "clientY" in event && event.clientY ? event.clientY : bounds.bottom, origin, group });
+    const context = event.type === "contextmenu" && "clientX" in event && event.clientX !== 0;
+    setMenu({ id, x: context ? event.clientX : bounds.left,
+      y: context ? event.clientY : bounds.bottom + 4, origin, group });
   }
 
   const setShortcut = (id: WorkspaceToolId, visible: boolean) => {
@@ -713,7 +715,7 @@ export function useWorkspaceDockController({ scope, conversations, onOpenHiddenT
 
   return {
     viewport, dockview: api.current, parking, connect, mountHost, host, headerHost, revision, drag, menu, menuState,
-    ready: layouts.ready, resume: resume.current,
+    ready: layouts.ready, resume: resume.current, arrangement: () => arrangement.current,
     setResume(id: WorkspaceToolId | "connections", reference: Record<string, string>) {
       const next = Object.fromEntries(Object.entries(resume.current).filter(([key]) => !key.startsWith(id + ".")));
       for (const [field, value] of Object.entries(reference)) next[id + "." + field] = value;
@@ -904,9 +906,12 @@ function ToolBody({ api }: IDockviewPanelProps) {
 function EmptyDock() {
   const dock = useWorkspaceDock();
   return <div className="workspace-dock-empty">
-    <button type="button" onClick={() => { dock.reveal("chat"); dock.onNewChat(); }}>New chat</button>
-    <WorkspaceCommandMenu label="Open tool" showLabel searchable
-      actions={dock.tools.map(id => ({ id, label: workspaceTool(id).label, action: () => dock.open(id) }))} />
+    <p>Nothing is open</p>
+    <div className="workspace-dock-empty-actions">
+      <button type="button" className="training-button" onClick={() => { dock.reveal("chat"); dock.onNewChat(); }}>New chat</button>
+      <WorkspaceCommandMenu label="Open tool" showLabel searchable triggerClassName="workspace-dock-empty-open"
+        actions={dock.tools.map(id => ({ id, label: workspaceTool(id).label, action: () => dock.open(id) }))} />
+    </div>
   </div>;
 }
 

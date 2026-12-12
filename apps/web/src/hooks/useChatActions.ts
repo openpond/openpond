@@ -141,7 +141,7 @@ type UseChatActionsInput = {
   ) => void;
   onCodexHistoryTurnPayload?: (payload: CodexHistoryTurnPayload) => void;
   onPendingUserMessage?: (message: PendingChatUserMessage) => void;
-  setEvents: Dispatch<SetStateAction<RuntimeEvent[]>>;
+  mergeSessionEvents: (events: readonly RuntimeEvent[]) => void;
   setSelectedAppId: Dispatch<SetStateAction<string | null>>;
   setSelectedProjectId: Dispatch<SetStateAction<string | null>>;
   setSelectedSessionId: Dispatch<SetStateAction<string | null>>;
@@ -341,7 +341,7 @@ export function useChatActions({
   onCodexHistoryTurnActivityChange,
   onCodexHistoryTurnPayload,
   onPendingUserMessage,
-  setEvents,
+  mergeSessionEvents,
   setSelectedAppId,
   setSelectedProjectId,
   setSelectedSessionId,
@@ -642,7 +642,7 @@ export function useChatActions({
     setSessions((current) =>
       upsertSessionPreservingLocalSidebarState(current, payload.session)
     );
-    setEvents((current) => mergeLiveRuntimeEventLists(current, payload.events));
+    mergeSessionEvents(payload.events);
     return true;
   }
 
@@ -847,17 +847,12 @@ export function useChatActions({
           const payload = await api.bootstrap(connection);
           applyBootstrapPayload(payload);
           clearPromptForTurn();
-          setEvents((current) =>
-            mergeLiveRuntimeEventLists(
-              current,
-              directActionRunEvents({
-                action: selectedActionForTurn,
-                prompt: displayPromptForTurn,
-                runPayload,
-                sessionId: session!.id,
-              })
-            )
-          );
+          mergeSessionEvents(directActionRunEvents({
+            action: selectedActionForTurn,
+            prompt: displayPromptForTurn,
+            runPayload,
+            sessionId: session!.id,
+          }));
           return true;
         }
 
@@ -976,17 +971,12 @@ export function useChatActions({
         );
         const payload = await api.bootstrap(connection);
         applyBootstrapPayload(payload);
-        setEvents((current) =>
-          mergeLiveRuntimeEventLists(
-            current,
-            directActionRunEvents({
-              action: selectedActionForTurn,
-              prompt: displayPromptForTurn,
-              runPayload,
-              sessionId: session!.id,
-            })
-          )
-        );
+        mergeSessionEvents(directActionRunEvents({
+          action: selectedActionForTurn,
+          prompt: displayPromptForTurn,
+          runPayload,
+          sessionId: session!.id,
+        }));
         return true;
       }
       let session = selectedSessionForTurn;

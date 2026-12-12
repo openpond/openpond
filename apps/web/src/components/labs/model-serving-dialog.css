@@ -29,20 +29,20 @@
 
 .model-serving-dialog .model-serving-close {
   position: absolute;
-  inset-block-start: 15px;
-  inset-inline-end: 15px;
+  inset-block-start: 12px;
+  inset-inline-end: 12px;
   display: grid;
   place-items: center;
-  inline-size: 30px;
-  block-size: 30px;
+  inline-size: var(--control-md);
+  block-size: var(--control-md);
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: transparent;
-  color: var(--text-secondary);
+  color: var(--text-muted);
   cursor: pointer;
 }
 
-.model-serving-close:hover:not(:disabled) { background: var(--state-hover); }
+.model-serving-close:hover:not(:disabled) { background: var(--state-hover); color: var(--text-primary); }
 
 .model-serving-dialog .model-build-field {
   display: grid;

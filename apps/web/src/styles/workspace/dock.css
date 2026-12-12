@@ -176,11 +176,23 @@
 }
 .workspace-dock-empty {
   display: flex;
+  flex-direction: column;
   justify-content: center;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   width: 100%;
   height: 100%;
+  color: var(--text-muted);
+  font-size: var(--ui-row);
+}
+.workspace-dock-empty > p { margin: 0; }
+.workspace-dock-empty-actions { display: flex; align-items: center; gap: 8px; }
+.workspace-dock-empty .workspace-action-button.workspace-dock-empty-open {
+  min-height: 32px;
+  padding-inline: 12px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-control);
+  color: var(--text-primary);
 }
 @media (forced-colors: active) {
   .workspace-drop-preview {
@@ -228,12 +240,13 @@
   padding-inline: 3px;
 }
 .workspace-dock-header-actions .chat-running-menu {
-  min-width: 25px;
+  min-width: 28px;
   width: auto;
-  height: 25px;
-  border: 1px solid var(--border-strong);
+  height: 28px;
+  border: 1px solid var(--border-default);
+  border-radius: 5px;
   padding-inline: 7px;
-  font-size: 12px;
+  font-size: var(--ui-caption);
 }
 .workspace-dock-host[data-dock-tool="chat"]:has(> .chat-tabs) {
   display: grid;
@@ -282,12 +295,12 @@
   display: grid;
   place-items: center;
   height: 28px;
-  width: 28px;
+  width: var(--control-md);
   padding: 0;
   color: var(--text-muted);
   background: transparent;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
 }
 .workspace-dock-header-actions > button:hover,
 .workspace-dock-header-actions .research-card-back:hover {
@@ -363,6 +376,7 @@
   .workspace-dock-host .composer-stack.start {
     align-self: center;
     flex: none;
+    max-width: 640px;
     padding-bottom: 12px;
   }
 }
@@ -407,28 +421,16 @@
   background: var(--surface-panel);
 }
 .docked-workspace-shell .dv-groupview .dv-tabs-and-actions-container {
-  --dock-tab-curve: 10px;
+  --dock-tab-curve: 16px;
   container: dock-header / inline-size;
-  background: color-mix(in srgb, var(--surface-navigation) 80%, var(--surface-panel));
+  background: var(--surface-navigation);
   border: 0;
-  padding: 4px 4px 0 0;
+  padding: 0 4px 0 0;
   box-sizing: border-box;
-}
-.docked-workspace-shell .dv-groupview:has(.workspace-editor-panel:not([hidden])) {
-  border-start-start-radius: 0;
-  border-start-end-radius: 0;
-}
-.docked-workspace-shell .dv-groupview:has(.workspace-editor-panel:not([hidden])) .dv-tabs-and-actions-container {
-  background: var(--surface-page);
-}
-.docked-workspace-shell .dv-groupview .dv-tab:has([data-dock-tab="editor"]) {
-  --dock-tab-curve: 9px;
-  border-start-start-radius: var(--dock-tab-curve);
-  border-start-end-radius: var(--dock-tab-curve);
 }
 .docked-workspace-shell .dv-groupview .dv-tab {
   margin-inline-end: 2px;
-  border-radius: 6px;
+  border-radius: 10px 10px 0 0;
   background: var(--surface-navigation);
 }
 .docked-workspace-shell .dv-groupview .dv-single-tab.dv-full-width-single-tab :is(.dv-scrollable, .dv-tabs-container, .dv-tab) {
@@ -494,7 +496,16 @@
   inset-inline-start: 100%;
   background: radial-gradient(circle at top right, transparent calc(var(--dock-tab-curve) - 0.5px), var(--surface-panel) var(--dock-tab-curve));
 }
-.docked-workspace-shell .dv-groupview .dv-tab:not(.dv-active-tab):hover { background: var(--state-hover); }
+/* Narrow groups: the active tab keeps its full label, the others shrink (label ellipsizes) instead of
+   pushing into dockview's hidden-tabs dropdown. */
+.workspace-dock-grid .dv-groupview .dv-tab,
+.workspace-dock-grid .dv-groupview .dv-tab > * { min-width: 0; }
+.workspace-dock-grid .dv-groupview .dv-tab.dv-active-tab { flex-shrink: 0; }
+.workspace-dock-grid .dv-groupview .dv-tab.dv-inactive-tab { min-width: 44px; }
+.docked-workspace-shell .dv-groupview .dv-tab:not(.dv-active-tab):hover {
+  background: color-mix(in srgb, var(--text-primary) 8%, var(--surface-navigation));
+  color: var(--text-primary);
+}
 .docked-workspace-shell .workspace-dock-host > .workspace-frame {
   border: 0;
   border-radius: 0;
@@ -743,3 +754,7 @@
 }
 .workspace-integrated-tabs [role="tab"]:hover { background: var(--state-hover); }
 .sidebar-open-chats h3 { margin: 8px 10px 4px; font-size: var(--ui-row); font-weight: 500; }
+
+/* Chat already has its own add button on the right, so the group's second plus is hidden there. */
+.dv-groupview:has(.dv-active-tab [data-dock-tab="chat"]) .workspace-dock-add-tab { display: none; }
+

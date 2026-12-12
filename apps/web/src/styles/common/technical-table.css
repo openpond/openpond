@@ -8,28 +8,33 @@
 }
 table:has(> [data-technical-head]) > :is(thead, tbody) > tr > :is(th, td) {
   box-sizing: border-box;
-  height: 26px;
+  height: 30px;
   padding: 4px 8px;
   font-size: var(--ui-row);
   line-height: 1.4;
   border-bottom: 1px solid var(--border-subtle);
 }
+table:has(> [data-technical-head]) > tbody > tr { min-height: 30px; }
 table > thead[data-technical-head] > tr > th {
   position: sticky;
   top: 0;
   z-index: 2;
   height: 28px;
   background: var(--surface-raised);
+  color: var(--text-muted);
+  font-size: var(--ui-caption);
+  font-weight: 500;
   box-shadow: inset 0 -1px var(--border-default);
 }
+table:has(> [data-technical-head]) > tbody > tr:not(:is(.selected, [aria-selected="true"])):hover {
+  background: var(--state-hover);
+}
 table:has(> [data-technical-head]) > tbody > tr:is(.selected, [aria-selected="true"]) {
-  background: var(--state-selected);
-  box-shadow: inset 2px 0 var(--focus-ring);
+  background: var(--state-row-selected);
 }
 table:has(> [data-technical-head]) :is(th, td).evaluation-numeric {
   text-align: right;
   font-variant-numeric: tabular-nums;
-  font-family: var(--font-mono);
 }
 table[data-manual-columns] {
   table-layout: fixed;
@@ -61,13 +66,16 @@ thead[data-technical-head] button.technical-column-grip {
   touch-action: none;
   user-select: none;
 }
+/* Column dividers stay hidden until the header is hovered, so the header reads as one band. */
 .technical-column-grip::after {
   content: "";
   position: absolute;
-  inset: 20% 1px 20% auto;
+  inset: 25% 1px 25% auto;
   width: 1px;
-  background: var(--border-strong);
+  background: transparent;
+  transition: background-color 120ms ease;
 }
+thead[data-technical-head]:hover .technical-column-grip::after { background: var(--border-default); }
 .technical-column-grip:is(:hover, :focus-visible, :active)::after {
   width: 2px;
   background: var(--focus-ring);

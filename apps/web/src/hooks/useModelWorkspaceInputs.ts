@@ -4,6 +4,7 @@ import { z } from "zod";
 import { TasksetCatalogReleaseRefSchema } from "openpond-sdk/taskset-catalog";
 import type { ClientConnection } from "../api";
 import { chatResourceRequest } from "../api/chat-resource-api";
+import { readProjectEvidence } from "../components/labs/workspace/result-reads";
 import { modelsLocation } from "../components/labs/models-route";
 import { connectionQueryScope } from "../lib/query-scope";
 import type { RelatedWorkspaceView, WorkspaceDatasetIdentity } from "../components/labs/workspace/workspace-relations";
@@ -18,10 +19,11 @@ const InputSources = z.object({
 });
 
 export function modelWorkspaceInputsQuery({
-  connection, owner, target, teamId, actorId,
+  connection, owner, target, teamId, actorId, background = false,
 }: {
   connection: ClientConnection | null;
   owner: string;
+  background?: boolean;
   target?: ChatContextTarget | null;
   teamId?: string | null;
   actorId?: string | null;
@@ -31,16 +33,19 @@ export function modelWorkspaceInputsQuery({
     enabled: Boolean(connection && target?.kind === "model"),
     staleTime: 30_000,
     queryFn: async ({ signal }) => {
-      const response = InputSources.parse(await chatResourceRequest(connection!, "dataset", {
+      const response = InputSources.parse(await readProjectEvidence(() => chatResourceRequest(connection!, "dataset", {
         action: "context_inputs", payload: { target },
-      }, signal));
+      }, signal), signal, !background));
       const inputs = await Promise.all(response.sources.map(async input => {
         const dataset = input.dataset;
         if (!dataset || dataset.location !== "local" || !dataset.contentHash) return { input, graders: [] };
-        const result = await chatResourceRequest<{ selection: unknown }>(connection!, "dataset", {
+        const result = await readProjectEvidence(() => chatResourceRequest<{ selection: unknown }>(connection!, "dataset", {
           action: "context_resolve",
           payload: { target: { kind: "dataset", id: dataset.id, revision: dataset.revision, location: "local" } },
-        }, signal).catch(() => null);
+        }, signal), signal, !background).catch(() => {
+          signal.throwIfAborted();
+          return null;
+        });
         const resolved = ChatContextSelectionSchema.safeParse(result?.selection).data;
         return { input, graders: resolved?.dataset?.contentHash === dataset.contentHash ? resolved.graders ?? [] : [] };
       }));

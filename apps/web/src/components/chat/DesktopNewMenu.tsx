@@ -3,7 +3,7 @@ import type { SessionResourceDraftKind } from "@openpond/contracts/requests";
 import type { ResourceSetupCandidate } from "../../lib/resource-setup-prompt";
 import { DropdownSelect } from "../DropdownSelect";
 import { AppDialog } from "../dialogs/AppDialog";
-import { Boxes, FileSpreadsheet, MessageSquare, Plus, Shield, Target } from "../icons";
+import { Boxes, ChevronDown, FileSpreadsheet, Shield, SquarePen, Target } from "../startup-icons";
 import { WorkspaceCommandMenu } from "../workspace/ui/WorkspaceFrame";
 import "./desktop-new-menu.css";
 
@@ -22,7 +22,6 @@ export const DesktopNewContext = createContext<{
 } | null>(null);
 
 const entries = [
-  { kind: "chat", label: "Chat", Icon: MessageSquare },
   { kind: "model", label: "Model", Icon: Boxes },
   { kind: "benchmark", label: "Benchmark", Icon: Target },
   { kind: "dataset", label: "Dataset", Icon: FileSpreadsheet },
@@ -35,16 +34,23 @@ export function DesktopNewMenu() {
   if (!action) return null;
   const destination = action.chooseDestination;
   return <>
-    <WorkspaceCommandMenu label="New" showLabel icon={<Plus />} triggerClassName="desktop-new-trigger"
-      actions={[
-        ...entries.map(({ kind, label, Icon }) => ({
-          id: kind, label, icon: <Icon />, action: () => action.create(kind),
-          description: kind !== "chat" && action.destinationName ? `In ${action.destinationName}` : undefined,
-        })),
-        ...(destination?.choices.length ? [{
-          id: "destination", label: "Change project destination", action: () => setSelecting(true),
-        }] : []),
-      ]} />
+    <div className="desktop-new-split" role="group" aria-label="New">
+      <button type="button" className="titlebar-icon desktop-new-chat app-tooltip" aria-label="New chat"
+        data-tooltip="New chat" data-tooltip-placement="bottom" onClick={() => action.create("chat")}>
+        <SquarePen size={16} aria-hidden />
+      </button>
+      <WorkspaceCommandMenu label="New Model, Benchmark, Dataset or Grader" icon={<ChevronDown size={13} />}
+        triggerClassName="desktop-new-more"
+        actions={[
+          ...entries.map(({ kind, label, Icon }) => ({
+            id: kind, label, icon: <Icon />, action: () => action.create(kind),
+            section: action.destinationName ? `New in ${action.destinationName}` : "New",
+          })),
+          ...(destination?.choices.length ? [{
+            id: "destination", label: "Change project…", action: () => setSelecting(true), section: "Project",
+          }] : []),
+        ]} />
+    </div>
     {selecting && destination?.choices.length ? <AppDialog ariaLabel="Choose project destination"
       className="training-dialog" onClose={() => setSelecting(false)}>
       <h2>Project destination for new resources</h2>

@@ -1,4 +1,3 @@
-@import "katex/dist/katex.min.css";
 @import "./styles/base.css";
 @import "./styles/common/image-lightbox.css";
 @import "./styles/common/project-kind-icon.css";
@@ -8,6 +7,7 @@
 @import "./styles/ponder/ponder.css";
 @import "./styles/app-shell/main-pane.css";
 @import "./styles/sidebar/sidebar.css";
+@import "./styles/sidebar/sidebar-titles.css";
 @import "./styles/navigation/user-auth-menu.css";
 @import "./styles/sidebar/task-project-group.css";
 @import "./styles/workspace-diff/workspace-diff-panel.css";
@@ -37,6 +37,7 @@
 @import "./styles/workspace/git-dialogs.css";
 @import "./styles/responsive.css";
 @import "./styles/labs/learning.css";
+@import "./styles/controls.css";
 
 /* Workspace actions use menu semantics inside the card. Only floating menus get an edge. */
 :root body :is(

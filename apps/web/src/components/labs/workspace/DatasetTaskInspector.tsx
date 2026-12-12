@@ -1,6 +1,6 @@
 import type { TaskDataRecord } from "@openpond/contracts";
 import type { ReactNode } from "react";
-import { X } from "lucide-react";
+import { X } from "../../icons";
 import { WorkspaceActionButton } from "../../workspace/ui/WorkspaceFrame";
 import { captureClientName } from "../../fix-it/client";
 import { readCapturedToolError } from "./captured-tool-error";

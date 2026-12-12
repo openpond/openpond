@@ -6,7 +6,8 @@ import { PonderSetupDialog } from "./PonderSetupDialog";
 import { launchProjectAgent, projectAgentLabel, useProjectAgents } from "./project-agents";
 import { ProjectAgentApproval } from "./ProjectAgentApproval";
 
-export function ProjectAgentActions({ connection, owner, projectKey }: {
+export function ProjectAgentActions({ connection, owner, projectKey, launchOnly }: {
+  launchOnly?: boolean;
   connection: ClientConnection; owner: string; projectKey: string;
 }) {
   const catalog = useProjectAgents(connection, owner, projectKey, true);
@@ -47,7 +48,7 @@ export function ProjectAgentActions({ connection, owner, projectKey }: {
   return <section aria-label="Project agents">
     <button type="button" className="training-button" disabled={!catalog.data || Boolean(catalog.error)}
       onClick={() => setOpen(true)}>Start project agent</button>
-    {!catalog.error && catalog.data?.agents.map(agent => <div key={agent.id}>
+    {!launchOnly && !catalog.error && catalog.data?.agents.map(agent => <div key={agent.id}>
       <span>{projectAgentLabel(agent.id, agent.createdAt)}</span>
       <button type="button" onClick={() => logs?.openProjectAgent(agent.id, agent.createdAt)}>Open logs</button>
       {agent.needsApproval && <button type="button" onClick={() => setApprovalAgent(agent.id)}>Review approval</button>}

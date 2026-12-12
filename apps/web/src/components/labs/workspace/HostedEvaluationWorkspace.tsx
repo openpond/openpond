@@ -1,3 +1,4 @@
+import { PanelLoading } from "../../common/PanelState";
 import { useProjectMemberships } from "../../../hooks/useProjectMemberships";
 import { CollectionNextPage, collectionRows } from "../../workspace/ui/CollectionNextPage";
 import { CatalogRefreshButton } from "./CatalogRefreshButton";
@@ -118,10 +119,10 @@ function HostedEvaluationWorkspaceContent({
   const { projectKey } = useProjectLearningScope();
   const linkProjectResource = useProjectResourceLink();
   const storedDraft = route.collection === "drafts" && Boolean(route.resourceId);
-  const localResultId = !projectKey && route.page === "experiments" && route.collection === "default" &&
-    !route.projectId && route.resourceId &&
-    (route.executionLocation ?? (route.resourceId.startsWith("local-") ? "local" : "hosted")) === "local"
-    ? route.resourceId : null;
+  const benchmarkId = route.page === "experiments" ? route.collection === "results" ? route.benchmarkId
+    : route.collection === "default" ? route.resourceId : null : null;
+  const localResultId = benchmarkId && (route.executionLocation ?? (benchmarkId.startsWith("local-") ? "local" : "hosted")) === "local"
+    ? benchmarkId : null;
   const deviceOwner = useQuery({
     queryKey: ["device-benchmark-owner", connectionQueryScope(connection), localResultId],
     enabled: Boolean(connection && localResultId),
@@ -166,7 +167,7 @@ function HostedEvaluationWorkspaceContent({
   const deviceLearningApi = useMemo(() => connection && !api ? createLocalLearningApi(connection, accountKey, actorId ?? null) : null,
     [connection, api, accountKey, actorId]);
   const hostedApi = useMemo(() => (api ? workspaceApiForLocation(api, "hosted") : null), [api]);
-  const admission = useProjectInventoryAdmission(api, route);
+  const admission = useProjectInventoryAdmission(resolvingDevice ? null : deviceApi ?? api, route, Boolean(deviceApi));
   const setupApi = useMemo(
     () =>
       api
@@ -242,6 +243,9 @@ function HostedEvaluationWorkspaceContent({
     },
     experiments: { items: [], nextCursor: null },
   } : null;
+  if (resolvingDevice) {
+    return deviceOwner.error ? <ErrorToast error={deviceOwner.error} /> : <p role="status">Loading Benchmark…</p>;
+  }
   if (admission === "loading") return <p role="status">Loading project resource…</p>;
   if (admission === "unavailable") {
     return <div className="labs-table-empty" role="status">
@@ -252,17 +256,13 @@ function HostedEvaluationWorkspaceContent({
       }))}>Back to collection</button>
     </div>;
   }
-  if (resolvingDevice) {
-    return deviceOwner.error ? (
-      <ErrorToast error={deviceOwner.error} />
-    ) : <p role="status">Loading Benchmark…</p>;
-  }
   if (deviceApi) {
     return (
       <WorkspaceResourceName.Provider value={onResourceName}>
         <ExperimentWorkspaceFrame>
-          <LocalExperimentsPage key={`${deviceApi.key}:${route.resourceId}`} api={deviceApi}
-            route={route} navigate={onNavigate} installationRead />
+          {route.benchmarkId ? <UnifiedExperimentsPage api={deviceApi} route={route} navigate={onNavigate} installationRead />
+            : <LocalExperimentsPage key={`${deviceApi.key}:${route.resourceId}`} api={deviceApi}
+              route={route} navigate={onNavigate} installationRead />}
         </ExperimentWorkspaceFrame>
       </WorkspaceResourceName.Provider>
     );
@@ -463,7 +463,7 @@ export function HostedEvaluationWorkspace(
       ])}
     >
       <WorkspacePanelControls onControl={props.onSidebarControl}>
-        <Suspense fallback={<p role="status">Loading workspace…</p>}>
+        <Suspense fallback={<PanelLoading label="Loading workspace" />}>
           <HostedEvaluationWorkspaceContent {...props} />
         </Suspense>
       </WorkspacePanelControls>

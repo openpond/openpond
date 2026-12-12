@@ -16,6 +16,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
+    void window.openpond?.presentStartup?.(false);
     void window.openpond?.logRendererError?.({
       type: "react-error-boundary",
       error: {

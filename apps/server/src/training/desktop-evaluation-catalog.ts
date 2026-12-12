@@ -30,7 +30,13 @@ export async function readDesktopEvaluationCatalog(input: CatalogInput) {
   // Cursor pages and collection variants with a different project bypass persistence.
   if (!cache || !access.actorId || query.after || query.afterId || query.cursor || query.allProjects ||
       (query.projectId && query.projectId !== request.projectId)) {
-    const value = await (cache ? cache.readUncached(access, load) : load());
+    const value = await (cache ? cache.readUncached(access, async () => {
+      const projectId = request.projectId;
+      const selected = projectId ? await cache.readProject(access, projectId, () => projects.get(projectId)) : null;
+      if (selected?.archived) throw new DesktopCatalogAccessError();
+      const scope = { kind, projectId, revision: selected && contentHash(selected), query };
+      return request.catalog === "fresh" ? load(selected) : cache.sharePage(access, scope, () => load(selected));
+    }) : load());
     return { value, updatedAt: new Date().toISOString(), refreshing: false, cached: false };
   }
   const projectId = request.projectId;
@@ -92,7 +98,7 @@ const affected: Partial<Record<string, readonly DesktopCatalogKind[]>> = {
   marketplaceAdopt: ["releasedDatasets"], marketplaceChangeVisibility: ["releasedDatasets"],
   connectedPublishDataset: ["datasets", "releasedDatasets", "graders"],
   run: ["experiments", "graders"], score: ["experiments", "graders"], cancel: ["experiments"], cancelPass: ["experiments"],
-  duplicate: ["experiments"],
+  duplicate: ["experiments"], stopTrainingRequest: ["trainingExecutions"],
 };
 
 export function evaluationCatalogInvalidation(operation: string, value: unknown) {

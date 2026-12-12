@@ -1,4 +1,4 @@
-import { ArrowLeft, Columns2, X } from "lucide-react";
+import { ArrowLeft, Columns2, X } from "../icons";
 import { WorkspaceActionButton } from "../workspace/ui/WorkspaceFrame";
 import type { WorkspaceDiffFile } from "@openpond/contracts";
 import { isWorkspaceImagePath } from "../../lib/workspace-images";

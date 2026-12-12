@@ -264,7 +264,6 @@ export function WorkspaceDiffTabs({
               onClick={() => onSelectFile(file.path)}
             >
               <FileText className="workspace-diff-tab-icon" size={13} />
-              {dirtyFilePaths.has(file.path) && <span className="workspace-diff-tab-dirty" aria-hidden="true" />}
               <span>{label}</span>
             </button>
             {onSetFileBookmarkStatus ? (
@@ -274,10 +273,12 @@ export function WorkspaceDiffTabs({
                 onSetStatus={(status) => onSetFileBookmarkStatus(file.path, status)}
               />
             ) : null}
+            {dirtyFilePaths.has(file.path) && <span className="workspace-diff-tab-dirty" role="img" aria-label="Unsaved changes" />}
             <button
               type="button"
               className="workspace-diff-tab-close"
               title={`Close ${target ? label : file.path}`}
+              aria-label={`Close ${target ? label : file.path}`}
               onClick={(event) => onCloseFileTab(file.path, event)}
             >
               <X size={12} />
@@ -584,7 +585,8 @@ export function WorkspaceDiffToolbar({
             <BookOpenText size={14} />
           </button>
         )}
-        <button
+        {/* The inline Editor toolbar keeps word wrap in its options menu, like VS Code's overflow actions. */}
+        {!inline && <button
           type="button"
           className={`diff-icon-button ${wordWrap ? "active" : ""}`}
           title="Word wrap"
@@ -593,7 +595,7 @@ export function WorkspaceDiffToolbar({
           onClick={onToggleWordWrap}
         >
           <WrapText size={14} />
-        </button>
+        </button>}
         <div className="workspace-diff-menu-anchor">
           <button
             type="button"

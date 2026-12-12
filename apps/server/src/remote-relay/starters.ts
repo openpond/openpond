@@ -39,12 +39,11 @@ export function createRemoteStarterResolver(input: {
   return async (command: import("@openpond/contracts").RemoteDispatchCommand) => {
     const current = await input.current();
     if (!current) throw new Error("remote_account_unavailable");
-    const sessions: Session[] = [];
-    for (const shell of await input.store.sessionShells()) {
-      const session = await input.store.getSession(shell.id);
-      if (session) sessions.push(session);
-    }
-    const starter = captureRemoteStarters(sessions, current.owner).get(command.localStarterId!);
+    // Starter IDs are derived from one session. Re-read that authoritative
+    // session and reapply all ownership, capability and revision checks.
+    const id = command.localStarterId;
+    const session = id?.startsWith("starter:") ? await input.store.getSession(id.slice("starter:".length)) : null;
+    const starter = session && id ? captureRemoteStarters([session], current.owner).get(id) : undefined;
     if (!starter || starter.target.revision !== command.expectedRevision
       || starter.target.projectId !== command.payload.projectId
       || starter.target.revision !== command.payload.starterRevision) throw new Error("remote_starter_changed");

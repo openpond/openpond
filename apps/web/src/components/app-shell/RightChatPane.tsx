@@ -1,7 +1,7 @@
 import { useFilePreviewRequests } from "../../hooks/useFilePreviewRequests";
 import { useChatFileOpen } from "../../hooks/useChatFileOpen";
 import { ChatTimelineEntry } from "../chat/ChatTimelineEntry";
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {
   BootstrapPayload,
   AppPreferences,
@@ -16,13 +16,16 @@ import type {
   OpenPondProfileSkill,
   ResolveApprovalRequest,
 } from "@openpond/contracts";
-import type { ClientConnection } from "../../api";
+import { api, type ClientConnection } from "../../api";
+import { createSessionEventSync } from "../../lib/session-event-sync";
 import type { ShowAppToast } from "../../app/app-state";
+import { useChatTimelineRows } from "../../hooks/useChatTimelineRows";
+import { reusableInstructions } from "../../lib/automation-draft-intent";
 import { useNewMessageIds } from "../../hooks/useNewMessageIds";
 import { openBrowserLink } from "../../lib/browser-sidebar-links";
 import { IncrementalChatProjector } from "../../lib/incremental-chat-projector";
 import {
-  buildChatTimelineRows,
+  type ChatTimelineMessageRow,
   shouldShowThinkingIndicator,
 } from "../../lib/chat-timeline-rows";
 import type { ConnectedAppMentionOption } from "../../lib/connected-app-mentions";
@@ -155,29 +158,42 @@ export function RightChatPane({
   const [chatProjector] = useState(() => new IncrementalChatProjector());
   const stickyToBottomRef = useRef(initialScrollState?.stickyToBottom ?? true);
   const initialScrollRestoredRef = useRef(false);
-  const liveSessionSnapshot = useRuntimeEventSession(
-    runtimeEventStore,
-    panel.runtimeSource === "live" ? panel.sessionId : null,
-  );
-  const activePanelView = useMemo<RightChatPanelView>(() => {
-    if (panel.runtimeSource === "history" || !panel.sessionId) return panel;
-    const events = liveSessionSnapshot.events;
-    const indexes = buildRuntimeIndexes(events, []);
+  const liveId = panel.runtimeSource === "live" ? panel.sessionId : null;
+  const liveSessionSnapshot = useRuntimeEventSession(runtimeEventStore, liveId);
+  useEffect(() => {
+    if (!connection || !liveId) return;
+    const controller = new AbortController();
+    const sync = createSessionEventSync({
+      sessionId: liveId,
+      store: runtimeEventStore,
+      fetchPage: input => api.runtimeEventsPage(connection, input, controller.signal),
+      onPage: () => {},
+      onError: error => showToast(error instanceof Error ? error.message : String(error), "error"),
+    });
+    void sync.refresh();
+    return () => {
+      sync.close();
+      controller.abort();
+    };
+  }, [connection, liveId, runtimeEventStore, showToast]);
+  const { events, metadataEvents } = liveSessionSnapshot;
+  const liveMetadata = useMemo(() => {
+    if (!liveId) return null;
+    const indexes = buildRuntimeIndexes(metadataEvents, []);
     return {
-      ...panel,
-      messages: appendPendingUserChatMessage(
-        chatProjector.project(events),
-        panel.pendingUserMessage,
-      ),
-      createImproveRun: latestCreateImproveRunProjection({ events }),
+      createImproveRun: latestCreateImproveRunProjection({ events: metadataEvents }),
       contextWindowStatus: contextWindowStatusFromUsage({
         provider: panel.provider,
-        snapshot: latestContextUsageForSession(indexes, panel.sessionId),
+        snapshot: latestContextUsageForSession(indexes, liveId),
         preferences: contextCompaction,
       }),
-      goalRuntime: latestGoalRuntimeForSession(indexes, panel.sessionId),
+      goalRuntime: latestGoalRuntimeForSession(indexes, liveId),
     };
-  }, [chatProjector, contextCompaction, liveSessionSnapshot, panel]);
+  }, [liveId, metadataEvents, panel.provider, contextCompaction]);
+  const activePanelView = useMemo<RightChatPanelView>(() => liveMetadata ? {
+    ...panel, ...liveMetadata,
+    messages: appendPendingUserChatMessage(chatProjector.project(events), panel.pendingUserMessage),
+  } : panel, [panel, liveMetadata, chatProjector, events]);
   const showThinking = activePanelView.running
     && !activePanelView.pendingApproval
     && shouldShowThinkingIndicator(activePanelView.messages);
@@ -187,10 +203,8 @@ export function RightChatPane({
       : null,
     [activePanelView.createImproveRun, createImproveActions],
   );
-  const timelineRows = useMemo(
-    () => buildChatTimelineRows(activePanelView.messages, { showThinkingIndicator: showThinking }),
-    [activePanelView.messages, showThinking],
-  );
+  const timelineRows = useChatTimelineRows(activePanelView.messages, showThinking);
+  const prompts = useMemo(() => reusableInstructions(activePanelView.messages), [activePanelView.messages]);
   const newMessageIds = useNewMessageIds(
     activePanelView.messages,
     activePanelView.sessionId ?? `draft:${activePanelView.id}`
@@ -241,6 +255,9 @@ export function RightChatPane({
     [conversationId, onShowBrowserPanel, showToast],
   );
   const sandboxSource = isCloudWorkspaceKind(panel.session?.workspaceKind) && !isHybridWorkspaceSession(panel.session);
+  const previewFile = useCallback((request: WorkspaceDiffOpenFileRequest) => {
+    onPreviewFile(conversationId, request);
+  }, [conversationId, onPreviewFile]);
   const { handleOpenFileInSidebar, fileResolution, dismissFileResolution, selectFileResolution } = useChatFileOpen({
     conversationKey: conversationId,
     connection,
@@ -248,10 +265,10 @@ export function RightChatPane({
     activeWorkspaceAppId: sandboxSource ? null : panel.activeWorkspaceAppId,
     rightSidebarUsesSandbox: sandboxSource,
     rightSidebarSandboxId: sandboxSource ? panel.session?.workspaceId ?? null : null,
-    onShowDiffPanel: () => undefined,
+    onShowDiffPanel: useCallback(() => undefined, []),
     showToast,
     workspaceRootPath: panel.workspaceRootPath,
-    setOpenDiffFileRequest: request => onPreviewFile(conversationId, request),
+    setOpenDiffFileRequest: previewFile,
     loadWorkspaceFiles: true,
   });
   useFilePreviewRequests(runtimeEventStore, panel.runtimeSource === "live" ? panel.sessionId : null, handleOpenFileInSidebar);
@@ -269,6 +286,45 @@ export function RightChatPane({
     });
     if (!sent) throw new Error("The question response could not be sent.");
   }, [onSubmit]);
+
+  const renderRow = useCallback((row: ChatTimelineMessageRow) => (
+    <MessageRow
+      activeWorkspaceAppId={activePanelView.activeWorkspaceAppId}
+      accountBaseUrl={accountBaseUrl}
+      billingOrganizationSlug={billingOrganizationSlug}
+      billingTeamId={billingTeamId}
+      connection={connection}
+      animateInitialContent={
+        row.message.role === "assistant" &&
+        newMessageIds.has(row.message.id)
+      }
+      key={row.id}
+      kvCacheSummary={
+        row.showFooter && row.message.turnId
+          ? turnCache.get(row.message.turnId) ?? null
+          : null
+      }
+      message={row.message}
+      schedulePrompt={row.message.turnId ? prompts.get(row.message.turnId) : undefined}
+      scheduleSessionId={activePanelView.sessionId}
+      codexRecoveryEnabled={row.message.turnId === latestMessage?.turnId}
+      onOpenBrowserLink={handleOpenBrowserLink}
+      onOpenAttachmentInSidebar={onOpenAttachmentInSidebar}
+      onOpenFileInSidebar={handleOpenFileInSidebar}
+      onOpenProfileSettings={onOpenProfileSettings}
+      onResolveUserQuestion={handleResolveUserQuestion}
+      onOpenSession={onOpenSession}
+      onOpenPonder={onOpenPonder}
+      userAttachmentDisplay={
+        panel.provider === "codex" ? "compact" : "full"
+      }
+      workspaceRootPath={activePanelView.workspaceRootPath}
+      showFooter={row.showFooter}
+    />
+  ), [activePanelView.activeWorkspaceAppId, activePanelView.workspaceRootPath, accountBaseUrl,
+    billingOrganizationSlug, billingTeamId, connection, newMessageIds, turnCache, latestMessage?.turnId,
+    handleOpenBrowserLink, onOpenAttachmentInSidebar, handleOpenFileInSidebar, onOpenProfileSettings,
+    handleResolveUserQuestion, onOpenSession, onOpenPonder, panel.provider, prompts, activePanelView.sessionId]);
 
   return (
     <section
@@ -292,39 +348,7 @@ export function RightChatPane({
           });
         }}
       >
-        {timelineRows.map((row) => <ChatTimelineEntry key={row.id} row={row} renderMessage={(row) => (
-          <MessageRow
-            activeWorkspaceAppId={activePanelView.activeWorkspaceAppId}
-            accountBaseUrl={accountBaseUrl}
-            billingOrganizationSlug={billingOrganizationSlug}
-            billingTeamId={billingTeamId}
-            connection={connection}
-            animateInitialContent={
-              row.message.role === "assistant" &&
-              newMessageIds.has(row.message.id)
-            }
-            key={row.id}
-            kvCacheSummary={
-              row.showFooter && row.message.turnId
-                ? turnCache.get(row.message.turnId) ?? null
-                : null
-            }
-            message={row.message}
-            codexRecoveryEnabled={row.message.turnId === latestMessage?.turnId}
-            onOpenBrowserLink={handleOpenBrowserLink}
-            onOpenAttachmentInSidebar={onOpenAttachmentInSidebar}
-            onOpenFileInSidebar={handleOpenFileInSidebar}
-            onOpenProfileSettings={onOpenProfileSettings}
-            onResolveUserQuestion={handleResolveUserQuestion}
-            onOpenSession={onOpenSession}
-            onOpenPonder={onOpenPonder}
-            userAttachmentDisplay={
-              panel.provider === "codex" ? "compact" : "full"
-            }
-            workspaceRootPath={activePanelView.workspaceRootPath}
-            showFooter={row.showFooter}
-          />
-        )} />)}
+        {timelineRows.map(row => <ChatTimelineEntry key={row.id} row={row} renderMessage={renderRow} />)}
       </div>
       <div className={`composer-stack dock right-chat-composer ${activePanelView.pendingApproval ? "has-approval" : ""}`}>
         <ApprovalRequestCard connection={connection} showToast={showToast} approval={activePanelView.pendingApproval} onResolve={onResolveApproval} />

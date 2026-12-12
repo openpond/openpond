@@ -1,3 +1,4 @@
+import { DesktopLaunchWindow } from "./desktop-launch-window.js";
 import { existsSync } from "node:fs";
 import { readWorkspaceLayout, saveWorkspaceLayout } from "./desktop-workspace-layout.js";
 import { registerComposerDraftIpc } from "./desktop-composer-drafts.js";
@@ -84,6 +85,7 @@ let connection: ServerConnection | null = null;
 let ipcHandlersRegistered = false;
 let browserControlWorker: DesktopBrowserControlWorker | null = null;
 let trustedRendererUrl: string | null = null;
+let launch: DesktopLaunchWindow | null = null;
 let startupPageUrl: string | null = null;
 const browserControlExecutorToken = randomUUID();
 const browserControlInstanceId = `desktop_${randomUUID()}`;
@@ -334,8 +336,8 @@ async function startServer(): Promise<ServerConnection> {
   try {
     serverUrl = await waitForDesktopServerReady(serverProcess, existingUrl, {
       timeoutMs: desktopServerReadyTimeoutMs(), logger: desktopLogger(),
-      onProgress: progress => { if (mainWindow) updateStartupProgress(mainWindow, progress); },
-      onSettled: () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setProgressBar(-1); },
+      onProgress: progress => { if (mainWindow) updateStartupProgress(launch?.splash ?? mainWindow, progress); },
+      onSettled: () => { const target = launch?.splash ?? mainWindow; if (target && !target.isDestroyed()) target.setProgressBar(-1); },
     });
     token = await readToken();
     if (!token) throw new Error("OpenPond App server did not write a capability token");
@@ -441,7 +443,7 @@ function loadMainWindow(window: BrowserWindow): Promise<void> {
 async function loadWindowContent(window: BrowserWindow): Promise<void> {
   if (window.isDestroyed() || desktopShutdownStarted) return;
   if (browserHomeError) throw browserHomeError;
-  await showStartupProgressPage(window, url => { startupPageUrl = url; });
+  if (!launch) await showStartupProgressPage(window, url => { startupPageUrl = url; });
   const server = await ensureServer();
   startupPageUrl = null;
   if ((await health(server.serverUrl))?.recovery) {
@@ -449,15 +451,20 @@ async function loadWindowContent(window: BrowserWindow): Promise<void> {
     if (!app.isPackaged) recoveryUrl.hash = new URLSearchParams({ returnTo: await ensureRenderer() }).toString();
     trustedRendererUrl = recoveryUrl.toString();
     await window.loadURL(trustedRendererUrl);
+    launch?.present();
     return;
   }
-  if (!app.isPackaged) {
-    trustedRendererUrl = await ensureRenderer();
+  trustedRendererUrl = app.isPackaged ? rendererUrlForDesktop(server.serverUrl) : await ensureRenderer();
+  // loadURL itself can stall on a cold Vite module graph, before React has mounted.
+  const deadline = setTimeout(() => {
+    if (!window.isDestroyed()) window.webContents.stop();
+  }, 60_000);
+  try {
     await window.loadURL(trustedRendererUrl);
-  } else {
-    trustedRendererUrl = rendererUrlForDesktop(server.serverUrl);
-    await window.loadURL(trustedRendererUrl);
+  } finally {
+    clearTimeout(deadline);
   }
+  launch?.watchRenderer();
   desktopLogger().info("main window loaded", { packaged: app.isPackaged });
   ensureBrowserControlWorker(server);
 }
@@ -542,6 +549,7 @@ function registerIpcHandlers(): void {
     void restartDesktopApp();
     return { ok: true };
   });
+  handleTrackedIpc("openpond:startup:present", (_event, ready: unknown) => launch?.present(ready === true));
   handleTrackedIpc("openpond:startup:retry", async (event) => {
     const window = BrowserWindow.fromWebContents(event.sender) ?? mainWindow;
     if (!window) return { ok: false, error: "No app window is available." };
@@ -728,6 +736,7 @@ function installMediaPermissionHandlers(window: BrowserWindow): void {
 
 function showMainWindow(): void {
   if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (launch && !launch.splash.isDestroyed()) { launch.splash.focus(); return; }
   if (!mainWindow.isVisible()) mainWindow.show();
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.focus();
@@ -796,6 +805,7 @@ async function createWindow(): Promise<void> {
   desktopLogger().info("creating main window", { preloadPath });
 
   mainWindow = new BrowserWindow({
+    show: false,
     width: 1360,
     height: 860,
     minWidth: 980,
@@ -816,12 +826,16 @@ async function createWindow(): Promise<void> {
       sandbox: true,
     },
   });
+  const opening = new DesktopLaunchWindow(mainWindow);
+  launch = opening;
+  opening.splash.once("closed", () => { if (launch === opening) launch = null; });
   trackWindowAppearance(mainWindow);
   mainWindow.on("closed", () => {
     mainWindow = null;
     stopBrowserControlWorker();
   });
   mainWindow.webContents.on("preload-error", (_event, preloadPathValue, error) => {
+    opening.present();
     desktopLogger().error("preload failed", { preloadPath: preloadPathValue, error });
   });
   mainWindow.setMenuBarVisibility(false);
@@ -834,6 +848,7 @@ async function createWindow(): Promise<void> {
     async (error) => {
       if (window.isDestroyed() || desktopShutdownStarted) return;
       desktopLogger().error("main window recovery failed", { error });
+      opening.present();
       await showLoadError(window, error, (url) => { startupPageUrl = url; });
     },
   );
@@ -852,7 +867,8 @@ async function createWindow(): Promise<void> {
   installDesktopRecoveryShortcuts(window, desktopRecoveryActions);
   installEditContextMenu(mainWindow);
 
-  await loadMainWindow(mainWindow);
+  await opening.start();
+  if (!window.isDestroyed()) await loadMainWindow(window);
 }
 
 const desktopRecoveryActions = {

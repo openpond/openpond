@@ -1,16 +1,14 @@
 import { ResultsHistory } from "./ResultsHistory";
 import { TechnicalTableHead } from "../../common/TechnicalTableHead";
 import { CollectionDetailCell, CollectionDetailsHeading, CollectionDetailsToggle } from "../../common/CollectionRowDetails";
-import { BenchmarkHarnessVersion } from "./BenchmarkHarnessVersion";
-import { modificationSpendLabel } from "./ManagedModificationPrice";
+import { BenchmarkUsageCells } from "./BenchmarkUsageCells";
 import { experimentOperationLabel } from "openpond-sdk/training";
-import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useErrorToast } from "../../../app/AppToastContext";
 import type { ExperimentRunDetails } from "openpond-sdk/experiments";
-import { ExperimentIdentity, experimentElapsed, useExperimentClock } from "./ExperimentIdentity";
-import { ExperimentCost, HostedExperimentCost, LocalExperimentCost } from "./ExperimentCost";
+import { ExperimentIdentity, ExperimentElapsed } from "./ExperimentIdentity";
 import { ExperimentFeedbackCell, ExperimentGraderResults, ExperimentPassCount, graderColumnKey } from "./ExperimentFeedbackCell";
-import { EvaluationModel, EvaluationStatus, EvaluationTime } from "./EvaluationPresentation";
+import { BenchmarkModelCell, EvaluationModel, EvaluationStatus, EvaluationTime } from "./EvaluationPresentation";
 import { CatalogStatusDot } from "../CatalogIndicators";
 import { EvaluationTableState } from "./EvaluationTableState";
 import { ExperimentFailureCell } from "./ExperimentFailureCell";
@@ -59,24 +57,26 @@ export function ExperimentCollectionTable({
   useEffect(() => () => duplication.current?.abort(), [selected?.api.key, selectedKey]);
   useErrorToast(duplicateError);
   const setup = useEvaluationSetup();
-  const now = useExperimentClock(
-    rows.some((row) =>
-      row.kind === "training"
-        ? !["succeeded", "failed", "cancelled", "budget_exhausted"].includes(row.status)
-        : ["queued", "running", "cancelling"].includes(row.status),
-    ),
-  );
-  const columns = showRunEvidence ? [
+  const selectHistory = benchmarkHistory?.onSelect;
+  const selectBenchmark = useCallback<BenchmarkHistory["onSelect"]>(selection => {
+    setSelectedKey(null);
+    selectHistory?.(selection);
+  }, [selectHistory]);
+  const toggleDetails = useCallback((key: string) => setDetailsKey(current => current === key ? null : key), []);
+  const columns = useMemo(() => showRunEvidence ? [
     ...new Map(
       rows.flatMap((row) => row.graders).map((grader) => [graderColumnKey(grader), grader]),
     ).values(),
-  ] : [];
+  ] : [], [showRunEvidence, rows]);
+  const scoreColumns = useMemo(() => columns.length ? columns.map(grader => ({
+    key: graderColumnKey(grader), label: grader.name ?? grader.id,
+  })) : undefined, [columns]);
   const benchmarks = route.page === "experiments" && route.collection === "default";
   const tableRows = benchmarkHistory ? [...rows, ...benchmarkHistory.rows].sort((left, right) => {
     const date = (row: typeof left) => "activity" in row ? row.activity : experimentActivityAt(row);
     return date(right).localeCompare(date(left)) || left.key.localeCompare(right.key);
   }) : rows;
-  const open = (row: ExperimentCollectionRecord, detailTab = benchmarks ? "overview" : "tasks") => {
+  const open = (row: ExperimentCollectionRecord, detailTab = benchmarks && !(row.kind === "evaluation" && row.installationRead) ? "overview" : "tasks") => {
     if (benchmarks && (row.kind === "evaluation" || row.kind === "draft")) {
       focus?.selectLocalHistoryBenchmark(null);
       focus?.reportBenchmarkName(row.id, row.name);
@@ -122,14 +122,15 @@ export function ExperimentCollectionTable({
             <ExperimentPassCount run={selected} label />
           </div>
           <div className="benchmark-selection-actions">
-            <button className="training-button" type="button" onClick={() => navigate(modelsLocation("experiments", null, {
+            {selected.resultAvailable && <button className="training-button" type="button" onClick={() => open(selected, "tasks")}>View outputs</button>}
+            <button className="training-button secondary" type="button" onClick={() => navigate(modelsLocation("experiments", null, {
               area: route.area,
               projectId: route.projectId,
               collection: "results",
               benchmarkId: selected.id,
               executionLocation: selected.location,
             }))}>View in Results</button>
-            <button className="training-button secondary" type="button" disabled={duplicating} onClick={() => void duplicate(selected)}>Duplicate and edit</button>
+            {!selected.installationRead && <button className="training-button secondary" type="button" disabled={duplicating} onClick={() => void duplicate(selected)}>Duplicate and edit</button>}
             <button className="training-button secondary" type="button" onClick={() => {
               const trigger = selectionTrigger.current;
               setSelectedKey(null);
@@ -177,20 +178,19 @@ export function ExperimentCollectionTable({
           role="table"
           aria-label={benchmarks ? "Benchmarks" : undefined}
           data-benchmark-history={Boolean(benchmarkHistory) || undefined}
-          data-run-evidence={showRunEvidence || undefined}
-          style={{ minWidth: `${(showRunEvidence ? 1748 : 1620) + columns.length * 96}px` }}
+          style={{ minWidth: `${1680 + columns.length * 96}px` }}
         >
           <colgroup>
             {hasChat && <col className="catalog-chat-attachment-column" />}
             <col className="evaluation-col-select" />
             <col className="evaluation-col-status" />
-            {showRunEvidence ? <col className="evaluation-col-cost" /> : null}
             <col className="evaluation-col-experiment" />
             <col className="evaluation-col-origin" />
             <col className="evaluation-col-profile" />
             <col className="evaluation-col-workflow" />
             <col className="evaluation-col-model" />
-            <col className="evaluation-col-model" />
+            <col className="evaluation-col-cost" />
+            <col className="evaluation-col-tokens" />
             {!benchmarkHistory ? <col className="evaluation-col-started" /> : null}
             <col className="evaluation-col-elapsed" />
             <col className="evaluation-col-origin" />
@@ -211,13 +211,13 @@ export function ExperimentCollectionTable({
               <th data-row-column="status">
                 <span className="sr-only">Status</span>
               </th>
-              {showRunEvidence ? <th className="evaluation-numeric" data-row-column="cost">Cost / usage</th> : null}
               <th data-row-column="name">Name</th>
               <th data-row-column="type" data-row-priority="medium">Type</th>
               <th data-row-priority="detail">Profile</th>
               <th data-row-priority="detail">Workflow</th>
               <th data-row-column="model" data-row-priority="wide">Model</th>
-              <th data-row-column={benchmarkHistory ? "harness" : undefined} data-row-priority={benchmarkHistory ? "wide" : "detail"}>Harness</th>
+              <th className="evaluation-numeric" data-row-column="cost" data-row-priority="wide">Cost</th>
+              <th className="evaluation-numeric" data-row-column="tokens" data-row-priority="wide">Tokens</th>
               {!benchmarkHistory ? <th data-row-priority="detail">Activity</th> : null}
               <th className="evaluation-numeric" data-row-priority="detail">Elapsed</th>
               <th data-row-priority="detail">Location</th>
@@ -246,10 +246,9 @@ export function ExperimentCollectionTable({
                 const current = benchmarkHistory?.selection;
                 const isSelected = current?.id === row.selection.id && current.location === row.selection.location;
                 return <BenchmarkHistoryTableRow key={row.key} row={row} selected={isSelected}
-                  expanded={detailsKey === row.key} onToggle={() => setDetailsKey(detailsKey === row.key ? null : row.key)}
-                  onSelect={() => { setSelectedKey(null); benchmarkHistory?.onSelect(isSelected ? null : row.selection); }}
-                  scoreColumns={columns.map(grader => ({ key: graderColumnKey(grader), label: grader.name ?? grader.id }))}
-                  showRunEvidence={showRunEvidence} />;
+                  expanded={detailsKey === row.key} onToggle={toggleDetails}
+                  onSelect={selectBenchmark} scoreColumns={scoreColumns}
+                  />;
               }
               const draft = row.kind === "draft" ? row.record.draft.evaluationForm : undefined;
               const draftTasks = draft?.selection?.mode === "subset" ? draft.selection.ids.length : null;
@@ -289,19 +288,6 @@ export function ExperimentCollectionTable({
                     {row.status === "running" ? <CatalogStatusDot label="Running" value="running" /> :
                       <EvaluationStatus iconOnly status={row.status} />}
                   </td>
-                  {showRunEvidence ? <td className="evaluation-numeric" data-row-column="cost">
-                    {row.kind === "managed-modification" ? (
-                      modificationSpendLabel(row.execution.plan.maximumSpendUsd)
-                    ) : row.kind === "draft" || row.kind === "modification" ? (
-                      "—"
-                    ) : row.kind === "training" ? (
-                      <ExperimentCost costUsd={row.execution.job.accruedSpendUsd} />
-                    ) : row.raw.location === "local" ? (
-                      <LocalExperimentCost api={row.api} run={row.raw.value} />
-                    ) : (
-                      <HostedExperimentCost api={row.api} run={row.raw.value} />
-                    )}
-                  </td> : null}
                   <td data-row-column="name">
                     <ExperimentIdentity id={row.id} title={row.name} onOpen={() => open(row)} />
                   </td>
@@ -335,13 +321,9 @@ export function ExperimentCollectionTable({
                     </span>
                   </CollectionDetailCell>
                   <CollectionDetailCell label="Model" column="model" priority="wide">
-                    <EvaluationModel name={row.modelId} />
+                    <BenchmarkModelCell names={[row.modelId]} />
                   </CollectionDetailCell>
-                  <CollectionDetailCell label="Harness" column={benchmarkHistory ? "harness" : undefined} priority={benchmarkHistory ? "wide" : undefined}>
-                    {row.kind === "evaluation" ? <BenchmarkHarnessVersion policy={row.request?.policy}
-                      source={row.harness} policyKind={row.policyKind} runtime={row.runtime} />
-                      : benchmarkHistory && draft?.source ? <BenchmarkHarnessVersion policy={draft.source.request.policy} /> : "—"}
-                  </CollectionDetailCell>
+                  <BenchmarkUsageCells row={row} />
                   {!benchmarkHistory ? <CollectionDetailCell label="Activity" className="evaluation-time-cell">
                     <EvaluationTime value={experimentActivityAt(row)} />
                   </CollectionDetailCell> : null}
@@ -350,13 +332,11 @@ export function ExperimentCollectionTable({
                     row.kind === "modification" ||
                     row.kind === "managed-modification"
                       ? "—"
-                      : (experimentElapsed(
-                          row.kind === "training"
-                            ? row.startedAt
-                            : (row.startedAt ?? row.createdAt),
-                          row.completedAt,
-                          now,
-                        ) ?? "—")}
+                      : row.kind === "training"
+                        ? row.startedAt ? <ExperimentElapsed start={row.startedAt} end={row.completedAt}
+                            active={!["succeeded", "failed", "cancelled", "budget_exhausted"].includes(row.status)} /> : "—"
+                        : <ExperimentElapsed start={row.startedAt ?? row.createdAt} end={row.completedAt}
+                            active={["queued", "running", "cancelling"].includes(row.status)} />}
                   </CollectionDetailCell>
                   <CollectionDetailCell label="Location">
                     <span className="evaluation-muted">
@@ -416,7 +396,7 @@ export function ExperimentCollectionTable({
               );
             })}
             <EvaluationTableState
-              columns={(showRunEvidence ? 15 : 14) + columns.length + Number(hasChat)}
+              columns={15 + columns.length + Number(hasChat)}
               loading={loading || Boolean(benchmarkHistory?.loading)}
               empty={!tableRows.length}
             >

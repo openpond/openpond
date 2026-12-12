@@ -1,5 +1,6 @@
 import { ResultsEvidenceFollow } from "../labs/workspace/results-evidence-follow";
 import { EditorStatusSlot } from "../workspace-diff/editor-status";
+import { ActivityStatusSlot } from "../schedules/ActivityMonitor";
 import { WorkspaceStatusBar, type WorkspaceTrail } from "../navigation/WorkspaceStatusBar";
 import { WorkspaceTrainingControl } from "../navigation/WorkspaceTrainingControl";
 import { TrainingCardWorkspace } from "../../hooks/useChatTrainingCards";
@@ -10,7 +11,7 @@ import type { WorkspaceLogScope } from "../labs/workspace/logs/WorkspaceLogCatal
 import { LogSources, WorkspaceLogs, type LogWorkspaceSession } from "../labs/workspace/logs/WorkspaceLogs";
 import { chatResumeReference, modelResumeReference, restoreModelRoute } from "../workspace/dock/dock-resume";
 import { AppTerminalPanel } from "./MainPaneLazyViews";
-import { WorkspaceConnections, type ConnectionsSection } from "./WorkspaceConnections";
+import type { ConnectionsSection } from "./WorkspaceConnections";
 import { DesktopWorkspaceMenus, DesktopWorkspacePeople } from "../navigation/DesktopWorkspaceMenus";
 import { WorkspaceCommandsContext, workspaceCommands, type LiveTool } from "../workspace/ui/workspace-commands";
 import { WorkspaceDockBody, WorkspaceDockGrid, useWorkspaceDockController } from "../workspace/dock/WorkspaceDock";
@@ -33,7 +34,7 @@ import {
 } from "react";
 import { Sidebar } from "../sidebar/Sidebar";
 import { DesktopNavigationRail } from "../navigation/DesktopNavigationRail";
-import { CloudSetupDialog } from "../workspace/CloudSetupDialog";
+import { RenderCommitBoundary } from "../../lib/render-commit-metrics";
 import { AppLazyPanels, AppSettingsRoute } from "./AppLazyPanels";
 import { AppToastHost } from "../../app/AppToastContext";
 import { AppToast as AppToastView } from "./AppToast";
@@ -41,6 +42,9 @@ import { AppTopBar } from "../navigation/AppTopBar";
 import type { MainPaneProps } from "./main-pane-types";
 import { useChatTabs } from "./useChatTabs";
 import { ProjectConfirmDialog } from "./ProjectConfirmDialog";
+
+const CloudSetupDialog = lazy(() => import("../workspace/CloudSetupDialog").then(module => ({ default: module.CloudSetupDialog })));
+const WorkspaceConnections = lazy(() => import("./WorkspaceConnections").then(module => ({ default: module.WorkspaceConnections })));
 
 const MainPane = lazy(() =>
   import("./MainPane").then((module) => ({ default: module.MainPane }))
@@ -105,6 +109,7 @@ function DesktopShell({
   owner.current = topBar.accountScope;
   useLayoutEffect(() => () => { owner.current = undefined; }, []);
   const isCurrentOwner = () => owner.current !== undefined && owner.current === topBar.accountScope;
+  const [activityStatus, setActivityStatus] = useState<HTMLSpanElement | null>(null);
   const [editorStatus, setEditorStatus] = useState<HTMLSpanElement | null>(null);
   const sideRequest = mainPane.rightPanelTabRequest;
   const explicitDetails = mainPane.rightPanelMode === "training" || mainPane.rightPanelMode === "goal" ||
@@ -138,7 +143,7 @@ function DesktopShell({
     onToolActivation(id, shown) {
       if (!isCurrentOwner()) return;
       if (id === "terminal") {
-        if (shown !== mainPane.terminalOpen) topBar.onToggleTerminal();
+        if (shown !== mainPane.terminalOpen) mainPane.onToggleTerminal();
         return;
       }
       if (!shown) {
@@ -373,6 +378,7 @@ function DesktopShell({
   };
   const modelRoute = route?.kind === "models" ? route.route : null;
   const chatTabs = useChatTabs({
+    scope: layoutScope,
     sessions: mainPane.trainingSessions,
     selectedSessionId: mainPane.selectedSessionId,
     runningChats: mainPane.runningChats,
@@ -430,12 +436,12 @@ function DesktopShell({
             onOpenConnections={canOpenConnections ? openConnections : undefined} />
           <div className="content-shell">
             <WorkspaceDockGrid scopeLabels={{
-              agents: dock.resume["agents.section"] === "scheduled" ? "Workspace and device" : undefined,
+              agents: "Workspace and device",
               harness: settings.payload?.profile.activeProfile ? `Profile: ${settings.payload.profile.activeProfile}` : "Profile",
               team: dock.resume["team.section"] === "community" ? "All communities" : mainPane.teamChat.teamName ?? "Workspace",
             }} />
-            <WorkspaceDockBody tool="conversations"><Sidebar {...sidebar} openChats={openChats} /></WorkspaceDockBody>
-            <EditorStatusSlot.Provider value={editorStatus}><Suspense fallback={null}>
+            <WorkspaceDockBody tool="conversations"><RenderCommitBoundary id="sidebar"><Sidebar {...sidebar} openChats={openChats} /></RenderCommitBoundary></WorkspaceDockBody>
+            <ActivityStatusSlot.Provider value={activityStatus}><EditorStatusSlot.Provider value={editorStatus}><Suspense fallback={null}>
               <ResultsEvidenceFollow.Provider value={followEvidence}>
               <MainPane {...workspacePane} dockedModelRoutes={followingModelRoutes}
                 chatTabs={chatTabs}
@@ -446,7 +452,7 @@ function DesktopShell({
                 rememberRoutes(current => current[tool] === stale ? { ...current, [tool]: undefined } : current);
               }} activeDockRoute={route} workspaceHidden={workspaceHidden} onResearchSetup={openResearch} />
               </ResultsEvidenceFollow.Provider>
-            </Suspense></EditorStatusSlot.Provider>
+            </Suspense></EditorStatusSlot.Provider></ActivityStatusSlot.Provider>
             <WorkspaceDockBody tool="terminal" retain={dock.isOpen("variables") ||
               mainPane.terminalTabs.some(tab => tab.status === "running" || tab.status === "connecting")}>
               <Suspense fallback={null}>
@@ -459,18 +465,18 @@ function DesktopShell({
             <WorkspaceDockBody tool="harness">
               <AppSettingsRoute {...settings} embedded visible={!workspaceHidden && dock.isVisible("harness")} initialSection="harness" onBack={() => dock.close("harness")} />
             </WorkspaceDockBody>
-            <WorkspaceDockBody tool="logs"><WorkspaceLogs /></WorkspaceDockBody>
+            {dock.isOpen("logs") && <WorkspaceDockBody tool="logs"><WorkspaceLogs /></WorkspaceDockBody>}
             <AppToastHost><AppToastView {...toast} /></AppToastHost>
           </div>
           <DesktopNavigationRail sidebar={sidebar} side="right" />
-          <WorkspaceStatusBar editorSlot={setEditorStatus} trail={trail} sidebar={sidebar} repository={topBar.workspaceState} diff={topBar.workspaceDiff} />
-          <CloudSetupDialog {...cloudSetup} />
+          <WorkspaceStatusBar activitySlot={setActivityStatus} runningChats={mainPane.runningChats.length} editorSlot={setEditorStatus} trail={trail} sidebar={sidebar} repository={topBar.workspaceState} diff={topBar.workspaceDiff} />
+          {cloudSetup.state && <Suspense fallback={null}><CloudSetupDialog {...cloudSetup} /></Suspense>}
           <ProjectConfirmDialog {...projectConfirm} />
           <AppLazyPanels {...lazyPanels} />
         </div>
         {workspaceHidden && <AppSettingsController settings={{ ...settings, onOpenApps: canOpenConnections ? () => openConnections("apps") : undefined }} toast={toast} />}
-        {connectionsOpen && <WorkspaceConnections settings={settings} section={connectionsSection}
-          onSelect={selectConnectionsSection} onClose={closeConnections} />}
+        {connectionsOpen && <Suspense fallback={null}><WorkspaceConnections settings={settings} section={connectionsSection}
+          onSelect={selectConnectionsSection} onClose={closeConnections} /></Suspense>}
         </LogSources>
         </PythonWorkspace>
         </TrainingCardWorkspace.Provider>

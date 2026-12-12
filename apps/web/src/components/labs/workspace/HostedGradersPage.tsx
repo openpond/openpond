@@ -1,21 +1,22 @@
 import { CollectionNextPage, collectionRows } from "../../workspace/ui/CollectionNextPage";
-import { CatalogRefreshButton } from "./CatalogRefreshButton";
+import { useCatalogRefreshAction } from "./CatalogRefreshButton";
+import { PanelHeaderMenu } from "../../workspace/dock/PanelHeaderMenu";
 import { catalogAccessDenied, catalogStatus } from "./workspace-transport";
 import { useCatalogVisible } from "./catalog-visibility";
 import { WorkspaceCodeViewer } from "../../workspace/ui/WorkspaceViewer";
 import { graderTypeOptions } from "./grader-presentation";
 import { WorkspaceCollectionSearch } from "../../workspace/dock/WorkspaceCollectionSearch";
-import { ArrowDownWideNarrow, Code2, ListFilter, Plus } from "lucide-react";
+import { Code2, Plus } from "../../icons";
 import { useAppToast } from "../../../app/AppToastContext";
 import { useProjectLearningScope } from "../../../hooks/useProjectLearningScope";
 import { useProjectMemberships } from "../../../hooks/useProjectMemberships";
 import { authoredDatasetCatalogKey } from "./authored-dataset-catalog";
 import { useProjectResourceLink } from "../../../hooks/useProjectResourceLink";
 import { WorkspaceActionButton } from "../../workspace/ui/WorkspaceFrame";
+import { DropdownSelect } from "../../DropdownSelect";
 import { WorkspaceSourceContext } from "../../workspace-diff/workspace-source-context";
 import { ErrorToast } from "../../common/ErrorToast";
 import { UnifiedGraderCollection, type HostedGrader, type HostedGraderCatalog } from "./UnifiedGraderCollection";
-import { DropdownSelect } from "../../DropdownSelect";
 import { GraderVersionsTable, GraderUsageTable } from "./GraderAssociationTables";
 import { EvaluationCard } from "./EvaluationPresentation";
 import { GraderStarterChoices, type GraderStarter } from "./GraderStarterChoices";
@@ -141,33 +142,33 @@ export function HostedGradersPage({ api, inventory, route, navigate }: {
       setResuming(null);
     }
   }
+  const refreshAction = useCatalogRefreshAction({ label: "graders", snapshots: [catalogStatus(catalog.data?.pages[0])],
+    fetching: catalog.isFetching, error: catalog.isError, onRefresh: () => {
+      void queries.invalidateQueries({ queryKey: ["local-experiment-artifacts"] });
+      void queries.invalidateQueries({ queryKey: authoredDatasetCatalogKey(owner, scope.projectKey), exact: true });
+      if (kind !== "local_metric") {
+        api.refreshCatalog("graderCatalog");
+        void catalog.refetch();
+      }
+    } });
   const editorTitle = resuming ? "Resume grader draft" : entry ? "Publish grader update" : "Create grader";
   useWorkspaceResourceName(entry?.name ?? (selected.error ? "Unavailable grader" : null));
   return <>
     <header className={`evaluation-workspace-header${catalogView ? " workspace-collection-toolbar" : ""}`}>
       <h1>{entry?.name ?? "Graders"}</h1>
       {catalogView ? <>
-        <WorkspaceActionButton label="New grader" icon={<Plus size={16} />} action={openEditor} />
         <WorkspaceCollectionSearch label="Search graders" value={route.query} onChange={query => navigate({ ...route, query, after: null })} />
-        <DropdownSelect compact floating topLayer floatingMenuWidth={210} label="Grader type" triggerContent={<ListFilter size={14} aria-hidden />}
-          tooltip={graderTypeOptions.find(option => option.value === kind)?.label ?? "All types"}
-          value={kind} onChange={value => { setKind(value); navigate({ ...route, after: null }); }} options={[
-            { value: "", label: "All types" }, ...graderTypeOptions,
-          ]} />
-        <DropdownSelect compact floating topLayer floatingMenuWidth={160} label="Sort graders" triggerContent={<ArrowDownWideNarrow size={14} aria-hidden />}
-          tooltip={sort === "recent" ? "Recent activity" : `Sort by ${sort}`}
-          value={sort} onChange={value => { setSort(value); navigate({ ...route, after: null }); }}
-          options={[{ value: "recent", label: "Recent activity" }, ...["name", "type", "version", "projects", "datasets", "runs"]
-            .map(value => ({ value, label: value[0]!.toUpperCase() + value.slice(1) }))]} />
-        <CatalogRefreshButton label="graders" snapshots={[catalogStatus(catalog.data?.pages[0])]}
-          fetching={catalog.isFetching} error={catalog.isError} onRefresh={() => {
-            void queries.invalidateQueries({ queryKey: ["local-experiment-artifacts"] });
-            void queries.invalidateQueries({ queryKey: authoredDatasetCatalogKey(owner, scope.projectKey), exact: true });
-            if (kind !== "local_metric") {
-              api.refreshCatalog("graderCatalog");
-              void catalog.refetch();
-            }
-          }} />
+        <PanelHeaderMenu actions={[
+          ...[{ value: "", label: "All types" }, ...graderTypeOptions].map(option => ({ id: `type-${option.value || "all"}`,
+            label: option.label, section: "Type", active: kind === option.value,
+            action: () => { setKind(option.value); navigate({ ...route, after: null }); } })),
+          ...[{ value: "recent", label: "Recent activity" }, ...["name", "type", "version", "projects", "datasets", "runs"]
+            .map(value => ({ value, label: value[0]!.toUpperCase() + value.slice(1) }))].map(option => ({ id: `sort-${option.value}`,
+            label: option.label, section: "Sort", active: sort === option.value,
+            action: () => { setSort(option.value); navigate({ ...route, after: null }); } })),
+          { id: "new-grader", label: "New grader", section: "Actions", icon: <Plus size={15} />, action: openEditor },
+          { ...refreshAction, section: "Actions" },
+        ]} />
       </> : entry ? <>
         {openSource && entry.implementation.kind === "custom_verifier" ?
           <WorkspaceActionButton label="Open grader source" icon={<Code2 />} action={() => void showVerifier(entry)} /> : null}

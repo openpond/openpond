@@ -129,7 +129,7 @@ export function DatasetCollectionTable({ nextPage, api, inventory, route, naviga
           <CollectionDetailsToggle expanded={expanded} name={name} onToggle={() => setDetailsKey(expanded ? null : row.key)}
             actions={<CatalogRowMenu id={row.key} name={name} organization={organization} />} />
         </tr>;
-      })}<EvaluationTableState columns={6 + Number(hasChat) + Number(profiles) + Number(workflows)} loading={!rows.length && (scope.loading || scope.evidencePending || loading || waitingForLocal)} empty={!rows.length}>{focus?.filterDatasets ? "The linked dataset revisions are unavailable in this Project." : organization.showArchived ? "No archived datasets match this view." : scope.projectKey ? "No datasets linked to this project match this view." : "Create or discover a Dataset."}</EvaluationTableState></tbody>
+      })}<EvaluationTableState columns={6 + Number(hasChat) + Number(profiles) + Number(workflows)} loading={!rows.length && (scope.loading || scope.evidencePending || loading || waitingForLocal)} empty={!rows.length}>{focus?.filterDatasets ? "The linked dataset revisions are unavailable in this Project." : organization.showArchived ? "No archived datasets match this view." : scope.projectKey ? "No datasets linked to this project match this view." : "No datasets yet. Create one or discover a published Dataset from the panel menu."}</EvaluationTableState></tbody>
     </table>{moreLoadedRows ?? nextPage}</div>
   </>;
 }

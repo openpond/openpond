@@ -31,7 +31,7 @@ export function attachChatResources(messages:ChatMessage[],events:RuntimeEvent[]
   const turns = new Map<string,{sessionId:string;timestamp:string;resources:Map<string,{summary:ChatResourceSummary;timestamp:string}>}>();
   for (const event of events) {
     if (event.source !== "server" || !event.sessionId || !event.turnId || !event.data || typeof event.data !== "object") continue;
-    if ((event.data as Record<string, unknown>).chatResourcePresentation === "context") continue;
+    if (!("chatResource" in event.data) || (event.data as Record<string, unknown>).chatResourcePresentation === "context") continue;
     const parsed = ChatResourceSummarySchema.safeParse((event.data as Record<string,unknown>).chatResource);
     if (!parsed.success || parsed.data.kind === "experiment") continue;
     const summary = parsed.data;
@@ -40,6 +40,7 @@ export function attachChatResources(messages:ChatMessage[],events:RuntimeEvent[]
     if (previous && (summary.revision < previous.summary.revision || summary.revision === previous.summary.revision && (event.timestamp < previous.timestamp || ["Creating","Importing"].includes(summary.state) && !["Creating","Importing"].includes(previous.summary.state)))) continue;
     turn.resources.set(key,{summary,timestamp:event.timestamp}); turns.set(event.turnId,turn);
   }
+  if (!turns.size) return messages;
   const output:ChatMessage[] = [];
   const lastIndexes = new Map<string,number>();
   messages.forEach((message,index)=>{if (message.turnId) lastIndexes.set(message.turnId,index);});
