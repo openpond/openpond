@@ -1,3 +1,5 @@
+import { text } from "node:stream/consumers";
+import { applyLocalExecutablePath } from "@openpond/runtime/executable-search-path";
 import { STORAGE_STARTUP_PROGRESS_PREFIX } from "@openpond/runtime/ready-line-parser";
 import { isRecoverableStartupError, startRecoveryServer } from "./api/startup-recovery.js";
 import { resolveOpenPondHome } from "@openpond/persistence";
@@ -298,6 +300,14 @@ export async function runOpenPondServerCli(factories: ServerCliFactories): Promi
     return;
   }
 
+  // Only the packaged web child uses this pipe. The JSONL app-server owns
+  // its stdin. Wait here, after loading modules but before any tool lookup.
+  if (args.mode === "web" && process.env.OPENPOND_DESKTOP_PATH_PIPE === "1") {
+    delete process.env.OPENPOND_DESKTOP_PATH_PIPE;
+    const message = await text(process.stdin);
+    if (!message.endsWith("\0")) throw new Error("Desktop closed before sending the executable search path.");
+    applyLocalExecutablePath(message.slice(0, -1));
+  }
   const webRoot = args.mode === "web" ? resolveWebRoot(args.webRoot) : null;
   if (args.mode === "web" && !webRoot) {
     throw new Error("Could not find a built OpenPond web UI. Run `pnpm build:web` or pass --web-root.");

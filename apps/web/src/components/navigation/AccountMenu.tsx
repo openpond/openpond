@@ -6,6 +6,7 @@ import { personalModelWorkspaceId } from "../../lib/hosted-model-scope";
 import { DesktopUpdateMenu } from "./DesktopUpdateMenu";
 import { DropdownSelect } from "../DropdownSelect";
 import { AppearanceMenuItem } from "./AppearanceMenuItem";
+import { WorkspaceCreditsControl } from "./WorkspaceCreditsControl";
 
 type AccountMenuProps = {
   account: AccountState | null;
@@ -174,6 +175,8 @@ export function AccountMenu({
               }}
             />
           ) : null}
+          {account?.state === "signed_in" && switchingTeamId === null &&
+            <WorkspaceCreditsControl onClose={() => onOpenChange(false)} />}
           <div className="user-auth-menu-divider" />
           <AppearanceMenuItem />
           <button

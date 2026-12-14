@@ -1,3 +1,11 @@
+// Keep the reveal deadline and the last ripple frame in sync.
+export const STARTUP_EXIT_MS = 180;
+// Let the logo rise during the workspace read. The dive and ripple still
+// start only once workspace data is ready.
+export const STARTUP_LIFT_MS = 90;
+const diveMs = 154;
+const impactMs = 106;
+
 /** Kept separate from Electron so the startup screen can be rendered for review. */
 export function startupProgressHtml(themeCss: string, theme: string, appName: string, iconDataUrl: string): string {
   const escapedName = appName.replace(/^openpond/i, "OpenPond").replace(
@@ -34,16 +42,18 @@ h1 { position:absolute; top:12%; width:100%; margin:0; font-size:26px; font-weig
 .logo { position:absolute; inset:0 0 34%; overflow:hidden; }
 img { position:absolute; bottom:18px; left:50%; margin-left:-36px; width:72px; height:72px;
   filter:drop-shadow(0 6px 7px var(--pond-shadow)); animation:float 2.6s ease-in-out infinite; }
-.ready img { animation:dive .42s ease-in both; }
-.ready .water b:nth-child(3) { animation:wave .35s .22s ease-out; }
+.lifting img { animation:lift ${STARTUP_LIFT_MS}ms ease-in both; }
+.ready img { animation:dive ${diveMs}ms ease-in both; animation-delay:var(--offset, 0ms); }
+.ready .water b:nth-child(3) { animation:wave ${STARTUP_EXIT_MS - impactMs}ms calc(${impactMs}ms + var(--offset, 0ms)) ease-out; }
 .progress { position:absolute; bottom:7%; width:100%; }
 p { margin:0 14px; font-size:12px; line-height:1.4; }
 .startup-status { opacity:.82; }
 progress { width: 200px; height: 4px; accent-color: white; }
 @keyframes float { 50% { transform:translateY(-13px); } }
-@keyframes dive { 0% { transform:translateY(-6px); } 35% { transform:translateY(-27px); } 100% { transform:translateY(95px) scale(.62,1.1); } }
+@keyframes lift { from { transform:translateY(-6px); } to { transform:translateY(-27px); } }
+@keyframes dive { 0% { transform:translateY(-6px); } ${STARTUP_LIFT_MS / diveMs * 100}% { transform:translateY(-27px); } 100% { transform:translateY(95px) scale(.62,1.1); } }
 @keyframes wave { from { transform:scale(.17); opacity:0; } 22% { opacity:.95; } to { transform:scale(1.65); opacity:0; } }
-@media (prefers-reduced-motion: reduce) { .water b, img, .ready img, .ready .water b:nth-child(3) { animation:none; } }
+@media (prefers-reduced-motion: reduce) { .water b, img, .lifting img, .ready img, .ready .water b:nth-child(3) { animation:none; } }
 </style></head><body><main role="status" aria-live="polite">
 <div class="water" aria-hidden="true"><b></b><b></b><b></b>${glints}</div>
 <h1>${escapedName}</h1><div class="logo"><img alt="" src="${iconDataUrl}"></div>

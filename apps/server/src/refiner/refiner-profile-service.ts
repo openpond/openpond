@@ -49,10 +49,20 @@ export function createRefinerProfileRoutePayloads(storeDir: string) {
   };
 }
 
+// Keep the startup database check, but create a new default release only
+// when a caller first reads or edits the Refiner.
+export function validateRefinerBinding(storeDir: string): void {
+  createLocalRefinerProfileRepository(refinerProfilePaths(storeDir)).binding();
+}
+
 export async function inspectRefinerProfile(storeDir: string): Promise<RefinerHistoryPayload> {
   const paths = refinerProfilePaths(storeDir);
   const repository = createLocalRefinerProfileRepository(paths);
-  const binding = repository.binding();
+  let binding = repository.binding();
+  if (!binding) {
+    await ensureInitialized(paths);
+    binding = repository.binding();
+  }
   if (!binding) throw new Error("Active Refiner binding is unavailable.");
   const releases = (await repository.releases())
     .sort((left, right) => right.createdAt.localeCompare(left.createdAt));

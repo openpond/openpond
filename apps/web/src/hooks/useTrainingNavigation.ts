@@ -1,11 +1,11 @@
-import { useQuery } from "@tanstack/react-query";
+import { queryOptions, useQuery } from "@tanstack/react-query";
 import type { TrainingNavigationResponse } from "@openpond/contracts";
 import { apiFetch, type ClientConnection } from "../api/api-client";
 import { connectionQueryScope } from "../lib/query-scope";
 
-export function useTrainingNavigation(connection: ClientConnection | null, profileId: string) {
+export function trainingNavigationQuery(connection: ClientConnection | null, profileId: string) {
   const connectionScope = connectionQueryScope(connection);
-  return useQuery({
+  return queryOptions({
     queryKey: ["training-navigation", connectionScope, profileId],
     queryFn: ({ signal }) =>
       apiFetch<TrainingNavigationResponse>(
@@ -19,4 +19,8 @@ export function useTrainingNavigation(connection: ClientConnection | null, profi
     refetchInterval: 30_000,
     refetchIntervalInBackground: false,
   });
+}
+
+export function useTrainingNavigation(connection: ClientConnection | null, profileId: string) {
+  return useQuery(trainingNavigationQuery(connection, profileId));
 }

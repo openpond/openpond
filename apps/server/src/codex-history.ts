@@ -1,5 +1,6 @@
 import { NATIVE_WORKER_READ_ONLY_REASON } from "./runtime/native-worker-capabilities.js";
 import { readPromptHistory, readSessionIndex, readGlobalState, type CodexHistoryIndexEntry, type CodexHistoryPromptEntry } from "./codex-history-catalog.js";
+import { openHistorySummaryCache } from "./codex-history-summary-cache.js";
 import { readCodexJsonlTail, readJsonlRecords } from "./codex-history-jsonl.js";
 import {
   createReadStream,
@@ -92,7 +93,7 @@ type SessionMetadata = {
 };
 
 type TailStatus = {
-  status: Session["status"];
+  status: "idle" | "active";
   latestMessageAt: string | null;
   goalRuntime: CodexHistoryGoalRuntimeMetadata | null;
 };
@@ -154,6 +155,7 @@ export async function loadCodexHistorySessions(
     onlyThreadIds?: ReadonlySet<string>;
     includeThreadId?: string | null;
     metadataLimit?: number;
+    summaryCacheHome?: string;
   } = {}
 ): Promise<Session[]> {
   const threads = await loadCodexHistoryThreads(options);
@@ -258,14 +260,16 @@ export async function loadCodexHistoryThreads(
     onlyThreadIds?: ReadonlySet<string>;
     includeThreadId?: string | null;
     metadataLimit?: number;
+    summaryCacheHome?: string;
   } = {}
 ): Promise<CodexHistoryThread[]> {
   const codexHome = options.codexHome ?? codexHomePath();
-  const [files, history, index, globalState] = await Promise.all([
+  const [files, history, index, globalState, summaryCache] = await Promise.all([
     loadCodexHistoryFileIndex(codexHome),
     readPromptHistory(codexHome),
     readSessionIndex(codexHome),
     readGlobalState(codexHome),
+    options.summaryCacheHome ? openHistorySummaryCache(options.summaryCacheHome) : undefined,
   ]);
   const excludeThreadIds = options.excludeThreadIds ?? new Set<string>();
   const limit = Math.max(1, options.metadataLimit ?? metadataLimit());
@@ -296,8 +300,26 @@ export async function loadCodexHistoryThreads(
       selected.unshift(explicit);
   }
 
+  // Each read may parse a 512 KiB tail. Bound concurrent reads even when a
+  // caller requests the entire history, and preserve ranking across workers.
   const threads: CodexHistoryThread[] = [];
-  for (const [order, file] of selected.entries()) {
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(4, selected.length) }, async () => {
+    while (next < selected.length) {
+      const order = next++;
+      threads[order] = await readThread(selected[order]!, order);
+    }
+  }));
+  await summaryCache?.save();
+  for (const thread of threads) {
+    threadLookupCache.set(
+      threadLookupCacheKey(codexHome, thread.threadId),
+      thread
+    );
+  }
+  return threads;
+
+  async function readThread(file: CodexHistoryFile, order: number): Promise<CodexHistoryThread> {
     const metadata = await readCodexSessionMetadata(file);
     const prompt = history.get(file.threadId);
     const indexEntry = index.get(file.threadId);
@@ -317,8 +339,8 @@ export async function loadCodexHistoryThreads(
       ).toISOString();
     const cwd =
       metadata.cwd ?? globalState.workspaceRootHints.get(file.threadId) ?? null;
-    const tailStatus = await statusForCodexHistoryFile(file, updatedAt);
-    threads.push({
+    const tailStatus = await statusForCodexHistoryFile(file, updatedAt, summaryCache);
+    return {
       threadId: file.threadId,
       filePath: file.filePath,
       session: {
@@ -347,15 +369,8 @@ export async function loadCodexHistoryThreads(
         archived: file.archived,
         order,
       },
-    });
+    };
   }
-  for (const thread of threads) {
-    threadLookupCache.set(
-      threadLookupCacheKey(codexHome, thread.threadId),
-      thread
-    );
-  }
-  return threads;
 }
 
 function threadLookupCacheKey(codexHome: string, threadId: string): string {
@@ -967,7 +982,8 @@ async function readCodexSessionMetadata(
 
 async function statusForCodexHistoryFile(
   file: CodexHistoryFile,
-  fallbackUpdatedAt: string
+  fallbackUpdatedAt: string,
+  summaryCache?: Awaited<ReturnType<typeof openHistorySummaryCache>>,
 ): Promise<TailStatus> {
   const recent = Date.now() - file.stats.mtimeMs <= DEFAULT_ACTIVE_WINDOW_MS;
   if (!recent)
@@ -975,9 +991,19 @@ async function statusForCodexHistoryFile(
   const stats = await fs.stat(file.filePath).catch(() => null);
   if (!stats) return { status: "idle", latestMessageAt: null, goalRuntime: null };
   const revision = [stats.dev, stats.ino, stats.size, stats.mtimeMs, stats.ctimeMs, fallbackUpdatedAt].join(":");
+  const key = summaryCache?.key(file.filePath, revision);
+  const cached = key && summaryCache?.read(key);
+  if (cached) return { ...cached, goalRuntime: null };
   const existing = tailStatusCache.get(file.filePath);
-  if (existing?.revision === revision) return existing.status;
-  const status = parseTailStatus(file, fallbackUpdatedAt).catch((): TailStatus => {
+  if (existing?.revision === revision) {
+    const result = await existing.status;
+    if (key && !result.goalRuntime) summaryCache?.remember(key, result);
+    return result;
+  }
+  const status = parseTailStatus(file, fallbackUpdatedAt).then(result => {
+    if (key && !result.goalRuntime) summaryCache?.remember(key, result);
+    return result;
+  }).catch((): TailStatus => {
     if (tailStatusCache.get(file.filePath)?.status === status) tailStatusCache.delete(file.filePath);
     return { status: "idle", latestMessageAt: null, goalRuntime: null };
   });
@@ -1151,7 +1177,7 @@ function titleForThread(
   indexEntry: CodexHistoryIndexEntry | undefined,
   prompt: CodexHistoryPromptEntry | undefined
 ): string {
-  const title = indexEntry?.threadName ?? prompt?.firstPrompt ?? prompt?.latestPrompt ?? "Codex chat";
+  const title = indexEntry?.threadName ?? prompt?.firstPrompt ?? "Codex chat";
   return title.length > 80 ? `${title.slice(0, 79)}…` : title;
 }
 

@@ -19,6 +19,8 @@ export async function listManagedAdapterProviderModels(
   teamId?: string | null,
   options: { includeHosted?: boolean } = {},
 ): Promise<ManagedModelCatalog> {
+  // No local or remote adapter is eligible without a selected team.
+  if (!teamId) return { models: [], error: null };
   const [lineages, bindings, modelProjects] = await Promise.all([
     store.listModelArtifactLineage(),
     store.listModelBindings(),
@@ -68,7 +70,6 @@ export async function listManagedAdapterProviderModels(
         },
       }),
     );
-  if (!teamId) return { models: [], error: null };
   if (options.includeHosted === false) return { models: localModels, error: null };
   try {
     const [adapterCatalog, steeringCatalog, engramCatalog, weightCatalog, decisionCatalog] = await Promise.allSettled([readManagedModelCatalog(teamId), listManagedSteeringChatModels(store, teamId), listManagedEngramChatModels(store, teamId), listManagedWeightChatModels(store, teamId), listManagedDecisionChatModels(store, teamId)]);

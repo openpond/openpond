@@ -1,14 +1,15 @@
+import { deferredObject } from "./deferred-object.js";
 import { z } from "zod";
 
 const MetadataSchema = z.record(z.string(), z.unknown());
 
-export const TeamChatMemberSchema = z.object({
+export const TeamChatMemberSchema = deferredObject(() => ({
   userId: z.string(),
   role: z.enum(["owner", "admin", "member"]),
   name: z.string(),
   handle: z.string().nullable(),
   image: z.string().nullable(),
-});
+}));
 
 export type TeamChatAgentCatalogEntry = {
   id: string;
@@ -60,16 +61,16 @@ export type TeamChatAgentConversation = {
   pinnedRouting: Record<string, unknown>;
 };
 
-export const TeamChatParticipantSchema = z.object({
+export const TeamChatParticipantSchema = deferredObject(() => ({
   userId: z.string(),
   role: z.enum(["owner", "admin", "member"]),
   name: z.string(),
   handle: z.string().nullable(),
   image: z.string().nullable(),
   lastReadSequence: z.number().int().nonnegative(),
-});
+}));
 
-export const TeamChatMessageRefSchema = z.object({
+export const TeamChatMessageRefSchema = deferredObject(() => ({
   id: z.string(),
   messageId: z.string(),
   refType: z.enum([
@@ -83,9 +84,9 @@ export const TeamChatMessageRefSchema = z.object({
   refId: z.string(),
   preview: MetadataSchema,
   createdAt: z.string(),
-});
+}));
 
-export const TeamChatAttachmentSchema = z.object({
+export const TeamChatAttachmentSchema = deferredObject(() => ({
   id: z.string(),
   messageId: z.string().nullable(),
   clientAttachmentId: z.string(),
@@ -96,21 +97,21 @@ export const TeamChatAttachmentSchema = z.object({
   status: z.enum(["pending", "ready", "failed"]),
   createdAt: z.string(),
   readyAt: z.string().nullable(),
-});
+}));
 
-export const TeamChatAttachmentUploadSchema = z.object({
+export const TeamChatAttachmentUploadSchema = deferredObject(() => ({
   attachment: TeamChatAttachmentSchema,
   uploadUrl: z.string().url().nullable(),
   uploadHeaders: z.record(z.string(), z.string()),
   expiresAt: z.string().nullable(),
-});
+}));
 
-export const TeamChatAttachmentDownloadSchema = z.object({
+export const TeamChatAttachmentDownloadSchema = deferredObject(() => ({
   url: z.string().url(),
   expiresAt: z.string(),
-});
+}));
 
-export const TeamChatMessageSchema = z.object({
+export const TeamChatMessageSchema = deferredObject(() => ({
   id: z.string(),
   threadId: z.string(),
   teamId: z.string(),
@@ -127,9 +128,9 @@ export const TeamChatMessageSchema = z.object({
   createdAt: z.string(),
   refs: z.array(TeamChatMessageRefSchema),
   attachments: z.array(TeamChatAttachmentSchema),
-});
+}));
 
-export const TeamChatThreadSchema = z.object({
+export const TeamChatThreadSchema = deferredObject(() => ({
   id: z.string(),
   teamId: z.string(),
   kind: z.enum(["general", "dm", "group", "channel"]),
@@ -146,18 +147,18 @@ export const TeamChatThreadSchema = z.object({
   archivedAt: z.string().nullable(),
   participants: z.array(TeamChatParticipantSchema),
   lastMessage: TeamChatMessageSchema.nullable(),
-});
+}));
 
-export const TeamChatThreadDetailSchema = z.object({
+export const TeamChatThreadDetailSchema = deferredObject(() => ({
   thread: TeamChatThreadSchema,
   messages: z.array(TeamChatMessageSchema),
   hasMoreBefore: z.boolean(),
-});
+}));
 
-export const TeamChatThreadMuteResultSchema = z.object({
+export const TeamChatThreadMuteResultSchema = deferredObject(() => ({
   threadId: z.string(),
   mutedAt: z.string().nullable(),
-});
+}));
 
 export const TeamChatAiTurnStatusSchema = z.enum([
   "pending",
@@ -168,7 +169,7 @@ export const TeamChatAiTurnStatusSchema = z.enum([
   "cancelled",
 ]);
 
-export const TeamChatAiTurnSchema = z.object({
+export const TeamChatAiTurnSchema = deferredObject(() => ({
   id: z.string(),
   conversationId: z.string(),
   threadId: z.string(),
@@ -189,9 +190,9 @@ export const TeamChatAiTurnSchema = z.object({
   heartbeatAt: z.string().nullable(),
   createdAt: z.string(),
   updatedAt: z.string(),
-});
+}));
 
-export const TeamChatAiMessageSchema = z.object({
+export const TeamChatAiMessageSchema = deferredObject(() => ({
   id: z.string(),
   conversationId: z.string(),
   sequence: z.number().int().nonnegative(),
@@ -199,9 +200,9 @@ export const TeamChatAiMessageSchema = z.object({
   body: z.string(),
   createdByUserId: z.string().nullable(),
   createdAt: z.string(),
-});
+}));
 
-export const TeamChatHostedAiThreadSchema = z.object({
+export const TeamChatHostedAiThreadSchema = deferredObject(() => ({
   conversationId: z.string(),
   parentThreadId: z.string(),
   parentMessageId: z.string(),
@@ -215,9 +216,9 @@ export const TeamChatHostedAiThreadSchema = z.object({
   activeTurn: TeamChatAiTurnSchema.nullable(),
   createdAt: z.string(),
   updatedAt: z.string(),
-});
+}));
 
-export const TeamChatEventSchema = z.object({
+export const TeamChatEventSchema = deferredObject(() => ({
   id: z.number().int().nonnegative(),
   teamId: z.string(),
   threadId: z.string(),
@@ -233,15 +234,15 @@ export const TeamChatEventSchema = z.object({
   ]),
   payload: MetadataSchema,
   createdAt: z.string(),
-});
+}));
 
-export const TeamChatEventPageSchema = z.object({
+export const TeamChatEventPageSchema = deferredObject(() => ({
   events: z.array(TeamChatEventSchema),
   cursor: z.number().int().nonnegative(),
   hasMore: z.boolean(),
-});
+}));
 
-export const TeamChatRealtimeSessionSchema = z.object({
+export const TeamChatRealtimeSessionSchema = deferredObject(() => ({
   httpUrl: z.string().min(1),
   realtimeUrl: z.string().min(1),
   region: z.string().min(1),
@@ -249,7 +250,7 @@ export const TeamChatRealtimeSessionSchema = z.object({
   expiresAt: z.string().min(1),
   teamId: z.string().min(1),
   userId: z.string().min(1),
-});
+}));
 
 export type TeamChatMember = z.infer<typeof TeamChatMemberSchema>;
 export type TeamChatParticipant = z.infer<typeof TeamChatParticipantSchema>;

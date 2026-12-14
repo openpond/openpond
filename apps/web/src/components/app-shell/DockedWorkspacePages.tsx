@@ -1,5 +1,6 @@
+import { afterWorkspacePaint } from "../../startup/after-workspace-paint";
 import { PanelLoading } from "../common/PanelState";
-import { Suspense, useEffect, useState } from "react";
+import { startTransition, Suspense, useEffect, useState } from "react";
 import { profileStateForRef } from "../../lib/profile-selection";
 import { useWorkspaceDock } from "../workspace/dock/workspace-dock-context";
 import { ActivityMonitor } from "../schedules/ActivityMonitor";
@@ -15,11 +16,13 @@ import type { MainPaneProps } from "./main-pane-types";
 
 export function DockedWorkspacePages({
   pane,
+  onAuthor,
   workspaceHidden,
   accountTeamScopeKey,
   selectionRequest,
 }: {
   pane: MainPaneProps;
+  onAuthor(kind: "agent" | "action"): void;
   workspaceHidden?: boolean;
   accountTeamScopeKey: string;
   selectionRequest?: { sessionId: string; version: number };
@@ -40,10 +43,19 @@ export function DockedWorkspacePages({
   } = pane;
   const dock = useWorkspaceDock();
   const scheduledVisible = !workspaceHidden && dock.isVisible("agents");
+  // Give the editor its first paint before mounting the secondary feed.
+  // An explicit Activity selection always opens immediately.
+  const [activityReady, setActivityReady] = useState(() => !globalThis.window?.openpond || view !== "chat" || !!pane.selectedSessionId);
+  const showActivity = activityReady || view === "scheduled" || !!selectionRequest || dock.isActive("agents");
   const [scheduledVisited, setScheduledVisited] = useState(false);
   useEffect(() => {
-    if (scheduledVisible) setScheduledVisited(true);
-  }, [scheduledVisible]);
+    if (activityReady) return;
+    if (showActivity) { setActivityReady(true); return; }
+    return afterWorkspacePaint(() => startTransition(() => setActivityReady(true)));
+  }, [activityReady, showActivity]);
+  useEffect(() => {
+    if (scheduledVisible && showActivity) setScheduledVisited(true);
+  }, [scheduledVisible, showActivity]);
   const communities = dock.resume["team.section"] === "community";
   // Workflow discovery uses the library selection, independent of the current thread.
   const workflowRef = bootstrap?.profileLibrary?.lastUsed;
@@ -69,12 +81,13 @@ export function DockedWorkspacePages({
           )}
         </Suspense>
       </DockedMainBody>
-      <ActivityMonitor pane={pane} scopeKey={accountTeamScopeKey} active={!workspaceHidden} visible={scheduledVisible}>
+      {showActivity ? <ActivityMonitor pane={pane} scopeKey={accountTeamScopeKey} active={!workspaceHidden} visible={scheduledVisible}>
       <DockedMainBody tool="agents" chrome={view === "scheduled"}>
         <div className="workspace-integrated-tool">
           <div className="workspace-integrated-body">
-          {scheduledVisible || scheduledVisited ? <Suspense fallback={<PanelLoading label="Loading schedules" />}>
+          {scheduledVisible || scheduledVisited ? <Suspense fallback={<PanelLoading label="Loading activity" />}>
           <ScheduledWorkPage
+            onAuthor={onAuthor}
             key={accountTeamScopeKey}
             active={scheduledVisible}
             selectionRequest={selectionRequest}
@@ -97,7 +110,9 @@ export function DockedWorkspacePages({
           </div>
         </div>
       </DockedMainBody>
-      </ActivityMonitor>
+      </ActivityMonitor> : <DockedMainBody tool="agents" chrome={false}>
+        <PanelLoading label="Loading activity" />
+      </DockedMainBody>}
     </>
   );
 }

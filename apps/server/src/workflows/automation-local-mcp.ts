@@ -6,7 +6,12 @@ import { parseToml } from "@openpond/persistence";
 import { AutomationMessageDeliverySchema, remoteDeviceCanonicalContent } from "@openpond/contracts";
 import type { McpServer } from "@agentclientprotocol/sdk";
 import { z } from "zod";
-import { SessionMcp } from "../acp-agent/mcp.js";
+
+// Listing configured connections and checking a saved operation need no MCP client.
+async function createSession(transport: McpServer, cwd: string) {
+  const { SessionMcp } = await import("../acp-agent/mcp.js");
+  return new SessionMcp([transport], cwd);
+}
 
 const namedEntries = z.record(z.string(), z.string()).default({});
 const toolPolicy = {
@@ -85,7 +90,7 @@ function messageFields(schema: Record<string, unknown>, via: "email" | "slack") 
 
 export async function listAutomationMcpTools(connection: string, cwd: string) {
   const { transport, allows } = await resolveLocalAutomationMcp(connection);
-  const mcp = new SessionMcp([transport], cwd);
+  const mcp = await createSession(transport, cwd);
   try {
     await mcp.connect();
     return mcp.catalog.filter(({ name }) => allows(name)).map(({ name, readOnly, schema }) => ({
@@ -99,7 +104,7 @@ export async function dispatchAutomationMessage(input: { delivery: z.infer<typeo
   const delivery = AutomationMessageDeliverySchema.parse(input.delivery);
   const { transport, pin } = await resolveLocalAutomationMcp(delivery.connection, delivery.operation);
   if (pin !== input.pin) throw new Error("The MCP server configuration changed. Review and publish the automation again.");
-  const mcp = new SessionMcp([transport], input.cwd);
+  const mcp = await createSession(transport, input.cwd);
   try {
     await mcp.connect();
     const tool = mcp.catalog.find(({ name, readOnly }) => name === delivery.operation && !readOnly);
@@ -120,7 +125,7 @@ export async function runLocalAutomationMcp(input: {
 }) {
   const { transport, pin } = await resolveLocalAutomationMcp(input.connection, input.operation);
   if (pin !== input.pin) throw new Error("The MCP server configuration changed. Review and publish the automation again.");
-  const mcp = new SessionMcp([transport], input.cwd);
+  const mcp = await createSession(transport, input.cwd);
   try {
     await mcp.connect();
     return await mcp.callApprovedTool({ server: input.connection, name: input.operation, args: input.args,

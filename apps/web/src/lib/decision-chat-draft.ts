@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { DecisionExperimentFormDraftSchema, DecisionModelScoreRequestSchema } from "openpond-sdk/training";
+import { DecisionExperimentFormDraftSchema, DecisionModelScoreRequestSchema } from "openpond-sdk/chat-drafts";
 
 // Retain unfinished authoring without mixing it into a free-form chat draft.
 export const DecisionChatDraftSchema = DecisionExperimentFormDraftSchema.options[1].pick({

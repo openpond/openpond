@@ -1,6 +1,6 @@
+import { createLocalAgentScheduleTables } from "./store-local-agent-schedule-schema.js";
 import type { StorageStartupProgress } from "@openpond/runtime/ready-line-parser";
-import { withFileLock } from "@openpond/persistence";
-import { PersistenceError } from "@openpond/persistence";
+import { PERSISTENCE_TABLES_SQL, withFileLock } from "@openpond/persistence";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { Approval, RuntimeEvent, Session, Turn } from "@openpond/contracts";
@@ -23,9 +23,12 @@ import { createSidebarFileBookmarkTables as ensureSidebarFileBookmarkTables } fr
 import { createChatWorkflowTables as ensureChatWorkflowTables } from "./store-chat-workflow-schema.js";
 import { createHarnessWorkspaceTables as ensureHarnessWorkspaceTables } from "./store-harness-workspace-schema.js";
 import type { OpenPondSqliteConnection } from "./sqlite/sqlite-driver.js";
+import { installEmptyDatabase } from "./sqlite/empty-database.js";
 import { openNodeSqliteConnection } from "./sqlite/sqlite-driver-node.js";
 import {
-  isConfirmedSqliteCorruption,
+  checkSqliteStartup,
+  failSqliteStartup,
+  type StartupCheck,
   retrySqliteHealthCheck,
   SqliteIntegrityError,
 } from "./sqlite/sqlite-health.js";
@@ -70,6 +73,8 @@ type TableInfoRow = { name: string };
 const SQLITE_OPEN_RETRY_DELAYS_MS = [0, 100, 250, 500] as const;
 
 export type SqliteStoreCoreOptions = {
+  startupCheck?: StartupCheck;
+  newHome?: boolean;
   onMigrationProgress?: (progress: StorageStartupProgress) => void;
   logger?: Logger;
 };
@@ -106,7 +111,7 @@ export class SqliteStoreCore {
     this.storePath = path.join(this.home, "state", "state.sqlite");
     this.logger = options.logger;
     this.onMigrationProgress = options.onMigrationProgress;
-    this.ready = this.load(storeDir);
+    this.ready = this.load(storeDir, options.startupCheck ?? "database", options.newHome);
   }
 
   protected domainContext(): SqliteDomainContext {
@@ -134,15 +139,16 @@ export class SqliteStoreCore {
     return rows.map((row) => JSON.parse(row.payload) as Turn).reverse();
   }
 
-  protected async load(storeDir: string): Promise<void> {
+  protected async load(storeDir: string, startupCheck: StartupCheck, newHome = false): Promise<void> {
     await fs.mkdir(path.dirname(this.storePath), { recursive: true, mode: 0o700 });
     await withFileLock(path.join(storeDir, "runtime", "schema-migration"), async () => {
+      if (newHome) await installEmptyDatabase(this.storePath);
       const hadDatabase = await this.fileExists(this.storePath);
-      await this.openDatabaseWithRecovery();
+      await this.openDatabaseWithRecovery(startupCheck);
       const protectedBackup = await this.runMigrations(storeDir, hadDatabase);
       this.data = await readStoreMetadata({
         allPayloadRows: (sql, params) => this.all<PayloadRow>(sql, params),
-      });
+      }).catch(error => failSqliteStartup(this.home, this.storePath, error));
       // Never prune when migration or loading failed. Serialize pruning with
       // migration ownership so another process cannot remove a retry snapshot.
       await pruneMigrationBackups(storeDir, { protectedBackup })
@@ -170,17 +176,20 @@ export class SqliteStoreCore {
     `);
   }
 
-  protected async assertHealthyDatabase(): Promise<void> {
-    const rows = await this.all<QuickCheckRow>("PRAGMA quick_check");
+  protected async assertHealthyDatabase(scope: StartupCheck = "database"): Promise<void> {
+    const rows = await this.all<QuickCheckRow>(
+      scope === "schema" ? "PRAGMA quick_check('sqlite_schema')" : "PRAGMA quick_check",
+    );
+    if (!rows.length) throw new Error("SQLite returned no integrity check result");
     const failures = rows.map((row) => row.quick_check).filter((value) => value !== "ok");
     if (failures.length > 0) {
       throw new SqliteIntegrityError(`SQLite quick_check failed: ${failures.join("; ")}`);
     }
   }
 
-  protected async assertHealthyDatabaseWithRetry(): Promise<void> {
+  protected async assertHealthyDatabaseWithRetry(scope: StartupCheck = "database"): Promise<void> {
     await retrySqliteHealthCheck({
-      check: () => this.assertHealthyDatabase(),
+      check: () => this.assertHealthyDatabase(scope),
       onRetry: ({ attempt, retryDelayMs, error }) => {
         this.logger?.warn("sqlite health check temporarily unavailable; retrying", {
           storePath: this.storePath,
@@ -205,16 +214,27 @@ export class SqliteStoreCore {
     const checkpoint = await this.get<{ busy: number }>("PRAGMA wal_checkpoint(TRUNCATE)", []);
     if (checkpoint?.busy) throw new Error("Database is busy; close other OpenPond processes before upgrading its schema.");
     await this.exec("BEGIN IMMEDIATE");
+    let applyingVersion: number | undefined;
     try {
       // A separate process may have upgraded while this connection waited.
       if (await this.userVersion() !== currentVersion) throw new Error("Database schema changed while preparing migration; retry startup.");
       const backupDir = hadDatabase ? await ensureMigrationBackup({ storeDir, storePath: this.storePath, sourceVersion: currentVersion, logger: this.logger, onProgress: this.onMigrationProgress }) : undefined;
+      // Each progress event crosses the process boundary, updates the splash
+      // and writes both logs. Keep heartbeats for long upgrades without
+      // repeating the same message for every step of a blank installation.
+      let nextProgress = 0;
       for (const migration of SQLITE_MIGRATIONS.filter(candidate => candidate.version > currentVersion)) {
-        this.onMigrationProgress?.({ phase: "migrate", message: "Updating your local data" });
-        this.logger?.info("sqlite migration applying", { version: migration.version, storePath: this.storePath });
+        applyingVersion = migration.version;
+        const time = performance.now();
+        if (time >= nextProgress) {
+          this.onMigrationProgress?.({ phase: "migrate", message: "Updating your local data" });
+          this.logger?.info("sqlite migration applying", { version: applyingVersion, storePath: this.storePath });
+          nextProgress = time + 1000;
+        }
         await migration.run(this);
         await this.exec(`PRAGMA user_version = ${migration.version}`);
       }
+      applyingVersion = undefined;
       this.onMigrationProgress?.({ phase: "verify", message: "Verifying your updated data" });
       await this.assertHealthyDatabaseWithRetry();
       await this.exec("COMMIT");
@@ -223,7 +243,7 @@ export class SqliteStoreCore {
       return backupDir;
     } catch (error) {
       await this.exec("ROLLBACK").catch(() => undefined);
-      this.logger?.error("sqlite migration failed; upgrade rolled back", { fromVersion: currentVersion, error });
+      this.logger?.error("sqlite migration failed; upgrade rolled back", { fromVersion: currentVersion, applyingVersion, error });
       throw error;
     }
   }
@@ -233,22 +253,19 @@ export class SqliteStoreCore {
     return row?.user_version ?? 0;
   }
 
-  protected async openDatabaseWithRecovery(): Promise<void> {
+  protected async openDatabaseWithRecovery(startupCheck: StartupCheck): Promise<void> {
     try {
       this.db = await this.openDatabaseWithRetry();
       await this.configureDatabase();
-      if (await this.userVersion() < CURRENT_SQLITE_SCHEMA_VERSION) {
-        this.onMigrationProgress?.({ phase: "verify", message: "Checking your data before the upgrade" });
-      }
-      await this.assertHealthyDatabaseWithRetry();
+      await checkSqliteStartup({
+        home: this.home,
+        version: await this.userVersion(),
+        startupCheck,
+        check: scope => this.assertHealthyDatabaseWithRetry(scope),
+        progress: this.onMigrationProgress,
+      });
     } catch (error) {
-      await this.closeDatabaseHandle();
-      if (isConfirmedSqliteCorruption(error)) throw new PersistenceError({
-        code: "DATABASE_RECOVERY_REQUIRED", path: this.storePath,
-        message: "The authoritative database failed its integrity check.",
-        action: "Restore a verified backup into a separate home. Existing history has been preserved.",
-      }, { cause: error });
-      throw error;
+      return failSqliteStartup(this.home, this.storePath, error);
     }
   }
 
@@ -287,6 +304,9 @@ export class SqliteStoreCore {
 
   async createSchema(): Promise<void> {
     await this.exec(SQLITE_CREATE_SCHEMA_SQL);
+    // The first recovery read needs the shared tables. Include their DDL
+    // in this transaction instead of syncing each table separately.
+    await this.exec(PERSISTENCE_TABLES_SQL);
     await this.exec(LOCAL_PONDER_SCHEMA);
   }
 
@@ -458,44 +478,9 @@ export class SqliteStoreCore {
   }
 
   async createLocalAgentScheduleTables(): Promise<void> {
-    await this.exec(`
-      CREATE TABLE IF NOT EXISTS local_agent_schedules (
-        id TEXT PRIMARY KEY,
-        local_project_id TEXT NOT NULL,
-        schedule_name TEXT NOT NULL,
-        enabled INTEGER NOT NULL,
-        next_run_at TEXT,
-        payload TEXT NOT NULL,
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
-      );
-
-      CREATE UNIQUE INDEX IF NOT EXISTS local_agent_schedules_project_name_idx
-        ON local_agent_schedules(local_project_id, schedule_name);
-
-      CREATE INDEX IF NOT EXISTS local_agent_schedules_due_idx
-        ON local_agent_schedules(enabled, next_run_at);
-
-      CREATE TABLE IF NOT EXISTS local_agent_schedule_runs (
-        id TEXT PRIMARY KEY,
-        schedule_id TEXT NOT NULL,
-        local_project_id TEXT NOT NULL,
-        schedule_name TEXT NOT NULL,
-        scheduled_for TEXT NOT NULL,
-        trigger TEXT NOT NULL,
-        status TEXT NOT NULL,
-        payload TEXT NOT NULL,
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
-      );
-
-      CREATE UNIQUE INDEX IF NOT EXISTS local_agent_schedule_runs_schedule_time_idx
-        ON local_agent_schedule_runs(schedule_id, scheduled_for, trigger);
-
-      CREATE INDEX IF NOT EXISTS local_agent_schedule_runs_schedule_idx
-        ON local_agent_schedule_runs(schedule_id, created_at DESC);
-    `);
+    return createLocalAgentScheduleTables(sql => this.exec(sql));
   }
+
   async createChatWorkflowTables(): Promise<void> { return ensureChatWorkflowTables((sql) => this.exec(sql)); }
   async createSubagentTables(): Promise<void> {
     await this.exec(`

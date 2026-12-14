@@ -626,7 +626,17 @@ export class SqliteTrainingModelStore extends SqliteStoreDomain {
     profileId?: string;
     modelId?: string;
     tasksetId?: string;
+    recoveryBenchmark?: "harness-refiner" | "model-comparison";
   } = {}): Promise<ModelRun[]> {
+    if (input.recoveryBenchmark) {
+      return this.listParsedPayloads(
+        `SELECT payload FROM model_runs WHERE status IN ('prepared', 'running')
+          AND json_extract(payload, '$.evaluation.benchmarkId') = ?
+          ORDER BY updated_at DESC`,
+        [input.recoveryBenchmark],
+        ModelRunSchema.parse,
+      );
+    }
     if (input.modelId) {
       return this.listParsedPayloads(
         "SELECT payload FROM model_runs WHERE model_id = ? ORDER BY updated_at DESC",

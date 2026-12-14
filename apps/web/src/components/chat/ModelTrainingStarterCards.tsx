@@ -1,7 +1,4 @@
-import GraduationCap from "lucide-react/dist/esm/icons/graduation-cap.js";
-import Network from "lucide-react/dist/esm/icons/network.js";
-import Route from "lucide-react/dist/esm/icons/route.js";
-import Braces from "lucide-react/dist/esm/icons/braces.js";
+import { Braces, GraduationCap, Network, Route } from "../icons";
 import type { ComposerDraftStore } from "../../lib/composer-draft-store";
 import { newResourceSetup, selectModelSetupMethod, type ResourceSetupDraft, type ResourceSetupMethod } from "../../lib/resource-setup-prompt";
 import "./model-training-starter-cards.css";

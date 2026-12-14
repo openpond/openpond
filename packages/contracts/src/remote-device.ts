@@ -1,3 +1,4 @@
+import { deferredStrictObject } from "./deferred-object.js";
 // Generated remote-device protocol. Do not edit.
 // Source SHA256: 0065cfe0a56c9326564d3ebb34719a3fc1cd5b10c26dbd8f07540efa2ce3bda8
 // Refresh: node scripts/sync-remote-device-contract.mjs
@@ -6,14 +7,12 @@ export const REMOTE_DEVICE_PROTOCOL_VERSION = 1 as const;
 /** Minimum supported desktop wire protocol; application versions are independent. */
 export const REMOTE_DEVICE_MINIMUM_SUPPORTED_PROTOCOL_VERSION = 1 as const;
 export const REMOTE_DEVICE_PROTOCOL_UNSUPPORTED_CLOSE_CODE = 4006 as const;
-export const RemoteProtocolUnsupportedSchema = z
-  .object({
+export const RemoteProtocolUnsupportedSchema = deferredStrictObject(() => ({
     error: z.literal("protocol_unsupported"),
     minimumSupportedProtocolVersion: z.literal(1),
     supportedProtocolVersion: z.literal(1),
     upgradeRequired: z.literal(true),
-  })
-  .strict();
+  }));
 export const REMOTE_DEVICE_LIMITS = {
   frameBytes: 262144,
   socketQueueBytes: 1048576,
@@ -28,17 +27,14 @@ export const REMOTE_DEVICE_LIMITS = {
   artifactBytes: 26214400,
 } as const;
 const id = z.string().min(1).max(200);
-export const RemoteDeviceScopeSchema = z
-  .object({
+export const RemoteDeviceScopeSchema = deferredStrictObject(() => ({
     installationId: z.string().uuid(),
     profileId: id,
     ownerUserId: id,
     teamId: id.nullable(),
-  })
-  .strict();
+  }));
 export type RemoteDeviceScope = z.infer<typeof RemoteDeviceScopeSchema>;
-export const RemoteDeviceProofSchema = z
-  .object({
+export const RemoteDeviceProofSchema = deferredStrictObject(() => ({
     version: z.literal(1),
     scope: RemoteDeviceScopeSchema,
     runtimeId: z.string().uuid(),
@@ -47,8 +43,7 @@ export const RemoteDeviceProofSchema = z
     issuedAt: z.string().datetime(),
     payloadHash: z.string().regex(/^[a-f0-9]{64}$/),
     signature: z.string().max(256),
-  })
-  .strict();
+  }));
 export type RemoteDeviceProof = z.infer<typeof RemoteDeviceProofSchema>;
 export function remoteDeviceProofMessage(
   proof: Omit<RemoteDeviceProof, "signature">,
@@ -80,8 +75,7 @@ export function remoteDeviceCanonicalContent(value: unknown): string {
   };
   return JSON.stringify(canonical(value));
 }
-export const RemoteTaskCapabilitiesSchema = z
-  .object({
+export const RemoteTaskCapabilitiesSchema = deferredStrictObject(() => ({
     followUp: z.boolean(),
     resume: z.boolean().optional(),
     steer: z.boolean(),
@@ -89,13 +83,11 @@ export const RemoteTaskCapabilitiesSchema = z
     approval: z.boolean(),
     artifacts: z.boolean(),
     start: z.boolean().optional(),
-  })
-  .strict();
+  }));
 export type RemoteTaskCapabilities = z.infer<
   typeof RemoteTaskCapabilitiesSchema
 >;
-export const RemoteTaskSchema = z
-  .object({
+export const RemoteTaskSchema = deferredStrictObject(() => ({
     id: id,
     localSessionId: id,
     title: z.string().max(1000),
@@ -119,11 +111,9 @@ export const RemoteTaskSchema = z
     updatedAt: z.string().datetime().optional(),
     archived: z.boolean().default(false),
     deleted: z.boolean().default(false),
-  })
-  .strict();
+  }));
 export type RemoteTask = z.infer<typeof RemoteTaskSchema>;
-export const RemoteCommandInputSchema = z
-  .object({
+export const RemoteCommandInputSchema = deferredStrictObject(() => ({
     idempotencyKey: id,
     action: z.enum(["follow_up", "steer", "stop", "start", "approval"]),
     targetId: id,
@@ -150,8 +140,7 @@ export const RemoteCommandInputSchema = z
           .optional(),
       })
       .strict(),
-  })
-  .strict()
+  }))
   .superRefine((command, context) => {
     if (command.payload.resume === true && (command.action !== "follow_up" || !command.expectedTurnId)) {
       context.addIssue({ code: "custom", path: ["payload", "resume"], message: "Explicit resume requires a follow-up targeting the observed paused turn." });
@@ -222,8 +211,7 @@ export type RemoteHistoryItem = {
   artifactIds?: string[];
   truncated?: boolean;
 };
-export const RemoteHistoryItemSchema = z
-  .object({
+export const RemoteHistoryItemSchema = deferredStrictObject(() => ({
     id,
     timestamp: z.string().optional(),
     sequence: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
@@ -250,8 +238,7 @@ export const RemoteHistoryItemSchema = z
     approvalId: id.optional(),
     artifactIds: z.array(id).max(100).optional(),
     truncated: z.boolean().optional(),
-  })
-  .strict();
+  }));
 export type RemoteHistoryPage = {
   snapshotId: string;
   taskId: string;
@@ -300,15 +287,13 @@ export function remoteDevicePermitMessage(
   });
 }
 export type RemoteDeviceServicePublicKey = { keyId: string; publicKey: string };
-export const RemoteStarterSchema = z
-  .object({
+export const RemoteStarterSchema = deferredStrictObject(() => ({
     id: z.string().min(1).max(200),
     projectId: z.string().min(1).max(200),
     projectLabel: z.string().max(1000),
     title: z.string().max(1000),
     revision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
-  })
-  .strict();
+  }));
 export type RemoteStarter = z.infer<typeof RemoteStarterSchema>;
 
 const catalogPage = {
@@ -357,8 +342,7 @@ export const RemoteCatalogPublicationSchema = z
 export type RemoteCatalogPublication = z.infer<
   typeof RemoteCatalogPublicationSchema
 >;
-export const RemoteCatalogAckSchema = z
-  .object({
+export const RemoteCatalogAckSchema = deferredStrictObject(() => ({
     pageIndex: z.number().int().min(0).max(99),
     mode: z.enum(["snapshot", "patch"]),
     snapshotId: z.string().uuid(),
@@ -369,6 +353,5 @@ export const RemoteCatalogAckSchema = z
       .int()
       .nonnegative()
       .max(Number.MAX_SAFE_INTEGER),
-  })
-  .strict();
+  }));
 export type RemoteCatalogAck = z.infer<typeof RemoteCatalogAckSchema>;

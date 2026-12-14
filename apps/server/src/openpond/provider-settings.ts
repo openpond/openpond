@@ -3,7 +3,7 @@ import { ProviderCatalogSchema, ProviderConfigSchema, ProviderSettingsSchema, ty
 import type { ProvidersFile } from "../types.js";
 
 const ProviderCatalogCacheSchema = ProviderCatalogSchema.transform((catalog) => catalog);
-import { readConfig, updateConfig, readCache, writeCache, withFileLock, storagePaths } from "@openpond/persistence";
+import { type ConfigDocument, readConfig, updateConfig, readCache, writeCache, withFileLock, storagePaths } from "@openpond/persistence";
 
 
 function normalizeCatalogCache(value: unknown): ProvidersFile["catalogCache"] {
@@ -71,7 +71,10 @@ export function mergeProviderConfigPatch(input: {
 
 export async function readProvidersFile(filePath: string): Promise<ProvidersFile> {
   const home = path.dirname(filePath);
-  const { document } = await readConfig(home);
+  return providersFromConfig(home, (await readConfig(home)).document);
+}
+
+export async function providersFromConfig(home: string, document: ConfigDocument): Promise<ProvidersFile> {
   const cache = await readCache<Pick<ProvidersFile, "modelCaches" | "catalogCache">>(home, "providers", "catalog", { allowStale: true });
   return normalizeProvidersFile({
     ...cache?.payload,

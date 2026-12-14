@@ -13,12 +13,12 @@ export function providerPlanUsageQueryKey(connection: ClientConnection | null, p
   return ["provider-plan-usage", connectionQueryScope(connection), provider] as const;
 }
 
-export function useProviderPlanUsage(connection: ClientConnection | null, provider: PlanUsageProvider, options: { poll?: boolean } = {}) {
+export function useProviderPlanUsage(connection: ClientConnection | null, provider: PlanUsageProvider, options: { poll?: boolean; enabled?: boolean } = {}) {
   const bootstrap = useContext(ProviderPlanUsageBootstrapContext);
   const initial = bootstrap?.connection === connection ? bootstrap.usage[provider] : undefined;
   return useQuery({
     queryKey: providerPlanUsageQueryKey(connection, provider),
-    enabled: Boolean(connection),
+    enabled: Boolean(connection) && options.enabled !== false,
     initialData: initial,
     initialDataUpdatedAt: initial ? Date.parse(initial.fetchedAt) : undefined,
     queryFn: ({ signal }) => apiFetch<ProviderPlanUsage>(connection!, `/v1/providers/${provider}/plan-usage`, { signal: AbortSignal.any([signal, AbortSignal.timeout(25_000)]) }),

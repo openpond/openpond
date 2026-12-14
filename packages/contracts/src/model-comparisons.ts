@@ -1,3 +1,4 @@
+import { deferredStrictObject } from "./deferred-object.js";
 import { z } from "zod";
 
 import {
@@ -27,7 +28,7 @@ export const ModelComparisonEvidenceSourceSchema = z.enum([
   "live_client", "evaluation_attempt", "replay_evidence", "manual",
 ]);
 
-export const ModelComparisonScheduleEntrySchema = z.object({
+export const ModelComparisonScheduleEntrySchema = deferredStrictObject(() => ({
   id: ReleaseIdSchema,
   ordinal: z.number().int().nonnegative(),
   label: z.string().trim().min(1).max(100),
@@ -37,7 +38,7 @@ export const ModelComparisonScheduleEntrySchema = z.object({
   trainableRank: z.number().int().positive().max(1_024),
   minimumTasks: z.number().int().nonnegative().max(100_000),
   maximumTasks: z.number().int().positive().max(100_000),
-}).strict().superRefine((entry, context) => {
+})).superRefine((entry, context) => {
   if (entry.minimumTasks > entry.maximumTasks) {
     context.addIssue({ code: "custom", path: ["minimumTasks"], message: "The minimum task count cannot exceed the maximum task count." });
   }
@@ -60,7 +61,7 @@ export const ModelComparisonScheduleEntrySchema = z.object({
   }
 });
 
-export const ModelComparisonAdvancementPolicySchema = z.object({
+export const ModelComparisonAdvancementPolicySchema = deferredStrictObject(() => ({
   id: ReleaseIdSchema,
   version: z.number().int().positive(),
   requireCheckpoint: z.boolean(),
@@ -69,9 +70,9 @@ export const ModelComparisonAdvancementPolicySchema = z.object({
   maximumRetainedMeanRegression: z.number().finite().nonnegative(),
   blockCriticalInvariantRegression: z.boolean(),
   automaticDailyAdvancement: z.boolean(),
-}).strict();
+}));
 
-export const ModelComparisonSeriesSchema = z.object({
+export const ModelComparisonSeriesSchema = deferredStrictObject(() => ({
   schemaVersion: z.literal("openpond.modelComparisonSeries.v1"),
   id: ReleaseIdSchema,
   profileId: ReleaseIdSchema,
@@ -108,7 +109,7 @@ export const ModelComparisonSeriesSchema = z.object({
   createdBy: ReleaseIdSchema,
   createdAt: ReleaseTimestampSchema,
   updatedAt: ReleaseTimestampSchema,
-}).strict().superRefine((series, context) => {
+})).superRefine((series, context) => {
   const ordered = [...series.schedule].sort((left, right) => left.ordinal - right.ordinal);
   if (ordered.some((entry, index) => entry.ordinal !== index)) {
     context.addIssue({ code: "custom", path: ["schedule"], message: "Schedule ordinals must be unique and contiguous from zero." });
@@ -150,7 +151,7 @@ export const ModelComparisonSeriesSchema = z.object({
   }
 });
 
-export const ModelComparisonTaskSelectionInputSchema = z.object({
+export const ModelComparisonTaskSelectionInputSchema = deferredStrictObject(() => ({
   source: ModelComparisonEvidenceSourceSchema,
   taskIds: z.array(ReleaseIdSchema).min(1).max(100_000),
   observedFrom: ReleaseTimestampSchema,
@@ -158,7 +159,7 @@ export const ModelComparisonTaskSelectionInputSchema = z.object({
   reviewedAt: ReleaseTimestampSchema,
   reviewedBy: ReleaseIdSchema,
   sourceTaskset: VersionedReleaseRefSchema,
-}).strict();
+}));
 
 export const ModelComparisonTaskSelectionSchema = ModelComparisonTaskSelectionInputSchema.extend({
   derivedFamilyKeys: z.array(ReleaseIdSchema).min(1).max(100_000),
@@ -171,7 +172,7 @@ export const ModelComparisonParentSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("model_version"), id: ReleaseIdSchema, contentHash: ReleaseHashSchema }).strict(),
 ]);
 
-export const ModelComparisonResidualBlockSchema = z.object({
+export const ModelComparisonResidualBlockSchema = deferredStrictObject(() => ({
   id: ReleaseIdSchema,
   branchOrdinal: z.number().int().nonnegative(),
   rank: z.number().int().positive().max(1_024),
@@ -179,22 +180,22 @@ export const ModelComparisonResidualBlockSchema = z.object({
   offsetEnd: z.number().int().positive(),
   optimizationRole: z.enum(["frozen", "trainable"]),
   artifactLineageId: ReleaseIdSchema.nullable(),
-}).strict().superRefine((block, context) => {
+})).superRefine((block, context) => {
   if (block.offsetEnd - block.offsetStart !== block.rank) {
     context.addIssue({ code: "custom", path: ["offsetEnd"], message: "Block offsets must span exactly the declared rank." });
   }
 });
 
-export const ModelComparisonDecisionSchema = z.object({
+export const ModelComparisonDecisionSchema = deferredStrictObject(() => ({
   disposition: z.enum(["advance", "hold", "no_signal"]),
   policy: z.object({ id: ReleaseIdSchema, version: z.number().int().positive() }).strict(),
   reasonCodes: z.array(ReleaseIdSchema).min(1).max(100),
   summary: z.string().trim().min(1).max(5_000),
   decidedBy: ReleaseIdSchema,
   decidedAt: ReleaseTimestampSchema,
-}).strict();
+}));
 
-export const ModelComparisonEvaluationLinkSchema = z.object({
+export const ModelComparisonEvaluationLinkSchema = deferredStrictObject(() => ({
   evaluationRunId: ReleaseIdSchema,
   modelVersionId: ReleaseIdSchema,
   taskset: VersionedReleaseRefSchema,
@@ -202,9 +203,9 @@ export const ModelComparisonEvaluationLinkSchema = z.object({
   cohortRole: z.enum(["current", "correction", "sibling_verification", "cumulative_known", "development", "retained", "prior_disclosed", "frozen_final"]),
   panelId: ReleaseIdSchema.nullable().default(null),
   protocol: z.object({ id: ReleaseIdSchema, revision: z.number().int().positive(), contentHash: ReleaseHashSchema }).strict().nullable().default(null),
-}).strict();
+}));
 
-export const ModelComparisonRunAttemptSchema = z.object({
+export const ModelComparisonRunAttemptSchema = deferredStrictObject(() => ({
   attemptOrdinal: z.number().int().positive(),
   trainingPlanId: ReleaseIdSchema.nullable(),
   modelRunId: ReleaseIdSchema.nullable(),
@@ -212,22 +213,22 @@ export const ModelComparisonRunAttemptSchema = z.object({
   queuedAt: ReleaseTimestampSchema.nullable(),
   startedAt: ReleaseTimestampSchema.nullable(),
   completedAt: ReleaseTimestampSchema,
-}).strict();
+}));
 
 /**
  * Immutable identity for a Comparison Series release. The entry itself has a
  * mutable lifecycle, so Plans, Runs, Versions, and Evaluations carry this
  * release identity instead of embedding or trusting the entry's current state.
  */
-export const ModelComparisonEntryRefSchema = z.object({
+export const ModelComparisonEntryRefSchema = deferredStrictObject(() => ({
   seriesId: ReleaseIdSchema,
   entryId: ReleaseIdSchema,
   scheduleEntryId: ReleaseIdSchema,
   ordinal: z.number().int().nonnegative(),
   releaseHash: ReleaseHashSchema,
-}).strict();
+}));
 
-export const ModelComparisonSeriesEntrySchema = z.object({
+export const ModelComparisonSeriesEntrySchema = deferredStrictObject(() => ({
   schemaVersion: z.literal("openpond.modelComparisonSeriesEntry.v1"),
   id: ReleaseIdSchema,
   seriesId: ReleaseIdSchema,
@@ -262,7 +263,7 @@ export const ModelComparisonSeriesEntrySchema = z.object({
   completedAt: ReleaseTimestampSchema.nullable(),
   createdAt: ReleaseTimestampSchema,
   updatedAt: ReleaseTimestampSchema,
-}).strict().superRefine((entry, context) => {
+})).superRefine((entry, context) => {
   const ordered = [...entry.residualBlocks].sort((left, right) => left.offsetStart - right.offsetStart);
   if (ordered.some((block, index) => block.offsetStart !== (index === 0 ? 0 : ordered[index - 1]!.offsetEnd))) {
     context.addIssue({ code: "custom", path: ["residualBlocks"], message: "Residual block offsets must be contiguous from zero." });
@@ -284,12 +285,12 @@ export const ModelComparisonSeriesEntrySchema = z.object({
   }
 });
 
-export const ModelComparisonQueueReleaseRequestSchema = z.object({
+export const ModelComparisonQueueReleaseRequestSchema = deferredStrictObject(() => ({
   seriesId: ReleaseIdSchema,
   scheduleEntryId: ReleaseIdSchema,
   taskSelection: ModelComparisonTaskSelectionInputSchema.nullable(),
   expectedSeriesRevision: z.number().int().positive(),
-}).strict();
+}));
 
 export type ModelComparisonSeriesStatus = z.infer<typeof ModelComparisonSeriesStatusSchema>;
 export type ModelComparisonEntryStatus = z.infer<typeof ModelComparisonEntryStatusSchema>;

@@ -81,6 +81,8 @@ test("aborted hydration does not block or overwrite its replacement", async () =
   const controller = new AbortController();
   const first = connectClientChoices(connection, { signal: controller.signal });
   const rejected = expect(first).rejects.toMatchObject({ name: "AbortError" });
+  // Cancel an in-flight read. An immediate abort skips dispatch altogether.
+  await vi.waitUntil(() => replies.length === 1);
   controller.abort();
   const second = connectClientChoices(connection);
   replies[1]!(Response.json({ clientState: { owner: "new", revision: 1, value: { chatMode: "work" } } }));

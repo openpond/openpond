@@ -1,3 +1,9 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { trainingNavigationQuery } from "./useTrainingNavigation";
+import { afterWorkspacePaint } from "../startup/after-workspace-paint";
+import { preloadHomeLayout } from "../components/workspace/dock/layout-store";
+import { projectMembershipScope } from "./useProjectMemberships";
+import { retainedProjectScopeKey, savedProjectFocusQuery } from "./useDesktopTrainingProjects";
 import { CHAT_SELECTION_KEY, preferredChatModel, readChatSelectionPreference } from "../lib/chat-selection-preference";
 import { reportDesktopAccount } from "../lib/desktop-analytics";
 import { connectClientChoices, useHydratedClientChoice, clientChoiceSaveIssue, clientChoiceStorage, subscribeClientChoices } from "../lib/client-choice-storage";
@@ -59,7 +65,9 @@ import {
   appStartupState,
   type AppStartupStageId,
 } from "../startup/app-startup";
-import { desktopBootstrapPreload, loadDesktopStartup, releaseDesktopBootstrapPreload } from "../startup/desktop-bootstrap";
+import { apiFetch } from "../api/api-client";
+import { isCodexHistorySessionId } from "../lib/sidebar-session-projects";
+import { desktopBootstrapPreload, hasDeferredHistory, loadDesktopStartup, releaseDesktopBootstrapPreload } from "../startup/desktop-bootstrap";
 import { useRuntimeEvents } from "./useAppEffects";
 import { useStartupRecovery } from "./useStartupRecovery";
 import { useAccountScopeRefresh } from "./useAccountScopeRefresh";
@@ -70,6 +78,7 @@ type SetState<T> = Dispatch<SetStateAction<T>>;
 const ORGANIZATION_REFRESH_INTERVAL_MS = 60_000;
 
 export function useAppBootstrap(params: {
+  onInitialWorkspace: (payload: BootstrapPayload) => void;
   selectedSessionId: string | null;
   setDraftModel: SetState<string>;
   setDraftProvider: SetState<ChatProvider>;
@@ -93,6 +102,9 @@ export function useAppBootstrap(params: {
     setSelectedProjectId,
     setSelectedSessionId,
   } = params;
+  const queryClient = useQueryClient();
+  const onInitialWorkspace = useRef(params.onInitialWorkspace);
+  onInitialWorkspace.current = params.onInitialWorkspace;
   const [connection, setConnection] = useState<ClientConnection | null>(null);
   const [bootstrap, setBootstrap] = useState<BootstrapPayload | null>(null);
   const [runtimeEventStore] = useState(() => new RuntimeEventStore());
@@ -177,12 +189,56 @@ export function useAppBootstrap(params: {
     setStartupStage("ready");
   }, []);
 
+  const expectedHistory = useRef<Session[] | undefined>(undefined);
+  const pendingHistory = hasDeferredHistory(bootstrap) ? bootstrap?.codexHistorySessions : null;
+  const serverId = bootstrap?.server.id;
+  useEffect(() => {
+    if (!pendingHistory || !connection || !serverId) return;
+    const controller = new AbortController();
+    const stillCurrent = () => !controller.signal.aborted && expectedHistory.current === pendingHistory;
+    const loadHistory = () => {
+      if (!stillCurrent()) return;
+      performance.mark("openpond.startup.history.start");
+      void apiFetch<{ serverId: string; sessions: Session[] }>(connection, "/v1/bootstrap?projection=history", {
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)]),
+      }).then(result => {
+        if (!stillCurrent()) return;
+        if (result.serverId !== serverId) throw new Error("The server changed while loading conversation history.");
+        // Keep newer live rows and any sidebar changes made during the scan.
+        setCodexHistorySessionsState(current => {
+          const next = mergeBootstrapSessionListPreservingLocalState(
+            current, result.sessions, codexHistorySessionSidebarChangeTimesRef.current,
+          );
+          codexHistorySessionsRef.current = next;
+          return next;
+        });
+        setBootstrap(current => current?.codexHistorySessions === pendingHistory
+          ? { ...current, historyDeferred: false, codexHistorySessions: result.sessions }
+          : current);
+        performance.mark("openpond.startup.history.end");
+      }).catch(error => {
+        if (!stillCurrent()) return;
+        setBootstrap(current => current?.codexHistorySessions === pendingHistory
+          ? { ...current, historyDeferred: false }
+          : current);
+        setError(error instanceof Error ? error.message : String(error));
+      });
+    };
+    const cancel = window.openpond ? afterWorkspacePaint(loadHistory) : undefined;
+    if (!cancel) loadHistory();
+    return () => {
+      cancel?.();
+      controller.abort();
+    };
+  }, [connection, serverId, pendingHistory, organizationRefreshAccountKey, setError]);
+
   const applyBootstrapPayload = useCallback(
     (payload: BootstrapPayload) => {
       accountScopeRefreshRef.current?.invalidate();
       const previousServerId = bootstrapServerIdRef.current;
       const sameServer = !previousServerId || previousServerId === payload.server.id;
       bootstrapServerIdRef.current = payload.server.id;
+      expectedHistory.current = hasDeferredHistory(payload) ? payload.codexHistorySessions : undefined;
       setRuntimeEventStreamStart((current) =>
         current?.serverId === payload.server.id
           ? current
@@ -251,6 +307,7 @@ export function useAppBootstrap(params: {
       });
       setSelectedSessionId((current) => {
         if (!current) return null;
+        if (sameServer && hasDeferredHistory(payload) && isCodexHistorySessionId(current)) return current;
         const incomingSessions = [...payload.sessions, ...(payload.codexHistorySessions ?? [])];
         if (incomingSessions.some((session) => session.id === current && !session.archived)) return current;
         if (!sameServer) return null;
@@ -462,7 +519,6 @@ export function useAppBootstrap(params: {
     const preload = desktopBootstrapPreload();
     const nextConnection = await (preload?.connection ?? resolveConnection());
     signal.throwIfAborted();
-    setConnection((current) => (isSameConnection(current, nextConnection) ? current : nextConnection));
     setBlockingStartupStage("account");
     const payload = await (preload?.payload ?? loadDesktopStartup(nextConnection, signal)).catch((error: unknown) => {
       if (!signal.aborted) releaseDesktopBootstrapPreload(preload);
@@ -471,6 +527,28 @@ export function useAppBootstrap(params: {
     signal.throwIfAborted();
     releaseDesktopBootstrapPreload(preload);
     clientChoiceAccountKeyRef.current = openPondOrganizationCacheKey(payload.account);
+    if (!startupReadyRef.current) {
+      performance.mark("openpond.startup.data");
+      void window.openpond?.beginStartupExit?.();
+      // The shell is keyed by project. Resolve the local selection during
+      // the splash exit so the first keystroke is never sent to a temporary
+      // dock that is about to be replaced. Reuse the normal scoped query.
+      if (window.openpond) {
+        const { account, profile, preferences } = payload;
+        const teamId = preferences.defaultTeamId ?? null;
+        preloadHomeLayout(payload);
+        void queryClient.prefetchQuery(trainingNavigationQuery(nextConnection, profile.activeProfile ?? "default"));
+        const scope = projectMembershipScope(account, profile, teamId);
+        const localKey = retainedProjectScopeKey(account, profile, teamId);
+        await queryClient.prefetchQuery(savedProjectFocusQuery(nextConnection, scope, localKey, signal));
+        signal.throwIfAborted();
+        // Restore the correct draft before mounting the editor for the first time.
+        onInitialWorkspace.current(payload);
+      }
+    }
+    // Publish the connection and its owner in one commit. Queries must not
+    // start against a temporary signed-out scope during account hydration.
+    setConnection(current => isSameConnection(current, nextConnection) ? current : nextConnection);
     applyBootstrapPayload(payload);
     completeStartup();
     reportConnectionRestored(nextConnection);
@@ -481,23 +559,29 @@ export function useAppBootstrap(params: {
     startupProviderRefreshRef.current = controller;
     const accountKey = openPondOrganizationCacheKey(payload.account);
     const workspaceTeamId = payload.preferences.defaultTeamId ?? null;
-    void api.desktopProviderSnapshot(nextConnection, controller.signal).then(snapshot => {
-      if (controller.signal.aborted || snapshot.workspaceTeamId !== workspaceTeamId ||
-          openPondOrganizationCacheKey(snapshot.account) !== accountKey) return;
-      setBootstrap(current => {
-        if (!current || current.server.id !== payload.server.id || current.providers !== payload.providers ||
-            (current.preferences.defaultTeamId ?? null) !== workspaceTeamId ||
-            openPondOrganizationCacheKey(current.account) !== accountKey) return current;
-        return { ...current, providers: snapshot.providers, codex: snapshot.codex };
+    const refreshProviders = () => {
+      void api.desktopProviderSnapshot(nextConnection, controller.signal).then(snapshot => {
+        if (controller.signal.aborted || snapshot.workspaceTeamId !== workspaceTeamId ||
+            openPondOrganizationCacheKey(snapshot.account) !== accountKey) return;
+        setBootstrap(current => {
+          if (!current || current.server.id !== payload.server.id || current.providers !== payload.providers ||
+              (current.preferences.defaultTeamId ?? null) !== workspaceTeamId ||
+              openPondOrganizationCacheKey(current.account) !== accountKey) return current;
+          return { ...current, providers: snapshot.providers, codex: snapshot.codex };
+        });
+      }).catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        const message = error instanceof Error ? error.message : String(error);
+        if (!isConnectionErrorMessage(message)) setError(current => current ?? message);
+      }).finally(() => {
+        if (startupProviderRefreshRef.current === controller) startupProviderRefreshRef.current = null;
       });
-    }).catch((error: unknown) => {
-      if (controller.signal.aborted) return;
-      const message = error instanceof Error ? error.message : String(error);
-      if (!isConnectionErrorMessage(message)) setError(current => current ?? message);
-    }).finally(() => {
-      if (startupProviderRefreshRef.current === controller) startupProviderRefreshRef.current = null;
-    });
-  }, [applyBootstrapPayload, completeStartup, setBlockingStartupStage, setError]);
+    };
+    if (window.openpond) {
+      const cancel = afterWorkspacePaint(refreshProviders);
+      controller.signal.addEventListener("abort", cancel, { once: true });
+    } else refreshProviders();
+  }, [applyBootstrapPayload, completeStartup, queryClient, setBlockingStartupStage, setError]);
   const recovery = useStartupRecovery(load);
   useConnectionRecovery(connection, recovery.recover);
 

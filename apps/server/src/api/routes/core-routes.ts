@@ -47,18 +47,24 @@ export async function handleCoreRoutes({
     workspaceTemplateConfigPayload,
   } = deps;
   if (request.method === "GET" && requestUrl.pathname === "/v1/bootstrap") {
+    const projection = requestUrl.searchParams.get("projection");
+    response.setHeader("Cache-Control", "no-store");
+    if (projection === "history" && deps.desktopHistoryPayload) {
+      sendJson(response, 200, await deps.desktopHistoryPayload());
+      return true;
+    }
+    const deferHistory = projection === "workspace" && Boolean(deps.desktopHistoryPayload);
     if (requestUrl.searchParams.get("refreshCodex") === "1")
       await refreshCodexStatus(true);
-    sendJson(
-      response,
-      200,
-      await bootstrapPayload({
-        forceOpenPond: requestUrl.searchParams.get("refreshOpenPond") === "1",
-        ensureProfile: requestUrl.searchParams.get("ensureProfile") !== "0",
-        deferProviderDiscovery: requestUrl.searchParams.get("deferProviderDiscovery") === "1",
-        resolveAccountProfile: true,
-      })
-    );
+    const payload = await bootstrapPayload({
+      forceOpenPond: requestUrl.searchParams.get("refreshOpenPond") === "1",
+      ensureProfile: requestUrl.searchParams.get("ensureProfile") !== "0",
+      deferProviderDiscovery: requestUrl.searchParams.get("deferProviderDiscovery") === "1",
+      deferHistory,
+      includeClientState: projection === "workspace" && requestUrl.searchParams.get("clientState") === "1",
+      resolveAccountProfile: true,
+    });
+    sendJson(response, 200, deferHistory ? { ...payload, historyDeferred: true } : payload);
     return true;
   }
   if (request.method === "GET" && requestUrl.pathname === "/v1/status") {

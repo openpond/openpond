@@ -8,10 +8,10 @@ import { WorkspaceDockHeaderContext } from "./workspace-dock-context";
  * A panel's view controls (filters, toggles, refresh) live in one menu in the panel header, beside search, so the
  * panel does not need a second toolbar row. Outside a dock panel it renders in place.
  */
-export function PanelHeaderMenu({ label = "View options", actions }: { label?: string; actions: ToolbarAction[] }) {
+export function PanelHeaderMenu({ label = "View options", icon, actions }: { label?: string; icon?: React.ReactNode; actions: ToolbarAction[] }) {
   const header = useContext(WorkspaceDockHeaderContext);
   if (!actions.length) return null;
-  const menu = <WorkspaceCommandMenu label={label} icon={<SlidersHorizontal size={15} />} actions={actions} />;
+  const menu = <WorkspaceCommandMenu label={label} icon={icon ?? <SlidersHorizontal size={15} />} actions={actions} />;
   return header ? createPortal(menu, header) : menu;
 }
 

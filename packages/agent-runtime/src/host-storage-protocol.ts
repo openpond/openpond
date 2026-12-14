@@ -1,3 +1,4 @@
+import { deferredStrictObject } from "@openpond/harness/common";
 import { z } from "zod";
 import { ExperimentEnvironmentParamsSchema } from "./experiment-environment-protocol.js";
 export { ExperimentEnvironmentParamsSchema } from "./experiment-environment-protocol.js";
@@ -15,7 +16,7 @@ export const HOST_STORAGE_CONTRACT_VERSION = 1;
 const id = z.string().trim().min(1).max(191);
 const pageSize = z.number().int().min(1).max(200);
 
-export const HostStorageScopeSchema = z.object({
+export const HostStorageScopeSchema = deferredStrictObject(() => ({
   teamId: id,
   ownerUserId: id,
   workspaceId: id,
@@ -23,11 +24,11 @@ export const HostStorageScopeSchema = z.object({
   turnId: id,
   attempt: z.number().int().min(1),
   leaseGeneration: z.number().int().min(1),
-}).strict();
+}));
 
 export const HostStorageRequestSchema = z.discriminatedUnion("operation", [
-  z.object({contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION), requestId: id, operation: z.literal("profile-evaluations/grade"), params: z.object({action:z.enum(["upload","execute"]),callId:id,sessionId:id,turnId:id,sha256:z.string().regex(/^[a-f0-9]{64}$/),sizeBytes:z.number().int().positive().max(20000000),timeoutMs:z.number().int().positive().max(300000),offset:z.number().int().nonnegative().max(20000000).optional(),contentsBase64:z.string().max(131072).optional()}).strict()}).strict(),
-  z.object({contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION), requestId: id, operation: z.literal("profile-evaluations/sandbox"), params: z.object({
+  deferredStrictObject(() => ({contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION), requestId: id, operation: z.literal("profile-evaluations/grade"), params: z.object({action:z.enum(["upload","execute"]),callId:id,sessionId:id,turnId:id,sha256:z.string().regex(/^[a-f0-9]{64}$/),sizeBytes:z.number().int().positive().max(20000000),timeoutMs:z.number().int().positive().max(300000),offset:z.number().int().nonnegative().max(20000000).optional(),contentsBase64:z.string().max(131072).optional()}).strict()})),
+  deferredStrictObject(() => ({contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION), requestId: id, operation: z.literal("profile-evaluations/sandbox"), params: z.object({
     sessionId: id, turnId: id,
     action: z.enum(["upload", "exec", "read", "stop"]),
     area: z.enum(["policy", "runtime"]).optional(),
@@ -40,65 +41,65 @@ export const HostStorageRequestSchema = z.discriminatedUnion("operation", [
     stdin: z.string().max(120_000).optional(),
     cwd: z.string().max(4096).optional(),
     timeoutMs: z.number().int().min(1).max(180_000).optional(),
-  }).strict()}).strict(),
-  z.object({ contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION), requestId: id,
-    operation: z.literal("output/list"), params: z.object({}).strict() }).strict(),
-  z.object({ contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION), requestId: id,
+  }).strict()})),
+  deferredStrictObject(() => ({ contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION), requestId: id,
+    operation: z.literal("output/list"), params: z.object({}).strict() })),
+  deferredStrictObject(() => ({ contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION), requestId: id,
     operation: z.literal("output/read"), params: z.object({
       fileId: id, revision: z.number().int().min(1),
       offset: z.number().int().min(0).max(10_000_000).optional(),
       maxChars: z.number().int().min(1).max(100_000).optional(),
       firstPage: z.number().int().min(1).max(1000).optional(),
       pageCount: z.number().int().min(1).max(10).optional(),
-    }).strict() }).strict(),
-  z.object({contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION), requestId: id,
+    }).strict() })),
+  deferredStrictObject(() => ({contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION), requestId: id,
     operation: z.literal("output/readBytes"), params: z.object({sessionId: id, turnId: id, fileId: id,
       revision: z.number().int().positive(), sha256: z.string().regex(/^[a-f0-9]{64}$/),
       sizeBytes: z.number().int().min(1).max(10_000_000), offset: z.number().int().min(0).max(10_000_000),
-    }).strict()}).strict(),
-  z.object({contractVersion:z.literal(HOST_STORAGE_CONTRACT_VERSION),requestId:id,operation:z.literal("profile.externalDataset.authorize"),params:z.object({bindingHash:z.string().regex(/^[a-f0-9]{64}$/),manifestHash:z.string().regex(/^[a-f0-9]{64}$/).optional(),taskId:id.optional(),seed:z.string().min(1).max(500).optional()}).strict().refine(value=>Boolean(value.taskId)===Boolean(value.seed),"Case authority requires both task and seed.")}).strict(),
-  z.object({
+    }).strict()})),
+  deferredStrictObject(() => ({contractVersion:z.literal(HOST_STORAGE_CONTRACT_VERSION),requestId:id,operation:z.literal("profile.externalDataset.authorize"),params:z.object({bindingHash:z.string().regex(/^[a-f0-9]{64}$/),manifestHash:z.string().regex(/^[a-f0-9]{64}$/).optional(),taskId:id.optional(),seed:z.string().min(1).max(500).optional()}).strict().refine(value=>Boolean(value.taskId)===Boolean(value.seed),"Case authority requires both task and seed.")})),
+  deferredStrictObject(() => ({
     contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION), requestId: id,
     operation: z.literal("experiment/environment"), params: ExperimentEnvironmentParamsSchema,
-  }).strict(),
-  z.object({contractVersion:z.literal(HOST_STORAGE_CONTRACT_VERSION),requestId:id,
+  })),
+  deferredStrictObject(() => ({contractVersion:z.literal(HOST_STORAGE_CONTRACT_VERSION),requestId:id,
     operation:z.literal("experiment/policy"),params:z.object({
       caseId:id,admissionHash:z.string().regex(/^[a-f0-9]{64}$/),ordinal:z.number().int().nonnegative(),
       messages:z.array(z.record(z.string(),z.unknown())).max(2_000),
       tools:z.array(z.record(z.string(),z.unknown())).max(200),
     }).strict(),
-  }).strict(),
-  z.object({ contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION), requestId: id,
-    operation: z.literal("sandbox/request"), params: HostedSandboxRequestParamsSchema }).strict(),
-  z.object({ contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION), requestId: id,
-    operation: z.literal("embedding/authorize"), params: HostedToolAuthorizationParamsSchema }).strict(),
-  z.object({ contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION), requestId: id,
-    operation: z.literal("output/begin"), params: HostedOutputBeginParamsSchema }).strict(),
-  z.object({ contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION), requestId: id,
-    operation: z.literal("output/chunk"), params: HostedOutputChunkParamsSchema }).strict(),
-  z.object({ contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION), requestId: id,
-    operation: z.literal("output/complete"), params: HostedOutputCompleteParamsSchema }).strict(),
-  z.object({ contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION), requestId: id,
-    operation: z.literal("output/saveSandboxFile"), params: HostedOutputSaveSandboxFileParamsSchema }).strict(),
-  z.object({
+  })),
+  deferredStrictObject(() => ({ contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION), requestId: id,
+    operation: z.literal("sandbox/request"), params: HostedSandboxRequestParamsSchema })),
+  deferredStrictObject(() => ({ contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION), requestId: id,
+    operation: z.literal("embedding/authorize"), params: HostedToolAuthorizationParamsSchema })),
+  deferredStrictObject(() => ({ contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION), requestId: id,
+    operation: z.literal("output/begin"), params: HostedOutputBeginParamsSchema })),
+  deferredStrictObject(() => ({ contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION), requestId: id,
+    operation: z.literal("output/chunk"), params: HostedOutputChunkParamsSchema })),
+  deferredStrictObject(() => ({ contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION), requestId: id,
+    operation: z.literal("output/complete"), params: HostedOutputCompleteParamsSchema })),
+  deferredStrictObject(() => ({ contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION), requestId: id,
+    operation: z.literal("output/saveSandboxFile"), params: HostedOutputSaveSandboxFileParamsSchema })),
+  deferredStrictObject(() => ({
     contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION),
     requestId: id,
     operation: z.literal("settings/get"),
     params: z.object({}).strict(),
-  }).strict(),
-  z.object({
+  })),
+  deferredStrictObject(() => ({
     contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION),
     requestId: id,
     operation: z.literal("harness/get"),
     params: z.object({ reference: z.object({ id, contentHash: z.string().regex(/^[a-f0-9]{64}$/) }).strict().nullable() }).strict(),
-  }).strict(),
-  z.object({
+  })),
+  deferredStrictObject(() => ({
     contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION),
     requestId: id,
     operation: z.literal("harness/overlay/get"),
     params: z.object({ runId: id }).strict(),
-  }).strict(),
-  z.object({
+  })),
+  deferredStrictObject(() => ({
     contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION),
     requestId: id,
     operation: z.literal("harness/overlay/put"),
@@ -107,8 +108,8 @@ export const HostStorageRequestSchema = z.discriminatedUnion("operation", [
       expectedRevision: z.number().int().min(0).nullable(),
       overlay: z.record(z.string(), z.unknown()),
     }).strict(),
-  }).strict(),
-  z.object({
+  })),
+  deferredStrictObject(() => ({
     contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION),
     requestId: id,
     operation: z.literal("harness/overlay/freezeProposal"),
@@ -118,42 +119,42 @@ export const HostStorageRequestSchema = z.discriminatedUnion("operation", [
       overlay: z.record(z.string(), z.unknown()),
       proposal: z.record(z.string(), z.unknown()),
     }).strict(),
-  }).strict(),
-  z.object({
+  })),
+  deferredStrictObject(() => ({
     contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION),
     requestId: id,
     operation: z.literal("harness/memory/get"),
     params: z.object({ workspaceId: id, key: z.string().min(1).max(120) }).strict(),
-  }).strict(),
-  z.object({
+  })),
+  deferredStrictObject(() => ({
     contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION),
     requestId: id,
     operation: z.literal("harness/memory/list"),
     params: z.object({ workspaceId: id, includeDeleted: z.boolean(),
       before: z.object({ updatedAt: z.string(), key: z.string() }).strict().nullable(), limit: pageSize }).strict(),
-  }).strict(),
-  z.object({
+  })),
+  deferredStrictObject(() => ({
     contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION),
     requestId: id,
     operation: z.literal("harness/memory/search"),
     params: z.object({ workspaceId: id, query: z.string().trim().min(1).max(500),
       limit: z.number().int().min(1).max(20) }).strict(),
-  }).strict(),
-  z.object({
+  })),
+  deferredStrictObject(() => ({
     contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION),
     requestId: id,
     operation: z.literal("harness/memory/write"),
     params: z.object({ input: z.record(z.string(), z.unknown()) }).strict(),
-  }).strict(),
-  z.object({
+  })),
+  deferredStrictObject(() => ({
     contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION),
     requestId: id,
     operation: z.literal("harness/state/read"),
     params: z.object({ workspaceId: id,
       kind: z.enum(["selection", "workspace_settings", "evaluation_review_settings", "candidates", "cross_run_requests"]),
       afterId: id.nullable(), limit: z.number().int().min(1).max(100) }).strict(),
-  }).strict(),
-  z.object({
+  })),
+  deferredStrictObject(() => ({
     contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION),
     requestId: id,
     operation: z.literal("profile-evaluations/execute"),
@@ -166,8 +167,8 @@ export const HostStorageRequestSchema = z.discriminatedUnion("operation", [
         payload: z.record(z.string(), z.unknown()), profileKey: z.string().regex(/^[a-f0-9]{64}$/).nullable(),
         createdAt: z.string() }).strict(),
     ]),
-  }).strict(),
-  z.object({
+  })),
+  deferredStrictObject(() => ({
     contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION),
     requestId: id,
     operation: z.literal("harness/workspace/transition"),
@@ -187,26 +188,26 @@ export const HostStorageRequestSchema = z.discriminatedUnion("operation", [
         rollbackOf: z.object({ id, contentHash: z.string().regex(/^[a-f0-9]{64}$/) }).strict(),
         now: z.string() }).strict(),
     ]),
-  }).strict(),
-  z.object({
+  })),
+  deferredStrictObject(() => ({
     contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION),
     requestId: id,
     operation: z.literal("task-inbox/execute"),
     params: TaskInboxStorageParamsSchema,
-  }).strict(),
-  z.object({
+  })),
+  deferredStrictObject(() => ({
     contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION),
     requestId: id,
     operation: z.literal("harness/review/execute"),
     params: HarnessReviewStorageParamsSchema,
-  }).strict(),
-  z.object({
+  })),
+  deferredStrictObject(() => ({
     contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION),
     requestId: id,
     operation: z.literal("refiner/execute"),
     params: z.object({ action: RefinerStorageActionSchema }).strict(),
-  }).strict(),
-  z.object({
+  })),
+  deferredStrictObject(() => ({
     contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION),
     requestId: id,
     operation: z.literal("create-improve/execute"),
@@ -220,32 +221,32 @@ export const HostStorageRequestSchema = z.discriminatedUnion("operation", [
       z.object({ action: z.literal("mutate"), mutation: z.record(z.string(), z.unknown()),
         next: z.record(z.string(), z.unknown()) }).strict(),
     ]),
-  }).strict(),
-  z.object({
+  })),
+  deferredStrictObject(() => ({
     contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION),
     requestId: id,
     operation: z.literal("approval/get"),
     params: z.object({ approvalId: id }).strict(),
-  }).strict(),
-  z.object({
+  })),
+  deferredStrictObject(() => ({
     contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION),
     requestId: id,
     operation: z.literal("approval/upsert"),
     params: z.object({ approval: z.record(z.string(), z.unknown()), expectedRevision: z.number().int().min(1).nullable() }).strict(),
-  }).strict(),
-  z.object({
+  })),
+  deferredStrictObject(() => ({
     contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION),
     requestId: id,
     operation: z.literal("usage/getByRequestId"),
     params: z.object({ requestId: id }).strict(),
-  }).strict(),
-  z.object({
+  })),
+  deferredStrictObject(() => ({
     contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION),
     requestId: id,
     operation: z.literal("usage/upsert"),
     params: z.object({ record: z.record(z.string(), z.unknown()) }).strict(),
-  }).strict(),
-  z.object({
+  })),
+  deferredStrictObject(() => ({
     contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION),
     requestId: id,
     operation: z.literal("usage/page"),
@@ -259,32 +260,32 @@ export const HostStorageRequestSchema = z.discriminatedUnion("operation", [
       before: z.object({ startedAt: z.string(), requestOrdinal: z.number().int().min(0), id }).strict().nullable(),
       limit: pageSize,
     }).strict(),
-  }).strict(),
-  z.object({
+  })),
+  deferredStrictObject(() => ({
     contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION),
     requestId: id,
     operation: z.literal("capabilities"),
     params: z.object({}).strict(),
-  }).strict(),
-  z.object({
+  })),
+  deferredStrictObject(() => ({
     contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION),
     requestId: id,
     operation: z.literal("session/count"),
     params: z.object({}).strict(),
-  }).strict(),
-  z.object({
+  })),
+  deferredStrictObject(() => ({
     contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION),
     requestId: id,
     operation: z.literal("session/get"),
     params: z.object({ sessionId: id }).strict(),
-  }).strict(),
-  z.object({
+  })),
+  deferredStrictObject(() => ({
     contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION),
     requestId: id,
     operation: z.literal("session/page"),
     params: z.object({ afterId: id.nullable(), limit: pageSize }).strict(),
-  }).strict(),
-  z.object({
+  })),
+  deferredStrictObject(() => ({
     contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION),
     requestId: id,
     operation: z.literal("session/put"),
@@ -293,27 +294,27 @@ export const HostStorageRequestSchema = z.discriminatedUnion("operation", [
       expectedRevision: z.number().int().min(1).nullable(),
       session: z.record(z.string(), z.unknown()),
     }).strict(),
-  }).strict(),
-  z.object({
+  })),
+  deferredStrictObject(() => ({
     contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION),
     requestId: id,
     operation: z.literal("turn/count"),
     params: z.object({ sessionId: id }).strict(),
-  }).strict(),
-  z.object({
+  })),
+  deferredStrictObject(() => ({
     contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION),
     requestId: id,
     operation: z.literal("turn/wakeCount"),
     params: z.object({ sessionId: id,
       key: z.enum(["messageId", "fromRunId"]), value: id }).strict(),
-  }).strict(),
-  z.object({
+  })),
+  deferredStrictObject(() => ({
     contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION),
     requestId: id,
     operation: z.literal("turn/get"),
     params: z.object({ turnId: id }).strict(),
-  }).strict(),
-  z.object({
+  })),
+  deferredStrictObject(() => ({
     contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION),
     requestId: id,
     operation: z.literal("turn/put"),
@@ -323,8 +324,8 @@ export const HostStorageRequestSchema = z.discriminatedUnion("operation", [
       expectedRevision: z.number().int().min(1).nullable(),
       turn: z.record(z.string(), z.unknown()),
     }).strict(),
-  }).strict(),
-  z.object({
+  })),
+  deferredStrictObject(() => ({
     contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION),
     requestId: id,
     operation: z.literal("turn/latest"),
@@ -332,8 +333,8 @@ export const HostStorageRequestSchema = z.discriminatedUnion("operation", [
       sessionId: id,
       status: z.enum(["in_progress", "completed", "failed", "interrupted"]).nullable(),
     }).strict(),
-  }).strict(),
-  z.object({
+  })),
+  deferredStrictObject(() => ({
     contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION),
     requestId: id,
     operation: z.literal("turn/page"),
@@ -342,8 +343,8 @@ export const HostStorageRequestSchema = z.discriminatedUnion("operation", [
       beforeSortIndex: z.number().int().min(0).nullable().optional(),
       limit: pageSize,
     }).strict(),
-  }).strict(),
-  z.object({
+  })),
+  deferredStrictObject(() => ({
     contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION),
     requestId: id,
     operation: z.literal("thread/turnPage"),
@@ -352,14 +353,14 @@ export const HostStorageRequestSchema = z.discriminatedUnion("operation", [
       beforeSortIndex: z.number().int().min(0).nullable().optional(),
       limit: pageSize,
     }).strict(),
-  }).strict(),
-  z.object({
+  })),
+  deferredStrictObject(() => ({
     contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION),
     requestId: id,
     operation: z.literal("event/append"),
     params: z.object({ event: z.record(z.string(), z.unknown()) }).strict(),
-  }).strict(),
-  z.object({
+  })),
+  deferredStrictObject(() => ({
     contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION),
     requestId: id,
     operation: z.literal("events/page"),
@@ -370,23 +371,23 @@ export const HostStorageRequestSchema = z.discriminatedUnion("operation", [
       limit: pageSize,
       excludeReasoningDeltas: z.boolean().optional(),
     }).strict(),
-  }).strict(),
-  z.object({
+  })),
+  deferredStrictObject(() => ({
     contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION),
     requestId: id,
     operation: z.literal("events/latestAssistantText"),
     params: z.object({ sessionId: id }).strict(),
-  }).strict(),
+  })),
 ]);
 
-export const HostStorageCapabilitySchema = z.object({
+export const HostStorageCapabilitySchema = deferredStrictObject(() => ({
   contractVersion: z.literal(HOST_STORAGE_CONTRACT_VERSION),
   operations: z.array(z.enum(["profile.externalDataset.authorize", "experiment/policy", "experiment/environment", "sandbox/request", "embedding/authorize", "output/begin", "output/chunk", "output/complete", "output/saveSandboxFile", "output/list", "output/read", "output/readBytes", "settings/get", "harness/get", "harness/overlay/get", "harness/overlay/put", "harness/overlay/freezeProposal", "harness/memory/get", "harness/memory/list", "harness/memory/search", "harness/memory/write", "harness/state/read", "profile-evaluations/execute", "profile-evaluations/sandbox", "profile-evaluations/grade", "harness/review/execute", "harness/workspace/transition", "task-inbox/execute", "refiner/execute", "create-improve/execute", "approval/get", "approval/upsert", "usage/getByRequestId", "usage/upsert", "usage/page", "session/count", "session/get", "session/page", "session/put", "turn/count", "turn/wakeCount", "turn/get", "turn/put", "turn/latest", "turn/page", "thread/turnPage", "event/append", "events/page", "events/latestAssistantText"])).max(50),
   allowedTools: z.array(id).max(128),
   maxPageSize: pageSize,
   maxRequestBytes: z.number().int().min(1).max(8_388_608),
   maxInFlight: z.number().int().min(1).max(64),
-}).strict();
+}));
 
 export type HostStorageScope = z.infer<typeof HostStorageScopeSchema>;
 export type HostStorageRequest = z.infer<typeof HostStorageRequestSchema>;

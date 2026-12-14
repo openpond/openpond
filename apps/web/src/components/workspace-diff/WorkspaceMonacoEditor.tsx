@@ -2,9 +2,9 @@ import { EditorDocuments, editorDocumentKey } from "./EditorDocuments";
 import { createPortal } from "react-dom";
 import { getResolvedTheme, subscribeToTheme } from "../../theme/appearance";
 import { EditorStatusSlot } from "./editor-status";
-import { PythonFileContext, usePythonWorkspace } from "../terminal/PythonWorkspace";
+import { PythonFileContext } from "../terminal/PythonWorkspace";
 import type { FileLocationRange } from "./workspace-diff-panel-model";
-import { useContext, forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { lazy, Suspense, useContext, forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { WorkspaceLspActionResponse, WorkspaceLspDiagnostic } from "@openpond/contracts";
 import * as monaco from "monaco-editor/esm/vs/editor/editor.api.js";
 // Register editor services before the theme initializes Monaco, even for plain text.
@@ -53,6 +53,7 @@ const globalWithMonaco = globalThis as typeof globalThis & {
   MonacoEnvironment?: MonacoEnvironment;
 };
 
+const PythonEditorTools = lazy(() => import("./PythonEditorTools"));
 const languageSetupPromises = new Map<string, Promise<void>>();
 
 configureMonacoEnvironment();
@@ -88,24 +89,8 @@ function WorkspaceMonacoEditor({
     applyEditorTheme();
     return subscribeToTheme(applyEditorTheme);
   }, []);
-  const python = usePythonWorkspace();
   const localPython = useContext(PythonFileContext);
-  const pythonRef = useRef(python);
-  pythonRef.current = python;
-  useEffect(() => {
-    const editor = editorRef.current;
-    if (!editor || !localPython || !activeModelKey || monacoLanguageForPath(filePath) !== "python") return;
-    const action = editor.addAction({
-      id: "openpond.reviewPythonSelection", label: "Review selection in Python terminal",
-      contextMenuGroupId: "navigation", precondition: "editorHasSelection",
-      run(current) {
-        const selection = current.getSelection();
-        const code = selection && current.getModel()?.getValueInRange(selection);
-        if (selection && code?.trim()) pythonRef.current?.stage({ path: filePath, code, line: selection.startLineNumber });
-      },
-    });
-    return () => action.dispose();
-  }, [activeModelKey,filePath,localPython]);
+  const pythonFile = localPython && monacoLanguageForPath(filePath) === "python";
   const revealed = useRef<number | null>(null);
   useEffect(() => {
     const editor = editorRef.current;
@@ -335,6 +320,12 @@ function WorkspaceMonacoEditor({
   const activeEditor = activeModelKey && containerRef.current?.closest('[data-dock-tool="editor"]') ? editorRef.current : null;
   return <>
     <div className="workspace-file-editor" ref={containerRef} />
+    {pythonFile && activeModelKey && editorRef.current && (
+      <Suspense fallback={null}>
+        <PythonEditorTools key={activeModelKey} editor={editorRef.current} filePath={filePath}
+          active={!!activeEditor} statusSlot={showPosition && activeEditor ? statusSlot : null} />
+      </Suspense>
+    )}
     {statusSlot && activeEditor && showPosition && createPortal(
       <EditorPosition key={activeModelKey!} editor={activeEditor} readOnly={Boolean(readOnly)} />, statusSlot,
     )}

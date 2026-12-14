@@ -1,3 +1,4 @@
+import { deferredStrictObject } from "@openpond/harness/common";
 import { z } from "zod";
 import {
   ModelProjectBaseModelSchema,
@@ -102,14 +103,12 @@ export const TrainingExperimentSetupRequestSchema = TrainingPreparationRequestSc
       });
   });
 
-export const TrainingExperimentSetupReceiptSchema = z
-  .object({
+export const TrainingExperimentSetupReceiptSchema = deferredStrictObject(() => ({
     schemaVersion: z.literal("openpond.trainingExperimentSetupReceipt.v1"),
     request: TrainingExperimentSetupRequestSchema,
     requestHash: z.string().regex(/^[a-f0-9]{64}$/),
     preparation: TrainingPreparationReceiptSchema,
-  })
-  .strict();
+  }));
 
 export type TrainingExperimentSetupRequest = z.infer<typeof TrainingExperimentSetupRequestSchema>;
 export type TrainingExperimentSetupReceipt = z.infer<typeof TrainingExperimentSetupReceiptSchema>;
@@ -186,8 +185,7 @@ export function createTrainingExperimentSetupClient(
 
 /** Credential-free picker metadata, composed from existing model/learning reads.
  * Batch examples and credentials stay with their canonical owners. */
-export const TrainingExperimentInputsPageSchema = z
-  .object({
+export const TrainingExperimentInputsPageSchema = deferredStrictObject(() => ({
     schemaVersion: z.literal("openpond.trainingExperimentInputsPage.v1"),
     teamId: z.string().min(1).max(500),
     actorId: z.string().min(1).max(500),
@@ -209,14 +207,12 @@ export const TrainingExperimentInputsPageSchema = z
       )
       .max(100),
     nextCursor: z.string().min(1).max(500).nullable(),
-  })
-  .strict();
+  }));
 export type TrainingExperimentInputsPage = z.infer<typeof TrainingExperimentInputsPageSchema>;
 
 /** Editable values stay separate from admitted requests so blank/invalid fields
  * can be saved without inventing a valid spend cap or input binding. */
-export const TrainingExperimentFormDraftSchema = z
-  .object({
+export const TrainingExperimentFormDraftSchema = deferredStrictObject(() => ({
     baseModel: ModelProjectBaseModelSchema.nullable(),
     recipe: ModelProjectRecipeDocumentSchema,
     batch: ModelProjectVersionedRefSchema.nullable(),
@@ -239,15 +235,13 @@ export const TrainingExperimentFormDraftSchema = z
       })
       .strict()
       .optional(),
-  })
-  .strict();
+  }));
 export type TrainingExperimentFormDraft = z.infer<typeof TrainingExperimentFormDraftSchema>;
 
 /** Resumable Model authoring choices, independent of executor availability.
  * Dataset revisions identify editable destinations, not admitted training input.
  * Saving this metadata never enables a policy, prepares a run or serves a Model. */
-export const ModelSetupDraftSchema = z
-  .object({
+export const ModelSetupDraftSchema = deferredStrictObject(() => ({
     workflow: z.enum(["sft", "rl", "decision"]),
     adapter: z.enum(["lora", "engram", "neuron-training"]),
     continualLearning: z.boolean(),
@@ -266,18 +260,17 @@ export const ModelSetupDraftSchema = z
       .strict()
       .optional(),
     section: z.enum(["model", "dataset", "graders", "learning", "settings"]),
-  })
-  .strict();
+  }));
 export type ModelSetupDraft = z.infer<typeof ModelSetupDraftSchema>;
 
-const LocalAdapterVersionSchema = z.object({
+const LocalAdapterVersionSchema = deferredStrictObject(() => ({
   location: z.literal("local"),
   projectId: z.string().min(1).max(240),
   versionId: z.string().min(1).max(240),
   artifactId: z.string().min(1).max(240),
   bundleHash: z.string().regex(/^[a-f0-9]{64}$/),
-}).strict();
-export const LocalAdapterBenchmarkSetupSchema = z.object({
+}));
+export const LocalAdapterBenchmarkSetupSchema = deferredStrictObject(() => ({
   candidate: LocalAdapterVersionSchema,
   baseline: LocalAdapterVersionSchema.optional(),
   dataset: z.object({
@@ -289,15 +282,14 @@ export const LocalAdapterBenchmarkSetupSchema = z.object({
   seed: z.number().int().min(0).max(2_147_483_647),
   maxOutputTokens: z.number().int().min(1).max(2048),
   device: z.enum(["cpu", "cuda"]),
-}).strict().refine(setup => !setup.baseline || setup.baseline.versionId !== setup.candidate.versionId, {
+})).refine(setup => !setup.baseline || setup.baseline.versionId !== setup.candidate.versionId, {
   path: ["baseline"], message: "Choose a different saved version for the baseline.",
 });
 export type LocalAdapterBenchmarkSetup = z.infer<typeof LocalAdapterBenchmarkSetupSchema>;
 
 /** An authoring snapshot may be incomplete. It is never a preparation, an
  * execution, or evidence that a model/method is available to this account. */
-export const ExperimentDraftSchema = z
-  .object({
+export const ExperimentDraftSchema = deferredStrictObject(() => ({
     schemaVersion: z.literal("openpond.experimentDraft.v1"),
     id: z.string().trim().min(1).max(240),
     operationType: ExperimentOperationTypeSchema,
@@ -324,8 +316,7 @@ export const ExperimentDraftSchema = z
       })
       .strict()
       .optional(),
-  })
-  .strict()
+  }))
   .superRefine((draft, context) => {
     const source = draft.startingModel;
     if (draft.benchmarkBaseline && (draft.operationType !== "evaluate" || source?.source !== "trained" ||
@@ -644,12 +635,10 @@ export async function parseAndVerifyExperimentDraft(
   return draft;
 }
 
-export const ExperimentDraftUpdateSchema = z
-  .object({
+export const ExperimentDraftUpdateSchema = deferredStrictObject(() => ({
     schemaVersion: z.literal("openpond.experimentDraftUpdate.v1"),
     operationId: z.string().trim().min(1).max(240),
     expectedRevision: z.number().int().positive(),
     draft: ExperimentDraftSchema,
-  })
-  .strict();
+  }));
 export type ExperimentDraftUpdate = z.infer<typeof ExperimentDraftUpdateSchema>;

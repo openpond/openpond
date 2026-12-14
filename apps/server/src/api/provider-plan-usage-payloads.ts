@@ -15,6 +15,7 @@ export function createProviderPlanUsagePayloads(home: string, providersFilePath:
   }
 
   async function cachedProviderPlanUsage(providers: Record<string, Partial<ProviderConfig>>) {
+    if (!readPlanUsage.hasCachedUsage()) return {};
     const entries = await Promise.all(PlanUsageProviderSchema.options.map(async provider => {
       const value = await readPlanUsage.cached(provider, providers[planUsageConfigId(provider)]);
       return value ? [[provider, value] as const] : [];

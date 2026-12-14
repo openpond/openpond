@@ -106,6 +106,20 @@ const attempt = await pond.model("ticket-router").recordAttempt({
 
 The task ID groups runs on the same ticket while the run ID identifies each attempt. A `{ kind: "hosted", attemptId }` step references a hosted observation that was already collected. Use a stable ID for each task submission or feedback event.
 
+## Inspect hosted inference history
+
+Use a workspace credential with `model-adapters:read` and access to `GET /v1/model-runs`. Shared workspace members can see authorized requests across the workspace. Each summary identifies the caller by `actorUserId` and includes `actorName` when available. Prompts and generated text are omitted.
+
+```ts
+const recent = await pond.listModelRuns({ limit: 50 });
+const active = await pond.listModelRuns({ status: "active" });
+if (recent.nextCursor) {
+  const earlier = await pond.listModelRuns({ limit: 50, cursor: recent.nextCursor });
+}
+```
+
+Merge pages by workspace and `requestId`. To refresh a single request, call `pond.listModelRuns({ requestId })`. An empty page can mean the caller no longer has access. A settled bill alone leaves the execution outcome unknown.
+
 ## Use the same Model over HTTP or MCP
 
 The raw serving request uses the OpenAI-compatible Chat Completions endpoint. The host returns the attempt ID in the response's `openpond` object when it has reserved Dataset collection.

@@ -81,14 +81,21 @@ export async function resolveLocalExecutablePath(options: {
 
 let refreshedAt = 0;
 let refreshing: Promise<void> | null = null;
+
+// A desktop-owned server can reuse the shell probe its parent just completed.
+export function applyLocalExecutablePath(searchPath: string): void {
+  if (!searchPath || mergePaths([searchPath]) !== searchPath) {
+    throw new Error("Invalid executable search path.");
+  }
+  process.env.PATH = searchPath;
+  refreshedAt = Date.now();
+}
+
 /** Re-probe at connection checks; an installed CLI or changed shell path needs no restart. */
 export async function refreshLocalExecutablePath(force = false): Promise<void> {
   if (process.platform === "win32") return;
   if (refreshing) return refreshing;
   if (!force && Date.now() - refreshedAt < 30_000) return;
-  refreshing = resolveLocalExecutablePath().then(searchPath => {
-    process.env.PATH = searchPath;
-    refreshedAt = Date.now();
-  }).finally(() => { refreshing = null; });
+  refreshing = resolveLocalExecutablePath().then(applyLocalExecutablePath).finally(() => { refreshing = null; });
   return refreshing;
 }

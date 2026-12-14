@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useModelsRoute } from "../components/labs/lab-primary-tab-state";
 import { trainingStateProjection } from "../components/labs/models-route";
 import type {
+  BootstrapPayload,
   RuntimeEvent,
   SidebarFileBookmark,
   SubagentDelegationMode,
@@ -82,6 +83,22 @@ import { useCommunityController } from "../hooks/useCommunityController";
 import { useOpenPondOrganizations } from "../hooks/useOpenPondOrganizations";
 import { useConnectedAppStatusRows } from "../hooks/useConnectedAppStatusRows";
 import { api } from "../api";
+
+function draftOwner(bootstrap: BootstrapPayload | null) {
+  const draftAccount = bootstrap?.account;
+  const draftApiUrl = draftAccount?.apiBaseUrl ?? draftAccount?.activeProfile?.baseUrl;
+  const draftAccountOrigin = draftApiUrl && URL.canParse(draftApiUrl) ? new URL(draftApiUrl).origin : null;
+  const draftAccountHandle = draftAccount?.activeProfile?.handle ?? null;
+  const draftAccountOwner = draftAccount?.state === "signed_out" ? ["local"]
+    : draftAccount?.state === "signed_in" && draftAccount.profile?.id && draftAccountOrigin
+      ? ["account", draftAccountOrigin, draftAccount.profile.id, draftAccountHandle]
+      : ["unverified", draftAccountOrigin, draftAccountHandle];
+  return bootstrap ? JSON.stringify([
+    draftAccountOwner,
+    draftAccount?.state === "signed_out" ? null : bootstrap.preferences.defaultTeamId ?? null,
+    bootstrap.profile.activeProfile, bootstrap.profile.repoPath,
+  ]) : null;
+}
 
 export function useAppPrimaryRuntime() {
   const {
@@ -239,6 +256,7 @@ export function useAppPrimaryRuntime() {
     mergeSessionEvents,
     setSessions,
   } = useAppBootstrap({
+    onInitialWorkspace: payload => selectComposerDraftOwner(draftOwner(payload)),
     selectedSessionId,
     setDraftModel,
     setDraftProvider,
@@ -322,19 +340,7 @@ export function useAppPrimaryRuntime() {
     () => openPondAccountScopeKey(bootstrap?.account ?? null),
     [bootstrap?.account]
   );
-  const draftAccount = bootstrap?.account;
-  const draftApiUrl = draftAccount?.apiBaseUrl ?? draftAccount?.activeProfile?.baseUrl;
-  const draftAccountOrigin = draftApiUrl && URL.canParse(draftApiUrl) ? new URL(draftApiUrl).origin : null;
-  const draftAccountHandle = draftAccount?.activeProfile?.handle ?? null;
-  const draftAccountOwner = draftAccount?.state === "signed_out" ? ["local"]
-    : draftAccount?.state === "signed_in" && draftAccount.profile?.id && draftAccountOrigin
-      ? ["account", draftAccountOrigin, draftAccount.profile.id, draftAccountHandle]
-      : ["unverified", draftAccountOrigin, draftAccountHandle];
-  const composerDraftOwner = bootstrap ? JSON.stringify([
-    draftAccountOwner,
-    draftAccount?.state === "signed_out" ? null : bootstrap.preferences.defaultTeamId ?? null,
-    bootstrap.profile.activeProfile, bootstrap.profile.repoPath,
-  ]) : null;
+  const composerDraftOwner = draftOwner(bootstrap);
   useLayoutEffect(() => { selectComposerDraftOwner(composerDraftOwner); }, [composerDraftOwner, selectComposerDraftOwner]);
   const connectedAppRows = useConnectedAppStatusRows(connection, accountScopeKey, bootstrap?.preferences.defaultTeamId ?? null);
   const trainingProfileId = bootstrap?.profile?.activeProfile ?? "default";

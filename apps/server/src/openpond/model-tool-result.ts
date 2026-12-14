@@ -1,3 +1,4 @@
+import type { ResourceReadResult, ResourceSearchResult } from "./resources.js";
 import type { WorkspaceToolResult } from "@openpond/contracts";
 
 import { formatWorkspaceToolResultForModel } from "./hosted-tool-protocol.js";
@@ -23,5 +24,49 @@ export function workspaceToolResultToModelToolResult(
     ok: result.ok,
     contentText: formatWorkspaceToolResultForModel(result, { outputResourceRef }),
     data: { ...resultData, outputResourceRef },
+  };
+}
+
+export function resourceSearchResultToModelToolResult(
+  callId: string,
+  result: ResourceSearchResult,
+): NativeModelToolResult {
+  return {
+    toolCallId: callId,
+    name: "resource_search",
+    ok: true,
+    contentText: JSON.stringify(
+      {
+        ok: true,
+        action: "resource_search",
+        output: `Found ${result.items.length} resource${result.items.length === 1 ? "" : "s"}.`,
+        data: { result },
+      },
+      null,
+      2,
+    ),
+    data: { result },
+  };
+}
+
+export function resourceReadResultToModelToolResult(
+  callId: string,
+  resource: ResourceReadResult,
+): NativeModelToolResult {
+  return {
+    toolCallId: callId,
+    name: "resource_read",
+    ok: true,
+    contentText: JSON.stringify(
+      {
+        ok: true,
+        action: "resource_read",
+        output: `Read resource ${resource.ref}.`,
+        data: { resource },
+      },
+      null,
+      2,
+    ),
+    data: { resource },
   };
 }

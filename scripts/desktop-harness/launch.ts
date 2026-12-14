@@ -1,4 +1,5 @@
-import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { spawn, spawnSync, type ChildProcessByStdio } from "node:child_process";
+import type { Readable, Writable } from "node:stream";
 import { createServer } from "node:http";
 import { existsSync, readdirSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -14,8 +15,10 @@ import {
   waitForRendererBridge,
 } from "./cdp.js";
 
+type HarnessChild = ChildProcessByStdio<Writable | null, Readable, Readable>;
+
 export type ProcessHandle = {
-  child: ChildProcessWithoutNullStreams;
+  child: HarnessChild;
   stderr: string[];
   processGroup: boolean;
 };
@@ -49,7 +52,7 @@ type PackagedLaunchTarget = {
   appPath: string;
 };
 
-const expectedStops = new WeakSet<ChildProcessWithoutNullStreams>();
+const expectedStops = new WeakSet<HarnessChild>();
 
 export async function launchIsolatedDesktopHarness(input: {
   repoRoot: string;
@@ -66,6 +69,7 @@ export async function launchIsolatedDesktopHarness(input: {
   let renderer: ProcessHandle | null = null;
   let desktop: ProcessHandle | null = null;
   let cdp: CdpClient | null = null;
+  const closeCdp = () => cdp?.close();
 
   try {
     if (!input.skipBuild) {
@@ -106,14 +110,14 @@ export async function launchIsolatedDesktopHarness(input: {
       connection,
       cdp: started.cdp,
       restart: async () => {
-        cdp?.close();
+        closeCdp();
         await stopDesktopHarnessProcess(desktop);
         desktop = null;
         cdp = null;
         return startDesktop();
       },
       close: async () => {
-        cdp?.close();
+        closeCdp();
         await stopDesktopHarnessProcess(desktop);
         await stopDesktopHarnessProcess(renderer);
         await rm(userData, { recursive: true, force: true });
@@ -121,7 +125,7 @@ export async function launchIsolatedDesktopHarness(input: {
       },
     };
   } catch (error) {
-    cdp?.close();
+    closeCdp();
     await stopDesktopHarnessProcess(desktop);
     await stopDesktopHarnessProcess(renderer);
     await rm(userData, { recursive: true, force: true });
@@ -141,6 +145,7 @@ export async function launchPackagedDesktopHarness(input: {
   const devtoolsPort = await freePort();
   let desktop: ProcessHandle | null = null;
   let cdp: CdpClient | null = null;
+  const closeCdp = () => cdp?.close();
 
   try {
     const target = resolvePackagedLaunchTarget(input.repoRoot, input.appPath);
@@ -163,20 +168,20 @@ export async function launchPackagedDesktopHarness(input: {
       connection:started.connection,
       cdp:started.cdp,
       restart:async()=> {
-        cdp?.close();
+        closeCdp();
         await stopDesktopHarnessProcess(desktop);
         desktop=null;cdp=null;
         return startDesktop();
       },
       close: async () => {
-        cdp?.close();
+        closeCdp();
         await stopDesktopHarnessProcess(desktop);
         await rm(userData, { recursive: true, force: true });
         if (!input.keepHome) await rm(appHome, { recursive: true, force: true });
       },
     };
   } catch (error) {
-    cdp?.close();
+    closeCdp();
     await stopDesktopHarnessProcess(desktop);
     await rm(userData, { recursive: true, force: true });
     if (!input.keepHome) await rm(appHome, { recursive: true, force: true });
@@ -244,7 +249,7 @@ function launchDevElectron(input: {
   return trackDesktopHarnessProcess("desktop", child);
 }
 
-function resolvePackagedLaunchTarget(repoRoot: string, appPath?: string | null): PackagedLaunchTarget {
+export function resolvePackagedLaunchTarget(repoRoot: string, appPath?: string | null): PackagedLaunchTarget {
   const explicit = appPath?.trim() || process.env.OPENPOND_DESKTOP_APP_PATH?.trim();
   if (explicit) return packagedLaunchTargetForPath(path.resolve(repoRoot, explicit));
   const candidates = packagedAppCandidates(repoRoot);
@@ -349,7 +354,7 @@ function launchPackagedElectron(input: {
 
 export function trackDesktopHarnessProcess(
   label: string,
-  child: ChildProcessWithoutNullStreams,
+  child: HarnessChild,
 ): ProcessHandle {
   const stderr: string[] = [];
   child.stdout.on("data", (chunk) => {
@@ -381,7 +386,7 @@ async function waitForUrl(url: string, timeoutMs: number): Promise<void> {
   }, timeoutMs, `Timed out waiting for ${url}`);
 }
 
-async function freePort(): Promise<number> {
+export async function freePort(): Promise<number> {
   const server = createServer();
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
@@ -396,7 +401,7 @@ async function freePort(): Promise<number> {
   return address.port;
 }
 
-async function waitForExit(child: ChildProcessWithoutNullStreams, timeoutMs: number): Promise<boolean> {
+async function waitForExit(child: HarnessChild, timeoutMs: number): Promise<boolean> {
   if (child.exitCode !== null) return true;
   return await new Promise<boolean>((resolve) => {
     const timer = setTimeout(() => {

@@ -100,6 +100,7 @@ export function createWorkspaceToolExecutor(deps: WorkspaceToolExecutorDeps): {
     payload: unknown,
     options?: {
       turnId?: string;
+      signal?: AbortSignal;
       workspaceDiffBaseline?: WorkspaceDiffSummary | null;
     }
   ) => Promise<WorkspaceToolResult>;
@@ -132,6 +133,7 @@ export function createWorkspaceToolExecutor(deps: WorkspaceToolExecutorDeps): {
     sessionId: string,
     payload: unknown,
     options: {
+      signal?: AbortSignal;
       turnId?: string;
       workspaceDiffBaseline?: WorkspaceDiffSummary | null;
     } = {}
@@ -249,6 +251,12 @@ export function createWorkspaceToolExecutor(deps: WorkspaceToolExecutorDeps): {
       if (experienceBlockedMessage) throw new Error(experienceBlockedMessage);
       if (candidateResult) {
         result = WorkspaceToolResultSchema.parse(candidateResult);
+      } else if (input.action === "python_session") {
+        if (!deps.loadPythonSessions || executionTarget.target !== "local" || session.subagentRunId || !options.turnId)
+          throw new Error("Live Python requires a local desktop chat.");
+        const { state } = await activeWorkspace(session);
+        const pythonSessions = await deps.loadPythonSessions();
+        result = await pythonSessions.execute(session.id, state.repoPath, input.args.code, options.signal);
       } else if (
         input.action === "work_agent_package_install" ||
         input.action === "work_output_delete" ||

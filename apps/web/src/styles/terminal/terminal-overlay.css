@@ -178,6 +178,7 @@
 }
 
 .guake-terminal-cwd {
+  flex-shrink: 100;
   color: var(--text-muted);
 }
 
@@ -272,6 +273,8 @@
 }
 
 .terminal-python {
+  flex: none;
+  white-space: nowrap;
   border: 0;
   border-radius: 5px;
   background: transparent;
@@ -301,7 +304,7 @@
   font-family: var(--font-mono);
 }
 .terminal-action-dialog footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
-.workspace-dock-host .guake-terminal-tabs { overflow-x: auto; }
+.workspace-dock-host .guake-terminal-tabs { overflow-x: auto; scrollbar-width: none; }
 .workspace-dock-host .guake-terminal-tab-list:has(.guake-terminal-tab) { min-width: 96px; }
 .terminal-variables-panel {
   display: flex;
@@ -333,4 +336,66 @@
 .terminal-variables-scroll {
   min-height: 0;
   overflow: auto;
+}
+
+/* Keep the launchers visible even when the list of running tabs scrolls. */
+.guake-terminal-overlay { container: terminal / inline-size; }
+.guake-terminal-panel:has(> .terminal-launchers) {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+.guake-terminal-body { grid-column: 1 / -1; }
+.terminal-launchers {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-inline: 6px;
+  background: var(--surface-raised);
+}
+.terminal-launchers::after {
+  content: "";
+  height: 16px;
+  border-right: 1px solid var(--border-default);
+  margin-left: 5px;
+}
+.terminal-launchers button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 7px;
+  border: none;
+  border-radius: var(--radius-control);
+  color: var(--text-secondary);
+  background: transparent;
+  font-size: 12px;
+  font-weight: 500;
+}
+.terminal-launchers button:hover:not(:disabled) {
+  background: var(--state-hover);
+  color: var(--text-primary);
+}
+.terminal-launchers button:focus-visible { outline: 2px solid var(--focus-ring); }
+.terminal-launchers button:disabled { color: var(--text-disabled); cursor: default; }
+@container terminal (max-width: 850px) {
+  .guake-terminal-panel:has(> .terminal-launchers):has(.guake-terminal-tab) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 34px minmax(0, 1fr);
+  }
+  .terminal-launchers { padding-block: 3px; }
+  .terminal-launchers::after { display: none; }
+}
+@container terminal (max-width: 440px) {
+  .terminal-launchers { gap: 0; padding-inline: 2px; }
+  .terminal-launchers button { gap: 3px; padding: 0 4px; }
+  .terminal-launchers button:nth-child(n+3) svg { display: none; }
+  .guake-terminal-panel:has(.terminal-launchers) .guake-terminal-cwd { display: none; }
+}
+@container terminal (max-width: 345px) {
+  .guake-terminal-panel:has(> .terminal-launchers) {
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .terminal-launchers { display: grid; grid-template-columns: repeat(2, 1fr); }
+  .terminal-launchers button { justify-content: flex-start; padding-left: 7px; }
+  .terminal-launchers button:nth-child(n+3) svg { display: block; }
 }

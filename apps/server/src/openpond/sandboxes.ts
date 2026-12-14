@@ -2,6 +2,8 @@ import { createTrainingClient } from "openpond-sdk/training";
 import type { HarnessPolicySourcePackage } from "@openpond/harness";
 import { apiBaseUrlFromSandboxApiUrl, hostedApiAuthHeaders } from "./hosted-api-access.js";
 import {
+  listModelRuns,
+  type ModelRunFilters,
   createOpenPondSandboxClient,
   normalizeSandboxApiUrl,
 } from "openpond-sdk";
@@ -85,6 +87,7 @@ export type SandboxRequestAction =
     }
   | { type: "sandbox_runtime_promote"; runtimeId: string; payload: unknown }
   | { type: "project_list"; payload: unknown }
+  | { type: "project_action_catalog"; projectId: string; teamId: string }
   | { type: "profile_get"; payload: unknown }
   | { type: "profile_ensure"; payload: unknown }
   | { type: "profile_push"; payload: unknown; trainingSource?: HarnessPolicySourcePackage }
@@ -95,7 +98,9 @@ export type SandboxRequestAction =
   | { type: "project_sync"; projectId: string; payload: unknown }
   | { type: "project_source_upload"; projectId: string; payload: unknown }
   | { type: "project_archive"; projectId: string; payload: unknown }
+  | { type: "model_runs"; teamId: string; filters: ModelRunFilters }
   | { type: "agent_history"; agentId: string; payload: unknown }
+  | { type: "agent_run_output"; agentId: string; runId: string; projectId: string; payload: unknown }
   | { type: "agent_list"; payload: unknown }
   | { type: "agent_upsert"; payload: unknown }
   | { type: "agent_run"; agentId: string; payload: unknown }
@@ -388,6 +393,20 @@ export async function sandboxRequestPayload(
       account,
     };
   }
+  if (action.type === "project_action_catalog") {
+    if (!action.teamId.trim() || !action.projectId.trim() || /[\\/]|^\.{1,2}$/.test(action.projectId)) {
+      throw new Error("A workspace and project are required for action discovery.");
+    }
+    try {
+      return await requestSandboxPublicApiRoot({
+        apiKey, sandboxApiUrl, teamId: action.teamId,
+        path: sandboxScopedCollectionPath(`/project-actions/${encodeURIComponent(action.projectId)}/catalog`, { teamId: action.teamId }),
+      });
+    } catch (error) {
+      if (error instanceof Error && error.message === "project_action_release_not_found") return { catalog: null };
+      throw error;
+    }
+  }
   if (action.type === "project_list") {
     return {
       ...(await requestSandboxPublicApiRoot({
@@ -549,7 +568,12 @@ export async function sandboxRequestPayload(
       account,
     };
   }
-  if (action.type === "agent_history") {
+  if (action.type === "model_runs") {
+    const baseUrl = apiBaseUrlFromSandboxApiUrl(sandboxApiUrl);
+    if (!baseUrl) throw new Error("Model history requires an OpenPond API origin.");
+    return listModelRuns({ apiKey, baseUrl, teamId: action.teamId }, action.filters);
+  }
+  if (action.type === "agent_history" || action.type === "agent_run_output") {
     const { teamId } = normalizeSandboxListInput(action.payload);
     if (!teamId) throw new Error("Select a workspace to view agent history.");
     const response = await requestSandboxPublicApiRoot({
@@ -559,15 +583,38 @@ export async function sandboxRequestPayload(
       ),
     });
     if (!Array.isArray(response.runs)) throw new Error("Agent history unavailable.");
-    // Activity needs execution identity and timing only. Leave inputs, metadata
-    // and raw outputs behind their owning detail permission checks.
+    // Use the same caller-scoped history for both reads. Only the selected
+    // result crosses the local API boundary, never inputs or raw run metadata.
+    if (action.type === "agent_run_output") {
+      const run = response.runs.map(value => asRecord(value)).find(item =>
+        item.teamId === teamId && item.agentId === action.agentId &&
+        item.projectId === action.projectId && item.id === action.runId);
+      if (!run) throw new Error("This run is no longer available in this workspace.");
+      const summary = asRecord(run.responseSummary);
+      return {
+        runId: action.runId,
+        text: typeof summary.text === "string" ? summary.text : null,
+        resultJson: summary.resultJson ?? null,
+        error: typeof summary.error === "string" ? summary.error : null,
+      };
+    }
+    // Expose the action identity and MCP origin without returning arbitrary metadata, inputs or outputs.
     return { runs: response.runs.map(value => {
       const run = asRecord(value);
       if (run.teamId !== teamId || run.agentId !== action.agentId || typeof run.id !== "string" ||
           typeof run.status !== "string" || typeof run.createdAt !== "string") {
         throw new Error("Agent history did not match the selected workspace.");
       }
+      const entry = asRecord(run.selectedEntrypoint);
+      const metadata = asRecord(run.metadata);
       return { id: run.id, agentId: run.agentId, teamId, projectId: run.projectId, status: run.status,
+        requestedByUserId: typeof run.requestedByUserId === "string" ? run.requestedByUserId : null,
+        ...(entry.scope === "action" && typeof entry.name === "string"
+          ? { selectedEntrypoint: { scope: "action", name: entry.name } } : {}),
+        ...(metadata.source === "mcp" ? { metadata: { source: "mcp" } } :
+          metadata.source === "automation" ? { metadata: { source: "automation",
+            savedWorkRunId: metadata.savedWorkRunId, hostedTurnId: metadata.hostedTurnId, toolCallId: metadata.toolCallId } } : {}),
+        sandboxId: typeof run.sandboxId === "string" ? run.sandboxId : null,
         createdAt: run.createdAt, completedAt: run.completedAt, triggerType: run.triggerType,
         conversationId: run.conversationId, runtimeId: run.runtimeId };
     }) };

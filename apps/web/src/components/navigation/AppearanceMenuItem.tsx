@@ -1,5 +1,5 @@
 import { useState, useSyncExternalStore } from "react";
-import Moon from "lucide-react/dist/esm/icons/moon.js";
+import { Moon } from "../icons";
 import { useErrorToast } from "../../app/AppToastContext";
 import { getResolvedTheme, setAppearancePreference, subscribeToTheme } from "../../theme/appearance";
 

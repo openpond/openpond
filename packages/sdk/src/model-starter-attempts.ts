@@ -1,3 +1,4 @@
+import { deferredStrictObject } from "@openpond/harness/common";
 import { DEFAULT_API_BASE_URL } from "./endpoints.js";
 import {ClaudeCodeRuntimeSchema} from "./claude-code-runtime.js";
 import {CodexExperimentRuntimeSchema} from "./codex-experiment-runtime.js";
@@ -15,7 +16,7 @@ import { contentHash } from "@openpond/harness";
 
 const IdSchema = z.string().trim().min(1).max(200);
 const HashSchema = z.string().regex(/^[a-f0-9]{64}$/);
-const LocalSftBenchmarkRuntimeSchema = z.object({
+const LocalSftBenchmarkRuntimeSchema = deferredStrictObject(() => ({
   providerId: z.literal("local-sft-adapter"),
   configurationHash: HashSchema,
   projectId: IdSchema,
@@ -24,30 +25,30 @@ const LocalSftBenchmarkRuntimeSchema = z.object({
   bundleHash: HashSchema,
   device: z.enum(["cpu", "cuda"]),
   requestTimeoutMs: z.number().int().min(1000).max(300000),
-}).strict();
+}));
 export const ModelStarterAttemptPolicySchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("hosted_chat"), modelId: IdSchema, localRuntime:z.union([z.object({providerId:z.literal("custom-openai-compatible"),configurationHash:HashSchema,maximumRequestCostUsd:z.number().finite().positive().max(10000),requestTimeoutMs:z.number().int().min(1000).max(300000)}).strict(),ClaudeCodeRuntimeSchema,CodexExperimentRuntimeSchema,LocalSftBenchmarkRuntimeSchema]).optional(), candidate: z.object({ artifactId: IdSchema, contentHash: HashSchema, preparationId: IdSchema, dispatchId: IdSchema, baseProfileId: IdSchema, workerImageDigest: z.string().regex(/^sha256:[a-f0-9]{64}$/) }).strict().optional(), harness: StandaloneHarnessExperimentSourceSchema.optional(), messages: EvaluationMessagesSchema.optional(), maxOutputTokens: z.number().int().min(1).max(1_000_000).default(100_000), temperature: z.number().min(0).max(2).default(0), topP: z.number().gt(0).max(1).default(1) }).strict(),
-  z.object({ kind: z.literal("fixture"), fixtureId: IdSchema }).strict(),
+  deferredStrictObject(() => ({ kind: z.literal("hosted_chat"), modelId: IdSchema, localRuntime:z.union([z.object({providerId:z.literal("custom-openai-compatible"),configurationHash:HashSchema,maximumRequestCostUsd:z.number().finite().positive().max(10000),requestTimeoutMs:z.number().int().min(1000).max(300000)}).strict(),ClaudeCodeRuntimeSchema,CodexExperimentRuntimeSchema,LocalSftBenchmarkRuntimeSchema]).optional(), candidate: z.object({ artifactId: IdSchema, contentHash: HashSchema, preparationId: IdSchema, dispatchId: IdSchema, baseProfileId: IdSchema, workerImageDigest: z.string().regex(/^sha256:[a-f0-9]{64}$/) }).strict().optional(), harness: StandaloneHarnessExperimentSourceSchema.optional(), messages: EvaluationMessagesSchema.optional(), maxOutputTokens: z.number().int().min(1).max(1_000_000).default(100_000), temperature: z.number().min(0).max(2).default(0), topP: z.number().gt(0).max(1).default(1) })),
+  deferredStrictObject(() => ({ kind: z.literal("fixture"), fixtureId: IdSchema })),
 ]);
 /** The server resolves task input, private state, verifier and fixture script.
  * A caller can select releases, but cannot submit replacement execution bytes. */
-export const ModelStarterAttemptRequestSchema = z.object({
+export const ModelStarterAttemptRequestSchema = deferredStrictObject(() => ({
   schemaVersion: z.literal("openpond.modelStarterAttemptRequest.v1"),
   operationId: IdSchema, teamId: IdSchema, modelProjectId: IdSchema.nullable(),
   project: EvaluationProjectContextSchema.optional(),
   taskset: ModelProjectVersionedRefSchema, taskId: IdSchema,
   environmentSeed: z.number().int().min(0).max(2_147_483_647).default(0),
   policy: ModelStarterAttemptPolicySchema,
-}).strict();
+}));
 export type ModelStarterAttemptRequest = z.infer<typeof ModelStarterAttemptRequestSchema>;
-export const ModelStarterAttemptChoicesQuerySchema = z.object({ modelProjectId: IdSchema.nullable(), taskset: ModelProjectVersionedRefSchema, afterTaskId: IdSchema.optional(), limit: z.number().int().min(1).max(100).default(25) }).strict();
-export const ModelStarterAttemptChoicesSchema = z.object({
+export const ModelStarterAttemptChoicesQuerySchema = deferredStrictObject(() => ({ modelProjectId: IdSchema.nullable(), taskset: ModelProjectVersionedRefSchema, afterTaskId: IdSchema.optional(), limit: z.number().int().min(1).max(100).default(25) }));
+export const ModelStarterAttemptChoicesSchema = deferredStrictObject(() => ({
   modelProjectId: IdSchema.nullable(), taskset: ModelProjectVersionedRefSchema, available: z.boolean(), unavailableReason: z.string().max(1_000).nullable(),
   models: z.array(z.object({ id: IdSchema, name: z.string().max(500), maximumOutputTokens: z.number().int().min(1).max(1_000_000).optional(), baseModel: ModelProjectBaseModelSchema.nullable().optional() }).strict()).max(200),
   tasks: z.array(z.object({ id: IdSchema, split: TaskSplitSchema, inputPreview: z.string().max(500), fixtures: z.array(z.object({ id: IdSchema, label: z.string().max(200) }).strict()).max(1_000) }).strict()).max(100),
   nextCursor: IdSchema.nullable(),
-}).strict();
-export const ModelStarterAttemptSummarySchema = z.object({
+}));
+export const ModelStarterAttemptSummarySchema = deferredStrictObject(() => ({
   schemaVersion: z.literal("openpond.modelStarterAttemptSummary.v1"),
   id: IdSchema, revision: z.number().int().positive(), request: ModelStarterAttemptRequestSchema,
   status: z.enum(["queued", "running", "cancelling", "completed", "failed", "cancelled"]),
@@ -57,14 +58,14 @@ export const ModelStarterAttemptSummarySchema = z.object({
   gradingStatus: z.enum(["not_started", "pending", "scored", "unscorable", "not_configured"]).default("not_started"),
   passed: z.boolean().nullable(), outputPreview: z.string().max(500).nullable(),
   error: z.object({ code: IdSchema, message: z.string().max(2_000) }).strict().nullable(),
-}).strict().superRefine((value, context) => {
+})).superRefine((value, context) => {
   if ((value.request.policy.kind === "fixture") !== (value.policySnapshot === null)) context.addIssue({ code: "custom", path: ["policySnapshot"], message: "Fixture execution must not claim a model identity." });
   if (value.status === "completed" && (!value.cleanupComplete || !value.resultAvailable || !value.completedAt)) context.addIssue({ code: "custom", message: "Completed attempts require retained results and confirmed cleanup." });
 });
 export type ModelStarterAttemptSummary = z.infer<typeof ModelStarterAttemptSummarySchema>;
-export const ModelStarterAttemptListQuerySchema = z.object({ modelProjectId: IdSchema, afterId: IdSchema.optional(), limit: z.number().int().min(1).max(100).default(25) }).strict();
-export const ModelStarterAttemptPageSchema = z.object({ items: z.array(ModelStarterAttemptSummarySchema).max(100), nextCursor: IdSchema.nullable() }).strict();
-export const ModelStarterAttemptResultSchema = z.object({
+export const ModelStarterAttemptListQuerySchema = deferredStrictObject(() => ({ modelProjectId: IdSchema, afterId: IdSchema.optional(), limit: z.number().int().min(1).max(100).default(25) }));
+export const ModelStarterAttemptPageSchema = deferredStrictObject(() => ({ items: z.array(ModelStarterAttemptSummarySchema).max(100), nextCursor: IdSchema.nullable() }));
+export const ModelStarterAttemptResultSchema = deferredStrictObject(() => ({
   schemaVersion: z.literal("openpond.modelStarterAttemptResult.v1"),
   attempt: ModelStarterAttemptSummarySchema,
   output: z.string().max(1_048_576).nullable(),
@@ -79,7 +80,7 @@ export const ModelStarterAttemptResultSchema = z.object({
   native: NativeHarnessExperimentEvidenceSchema.optional(),
   providerRequestIds: z.array(IdSchema).max(1_001),
   contentHash: HashSchema,
-}).strict().superRefine((value, context) => {
+})).superRefine((value, context) => {
   const source = value.attempt.request.policy.kind === "hosted_chat" ? value.attempt.request.policy.harness : undefined;
   if (Boolean(source) !== Boolean(value.native))
     context.addIssue({ code: "custom", path: ["native"], message: "Standalone Harness results require their exact native evidence." });

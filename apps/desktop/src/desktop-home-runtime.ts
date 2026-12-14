@@ -1,4 +1,4 @@
-import { promises as fs } from "node:fs";
+import { existsSync, promises as fs } from "node:fs";
 import path from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -7,6 +7,12 @@ import { isCompatibleDesktopServer, stopStaleLocalDesktopServer, type DesktopSer
 const execute = promisify(execFile);
 type RuntimeEndpoint = { schemaVersion?: string; pid?: number; url?: string; serverId?: string };
 
+// A fresh home has neither a registered server nor a token to recover.
+// The child still acquires the exclusive home lock before initialization.
+export function hasDesktopHomeOwnerRecord(home: string): boolean {
+  return existsSync(path.join(home, "runtime", "server-owner.lock"));
+}
+
 /** Recover the registered home owner, never an arbitrary listener on the default port. */
 export async function recoverDesktopHomeRuntime(input: {
   home: string;
@@ -14,7 +20,7 @@ export async function recoverDesktopHomeRuntime(input: {
   token: string | null;
   platform?: NodeJS.Platform;
   log?: (message: string, context: Record<string, unknown>) => void;
-}): Promise<{ serverUrl: string; token: string } | null> {
+}): Promise<{ serverUrl: string; token: string; recovery?: boolean } | null> {
   const owner = await readRecord<{ pid?: number; nonce?: string }>(path.join(input.home, "runtime", "server-owner.lock"));
   if (!owner || !Number.isSafeInteger(owner.pid) || owner.pid! <= 0 || !processAlive(owner.pid!)) return null;
   const pid = owner.pid!;
@@ -56,7 +62,7 @@ export async function recoverDesktopHomeRuntime(input: {
   await renderer.body?.cancel();
   if (!rendererAvailable) throw new Error(`The existing OpenPond runtime does not serve the desktop interface. ${help}`);
   input.log?.("reusing registered desktop home runtime", { pid, serverUrl });
-  return { serverUrl, token: input.token };
+  return { serverUrl, token: input.token, ...(health.recovery && { recovery: true }) };
 }
 
 export function verifiedEndpointUrl(endpoint: RuntimeEndpoint | null, ownerPid: number): string | null {

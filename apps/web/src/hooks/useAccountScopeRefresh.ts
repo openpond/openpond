@@ -30,13 +30,22 @@ export function useAccountScopeRefresh({ connection, events, afterSequence, refr
       onError: (error) => setError(error instanceof Error ? error.message : String(error)),
     });
     refreshRef.current = refresh;
-    const onFocus = () => { void refresh.refresh(); };
+    // Electron focuses the hidden workspace as the splash closes, sometimes
+    // twice. Bootstrap already owns that snapshot. Refresh on a real return
+    // to the window, and keep authority-change events independent of focus.
+    let needsRefresh = !window.openpond;
+    const onBlur = () => { needsRefresh = true; };
+    const onFocus = () => {
+      if (!needsRefresh) return;
+      needsRefresh = false;
+      void refresh.refresh();
+    };
+    window.addEventListener("blur", onBlur);
     window.addEventListener("focus", onFocus);
-    // Bootstrap supplies the initial snapshot. Refresh only for subsequent
-    // focus or authority changes instead of racing a duplicate startup read.
     return () => {
       refresh.dispose();
       refreshRef.current = null;
+      window.removeEventListener("blur", onBlur);
       window.removeEventListener("focus", onFocus);
     };
   }, [connection, refreshRef, setBootstrap, setError]);

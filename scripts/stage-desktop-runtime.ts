@@ -1,6 +1,8 @@
+import { stageDesktopServer } from "./build/stage-server.ts";
 import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promises as fs } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
@@ -44,10 +46,6 @@ export async function stageDesktopRuntime(
   await fs.mkdir(stageRoot, { recursive: true, mode: 0o755 });
 
   await stageDesktopApp(options.root, appRoot);
-  await copyRequired(
-    path.join(options.root, "apps", "server", "dist", "index.js"),
-    path.join(runtimeRoot, "server", "index.js")
-  );
   // The collector is supervised independently of Electron's UI/backend process.
   // Ship the same CLI entry and chunk closure used by command-line setup.
   const cliOutputs: unknown = JSON.parse(await fs.readFile(path.join(options.root, "apps", "cli", "build", "cli-runtime-outputs.json"), "utf8"));
@@ -81,12 +79,19 @@ export async function stageDesktopRuntime(
     path.join(options.root, "apps", "web", "dist"),
     path.join(runtimeRoot, "web")
   );
-  await stageAgentSdkArchive(options.root, runtimeRoot);
+  await stageAgentSdk(options.root, runtimeRoot, platform, arch);
   await stageNodePtyRuntime(options.root, runtimeRoot, platform, arch);
 
+  await stageDesktopServer(
+    path.join(options.root, "apps", "server", "dist", "index.js"),
+    path.join(runtimeRoot, "server")
+  );
+
   const files = await inventoryFiles(runtimeRoot, runtimeRoot, platform);
+  // These are the editable entrypoints copied into new user projects.
+  const template = /^server\/node_modules\/openpond-agent-sdk\/templates\/[^/]+\/agent\/agent\.ts$/;
   const forbidden = files.filter((entry) =>
-    FORBIDDEN_RUNTIME_SUFFIXES.some((suffix) =>
+    !template.test(entry.path) && FORBIDDEN_RUNTIME_SUFFIXES.some((suffix) =>
       entry.path.toLowerCase().endsWith(suffix)
     )
   );
@@ -115,19 +120,46 @@ export async function stageDesktopRuntime(
   return { stageRoot, files, totalBytes };
 }
 
-async function stageAgentSdkArchive(
+async function stageAgentSdk(
   root: string,
-  runtimeRoot: string
+  runtimeRoot: string,
+  platform: NodeJS.Platform,
+  arch: string,
 ): Promise<void> {
   const sourceRoot = path.join(root, "packages", "agent-sdk");
-  await copyRequired(
-    path.join(sourceRoot, "dist", "cli.js"),
-    path.join(runtimeRoot, "server", "work-assets", ".agent-sdk-build-check")
-  );
-  await fs.rm(
-    path.join(runtimeRoot, "server", "work-assets", ".agent-sdk-build-check"),
-    { force: true }
-  );
+  // Local profiles use require.resolve and link directly to the installed
+  // SDK. The packed archive below is a separate asset for Work submissions.
+  const sdk = packageTarget(runtimeRoot, "openpond-agent-sdk");
+  const manifestPath = path.join(sourceRoot, "package.json");
+  const manifest = JSON.parse(await fs.readFile(manifestPath, "utf8"));
+  await copyPackageMetadata(sourceRoot, sdk);
+  await copyRequired(path.join(sourceRoot, "dist", "cli.js"), path.join(sdk, "dist", "cli.js"));
+  await copyTree(path.join(sourceRoot, "dist"), path.join(sdk, "dist"),
+    file => file.endsWith(".js") && path.basename(file) !== "cli.js");
+  if (manifest.files?.includes("templates")) {
+    await copyTree(path.join(sourceRoot, "templates"), path.join(sdk, "templates"));
+  }
+
+  // The SDK bundles its other JS dependencies. Only its CLI loads tsx
+  // and the platform-specific esbuild service. Neither runs during startup.
+  const resolve = createRequire(manifestPath);
+  if (manifest.dependencies?.tsx) {
+    const tsx = path.dirname(resolve.resolve("tsx/package.json"));
+    const target = packageTarget(runtimeRoot, "tsx");
+    await copyPackageMetadata(tsx, target);
+    await copyTree(path.join(tsx, "dist"), path.join(target, "dist"), file => /\.[cm]?js$/.test(file));
+  }
+  if (manifest.dependencies?.esbuild) {
+    const esbuild = resolve.resolve("esbuild/package.json");
+    const target = packageTarget(runtimeRoot, "esbuild");
+    await copyPackageMetadata(path.dirname(esbuild), target);
+    await copyRequired(resolve.resolve("esbuild"), path.join(target, "lib", "main.js"));
+    const native = "@esbuild/" + platform + "-" + arch;
+    const binary = platform === "win32" ? "esbuild.exe" : "bin/esbuild";
+    const source = path.dirname(createRequire(esbuild).resolve(native + "/package.json"));
+    await copyPackageMetadata(source, packageTarget(runtimeRoot, native));
+    await copyRequired(path.join(source, binary), path.join(packageTarget(runtimeRoot, native), binary));
+  }
   const packRoot = await fs.mkdtemp(
     path.join(path.dirname(runtimeRoot), "agent-sdk-pack-")
   );

@@ -3,6 +3,7 @@ import { EditorStatusSlot } from "../workspace-diff/editor-status";
 import { ActivityStatusSlot } from "../schedules/ActivityMonitor";
 import { WorkspaceStatusBar, type WorkspaceTrail } from "../navigation/WorkspaceStatusBar";
 import { WorkspaceTrainingControl } from "../navigation/WorkspaceTrainingControl";
+import { WorkspaceCreditsProvider } from "../navigation/WorkspaceCreditsControl";
 import { TrainingCardWorkspace } from "../../hooks/useChatTrainingCards";
 import { requestThreadNotificationReveal } from "../../hooks/useThreadNotificationReveal";
 import { trainingCardAnchor } from "../chat/ChatTrainingCard";
@@ -39,16 +40,13 @@ import { AppLazyPanels, AppSettingsRoute } from "./AppLazyPanels";
 import { AppToastHost } from "../../app/AppToastContext";
 import { AppToast as AppToastView } from "./AppToast";
 import { AppTopBar } from "../navigation/AppTopBar";
+import { MainPane } from "./MainPane";
 import type { MainPaneProps } from "./main-pane-types";
 import { useChatTabs } from "./useChatTabs";
 import { ProjectConfirmDialog } from "./ProjectConfirmDialog";
 
 const CloudSetupDialog = lazy(() => import("../workspace/CloudSetupDialog").then(module => ({ default: module.CloudSetupDialog })));
 const WorkspaceConnections = lazy(() => import("./WorkspaceConnections").then(module => ({ default: module.WorkspaceConnections })));
-
-const MainPane = lazy(() =>
-  import("./MainPane").then((module) => ({ default: module.MainPane }))
-);
 
 export type AppShellControllerProps = {
   className: string;
@@ -240,11 +238,11 @@ function DesktopShell({
     previousResume.current = dock.resume;
     const refs = dock.resume;
     rememberRoutes(current => {
-      const next = { ...current };
+      let next = current;
       for (const id of workspaceToolIds) {
         if (id === selected && route?.kind === "models") continue;
         const restored = restoreModelRoute(id, refs);
-        if (restored) next[id] = restored;
+        if (restored) next = { ...next, [id]: restored };
       }
       return next;
     });
@@ -286,7 +284,7 @@ function DesktopShell({
     if (lastSideIntent.current === sideIntent) return;
     lastSideIntent.current = sideIntent;
     if (dock.ready && sideTool === "files") dock.setResume("files", {section:"files"});
-    if (dock.ready && sideTool === "agents") dock.setResume("agents", {section:"running"});
+    if (dock.ready && sideTool === "agents") dock.setResume("agents", {section:"agents"});
     if (dock.ready && sideTool) dock.reveal(sideTool);
   }, [sideIntent, dock.ready]);
   const lastTerminalIntent = useRef(mainPane.terminalOpen);
@@ -339,7 +337,7 @@ function DesktopShell({
     dock.reveal("details");
   }
   function openRunningAgents() {
-    dock.setResume("agents", { section: "running" });
+    dock.setResume("agents", { section: "agents" });
     dock.reveal("agents");
   }
   const actions = {
@@ -415,12 +413,13 @@ function DesktopShell({
     <WorkspaceCommandsContext.Provider value={commands}>
       <WorkspaceDockProvider value={dock}>
         <TrainingCardWorkspace.Provider value={{ scope: topBar.creditsScope ?? null, visible: !workspaceHidden }}>
-        <PythonWorkspace owner={JSON.stringify([topBar.accountScope,mainPane.terminalScope,mainPane.activeWorkspaceAppId,mainPane.terminalCwd])}
+        <PythonWorkspace connection={mainPane.connection} owner={JSON.stringify([topBar.accountScope,mainPane.terminalScope,mainPane.activeWorkspaceAppId,mainPane.terminalCwd])}
           root={mainPane.terminalCwd} appId={mainPane.activeWorkspaceAppId}>
         <LogSources key={topBar.accountScope} scope={logScope && { ...logScope, agentSessions: mainPane.bootstrap?.sessions }} session={logSession}
           deviceConnection={deviceLogConnection} projectAgentConnection={mainPane.connection} active={!workspaceHidden} exactRoute={exactLogRoute} resultsActive={selected === "results"}
           diagnostics={<AppSettingsRoute {...settings} embedded initialSection="diagnostics" onBack={() => dock.close("logs")} />}>
         <div className={`${className} desktop-panel-shell docked-workspace-shell`} style={style} hidden={workspaceHidden} inert={workspaceHidden}>
+          <WorkspaceCreditsProvider connection={topBar.connection} scope={topBar.creditsScope}>
           <AppTopBar {...topBar}
             hasRunningWork={hasRunningWork}
             leading={<DesktopWorkspaceMenus sidebar={sidebar} topBar={topBar} hasRunningWork={hasRunningWork} />}
@@ -434,6 +433,7 @@ function DesktopShell({
             }} />} />
           <DesktopNavigationRail sidebar={sidebar} side="left" connectionsOpen={connectionsOpen}
             onOpenConnections={canOpenConnections ? openConnections : undefined} />
+          </WorkspaceCreditsProvider>
           <div className="content-shell">
             <WorkspaceDockGrid scopeLabels={{
               agents: "Workspace and device",

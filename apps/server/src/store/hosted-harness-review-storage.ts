@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { cp, mkdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { HOST_STORAGE_CONTRACT_VERSION, type AgentHostStorageClient,
-  type HarnessReviewStorageParamsSchema } from "@openpond/agent-runtime";
+  HarnessReviewStorageParamsSchema } from "@openpond/agent-runtime";
 import { HarnessAdvanceReceiptSchema, HarnessWorkspaceSchema,
   RuntimeEventSchema, SessionSchema, TurnSchema, RefinementTriggerDecisionSchema,
   type RefinementTriggerDecision, type ModelUsageRecord, type RuntimeEvent } from "@openpond/contracts";
@@ -107,7 +107,7 @@ export class HostedHarnessReviewStorage implements HarnessReviewStateStore {
       input }, `review-memory:${contentHash(input)}`));
   saveHarnessImprovementArtifact: HarnessReviewStateStore["saveHarnessImprovementArtifact"] = async (workspaceId, kind, artifact) => {
     const params = { action: "artifact_put", workspaceId, kind, artifact };
-    const parsed = (await import("@openpond/agent-runtime")).HarnessReviewStorageParamsSchema.parse(params);
+    const parsed = HarnessReviewStorageParamsSchema.parse(params);
     return HARNESS_IMPROVEMENT_ARTIFACT_SCHEMAS[kind].parse(await this.request(parsed, `review-artifact:${kind}:${artifact.contentHash}`));
   };
   listHarnessImprovementArtifacts: HarnessReviewStateStore["listHarnessImprovementArtifacts"] = async (workspaceId, kind, limit = 100) => {
@@ -115,7 +115,7 @@ export class HostedHarnessReviewStorage implements HarnessReviewStateStore {
     let before: z.infer<typeof artifactCursor> | null = null;
     const maximum = Math.min(Math.max(1, Math.trunc(limit)), 1_000);
     do {
-      const params = (await import("@openpond/agent-runtime")).HarnessReviewStorageParamsSchema.parse({ action: "artifact_page", workspaceId,
+      const params = HarnessReviewStorageParamsSchema.parse({ action: "artifact_page", workspaceId,
         kind, before, limit: Math.min(100, maximum - entries.length) });
       const page = artifactPage.parse(await this.request(params));
       entries.push(...page.entries);

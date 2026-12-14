@@ -16,6 +16,8 @@ packages/agent-sdk/examples/*/.env.*
 
 # Build outputs
 dist/
+packages/*/dist-dev/
+apps/server/dist-dev/
 build/
 !scripts/build/
 !scripts/build/**

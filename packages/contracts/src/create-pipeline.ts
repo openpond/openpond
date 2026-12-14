@@ -1,3 +1,4 @@
+import { deferredObject } from "./deferred-object.js";
 import { z } from "zod";
 
 const NullableStringSchema = z.string().trim().min(1).nullable();
@@ -123,13 +124,13 @@ export const CreateImproveExecutionAdapterSchema = z.discriminatedUnion("kind", 
   }),
 ]);
 
-export const CreateImproveActorSchema = z.object({
+export const CreateImproveActorSchema = deferredObject(() => ({
   id: NullableStringSchema,
   kind: z.enum(["user", "system", "automation"]).default("user"),
   label: NullableStringSchema,
-});
+}));
 
-export const CreateImproveScopeSchema = z.object({
+export const CreateImproveScopeSchema = deferredObject(() => ({
   profileId: z.string().trim().min(1),
   conversationId: NullableStringSchema,
   originTurnId: NullableStringSchema,
@@ -143,9 +144,9 @@ export const CreateImproveScopeSchema = z.object({
       baseSha: NullableStringSchema,
     })
     .nullable(),
-});
+}));
 
-export const CreateImproveContextSchema = z.object({
+export const CreateImproveContextSchema = deferredObject(() => ({
   messageIds: z.array(z.string().trim().min(1)).default([]),
   conversationExcerpts: z
     .array(
@@ -191,7 +192,7 @@ export const CreateImproveContextSchema = z.object({
   signalRefs: z.array(z.string().trim().min(1)).default([]),
   evalRefs: z.array(z.string().trim().min(1)).default([]),
   targetRepoAssumptions: z.array(z.string().trim().min(1)).default([]),
-});
+}));
 
 const CreateImproveTargetBase = {
   id: NullableStringSchema,
@@ -240,7 +241,7 @@ export const CreateImproveTargetKindSchema = z.enum([
   "configuration",
 ]);
 
-export const CreateImproveEvidenceSnapshotSchema = z.object({
+export const CreateImproveEvidenceSnapshotSchema = deferredObject(() => ({
   schemaVersion: z.literal("openpond.createImprove.evidenceSnapshot.v1"),
   id: z.string().trim().min(1),
   contentHash: z.string().trim().min(8),
@@ -259,9 +260,9 @@ export const CreateImproveEvidenceSnapshotSchema = z.object({
   reviewerIntent: z.string().trim().min(1),
   createdAt: z.string().trim().min(1),
   metadata: MetadataSchema,
-});
+}));
 
-export const CreateImproveTasksetRefSchema = z.object({
+export const CreateImproveTasksetRefSchema = deferredObject(() => ({
   schemaVersion: z.literal("openpond.createImprove.tasksetRef.v1"),
   id: z.string().trim().min(1),
   revision: z.number().int().positive(),
@@ -283,9 +284,9 @@ export const CreateImproveTasksetRefSchema = z.object({
   approvedBy: NullableStringSchema,
   approvedAt: z.string().trim().min(1),
   metadata: MetadataSchema,
-});
+}));
 
-export const CreateImproveRequirementSchema = z.object({
+export const CreateImproveRequirementSchema = deferredObject(() => ({
   kind: z.enum([
     "npm_package",
     "runtime_tool",
@@ -300,18 +301,18 @@ export const CreateImproveRequirementSchema = z.object({
   status: z.enum(["declared", "required", "blocked", "satisfied"]).default("declared"),
   detail: NullableStringSchema,
   metadata: MetadataSchema,
-});
+}));
 
-export const CreateImproveActionShapeSchema = z.object({
+export const CreateImproveActionShapeSchema = deferredObject(() => ({
   mode: z.enum(["chat", "direct_action", "chat_and_direct_actions"]),
   label: z.string().trim().min(1),
   detail: z.string().trim().min(1),
   defaultActionKey: NullableStringSchema,
   directActionHint: NullableStringSchema,
   artifactPolicy: z.string().trim().min(1),
-});
+}));
 
-export const CreateImprovePlanSchema = z.object({
+export const CreateImprovePlanSchema = deferredObject(() => ({
   schemaVersion: z.literal("openpond.createImprove.plan.v1"),
   id: z.string().trim().min(1),
   runId: z.string().trim().min(1),
@@ -351,25 +352,25 @@ export const CreateImprovePlanSchema = z.object({
   metadata: MetadataSchema,
   createdAt: z.string().trim().min(1),
   updatedAt: z.string().trim().min(1),
-});
+}));
 
-export const CreateImproveQuestionOptionSchema = z.object({
+export const CreateImproveQuestionOptionSchema = deferredObject(() => ({
   id: z.string().trim().min(1),
   label: z.string().trim().min(1),
   value: z.string().trim().min(1),
   description: NullableStringSchema,
   metadata: MetadataSchema,
-});
+}));
 
-export const CreateImproveQuestionAnswerSchema = z.object({
+export const CreateImproveQuestionAnswerSchema = deferredObject(() => ({
   value: z.string().trim().min(1),
   label: NullableStringSchema,
   detail: NullableStringSchema,
   answeredAt: z.string().trim().min(1),
   metadata: MetadataSchema,
-});
+}));
 
-export const CreateImproveQuestionSchema = z.object({
+export const CreateImproveQuestionSchema = deferredObject(() => ({
   id: z.string().trim().min(1),
   kind: z.enum(["single_choice", "free_text"]).default("single_choice"),
   title: z.string().trim().min(1),
@@ -379,9 +380,9 @@ export const CreateImproveQuestionSchema = z.object({
   options: z.array(CreateImproveQuestionOptionSchema).default([]),
   answer: CreateImproveQuestionAnswerSchema.nullable().default(null),
   metadata: MetadataSchema,
-});
+}));
 
-export const CreateImproveWorkflowCaptureSchema = z.object({
+export const CreateImproveWorkflowCaptureSchema = deferredObject(() => ({
   schemaVersion: z.literal("openpond.createImprove.workflowCapture.v1"),
   id: z.string().trim().min(1),
   runId: z.string().trim().min(1),
@@ -404,9 +405,9 @@ export const CreateImproveWorkflowCaptureSchema = z.object({
   traceRefs: z.array(z.string().trim().min(1)).default([]),
   metadata: MetadataSchema,
   createdAt: z.string().trim().min(1),
-});
+}));
 
-export const CreateImprovePullRequestSchema = z.object({
+export const CreateImprovePullRequestSchema = deferredObject(() => ({
   provider: z.literal("github"),
   number: z.number().int().positive(),
   url: z.string().url(),
@@ -416,9 +417,9 @@ export const CreateImprovePullRequestSchema = z.object({
   mergeCommit: NullableStringSchema,
   openedAt: z.string().trim().min(1),
   updatedAt: z.string().trim().min(1),
-});
+}));
 
-export const CreateImproveGitCandidateSchema = z.object({
+export const CreateImproveGitCandidateSchema = deferredObject(() => ({
   baseBranch: z.string().trim().min(1),
   baseCommit: z.string().trim().min(1),
   branch: z.string().trim().min(1),
@@ -429,9 +430,9 @@ export const CreateImproveGitCandidateSchema = z.object({
   changedPaths: z.array(z.string().trim().min(1)).default([]),
   diffStat: NullableStringSchema,
   pullRequest: CreateImprovePullRequestSchema.nullable().default(null),
-});
+}));
 
-export const CreateImproveCandidateSchema = z.object({
+export const CreateImproveCandidateSchema = deferredObject(() => ({
   id: z.string().trim().min(1),
   target: CreateImproveTargetSchema,
   status: z.enum(["draft", "authored", "checking", "evaluated", "accepted", "rejected", "failed"]),
@@ -447,9 +448,9 @@ export const CreateImproveCandidateSchema = z.object({
   createdAt: z.string().trim().min(1),
   updatedAt: z.string().trim().min(1),
   metadata: MetadataSchema,
-});
+}));
 
-export const CreateImproveEvaluationReceiptSchema = z.object({
+export const CreateImproveEvaluationReceiptSchema = deferredObject(() => ({
   id: z.string().trim().min(1),
   candidateId: NullableStringSchema,
   target: CreateImproveTargetSchema,
@@ -476,37 +477,37 @@ export const CreateImproveEvaluationReceiptSchema = z.object({
   summary: NullableStringSchema,
   createdAt: z.string().trim().min(1),
   metadata: MetadataSchema,
-});
+}));
 
-export const CreateImproveExecutionPolicySchema = z.object({
+export const CreateImproveExecutionPolicySchema = deferredObject(() => ({
   mode: z.enum(["foreground", "background"]).default("background"),
   pauseAllowed: z.boolean().default(true),
   cancellationAllowed: z.boolean().default(true),
-});
+}));
 
-export const CreateImproveIterationPolicySchema = z.object({
+export const CreateImproveIterationPolicySchema = deferredObject(() => ({
   mode: z.enum(["single", "bounded", "until_evals_pass"]).default("single"),
   maximumAttempts: z.number().int().min(1).max(20).default(1),
   currentAttempt: z.number().int().min(0).max(20).default(0),
-});
+}));
 
-export const CreateImproveExternalExecutionRefSchema = z.object({
+export const CreateImproveExternalExecutionRefSchema = deferredObject(() => ({
   kind: z.enum(["candidate_authoring", "local_apply", "hosted_turn", "training_job", "evaluation", "pull_request", "release"]),
   id: z.string().trim().min(1),
   status: NullableStringSchema,
   metadata: MetadataSchema,
-});
+}));
 
-export const CreateImproveReleaseOutcomeSchema = z.object({
+export const CreateImproveReleaseOutcomeSchema = deferredObject(() => ({
   status: z.enum(["not_requested", "pending", "released", "rejected", "rolled_back"]),
   profileCommit: NullableStringSchema,
   profileTag: NullableStringSchema,
   releaseReceiptRef: NullableStringSchema,
   pullRequest: CreateImprovePullRequestSchema.nullable().default(null),
   updatedAt: NullableStringSchema,
-});
+}));
 
-export const CreateImproveRunSchema = z.object({
+export const CreateImproveRunSchema = deferredObject(() => ({
   schemaVersion: z.literal("openpond.createImprove.run.v1"),
   id: z.string().trim().min(1),
   revision: z.number().int().nonnegative(),
@@ -563,7 +564,7 @@ export const CreateImproveRunSchema = z.object({
   metadata: MetadataSchema,
   createdAt: z.string().trim().min(1),
   updatedAt: z.string().trim().min(1),
-});
+}));
 
 const CreateImproveActionBase = {
   runId: z.string().trim().min(1),
@@ -623,11 +624,11 @@ export const CreateImproveRunActionSchema = z.discriminatedUnion("type", [
   }),
 ]);
 
-export const CreateImproveRunListResponseSchema = z.object({
+export const CreateImproveRunListResponseSchema = deferredObject(() => ({
   schemaVersion: z.literal("openpond.createImprove.runList.v1"),
   runs: z.array(CreateImproveRunSchema),
   generatedAt: z.string().trim().min(1),
-});
+}));
 
 export type CreateImproveSurface = z.infer<typeof CreateImproveSurfaceSchema>;
 export type CreateImproveCommand = z.infer<typeof CreateImproveCommandSchema>;

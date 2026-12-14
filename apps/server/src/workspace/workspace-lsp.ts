@@ -17,6 +17,11 @@ import { WorkspaceEditorPreferencesSchema } from "@openpond/contracts";
 import { now, textFromUnknown } from "../utils.js";
 import { resolveForPreview } from "../workspace-tools/workspace-tool-file-system.js";
 
+async function selectedPython(repoPath: string) {
+  const python = await import("../runtime/python-environment.js");
+  return python.selectedPython(repoPath);
+}
+
 type LspPosition = {
   line: number;
   character: number;
@@ -355,15 +360,32 @@ export class WorkspaceLspManager {
           };
         }
 
+        const interpreter = definition.id === "pyright" ? await selectedPython(repoPath) : undefined;
         const key = [
           repoPath,
+          interpreter ?? "",
           root,
           definition.id,
           languagePreference.mode,
           languagePreference.mode === "custom" ? languagePreference.customCommand : "",
         ].join("\0");
+        // The diagnostic merge also visits idle clients. Retire the previous
+        // interpreter before collecting diagnostics for the new selection.
+        if (definition.id === "pyright") {
+          for (const [oldKey, previous] of this.clients) {
+            if (
+              previous.definition.id !== definition.id ||
+              previous.repoPath !== repoPath ||
+              previous.root !== root ||
+              oldKey === key
+            )
+              continue;
+            this.clients.delete(oldKey);
+            void previous.promise.then((client) => client?.shutdown()).catch(() => undefined);
+          }
+        }
         const brokenMessage = this.broken.get(key);
-        if (brokenMessage) {
+        if (brokenMessage && definition.id !== "pyright") {
           return {
             client: null,
             status: {
@@ -437,7 +459,17 @@ export class WorkspaceLspManager {
         this.broken.set(key, "Language server command was not found.");
         return null;
       }
-      const client = new WorkspaceLspClient({ definition, root, repoPath, spawnInfo, stderrMaxChars: this.stderrMaxChars });
+      const interpreter = definition.id === "pyright" ? await selectedPython(repoPath) : undefined;
+      const configured = interpreter
+        ? { ...spawnInfo, initializationOptions: { python: { pythonPath: interpreter } } }
+        : spawnInfo;
+      const client = new WorkspaceLspClient({
+        definition,
+        root,
+        repoPath,
+        spawnInfo: configured,
+        stderrMaxChars: this.stderrMaxChars,
+      });
       await client.initialize();
       return client;
     } catch (error) {
@@ -462,6 +494,8 @@ export class WorkspaceLspManager {
     preferences: WorkspaceEditorPreferences,
   ): Promise<LspSpawn | null> {
     const languagePreference = preferences.languages[definition.preferenceKey];
+    if (definition.id === "pyright")
+      return spawnForDefinition(definition, root, repoPath, filePath, preferences);
     const key = [
       path.resolve(repoPath),
       path.resolve(root),
@@ -809,7 +843,13 @@ class WorkspaceLspClient {
       const items = Array.isArray(asRecord(params)?.items) ? (asRecord(params)?.items as unknown[]) : [];
       this.respond(
         id,
-        items.map(() => this.options.spawnInfo.initializationOptions ?? null),
+        items.map((item) => {
+          const settings = this.options.spawnInfo.initializationOptions;
+          const section = asRecord(item)?.section;
+          if (this.options.definition.id === "pyright" && typeof section === "string")
+            return settings?.[section] ?? null;
+          return settings ?? null;
+        }),
       );
       return;
     }
@@ -1100,6 +1140,14 @@ const serverDefinitions: ServerDefinition[] = [
     extensions: [".py", ".pyi"],
     rootMarkers: ["pyproject.toml", "setup.py", "setup.cfg", "requirements.txt", "Pipfile", "pyrightconfig.json"],
     async spawn(root, repoPath) {
+      const interpreter = await selectedPython(repoPath);
+      if (interpreter) {
+        const server = path.join(
+          path.dirname(interpreter),
+          process.platform === "win32" ? "pyright-langserver.cmd" : "pyright-langserver",
+        );
+        if (await executableExists(server)) return { command: server, args: ["--stdio"] };
+      }
       const venvBin = process.platform === "win32" ? "Scripts" : "bin";
       for (const venv of [process.env.VIRTUAL_ENV, path.join(root, ".venv"), path.join(root, "venv")].filter(Boolean)) {
         const candidate = path.join(venv!, venvBin, process.platform === "win32" ? "pyright-langserver.cmd" : "pyright-langserver");

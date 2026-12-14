@@ -1,11 +1,11 @@
-import { resolveCodexBinary } from "./binary.js";
+import { resolveCodexBinary, type CodexBinaryCandidate } from "./binary.js";
 import { CodexAppServerClient } from "./client.js";
 import type { CodexAccountStatus, CodexProbeStatus } from "./types.js";
 
-export async function detectCodexStatus(binaryPath = "codex"): Promise<CodexProbeStatus> {
+export async function detectCodexStatus(binaryPath = "codex", signal?: AbortSignal): Promise<CodexProbeStatus> {
   try {
-    const resolved = await resolveCodexBinary(binaryPath);
-    const authHealth = await probeCodexAppServer(resolved.command);
+    const resolved = await resolveCodexBinary(binaryPath, signal);
+    const authHealth = await probeCodexAppServer(resolved, signal);
     return {
       available: true,
       binaryPath: resolved.command,
@@ -27,18 +27,17 @@ export async function detectCodexStatus(binaryPath = "codex"): Promise<CodexProb
 }
 
 async function probeCodexAppServer(
-  binaryPath: string
+  resolvedBinary: CodexBinaryCandidate, signal?: AbortSignal,
 ): Promise<{ authHealth: CodexProbeStatus["authHealth"]; account: CodexAccountStatus | null }> {
   const client = new CodexAppServerClient({
-    binaryPath,
+    // The status probe already inspected this executable and its supported flags.
+    resolvedBinary,
     clientName: "openpond-app-probe",
     clientTitle: "OpenPond App Probe",
     clientVersion: "0.1.0",
   });
   try {
-    await client.start();
-    await client.initialize();
-    const accountResponse = normalizeAccountResponse(await client.readAccount());
+    const accountResponse = normalizeAccountResponse(await client.readAccount(signal));
     if (accountResponse.account) {
       return {
         authHealth: "signed_in",
@@ -56,7 +55,7 @@ async function probeCodexAppServer(
     if (message.includes("login") || message.includes("auth")) return { authHealth: "signed_out", account: null };
     return { authHealth: "auth_error", account: null };
   } finally {
-    client.stop();
+    await client.stop();
   }
 }
 

@@ -43,7 +43,6 @@ export function ToolHeaderActions({ activePanel, group }: IDockviewHeaderActions
   const scopeLabel = scopeLabels[id];
   const maximized = activePanel.api.isMaximized();
   return <div className="workspace-dock-header-actions">
-    {scopeLabel && <span className="workspace-dock-scope catalog-text catalog-text-compact" aria-label={scopeLabel}>{scopeLabel}</span>}
     <div ref={slot} className="workspace-dock-header-slot" />
     <button type="button" className="app-tooltip" data-tooltip-placement="bottom" aria-label={`${name} placement`} data-tooltip={scopeLabel ? `${name} placement (${scopeLabel})` : `${name} placement`}
       onClick={event => dock.openToolMenu(event, id, group.id)}><MoreHorizontal size={16} /></button>

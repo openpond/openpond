@@ -1,5 +1,4 @@
 import type { ModelProject } from "@openpond/contracts";
-import { ModelProjectConfigurationCheckSchema } from "openpond-sdk/model-projects";
 import type { ModelStarter, ModelStarterCreationRequest, previewModelStarter } from "openpond-sdk/model-starters";
 import { api, type ClientConnection } from "../api";
 import type { ModelStarterCatalogItem } from "openpond-sdk/model-starter-catalog";
@@ -19,7 +18,11 @@ export function createModelStarterActions(connection: ClientConnection | null, m
     },
     checkModelStarter: async (request: ModelStarterCreationRequest) => {
       if (!connection) throw new Error("Connect to OpenPond to check this starter.");
-      return ModelProjectConfigurationCheckSchema.parse(await api.trainingRequest(connection, "/model-starters/check", request));
+      const [{ ModelProjectConfigurationCheckSchema }, data] = await Promise.all([
+        import("openpond-sdk/model-projects"),
+        api.trainingRequest(connection, "/model-starters/check", request),
+      ]);
+      return ModelProjectConfigurationCheckSchema.parse(data);
     },
     createModelFromStarter: (request: ModelStarterCreationRequest) => mutate<ModelProject>("create-model-from-starter", "/model-starters/create", request),
   };

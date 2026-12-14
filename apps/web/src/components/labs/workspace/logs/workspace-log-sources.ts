@@ -1,8 +1,6 @@
 import { RunStageEvidenceSchema, type LocalExperimentRecord } from "@openpond/contracts";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { verifyRunDiagnostics } from "openpond-sdk/experiments";
-import { TrainingJobLogSchema } from "openpond-sdk/training";
-import { z } from "zod";
+import type { TrainingHistoryCursor } from "./training-log-history-schema";
 import { apiFetch, type ClientConnection } from "../../../../api/api-client";
 import { connectionQueryScope } from "../../../../lib/query-scope";
 import type { WorkspaceApi } from "../workspace-api";
@@ -97,10 +95,14 @@ export async function readEvaluationDiagnostics(
   page: { afterSequence?: number; afterCallId?: string } = {},
 ) {
   const caseReceiptId = api.location === "local" ? receiptId : undefined;
-  const diagnostics = verifyRunDiagnostics(
-    await (api.location === "local"
+  const [{ verifyRunDiagnostics }, response] = await Promise.all([
+    import("openpond-sdk/experiments"),
+    api.location === "local"
       ? api.local("diagnostics", { id, ...page, includeCaseReceipts: true, ...(caseReceiptId ? { caseReceiptId } : {}) }, signal)
-      : api.request("diagnostics", { id, manifestHash, ...page }, signal)),
+      : api.request("diagnostics", { id, manifestHash, ...page }, signal),
+  ]);
+  const diagnostics = verifyRunDiagnostics(
+    response,
     { teamId: api.teamId, runId: id, manifestHash, ...page },
   );
   if (diagnostics.location !== api.location) throw new Error("Diagnostics came from another execution location.");
@@ -147,17 +149,6 @@ export function useTrainingLogSnapshot(source: TrainingLogSource, enabled: boole
   });
 }
 
-const TrainingHistoryContinuation = z.object({
-  after: z.number().int().min(1).max(1_000_001),
-  version: z.number().int().nonnegative(),
-  anchorHash: z.string().regex(/^[a-f0-9]{64}$/),
-}).strict();
-const TrainingHistoryPage = z.object({
-  items: z.array(TrainingJobLogSchema).max(50),
-  next: TrainingHistoryContinuation.nullable(),
-}).strict();
-type TrainingHistoryCursor = z.infer<typeof TrainingHistoryContinuation>;
-
 async function readTrainingLogHistoryPage({ api, id, manifestHash, modelProjectId }: TrainingLogSource,
   cursor: TrainingHistoryCursor | null, signal: AbortSignal) {
   if (!api.actorId) throw new Error("Choose the workspace that owns this training run.");
@@ -169,7 +160,11 @@ async function readTrainingLogHistoryPage({ api, id, manifestHash, modelProjectI
     query.set("anchorHash", cursor.anchorHash);
   }
   const path = `/v1/training/hosted-jobs/${encodeURIComponent(id)}/log-history`;
-  const page = TrainingHistoryPage.parse(await apiFetch(api.connection, `${path}?${query}`, { signal }));
+  const [{ TrainingHistoryPage }, data] = await Promise.all([
+    import("./training-log-history-schema"),
+    apiFetch(api.connection, `${path}?${query}`, { signal }),
+  ]);
+  const page = TrainingHistoryPage.parse(data);
   const offset = cursor?.after ?? 0;
   if (page.items.some((item, index) => item.jobId !== id || item.sequence !== offset + index) ||
       page.next && (page.items.length === 0 || page.next.after !== offset + page.items.length ||

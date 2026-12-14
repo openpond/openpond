@@ -1,21 +1,25 @@
 import { skipToken, useQuery } from "@tanstack/react-query";
-import type { ProjectMembershipScope, Session } from "@openpond/contracts";
-import { api, type ClientConnection } from "../../api";
+import type { ClientConnection } from "../../api";
 import { apiFetch } from "../../api/api-client";
-import { sessionInWorkProject } from "../../lib/project-work-attribution";
 import { connectionQueryScope } from "../../lib/query-scope";
-import type { ActivityRow } from "./activity-records";
+import { useHostedInference } from "./useHostedInference";
+import { orderTeamMembers } from "../navigation/MemberAvatar";
+import type { MainPaneProps } from "../app-shell/main-pane-types";
+import { running, type ActivityRow } from "./activity-records";
 
 export type ProfileRun = {
   id: string; teamId: string; agentId: string; projectId: string; triggerType: string;
   status: string; createdAt: string; completedAt: string | null; runtimeId: string | null;
-  conversationId: string | null;
+  conversationId: string | null; sandboxId?: string | null;
+  requestedByUserId?: string | null;
+  selectedEntrypoint?: { scope: string; name?: string | null };
+  metadata?: { source?: string; mcpToolName?: string; savedWorkRunId?: string; hostedTurnId?: string; toolCallId?: string };
 };
 
-async function profileHistory(connection: ClientConnection, teamId: string, projectKey: string | null, signal: AbortSignal) {
-  const response = await apiFetch<{ agents: { id: string; name: string; teamId: string; projectId: string }[] }>(
+async function profileHistory(connection: ClientConnection, teamId: string, signal: AbortSignal) {
+  const response = await apiFetch<{ agents: { id: string; name: string; teamId: string; projectId: string; status: string; runtimeSource?: { mode?: string; publishedSnapshotId?: string | null } }[] }>(
     connection, "/v1/sandbox-agents?" + new URLSearchParams({ teamId }), { signal });
-  const agents = response.agents.filter(agent => agent.teamId === teamId && (!projectKey || "cloud:" + agent.projectId === projectKey));
+  const agents = response.agents.filter(agent => agent.teamId === teamId && agent.status !== "archived");
   const rows: ActivityRow[] = [];
   // Fetch small batches to bound concurrent reads in workspaces with many releases.
   for (let start = 0; start < agents.length; start += 3) {
@@ -23,54 +27,51 @@ async function profileHistory(connection: ClientConnection, teamId: string, proj
       const path = "/v1/sandbox-agents/" + encodeURIComponent(agent.id) + "/runs?" + new URLSearchParams({ teamId });
       const history = await apiFetch<{ runs: ProfileRun[] }>(connection, path, { signal });
       for (const run of history.runs) {
-        if (run.teamId !== teamId || run.agentId !== agent.id || (projectKey && projectKey !== "cloud:" + run.projectId)) continue;
+        if (run.teamId !== teamId || run.agentId !== agent.id || run.projectId !== agent.projectId) continue;
         rows.push({ source: "profile", key: "profile-run:" + JSON.stringify([teamId, run.id]), name: agent.name,
           target: "Cloud", status: run.status, when: run.createdAt, run });
       }
     }));
   }
-  return rows;
+  const definitions: ActivityRow[] = agents.map(agent => ({
+    source: "agentDefinition", key: "cloud-agent:" + JSON.stringify([teamId, agent.id]), agentId: agent.id,
+    name: agent.name, target: "Cloud", when: null,
+    status: agent.runtimeSource?.publishedSnapshotId ? "published"
+      : agent.runtimeSource?.mode === "latest_source" ? "uploaded" : agent.status,
+  }));
+  return { rows, definitions };
 }
 
-export function useActivityHistory({ connection, scopeKey, enabled, visible, projectKey, scope, teamId, sessions, attempts }: {
+export function useActivityHistory({ connection, scopeKey, enabled, visible, teamId, teamChat }: {
   connection: ClientConnection | null; scopeKey: string; enabled: boolean; visible: boolean;
-  projectKey: string | null; scope: ProjectMembershipScope | null; teamId: string | null;
-  sessions: readonly Session[]; attempts: ActivityRow[];
+  teamId: string | null; teamChat: MainPaneProps["teamChat"];
 }) {
-  const profileEnabled = enabled && Boolean(teamId && (!projectKey || projectKey.startsWith("cloud:")));
-  const queryScope = [connectionQueryScope(connection), scopeKey, projectKey];
-  const profile = useQuery({
+  const members = teamId && teamChat.teamId === teamId
+    ? orderTeamMembers(teamChat.members, teamChat.currentUserId) : [];
+  const roster = new Map(members.map((member, index) => [member.userId, { member, index }]));
+  const inference = useHostedInference(connection, teamId, scopeKey, enabled, visible, roster);
+  const profileEnabled = enabled && Boolean(teamId);
+  const queryScope = [connectionQueryScope(connection), scopeKey];
+  const profile = useQuery<Awaited<ReturnType<typeof profileHistory>>>({
     queryKey: ["activity-profile-history", ...queryScope, teamId],
-    enabled: profileEnabled && visible, staleTime: 30000, gcTime: 0, retry: false,
-    refetchInterval: profileEnabled && visible ? 60000 : false,
-    queryFn: connection && teamId ? ({ signal }) => profileHistory(connection, teamId, projectKey, signal) : skipToken,
+    enabled: profileEnabled && visible, staleTime: 5000, gcTime: 0, retry: false,
+    refetchInterval: query => !profileEnabled || !visible ? false
+      : query.state.data?.rows.some(running) ? 3000 : 15000,
+    queryFn: connection && teamId ? ({ signal }) => profileHistory(connection, teamId, signal) : skipToken,
   });
-  const usage = useQuery({
-    queryKey: ["activity-model-usage", ...queryScope, visible],
-    enabled, staleTime: 10000, gcTime: 0, retry: false,
-    refetchInterval: enabled ? visible ? 15000 : 60000 : false,
-    queryFn: connection ? ({ signal }) => api.usageRecords(connection, { range: "all", status: visible ? "all" : "started",
-      visibility: "all", limit: visible ? 500 : 100 }, signal) : skipToken,
-  });
-  const rows: ActivityRow[] = profileEnabled && !profile.error ? [...profile.data ?? []] : [];
-  const allowed = new Map(sessions.filter(session => !session.hiddenFromDefaultSidebar &&
-    (!projectKey || sessionInWorkProject(session, projectKey, scope))).map(session => [session.id, session]));
-  const parents = new Map<string, string>();
-  for (const row of attempts) {
-    if (row.source !== "chat" || !row.run.turnId) continue;
-    parents.set(JSON.stringify([row.run.sessionId, row.run.turnId]), row.key);
+  const catalog = profileEnabled && !profile.error ? profile.data : null;
+  // The device usage ledger tracks chat and tool calls. Only the model-run feed identifies served custom models.
+  const rows: ActivityRow[] = [...inference.rows.values()];
+  for (const row of catalog?.rows ?? []) {
+    if (row.source !== "profile" || !row.run.requestedByUserId) {
+      rows.push(row);
+      continue;
+    }
+    const id = row.run.requestedByUserId;
+    const person = roster.get(id);
+    const self = teamChat.teamId === teamId && teamChat.currentUserId === id;
+    const name = person?.member.name.trim() || (self ? "You" : id);
+    rows.push({ ...row, actor: { name, label: self && name !== "You" ? name + " (you)" : name, index: person?.index ?? 0 } });
   }
-  // This is the device usage ledger. It has no account column, so only project
-  // records that resolve to a currently visible session or an authorized run.
-  for (const run of usage.error ? [] : usage.data?.records ?? []) {
-    if (!run.sessionId || run.requestKind === "codex_context" || run.visibility === "system") continue;
-    const session = allowed.get(run.sessionId);
-    const parentKey = parents.get(JSON.stringify([run.sessionId, run.turnId]));
-    if (!session && !parentKey) continue;
-    const status = run.status !== "started" ? run.status : session?.status === "active" ? "running" : "unknown";
-    rows.push({ source: "model", key: "request:" + run.id, name: run.model, run, status, parentKey,
-      target: run.route === "openpond_hosted" ? "Cloud" : run.route === "unknown" ? "Unknown" : "Desktop",
-      when: run.startedAt });
-  }
-  return { rows, profile, usage, profileEnabled };
+  return { rows, inference, agents: catalog?.definitions ?? [], profile, profileEnabled };
 }

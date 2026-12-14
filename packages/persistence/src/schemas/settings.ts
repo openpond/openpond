@@ -1,3 +1,4 @@
+import { deferredObject } from "@openpond/harness/common";
 import { z } from "zod";
 import {
   ChatModelRefSchema,
@@ -49,7 +50,7 @@ export const ContextUsageSourceSchema = z.enum(["provider_usage", "provider_toke
 
 export type ContextUsageSource = z.infer<typeof ContextUsageSourceSchema>;
 
-export const ContextUsageSnapshotSchema = z.object({
+export const ContextUsageSnapshotSchema = deferredObject(() => ({
   provider: ChatProviderSchema,
   model: z.string().min(1),
   usedTokens: z.number().int().nonnegative(),
@@ -58,17 +59,17 @@ export const ContextUsageSnapshotSchema = z.object({
   percentFull: z.number().min(0).max(100),
   source: ContextUsageSourceSchema,
   updatedAtEventId: z.string().nullable(),
-});
+}));
 
 export type ContextUsageSnapshot = z.infer<typeof ContextUsageSnapshotSchema>;
 
-export const SidebarSectionsCollapsedSchema = z.object({
+export const SidebarSectionsCollapsedSchema = deferredObject(() => ({
   pinned: z.boolean().default(false),
   projects: z.boolean().default(false),
   cloudProjects: z.boolean().default(false),
   chats: z.boolean().default(false),
   savedForLater: z.boolean().default(true),
-});
+}));
 
 export type SidebarSectionsCollapsed = z.infer<typeof SidebarSectionsCollapsedSchema>;
 
@@ -84,14 +85,14 @@ export const WorkspaceLspLanguageModeSchema = z.enum(["auto", "disabled", "custo
 
 export type WorkspaceLspLanguageMode = z.infer<typeof WorkspaceLspLanguageModeSchema>;
 
-export const WorkspaceLspLanguagePreferenceSchema = z.object({
+export const WorkspaceLspLanguagePreferenceSchema = deferredObject(() => ({
   mode: WorkspaceLspLanguageModeSchema.default("auto"),
   customCommand: z.string().trim().max(4096).default(""),
-});
+}));
 
 export type WorkspaceLspLanguagePreference = z.infer<typeof WorkspaceLspLanguagePreferenceSchema>;
 
-export const WorkspaceEditorPreferencesSchema = z.object({
+export const WorkspaceEditorPreferencesSchema = deferredObject(() => ({
   languageServers: WorkspaceLspGlobalModeSchema.default("auto"),
   diagnosticsWhileEditing: z.boolean().default(true),
   checkOnSave: z.boolean().default(true),
@@ -113,30 +114,30 @@ export const WorkspaceEditorPreferencesSchema = z.object({
       python: WorkspaceLspLanguagePreferenceSchema.parse({}),
       rust: WorkspaceLspLanguagePreferenceSchema.parse({}),
     })),
-});
+}));
 
 export type WorkspaceEditorPreferences = z.infer<typeof WorkspaceEditorPreferencesSchema>;
 
-export const WorkspaceLspSettingsStatusSchema = z.object({
+export const WorkspaceLspSettingsStatusSchema = deferredObject(() => ({
   language: WorkspaceLspLanguageIdSchema,
   label: z.string(),
   mode: WorkspaceLspLanguageModeSchema,
   status: z.enum(["found", "missing", "disabled", "error"]),
   command: z.string().nullable(),
   message: z.string().nullable(),
-});
+}));
 
 export type WorkspaceLspSettingsStatus = z.infer<typeof WorkspaceLspSettingsStatusSchema>;
 
-export const WorkspaceLspSettingsStatusResponseSchema = z.object({
+export const WorkspaceLspSettingsStatusResponseSchema = deferredObject(() => ({
   settings: WorkspaceEditorPreferencesSchema,
   languages: z.array(WorkspaceLspSettingsStatusSchema),
   updatedAt: z.string(),
-});
+}));
 
 export type WorkspaceLspSettingsStatusResponse = z.infer<typeof WorkspaceLspSettingsStatusResponseSchema>;
 
-export const WorkspaceLspRuntimeClientStatusSchema = z.object({
+export const WorkspaceLspRuntimeClientStatusSchema = deferredObject(() => ({
   id: z.string(),
   root: z.string(),
   status: z.enum(["starting", "connected", "unavailable", "error"]),
@@ -145,36 +146,36 @@ export const WorkspaceLspRuntimeClientStatusSchema = z.object({
   pendingRequests: z.number().int().nonnegative(),
   lastUsedAt: z.string(),
   stderrTail: z.string(),
-});
+}));
 
 export type WorkspaceLspRuntimeClientStatus = z.infer<typeof WorkspaceLspRuntimeClientStatusSchema>;
 
-export const WorkspaceLspRuntimeStatusResponseSchema = z.object({
+export const WorkspaceLspRuntimeStatusResponseSchema = deferredObject(() => ({
   clients: z.array(WorkspaceLspRuntimeClientStatusSchema),
   maxClients: z.number().int().positive(),
   idleTimeoutMs: z.number().int().positive(),
   updatedAt: z.string(),
-});
+}));
 
 export type WorkspaceLspRuntimeStatusResponse = z.infer<typeof WorkspaceLspRuntimeStatusResponseSchema>;
 
-export const ContextCompactionPreferencesSchema = z.object({
+export const ContextCompactionPreferencesSchema = deferredObject(() => ({
   autoEnabled: z.boolean().default(true),
   triggerPercent: z.number().int().min(50).max(95).default(85),
   summaryModel: z.enum(["same_model"]).default("same_model"),
-});
+}));
 
 export type ContextCompactionPreferences = z.infer<typeof ContextCompactionPreferencesSchema>;
 
-export const TrainingPreferencesSchema = z.object({
+export const TrainingPreferencesSchema = deferredObject(() => ({
   defaultModelRef: ChatModelRefSchema.nullable().default(null),
   creationMode: z.enum(["defaults", "customize"]).default("customize"),
   autoApproveEvidence: z.boolean().default(false),
-});
+}));
 
 export type TrainingPreferences = z.infer<typeof TrainingPreferencesSchema>;
 
-export const AppPreferencesSchema = z.object({
+export const AppPreferencesSchema = deferredObject(() => ({
   defaultChatProvider: ChatProviderSchema.default(DEFAULT_CHAT_PROVIDER),
   defaultChatModel: z.string().min(1).default(DEFAULT_CHAT_MODEL),
   defaultChatModelRef: ChatModelRefSchema.nullable().optional(),
@@ -195,7 +196,7 @@ export const AppPreferencesSchema = z.object({
   diffPanelWidth: z.number().int().min(320).max(2400).default(560),
   sidebarSectionsCollapsed: SidebarSectionsCollapsedSchema.optional().default(() => SidebarSectionsCollapsedSchema.parse({})),
   editor: WorkspaceEditorPreferencesSchema.optional().default(() => WorkspaceEditorPreferencesSchema.parse({})),
-});
+}));
 
 export type AppPreferences = z.infer<typeof AppPreferencesSchema>;
 
@@ -250,28 +251,28 @@ export const PersonalizationTemplateIdSchema = z.string().trim().min(1).max(120)
 
 export type PersonalizationTemplateId = z.infer<typeof PersonalizationTemplateIdSchema>;
 
-export const PersonalizationTemplateSchema = z.object({
+export const PersonalizationTemplateSchema = deferredObject(() => ({
   id: PersonalizationTemplateIdSchema,
   name: z.string(),
   source: z.enum(["built_in", "custom"]).default("custom"),
   description: z.string(),
   content: z.string(),
-});
+}));
 
 export type PersonalizationTemplate = z.infer<typeof PersonalizationTemplateSchema>;
 
-export const PersonalizationSettingsSchema = z.object({
+export const PersonalizationSettingsSchema = deferredObject(() => ({
   activeTemplateId: PersonalizationTemplateIdSchema.default(DEFAULT_PERSONALIZATION_TEMPLATE_ID),
   customized: z.boolean().default(false),
   soul: z.string(),
   soulPath: z.string().nullable(),
   updatedAt: z.string().nullable(),
   templates: z.array(PersonalizationTemplateSchema).default(() => [...PERSONALIZATION_TEMPLATES]),
-});
+}));
 
 export type PersonalizationSettings = z.infer<typeof PersonalizationSettingsSchema>;
 
-export const ServerStatusSchema = z.object({
+export const ServerStatusSchema = deferredObject(() => ({
   id: z.string(),
   host: z.string(),
   port: z.number(),
@@ -279,6 +280,6 @@ export const ServerStatusSchema = z.object({
   storePath: z.string(),
   version: z.string(),
   runtimeVersion: z.string(),
-});
+}));
 
 export type ServerStatus = z.infer<typeof ServerStatusSchema>;

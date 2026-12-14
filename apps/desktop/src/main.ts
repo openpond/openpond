@@ -1,15 +1,16 @@
 import { DesktopLaunchWindow } from "./desktop-launch-window.js";
 import { existsSync } from "node:fs";
+import { createPackagedRenderer } from "./desktop-packaged-renderer.js";
 import { readWorkspaceLayout, saveWorkspaceLayout } from "./desktop-workspace-layout.js";
 import { registerComposerDraftIpc } from "./desktop-composer-drafts.js";
-import { DesktopAnalytics } from "./desktop-analytics.js";
+import type { DesktopAnalytics } from "./desktop-analytics.js";
 import { desktopAnalyticsConfig } from "./desktop-analytics-config.js";
 import { codexThreadUrl } from "./desktop-codex-thread.js";
 import { desktopBackground, initializeDesktopAppearance, setDesktopAppearance, trackWindowAppearance } from "./desktop-appearance.js";
 import { saveImageDownload } from "./desktop-image-download.js";
 import { prepareDesktopBrowserHome } from "./desktop-browser-home.js";
 import { openUrlExternal } from "./desktop-browser-url.js";
-import { initializeDesktopExecutablePath } from "./desktop-executable-path.js";
+import { initializeDesktopExecutablePath, sendDesktopExecutablePath } from "./desktop-executable-path.js";
 import { app, BrowserWindow, Notification, dialog, ipcMain, shell, systemPreferences } from "electron";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -22,7 +23,6 @@ import {
   defaultServerPort,
   desktopDirname,
   desktopLogger,
-  pnpmBinary,
   releaseChannel,
   repoRoot,
   serverWorkingDirectory,
@@ -47,8 +47,9 @@ import {
   openLogsFolder,
   readRecentLogs,
 } from "./desktop-diagnostics.js";
-import { recoverDesktopHomeRuntime } from "./desktop-home-runtime.js";
-import { singleFlightDesktopStartup, waitForDesktopServerReady } from "./desktop-server-startup.js";
+import { hasDesktopHomeOwnerRecord, recoverDesktopHomeRuntime } from "./desktop-home-runtime.js";
+import { defaultRendererDevUrl, ensureRenderer, rendererUrlForDesktop } from "./desktop-dev-renderer.js";
+import { health, singleFlightDesktopStartup, urlAvailable, waitForDesktopServerReady, waitForServerHealth } from "./desktop-server-startup.js";
 import { configureApplicationMenu, installDesktopRecoveryShortcuts, installEditContextMenu } from "./desktop-application-menu.js";
 import { DesktopWindowRecovery } from "./desktop-window-recovery.js";
 import { showLoadError, showStartupProgressPage, updateStartupProgress } from "./desktop-startup-page.js";
@@ -61,7 +62,6 @@ import {
   desktopServerReadyTimeoutMs,
   isCompatibleDesktopServer,
   stopStaleLocalDesktopServer,
-  type DesktopServerHealth,
 } from "./desktop-server-compatibility.js";
 
 type ServerConnection = {
@@ -80,7 +80,7 @@ type ClientDiagnosticPayload = {
 
 let mainWindow: BrowserWindow | null = null;
 let serverProcess: ChildProcessWithoutNullStreams | null = null;
-let webProcess: ChildProcessWithoutNullStreams | null = null;
+
 let connection: ServerConnection | null = null;
 let ipcHandlersRegistered = false;
 let browserControlWorker: DesktopBrowserControlWorker | null = null;
@@ -92,6 +92,7 @@ const browserControlInstanceId = `desktop_${randomUUID()}`;
 const localRequestTracker = new DesktopRequestTracker();
 const serverProcessSampler = new DesktopProcessTreeSampler();
 const backendManager = new DesktopBackendManager();
+const bundledRenderer = app.isPackaged ? createPackagedRenderer() : null;
 let desktopUpdater: DesktopUpdateController | null = null;
 let desktopAnalytics: DesktopAnalytics | null = null;
 
@@ -105,34 +106,11 @@ async function requestMicrophoneAccess(): Promise<boolean> {
   }
 }
 
-function defaultRendererDevUrl(): string {
-  return `http://127.0.0.1:${process.env.OPENPOND_WEB_PORT || "17876"}`;
-}
-
 async function readToken(): Promise<string | null> {
   return readDesktopServerToken({
     environmentToken: process.env.OPENPOND_APP_TOKEN,
     tokenFile: tokenFilePath(),
   });
-}
-
-async function health(url: string): Promise<DesktopServerHealth | null> {
-  try {
-    const response = await fetch(`${url}/health`, { signal: AbortSignal.timeout(5_000) });
-    if (!response.ok) return null;
-    return (await response.json()) as DesktopServerHealth;
-  } catch {
-    return null;
-  }
-}
-
-async function urlAvailable(url: string): Promise<boolean> {
-  try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(5_000) });
-    return response.ok;
-  } catch {
-    return false;
-  }
 }
 
 function rendererDiagnosticPayload(payload: unknown): ClientDiagnosticPayload {
@@ -187,16 +165,37 @@ function numberValue(value: unknown): number | null {
 }
 
 
-const ensureServer = singleFlightDesktopStartup(startServer);
+const supervisedLaunch = !app.isPackaged && process.env.OPENPOND_DESKTOP_DEV_SUPERVISED === "1"
+  && process.env.OPENPOND_DEV_WAIT_FOR_SERVER === "1";
 
-async function startServer(): Promise<ServerConnection> {
-  await initializeDesktopExecutablePath(desktopLogger());
+// Only the supervisor owns the server during a cold dev launch. A health
+// probe alone can race startup recovery or pick up a stale token.
+async function readSupervisedConnection(): Promise<{ serverUrl: string; token: string }> {
+  let input = "";
+  for await (const chunk of process.stdin.setEncoding("utf8")) input += chunk;
+  if (!input) throw new Error("Desktop supervisor closed before the server was ready.");
+  const { serverUrl, token } = JSON.parse(input);
+  if (typeof serverUrl !== "string" || typeof token !== "string" || !token)
+    throw new Error("Invalid desktop supervisor connection.");
+  return { serverUrl, token };
+}
+let supervisedConnection: ReturnType<typeof readSupervisedConnection> | undefined;
+let preloadExpired = false;
+const ensureServer = singleFlightDesktopStartup(startServer);
+let initialServer: ReturnType<typeof ensureServer> | undefined;
+let serverSpawnMs: number | undefined;
+
+// Carry the recovery decision with the probe that validated this connection.
+// Every new startup or retry still checks the current server.
+async function startServer(): Promise<{ server: ServerConnection; recovery: boolean }> {
   const desktopVersion = app.getVersion();
   if (connection) {
-    const connectionCompatible = isCompatibleDesktopServer(await health(connection.serverUrl), desktopVersion);
-    const packagedRendererAvailable = !app.isPackaged || await urlAvailable(connection.serverUrl);
-    if (connectionCompatible && packagedRendererAvailable) {
-      return connection;
+    const [currentHealth, packagedRendererAvailable] = await Promise.all([
+      health(connection.serverUrl),
+      !app.isPackaged || urlAvailable(connection.serverUrl),
+    ]);
+    if (isCompatibleDesktopServer(currentHealth, desktopVersion) && packagedRendererAvailable) {
+      return { server: connection, recovery: Boolean(currentHealth?.recovery) };
     }
     await backendManager.stopServer();
     connection = null;
@@ -206,19 +205,25 @@ async function startServer(): Promise<ServerConnection> {
     serverProcessSampler.stop();
   }
   const serverPort = defaultServerPort();
-  const existingUrl = process.env.OPENPOND_SERVER_URL || `http://127.0.0.1:${serverPort}`;
-  const explicitServerUrl = Boolean(process.env.OPENPOND_SERVER_URL);
-  const existingToken = await readToken();
-  if (app.isPackaged && !explicitServerUrl) {
+  const supervised = supervisedLaunch
+    ? await (supervisedConnection ??= readSupervisedConnection())
+    : null;
+  const existingUrl = supervised?.serverUrl || process.env.OPENPOND_SERVER_URL || `http://127.0.0.1:${serverPort}`;
+  const explicitServerUrl = Boolean(supervised || process.env.OPENPOND_SERVER_URL);
+  const packagedHome = app.isPackaged && !explicitServerUrl;
+  const recoverHome = packagedHome && hasDesktopHomeOwnerRecord(appHomePath());
+  const existingToken = packagedHome && !recoverHome ? null : supervised?.token ?? await readToken();
+  if (recoverHome) {
     const existing = await recoverDesktopHomeRuntime({ home: appHomePath(), desktopVersion, token: existingToken,
       log: (message, context) => desktopLogger().info(message, context) });
     if (existing) {
       backendManager.useReusedServer();
-      return connection = { ...existing, platform: process.platform, arch: process.arch };
+      connection = { serverUrl: existing.serverUrl, token: existing.token, platform: process.platform, arch: process.arch };
+      return { server: connection, recovery: Boolean(existing.recovery) };
     }
   }
-  let existingHealth = app.isPackaged && !explicitServerUrl ? null : await health(existingUrl);
-  if (explicitServerUrl && process.env.OPENPOND_REUSE_SERVER === "1" && !existingHealth?.ok) {
+  let existingHealth = packagedHome ? null : await health(existingUrl);
+  if (explicitServerUrl && (supervised || process.env.OPENPOND_REUSE_SERVER === "1") && !existingHealth?.ok) {
     existingHealth = await waitForServerHealth(existingUrl);
   }
   const existingServerCompatible = isCompatibleDesktopServer(existingHealth, desktopVersion);
@@ -229,7 +234,7 @@ async function startServer(): Promise<ServerConnection> {
     token: existingToken,
     packaged: app.isPackaged,
     explicitServerUrl,
-    reuseRequested: process.env.OPENPOND_REUSE_SERVER === "1",
+    reuseRequested: Boolean(supervised) || process.env.OPENPOND_REUSE_SERVER === "1",
     rendererAvailable: existingRendererAvailable,
   });
   if (shouldReuseExistingServer && existingToken) {
@@ -237,7 +242,7 @@ async function startServer(): Promise<ServerConnection> {
     serverProcessSampler.stop();
     backendManager.useReusedServer();
     connection = { serverUrl: existingUrl, token: existingToken, platform: process.platform, arch: process.arch };
-    return connection;
+    return { server: connection, recovery: Boolean(existingHealth?.recovery) };
   }
 
   if (explicitServerUrl && existingHealth?.ok) {
@@ -285,6 +290,11 @@ async function startServer(): Promise<ServerConnection> {
     );
   }
 
+  // The packaged entry can compile while login-shell discovery runs.
+  // Development may attach to an older server without the pipe protocol.
+  const sendPath = app.isPackaged && (process.platform === "linux" || process.platform === "darwin");
+  if (!sendPath) await initializeDesktopExecutablePath(desktopLogger());
+  if (desktopShutdownStarted) throw new Error("Desktop is shutting down.");
   const root = repoRoot();
   const serverEntry = app.isPackaged
     ? path.join(process.resourcesPath, "server", "index.js")
@@ -298,6 +308,7 @@ async function startServer(): Promise<ServerConnection> {
     : [serverEntry, "--port", String(launchPort)];
   if (browserHomeMigration?.sourceBrowserState) args.push("--source-browser-state", browserHomeMigration.sourceBrowserState);
   desktopLogger().info("spawning server", { command, args, packaged: app.isPackaged });
+  serverSpawnMs = Math.round(process.uptime() * 1000);
   serverProcess = spawn(command, args, {
     cwd: serverWorkingDirectory(),
     env: {
@@ -308,11 +319,12 @@ async function startServer(): Promise<ServerConnection> {
       OPENPOND_COLLECTOR_CLI: app.isPackaged ? path.join(process.resourcesPath, "cli", "cli.js") : path.join(root, "apps", "cli", "dist", "cli.js"),
       OPENPOND_COLLECTOR_EXECUTABLE: process.execPath,
       ...(app.isPackaged
-        ? {}
+        ? { NODE_COMPILE_CACHE: path.join(appHomePath(), "cache", "server-v8") }
         : {
             OPENPOND_REMOTE_ACCESS_TARGET:
               process.env.OPENPOND_WEB_URL || defaultRendererDevUrl(),
           }),
+      OPENPOND_DESKTOP_PATH_PIPE: sendPath ? "1" : undefined,
       ELECTRON_RUN_AS_NODE: "1",
     },
     detached: process.platform !== "win32",
@@ -333,15 +345,21 @@ async function startServer(): Promise<ServerConnection> {
   });
   let serverUrl: string;
   let token: string | null;
+  let recovery: boolean;
   try {
-    serverUrl = await waitForDesktopServerReady(serverProcess, existingUrl, {
+    const ready = waitForDesktopServerReady(ownedServerProcess, existingUrl, {
       timeoutMs: desktopServerReadyTimeoutMs(), logger: desktopLogger(),
       onProgress: progress => { if (mainWindow) updateStartupProgress(launch?.splash ?? mainWindow, progress); },
       onSettled: () => { const target = launch?.splash ?? mainWindow; if (target && !target.isDestroyed()) target.setProgressBar(-1); },
     });
-    token = await readToken();
-    if (!token) throw new Error("OpenPond App server did not write a capability token");
-    const launchedHealth = await health(serverUrl);
+    [serverUrl] = await Promise.all([
+      ready,
+      sendPath ? sendDesktopExecutablePath(ownedServerProcess.stdin, desktopLogger()) : undefined,
+    ]);
+    const [serverToken, launchedHealth] = await Promise.all([readToken(), health(serverUrl)]);
+    if (!serverToken) throw new Error("OpenPond App server did not write a capability token");
+    token = serverToken;
+    recovery = Boolean(launchedHealth?.recovery);
     if (!isCompatibleDesktopServer(launchedHealth, desktopVersion)) {
       throw new Error(
         `Bundled OpenPond server version ${launchedHealth?.version ?? "unknown"} does not match Desktop ${desktopVersion}.`,
@@ -353,85 +371,7 @@ async function startServer(): Promise<ServerConnection> {
     throw error;
   }
   connection = { serverUrl, token, platform: process.platform, arch: process.arch };
-  return connection;
-}
-
-function canStartLocalRenderer(url: string): boolean {
-  try {
-    const parsed = new URL(url);
-    const defaultRendererUrl = new URL(defaultRendererDevUrl());
-    return (
-      (parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost") &&
-      parsed.port === defaultRendererUrl.port
-    );
-  } catch {
-    return false;
-  }
-}
-
-async function waitForUrl(url: string, timeoutMs = 20000): Promise<void> {
-  const startedAt = Date.now();
-  while (Date.now() - startedAt < timeoutMs) {
-    if (await urlAvailable(url)) return;
-    await new Promise((resolve) => setTimeout(resolve, 300));
-  }
-  throw new Error(`Renderer did not become available at ${url}`);
-}
-
-async function waitForServerHealth(url: string, timeoutMs = 15_000): Promise<DesktopServerHealth | null> {
-  const startedAt = Date.now();
-  while (Date.now() - startedAt < timeoutMs) {
-    const current = await health(url);
-    if (current?.ok) return current;
-    await new Promise((resolve) => setTimeout(resolve, 300));
-  }
-  return null;
-}
-
-function rendererUrlForDesktop(url: string): string {
-  const parsed = new URL(url);
-  parsed.hash = "";
-  return parsed.toString();
-}
-
-async function ensureRenderer(): Promise<string> {
-  const rendererUrl = process.env.OPENPOND_WEB_URL || defaultRendererDevUrl();
-  if (await urlAvailable(rendererUrl)) return rendererUrlForDesktop(rendererUrl);
-
-  if (!canStartLocalRenderer(rendererUrl)) {
-    throw new Error(`Renderer URL is not available: ${rendererUrl}`);
-  }
-
-  if (!webProcess) {
-    desktopLogger().info("spawning renderer dev server", { rendererUrl });
-    webProcess = spawn(pnpmBinary(), ["--dir", "apps/web", "run", "dev"], {
-      cwd: repoRoot(),
-      env: {
-        ...process.env,
-      },
-      detached: process.platform !== "win32",
-    });
-    const ownedWebProcess = webProcess;
-    backendManager.useOwnedRenderer(ownedWebProcess);
-    ownedWebProcess.stdout.on("data", (chunk: Buffer) => {
-      const output = chunk.toString("utf8");
-      desktopLogger().debug("renderer stdout", { output });
-      console.log(output);
-    });
-    ownedWebProcess.stderr.on("data", (chunk: Buffer) => {
-      const output = chunk.toString("utf8");
-      desktopLogger().warn("renderer stderr", { output });
-      console.error(output);
-    });
-    ownedWebProcess.on("exit", (code, signal) => {
-      desktopLogger().warn("renderer dev server exited", { code, signal });
-      webProcess = null;
-      backendManager.releaseRenderer(ownedWebProcess);
-    });
-  }
-
-  await waitForUrl(rendererUrl);
-  return rendererUrlForDesktop(rendererUrl);
+  return { server: connection, recovery };
 }
 
 const windowRecoveries = new WeakMap<BrowserWindow, DesktopWindowRecovery>();
@@ -444,29 +384,52 @@ async function loadWindowContent(window: BrowserWindow): Promise<void> {
   if (window.isDestroyed() || desktopShutdownStarted) return;
   if (browserHomeError) throw browserHomeError;
   if (!launch) await showStartupProgressPage(window, url => { startupPageUrl = url; });
-  const server = await ensureServer();
+  const preload = (bundledRenderer || supervisedLaunch) && launch && !connection;
+  const resolveRenderer = async () => bundledRenderer
+    ? rendererUrlForDesktop(await bundledRenderer.url())
+    : ensureRenderer(backendManager, supervisedLaunch);
+  const starting = initialServer ?? ensureServer();
+  initialServer = undefined;
+  const [{ server, recovery }, earlyRenderer] = await Promise.all([
+    starting.then(server => {
+      launch?.markServerReady(serverSpawnMs);
+      return server;
+    }),
+    preload ? resolveRenderer().then(loadRenderer) : null,
+  ]);
   startupPageUrl = null;
-  if ((await health(server.serverUrl))?.recovery) {
+  const renderer = earlyRenderer ?? await resolveRenderer();
+  if (recovery) {
     const recoveryUrl = new URL(server.serverUrl);
-    if (!app.isPackaged) recoveryUrl.hash = new URLSearchParams({ returnTo: await ensureRenderer() }).toString();
+    if (!app.isPackaged) recoveryUrl.hash = new URLSearchParams({ returnTo: renderer }).toString();
     trustedRendererUrl = recoveryUrl.toString();
     await window.loadURL(trustedRendererUrl);
     launch?.present();
     return;
   }
-  trustedRendererUrl = app.isPackaged ? rendererUrlForDesktop(server.serverUrl) : await ensureRenderer();
-  // loadURL itself can stall on a cold Vite module graph, before React has mounted.
-  const deadline = setTimeout(() => {
-    if (!window.isDestroyed()) window.webContents.stop();
-  }, 60_000);
-  try {
-    await window.loadURL(trustedRendererUrl);
-  } finally {
-    clearTimeout(deadline);
+  // A long storage check can outlive the renderer bootstrap deadline. Start
+  // a fresh bootstrap once the backend is ready, without retrying later errors.
+  if (!earlyRenderer || preloadExpired) {
+    preloadExpired = false;
+    await loadRenderer(renderer);
   }
   launch?.watchRenderer();
   desktopLogger().info("main window loaded", { packaged: app.isPackaged });
   ensureBrowserControlWorker(server);
+
+  async function loadRenderer(url: string) {
+    trustedRendererUrl = url;
+    // loadURL itself can stall on a cold Vite module graph, before React has mounted.
+    const deadline = setTimeout(() => {
+      if (!window.isDestroyed()) window.webContents.stop();
+    }, 60_000);
+    try {
+      await window.loadURL(url);
+      return url;
+    } finally {
+      clearTimeout(deadline);
+    }
+  }
 }
 
 function ensureBrowserControlWorker(server: ServerConnection): void {
@@ -512,10 +475,10 @@ function registerIpcHandlers(): void {
   handleTrackedIpc("openpond:layout:save", (_event, request: unknown) => saveWorkspaceLayout(appHomePath(), request));
   registerComposerDraftIpc(ipcMain, appHomePath, () => ({ window: mainWindow, packaged: app.isPackaged, trustedRendererUrl, startupPageUrl }));
   handleTrackedIpc("openpond:connection", async () => {
-    const server=await ensureServer();
+    const { server } = await ensureServer();
     // Server recovery can stop the worker without reloading the window.
     // Restore the same preview executor whenever the renderer reconnects.
-    if(mainWindow && !mainWindow.isDestroyed())ensureBrowserControlWorker(server);
+    if (mainWindow && !mainWindow.isDestroyed()) ensureBrowserControlWorker(server);
     return server;
   });
   handleTrackedIpc("openpond:desktop:runtimeInfo", () => {
@@ -549,7 +512,23 @@ function registerIpcHandlers(): void {
     void restartDesktopApp();
     return { ok: true };
   });
-  handleTrackedIpc("openpond:startup:present", (_event, ready: unknown) => launch?.present(ready === true));
+  handleTrackedIpc("openpond:startup:begin-exit", () => {
+    if (connection) launch?.beginExit();
+  });
+  handleTrackedIpc("openpond:startup:present", (_event, ready: unknown) => {
+    if ((bundledRenderer || supervisedLaunch) && !connection) {
+      if (ready !== true) preloadExpired = true;
+      return;
+    }
+    const opening = launch;
+    if (!opening || opening.splash.isDestroyed()) return;
+    // The renderer can receive animation frames while its window is hidden.
+    // Acknowledge presentation only after the splash actually closes.
+    return new Promise<void>(resolve => {
+      opening.splash.once("closed", () => resolve());
+      opening.present(ready === true);
+    });
+  });
   handleTrackedIpc("openpond:startup:retry", async (event) => {
     const window = BrowserWindow.fromWebContents(event.sender) ?? mainWindow;
     if (!window) return { ok: false, error: "No app window is available." };
@@ -559,8 +538,9 @@ function registerIpcHandlers(): void {
   handleTrackedIpc("openpond:logs:open", () => openLogsFolder());
   handleTrackedIpc("openpond:logs:readRecent", (_event, payload) => readRecentLogs(lineLimitFromPayload(payload)));
   handleTrackedIpc("openpond:logs:copyRecent", (_event, payload) => copyRecentLogs(lineLimitFromPayload(payload)));
-  handleTrackedIpc("openpond:diagnostics:export", () =>
-    exportDiagnostics({
+  handleTrackedIpc("openpond:diagnostics:export", async () => {
+    await serverProcessSampler.sampleNow();
+    return exportDiagnostics({
       serverConnection: () => connection,
       requests: () => ({
         localRpc: localRequestTracker.snapshot({
@@ -570,8 +550,8 @@ function registerIpcHandlers(): void {
       resources: () => ({
         serverProcess: serverProcessSampler.snapshot(),
       }),
-    }),
-  );
+    });
+  });
   handleTrackedIpc("openpond:folder:select", async (event) => {
     const window = BrowserWindow.fromWebContents(event.sender) ?? mainWindow;
     const options = {
@@ -805,6 +785,7 @@ async function createWindow(): Promise<void> {
       sandbox: true,
     },
   });
+  mainWindow.once("show", () => desktopUpdater?.start());
   const opening = new DesktopLaunchWindow(mainWindow);
   launch = opening;
   opening.splash.once("closed", () => { if (launch === opening) launch = null; });
@@ -846,7 +827,9 @@ async function createWindow(): Promise<void> {
   installDesktopRecoveryShortcuts(window, desktopRecoveryActions);
   installEditContextMenu(mainWindow);
 
-  await opening.start();
+  // The splash is an independent, unprivileged window. Its image and first
+  // paint need not delay backend startup or navigation in the hidden window.
+  void opening.start();
   if (!window.isDestroyed()) await loadMainWindow(window);
 }
 
@@ -891,11 +874,23 @@ if (ownsPreviousBrowserLock) {
 }
 const ownsSingleInstanceLock = ownsPreviousBrowserLock && app.requestSingleInstanceLock();
 if (!ownsSingleInstanceLock) app.quit();
+else if (!supervisedLaunch && !browserHomeError) {
+  // Start the login shell while Electron initializes. A supervised dev server
+  // already inherited its launch environment and does not need a shell probe.
+  void initializeDesktopExecutablePath(desktopLogger()).catch(error => {
+    desktopLogger().warn("desktop executable search path unavailable", { error });
+  });
+  if (app.isPackaged) {
+    // Both home locks and browser migration precede the first launch. Pass
+    // early failures to the window's usual recovery path exactly once.
+    initialServer = ensureServer();
+    void initialServer.catch(() => {});
+  }
+}
 app.on("second-instance", () => showMainWindow());
 
 app.whenReady().then(async () => {
   if (!ownsSingleInstanceLock) return;
-  await initializeDesktopExecutablePath(desktopLogger());
   configureApplicationMenu(desktopRecoveryActions);
   // Packaged macOS apps use the bundle's multi-resolution icon in Dock and Finder.
   // Only development needs an override for the generic Electron host bundle.
@@ -904,6 +899,7 @@ app.whenReady().then(async () => {
   const analyticsConfig = desktopAnalyticsConfig(process.env, app.isPackaged);
   if (analyticsConfig) {
     try {
+      const { DesktopAnalytics } = await import("./desktop-analytics.js");
       desktopAnalytics = new DesktopAnalytics({
         home: appHomePath(), config: analyticsConfig, version: app.getVersion(),
         channel: releaseChannel(), packaged: app.isPackaged,
@@ -931,7 +927,6 @@ app.whenReady().then(async () => {
     },
   });
   void createWindow();
-  desktopUpdater.start();
 });
 
 app.on("activate", () => {
@@ -953,6 +948,7 @@ function shutdownDesktop(): Promise<void> {
   desktopShutdownPromise = (async () => {
     desktopLogger().info("desktop app shutting down");
     stopBrowserControlWorker();
+    bundledRenderer?.close();
     serverProcessSampler.stop();
     const results = await Promise.allSettled([closeBrowserSidebarManagers(), backendManager.close(), desktopAnalytics?.close()]);
     await desktopLogger().flush();

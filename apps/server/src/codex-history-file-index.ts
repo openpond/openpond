@@ -77,18 +77,30 @@ async function scanCodexHistoryFiles(codexHome: string): Promise<CodexHistoryFil
 
 async function walk(root: string, archived: boolean, output: CodexHistoryFile[]): Promise<void> {
   const entries = await fs.readdir(root, { withFileTypes: true }).catch(() => []);
+  // Stat files in bounded batches. Flush before descending so equal timestamps
+  // keep their original directory order, regardless of I/O completion order.
+  const pending: Promise<CodexHistoryFile | null>[] = [];
+  async function flush() {
+    for (const file of await Promise.all(pending)) if (file) output.push(file);
+    pending.length = 0;
+  }
   for (const entry of entries) {
     const entryPath = path.join(root, entry.name);
     if (entry.isDirectory()) {
+      if (pending.length) await flush();
       await walk(entryPath, archived, output);
       continue;
     }
     if (!entry.isFile() || !entry.name.endsWith(".jsonl")) continue;
     const threadId = threadIdFromFileName(entry.name);
     if (!threadId) continue;
-    const stats = await fs.stat(entryPath).catch(() => null);
-    if (stats) output.push({ threadId, filePath: entryPath, archived, stats });
+    pending.push(fs.stat(entryPath).then(
+      stats => ({ threadId, filePath: entryPath, archived, stats }),
+      () => null,
+    ));
+    if (pending.length === 32) await flush();
   }
+  if (pending.length) await flush();
 }
 
 async function indexSignature(codexHome: string): Promise<string> {

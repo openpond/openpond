@@ -1,15 +1,14 @@
+import { deferredStrictObject } from "./deferred-object.js";
 import { z } from "zod";
 import { PonderDesktopSourceSchema, PonderDesktopWorkflowStepSchema } from "./ponder-desktop-workflow.js";
 
 /** Signed original-desktop evidence of a reserved session with no accepted input or turn. */
-export const PonderDesktopReservationResumeSchema = z
-  .object({
+export const PonderDesktopReservationResumeSchema = deferredStrictObject(() => ({
     sessionId: z.string().min(1).max(200),
     creationHash: z.string().regex(/^[a-f0-9]{64}$/),
     sessionRevision: z.string().regex(/^[a-f0-9]{64}$/),
     executionRevision: z.string().regex(/^[a-f0-9]{64}$/),
-  })
-  .strict();
+  }));
 export type PonderDesktopReservationResume = z.infer<typeof PonderDesktopReservationResumeSchema>;
 
 // Wire contract mirrored in Native packages/contracts/src/ponder-desktop.ts.
@@ -20,20 +19,17 @@ export const PONDER_DESKTOP_RENEW_MS = 15_000;
 export const PONDER_DESKTOP_OFFLINE_MS = 60_000;
 export const PONDER_DESKTOP_INTERACTIVE_TTL_MS = 5 * 60_000;
 
-export const PonderDesktopScopeSchema = z
-  .object({
+export const PonderDesktopScopeSchema = deferredStrictObject(() => ({
     installationId: z.string().uuid(),
     profileId: id,
     ownerUserId: id,
     teamId: id,
     bindingId: id,
     bindingRevision: z.number().int().positive(),
-  })
-  .strict();
+  }));
 export type PonderDesktopScope = z.infer<typeof PonderDesktopScopeSchema>;
 
-export const PonderDesktopProofSchema = z
-  .object({
+export const PonderDesktopProofSchema = deferredStrictObject(() => ({
     version: z.literal(1),
     scope: PonderDesktopScopeSchema,
     epoch: z.string().uuid().nullable(),
@@ -43,8 +39,7 @@ export const PonderDesktopProofSchema = z
     issuedAt: z.string().datetime(),
     payloadHash: hash,
     signature: z.string().regex(/^[A-Za-z0-9+/]{86}==$/),
-  })
-  .strict();
+  }));
 export type PonderDesktopProof = z.infer<typeof PonderDesktopProofSchema>;
 
 /** Sign this array, never a loosely reconstructed prompt or display label. */
@@ -69,8 +64,7 @@ export function ponderDesktopProofMessage(proof: Omit<PonderDesktopProof, "signa
 /** Method/path and recursively canonical JSON bind the proof to one API action. */
 export { canonicalRequestContent as ponderDesktopRequestContent } from "./canonical-request-content.js";
 
-export const PonderDesktopTargetSchema = z
-  .object({
+export const PonderDesktopTargetSchema = deferredStrictObject(() => ({
     id,
     kind: z.enum(["session", "starter"]),
     title: z.string().trim().min(1).max(300),
@@ -87,30 +81,25 @@ export const PonderDesktopTargetSchema = z
     canSteer: z.boolean(),
     canStop: z.boolean(),
     activeTurnId: id.nullable(),
-  })
-  .strict();
+  }));
 export type PonderDesktopTarget = z.infer<typeof PonderDesktopTargetSchema>;
 
 export const PONDER_DESKTOP_CATALOG_MAX_TARGETS = 20_000;
-export const PonderDesktopCatalogSchema = z
-  .object({
+export const PonderDesktopCatalogSchema = deferredStrictObject(() => ({
     revision: hash,
     capturedAt: z.string().datetime(),
     targets: z.array(PonderDesktopTargetSchema).max(PONDER_DESKTOP_CATALOG_MAX_TARGETS),
-  })
-  .strict();
+  }));
 export type PonderDesktopCatalog = z.infer<typeof PonderDesktopCatalogSchema>;
 
 /** Internal captures are published in immutable, bounded pages before lease renewal. */
 export const PONDER_DESKTOP_CATALOG_PAGE_SIZE = 100;
-export const PonderDesktopCatalogManifestSchema = z
-  .object({
+export const PonderDesktopCatalogManifestSchema = deferredStrictObject(() => ({
     revision: hash,
     capturedAt: z.string().datetime(),
     targetCount: z.number().int().min(0).max(PONDER_DESKTOP_CATALOG_MAX_TARGETS),
     pageCount: z.number().int().min(0).max(200),
-  })
-  .strict()
+  }))
   .refine(
     (value) => value.pageCount === Math.ceil(value.targetCount / PONDER_DESKTOP_CATALOG_PAGE_SIZE),
     {
@@ -118,13 +107,11 @@ export const PonderDesktopCatalogManifestSchema = z
     },
   );
 export type PonderDesktopCatalogManifest = z.infer<typeof PonderDesktopCatalogManifestSchema>;
-export const PonderDesktopCatalogPageSchema = z
-  .object({
+export const PonderDesktopCatalogPageSchema = deferredStrictObject(() => ({
     catalog: PonderDesktopCatalogManifestSchema,
     index: z.number().int().min(0).max(199),
     targets: PonderDesktopTargetSchema.array().min(1).max(PONDER_DESKTOP_CATALOG_PAGE_SIZE),
-  })
-  .strict()
+  }))
   .refine(
     (value) =>
       value.index < value.catalog.pageCount &&
@@ -135,16 +122,13 @@ export const PonderDesktopCatalogPageSchema = z
         ),
     { message: "ponder_desktop_catalog_page_size_invalid" },
   );
-export const PonderDesktopCatalogCursorSchema = z
-  .object({
+export const PonderDesktopCatalogCursorSchema = deferredStrictObject(() => ({
     revision: hash,
     pageIndex: z.number().int().min(0).max(199),
-  })
-  .strict();
+  }));
 export type PonderDesktopCatalogCursor = z.infer<typeof PonderDesktopCatalogCursorSchema>;
 
-export const PonderDesktopAttachmentSchema = z
-  .object({
+export const PonderDesktopAttachmentSchema = deferredStrictObject(() => ({
     scope: PonderDesktopScopeSchema,
     publicKey: z.string().min(1).max(512),
     runtimeId: z.string().uuid(),
@@ -154,8 +138,7 @@ export const PonderDesktopAttachmentSchema = z
     state: z.enum(["attached", "revoked"]),
     leaseExpiresAt: z.string().datetime(),
     catalog: PonderDesktopCatalogManifestSchema.nullable(),
-  })
-  .strict();
+  }));
 export type PonderDesktopAttachment = z.infer<typeof PonderDesktopAttachmentSchema>;
 
 const intentBase = {
@@ -187,30 +170,25 @@ export const PonderDesktopIntentSchema = z.discriminatedUnion("action", [
 ]);
 export type PonderDesktopIntent = z.infer<typeof PonderDesktopIntentSchema>;
 
-export const PonderDesktopOriginSchema = z
-  .object({
+export const PonderDesktopOriginSchema = deferredStrictObject(() => ({
     scope: PonderDesktopScopeSchema,
     epoch: z.string().uuid(),
     originChatTurnId: id,
     originToolCallId: id,
     humanControlId: id.optional(),
     authorizationRevision: z.number().int().positive(),
-  })
-  .strict();
+  }));
 export type PonderDesktopOrigin = z.infer<typeof PonderDesktopOriginSchema>;
 
-export const PonderDesktopTurnAdmissionSchema = z
-  .object({
+export const PonderDesktopTurnAdmissionSchema = deferredStrictObject(() => ({
     scope: PonderDesktopScopeSchema,
     epoch: z.string().uuid(),
     runtimeId: z.string().uuid(),
     authorizationRevision: z.number().int().positive(),
-  })
-  .strict();
+  }));
 export type PonderDesktopTurnAdmission = z.infer<typeof PonderDesktopTurnAdmissionSchema>;
 
-export const PonderDesktopOperationSchema = z
-  .object({
+export const PonderDesktopOperationSchema = deferredStrictObject(() => ({
     id,
     origin: PonderDesktopOriginSchema,
     payloadHash: hash,
@@ -244,13 +222,11 @@ export const PonderDesktopOperationSchema = z
       .strict()
       .nullable(),
     error: z.string().max(1_000).nullable(),
-  })
-  .strict();
+  }));
 export type PonderDesktopOperation = z.infer<typeof PonderDesktopOperationSchema>;
 
 /** Committed local output retains local identity; it is never a hosted turn/file. */
-export const PonderDesktopResultSchema = z
-  .object({
+export const PonderDesktopResultSchema = deferredStrictObject(() => ({
     operationId: id,
     payloadHash: hash,
     sessionId: id,
@@ -281,8 +257,7 @@ export const PonderDesktopResultSchema = z
     error: z.string().max(2_000).nullable(),
     source: PonderDesktopSourceSchema.optional(),
     sourceError: z.string().max(1_000).optional(),
-  })
-  .strict();
+  }));
 export type PonderDesktopResult = z.infer<typeof PonderDesktopResultSchema>;
 
 /** Bind derived workflow context into the signed operation without changing ordinary task identities. */
@@ -291,8 +266,7 @@ export function ponderDesktopOperationContent(operation: Pick<PonderDesktopOpera
     ...(operation.workflow ? { workflow: operation.workflow } : {}) };
 }
 
-export const PonderLocalMessagePresentationSchema = z
-  .object({
+export const PonderLocalMessagePresentationSchema = deferredStrictObject(() => ({
     version: z.literal(1),
     direction: z.enum(["sent", "received"]),
     operationId: id,
@@ -307,6 +281,5 @@ export const PonderLocalMessagePresentationSchema = z
     status: id,
     body: z.string(),
     outputs: PonderDesktopResultSchema.shape.outputs,
-  })
-  .strict();
+  }));
 export type PonderLocalMessagePresentation = z.infer<typeof PonderLocalMessagePresentationSchema>;

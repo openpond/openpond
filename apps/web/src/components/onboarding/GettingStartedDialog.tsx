@@ -1,7 +1,7 @@
 import { AntigravityProviderCard } from "../settings/AntigravityProviderCard";
 import "../../styles/settings/provider-connections.css";
 import { ErrorToast } from "../common/ErrorToast";
-import { useRef, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import type { BootstrapPayload, ProviderSettings } from "@openpond/contracts";
 import type { ClientConnection } from "../../api";
 import { OPENPOND_ICON_URL } from "../../lib/public-assets";
@@ -15,21 +15,17 @@ import "../../styles/onboarding.css";
 
 const API_KEYS_URL = "https://www.openpond.ai/api-keys";
 
-export function GettingStartedDialog({ connection, payload, onPayload, onClose }: {
+export function GettingStartedDialog({ connection, payload, onPayload, onProviders, onClose }: {
   connection: ClientConnection;
   payload: BootstrapPayload;
   onPayload: (payload: BootstrapPayload) => void;
   onClose: () => void;
+  onProviders: (providers: ProviderSettings) => void;
 }) {
   const [connectingAccount, setConnectingAccount] = useState(false);
   const [apiKey, setApiKey] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const latestPayload = useRef(payload);
-  latestPayload.current = payload;
   const accountSettings = useAccountSettings({ connection, onPayload, onError: setError });
-  function applyProviders(providers: ProviderSettings) {
-    onPayload({ ...latestPayload.current, providers });
-  }
   const accountConnected = payload.account.state === "signed_in";
 
   async function connectAccount(event: FormEvent) {
@@ -67,9 +63,9 @@ export function GettingStartedDialog({ connection, payload, onPayload, onClose }
             {accountConnected ? <span><Check size={16} /> Connected</span> : <a href={API_KEYS_URL} onClick={event => { event.preventDefault(); setError(null); setConnectingAccount(true); }}>Connect account</a>}
           </div>
         </li>
-        <OnboardingAgentCard providerId="codex" connection={connection} config={payload.providers.providers.codex} onProviders={applyProviders} />
-        <OnboardingAgentCard providerId="claude-code" connection={connection} config={payload.providers.providers["claude-code"]} onProviders={applyProviders} />
-        <AntigravityProviderCard visible onboarding connection={connection} providers={payload.providers} onChanged={applyProviders} />
+        <OnboardingAgentCard providerId="codex" connection={connection} config={payload.providers.providers.codex} onProviders={onProviders} />
+        <OnboardingAgentCard providerId="claude-code" connection={connection} config={payload.providers.providers["claude-code"]} onProviders={onProviders} />
+        <AntigravityProviderCard visible onboarding connection={connection} providers={payload.providers} onChanged={onProviders} />
       </ol>
     </AppDialog>
     {connectingAccount ? <AppDialog ariaLabel="Connect OpenPond account" backdropClassName="git-dialog-backdrop getting-started-account-backdrop" className="git-dialog getting-started-account-dialog" onClose={() => setConnectingAccount(false)} dismissDisabled={accountSettings.saving}>

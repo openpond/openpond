@@ -18,7 +18,8 @@ export * from "./profile-evaluation-comparisons.js";
 export * from "./profile-evaluation-reports.js";
 export * from "./profile-evaluation-suites.js";
 export * from "./profile-evaluation-execution.js";
-export * from "./review-conformance.js";
+// Named exports let consumers skip constructing example receipts at startup.
+export { harnessEvaluationReviewConformance } from "./review-conformance.js";
 export * from "./rollouts.js";
 export * from "./telemetry.js";
 export * from "./telemetry-catalog.js";

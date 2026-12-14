@@ -4,32 +4,71 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { ensureDevBuild } from "./content-cache.ts";
-import { buildProject } from "./project.ts";
+import { devConfig, emitDevModules, writeDevConfig } from "./dev-runtime.ts";
+import { prepareDevServer } from "./dev-server.ts";
+import { publishBuild } from "./publish.ts";
 import { withBuildLock } from "./build-lock.ts";
 export { ensureDevBuild } from "./content-cache.ts";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-// SDK prebuilds and their workspace source dependencies. Application code does
-// not invalidate this cache; tsc -b handles the app's incremental compilation.
-const packages = ["harness", "connected-apps", "persistence", "cloud", "actions", "evals", "sdk"];
-const dependencies: Record<string, string[]> = {
-  persistence: ["harness"],
-  cloud: ["connected-apps", "persistence"],
-  evals: ["harness"],
-  sdk: ["cloud", "actions", "harness", "evals", "persistence", "connected-apps"],
-};
+const cacheFile = (name: string) =>
+  path.join(root, "node_modules/.cache", `openpond-dev-runtime-${name}.json`);
+// The watched server and renderer use the same workspace emits as the server bundle.
+// Follow project references in dependency order, including SDK prebuilds that
+// aren't project references because the SDK bundles their source.
+async function serverDependencies(): Promise<Map<string, string[]>> {
+  const projects = new Map<string, string[]>();
+  const visiting = new Set<string>();
+  async function visit(config: string): Promise<void> {
+    const directory = path.dirname(config);
+    const name = path.basename(directory);
+    if (projects.has(name)) return;
+    if (visiting.has(config)) throw new Error(`Circular dev project reference: ${config}`);
+    visiting.add(config);
+    const { references = [] } = JSON.parse(await fs.readFile(config, "utf8")) as {
+      references?: { path: string }[];
+    };
+    if (name === "sdk") {
+      for (const project of [
+        "cloud",
+        "actions",
+        "harness/tsconfig.build.json",
+        "evals/tsconfig.build.json",
+        "persistence",
+        "connected-apps",
+      ]) {
+        references.push({ path: `../${project}` });
+      }
+    }
+    const dependencies: string[] = [];
+    for (const reference of references) {
+      const target = path.resolve(directory, reference.path);
+      const file = target.endsWith(".json") ? target : path.join(target, "tsconfig.json");
+      await visit(file);
+      dependencies.push(path.basename(path.dirname(file)));
+    }
+    visiting.delete(config);
+    if (name !== "server") projects.set(name, dependencies);
+  }
+  await visit(path.join(root, "apps/server/tsconfig.json"));
+  return projects;
+}
 
 async function main(): Promise<void> {
   await withBuildLock(path.join(root, "node_modules/.cache/dev-sdk.lock"), async () => {
-    for (const name of packages) {
+    const projects = await serverDependencies();
+    await writeDevConfig([...projects.keys()].map((name) => path.join(root, "packages", name)));
+    for (const [name, dependencies] of projects) {
       const directory = `packages/${name}`;
       const inputs = [
         "package.json",
         "pnpm-lock.yaml",
         "pnpm-workspace.yaml",
         "tsconfig.base.json",
-        "scripts/build",
-        "scripts/run-typescript.mjs",
+        "scripts/build/dev-sdk.ts",
+        "scripts/build/dev-runtime.ts",
+        "scripts/build/publish.ts",
+        devConfig,
         `${directory}/src`,
         `${directory}/scripts`,
       ];
@@ -37,25 +76,33 @@ async function main(): Promise<void> {
         if (file === "package.json" || /^tsconfig.*\.json$/.test(file))
           inputs.push(`${directory}/${file}`);
       }
-      for (const dependency of dependencies[name] ?? [])
-        inputs.push(`packages/${dependency}/src`, `packages/${dependency}/dist`);
+      const project = path.join(root, directory);
+      const output = path.join(project, "dist-dev");
+      // Only bundles include source from their dependencies.
+      const bundled = name === "sdk" || name === "evals" || name === "harness";
       const result = await ensureDevBuild({
-        inputs: inputs.map((file) => path.join(root, file)),
-        outputs: [path.join(root, directory, "dist")],
-        cacheFile: path.join(root, `node_modules/.cache/openpond-dev-${name}.json`),
+        inputs: [
+          ...inputs.map((file) => path.resolve(root, file)),
+          ...(bundled ? dependencies.map(cacheFile) : []),
+        ],
+        outputs: [output],
+        cacheFile: cacheFile(name),
         async build() {
-          if (["connected-apps", "persistence", "cloud", "actions"].includes(name)) {
-            await buildProject(path.join(root, directory));
+          if (!bundled) {
+            const staging = await fs.mkdtemp(path.join(root, "node_modules/.cache/dev-"));
+            try {
+              await emitDevModules(project, staging);
+              await publishBuild(staging, output);
+            } finally {
+              await fs.rm(staging, { recursive: true, force: true });
+            }
             return;
           }
-          // Dependencies above are already prepared; avoid SDK's duplicate prebuilds.
-          const args = name === "sdk" ? ["exec", "tsx", "scripts/build.ts"] : ["run", "build"];
           await new Promise<void>((resolve, reject) => {
-            const child = spawn(
-              process.env.PNPM_BINARY || (process.platform === "win32" ? "pnpm.cmd" : "pnpm"),
-              args,
-              { cwd: path.join(root, directory), stdio: "inherit" },
-            );
+            const child = spawn(process.execPath, ["scripts/build.ts", "--dev-runtime"], {
+              cwd: project,
+              stdio: "inherit",
+            });
             child.once("error", reject);
             child.once("close", (code, signal) =>
               code === 0
@@ -66,6 +113,9 @@ async function main(): Promise<void> {
         },
       });
       console.log(`${name}: ${result}`);
+    }
+    if (!process.argv.includes("--packages-only")) {
+      await prepareDevServer(root, [...projects.keys()].map(cacheFile));
     }
   });
 }

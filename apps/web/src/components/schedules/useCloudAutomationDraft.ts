@@ -3,9 +3,15 @@ import { useQuery } from "@tanstack/react-query";
 import type { AutomationDraft, AutomationDraftSource } from "@openpond/contracts";
 import { api, type AutomationOwner, type ClientConnection } from "../../api";
 import { connectionQueryScope } from "../../lib/query-scope";
+import { AutomationActionPinSchema } from "@openpond/contracts";
+
+export function draftActions(source?: AutomationDraftSource) {
+  return AutomationActionPinSchema.array().max(8).parse(source?.options?.actions ?? []);
+}
 
 function sameSource(a: AutomationDraftSource, b: AutomationDraftSource) {
   return a.name.trim() === b.name.trim() && a.markdown === b.markdown &&
+    JSON.stringify(draftActions(a)) === JSON.stringify(draftActions(b)) &&
     JSON.stringify(a.initialRecurrence) === JSON.stringify(b.initialRecurrence);
 }
 
@@ -13,7 +19,8 @@ function sameSource(a: AutomationDraftSource, b: AutomationDraftSource) {
 // draft here could silently replace the owner's steps or grants.
 function editable(draft: AutomationDraft) {
   return draft.activeVersion === null && !draft.activeVersionChanged &&
-    !Object.values(draft.source.options ?? {}).some(Boolean) &&
+    !Object.entries(draft.source.options ?? {}).some(([key, value]) => key !== "actions" && Boolean(value)) &&
+    AutomationActionPinSchema.array().max(8).safeParse(draft.source.options?.actions ?? []).success &&
     draft.source.markdown.length <= 20_000;
 }
 
@@ -36,7 +43,7 @@ export function useCloudAutomationDraft(connection: ClientConnection, owner: Aut
     if (!current) {
       requestId.current ??= crypto.randomUUID();
       current = (await api.createAutomationDraft(connection, owner, { clientRequestId: requestId.current, source })).draft;
-      if (!editable(current)) throw new Error("This draft is already published or has changed. Reopen Scheduled.");
+      if (!editable(current)) throw new Error("This draft is already published or has changed. Reopen Activity.");
       setSelected(current);
     }
     if (!sameSource(current.source, source)) {
@@ -55,7 +62,7 @@ export function useCloudAutomationDraft(connection: ClientConnection, owner: Aut
     const result = await api.publishAutomationDraft(connection, owner, saved.taskId, {
       baseRevision: saved.revision, activeVersion: saved.activeVersion,
     });
-    if (!result.scheduleId) throw new Error("The automation was published without a schedule. Check Scheduled.");
+    if (!result.scheduleId) throw new Error("The automation was published without a schedule. Check Activity → Scheduled.");
     void query.refetch();
     return result.scheduleId;
   }

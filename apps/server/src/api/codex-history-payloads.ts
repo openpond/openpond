@@ -6,6 +6,7 @@ import { admitTurnConfiguration, saveTurnConfiguration, assertTurnConfiguration,
 import {
   PatchSessionRequestSchema,
   SendTurnRequestSchema,
+  type RuntimeEvent,
   type Session,
 } from "@openpond/contracts";
 import { CodexAppServerClient, defaultServerRequestResult } from "@openpond/codex-provider";
@@ -33,6 +34,24 @@ import {
   type CodexHistoryTurnInterruptResponse,
 } from "./server-payload-helpers.js";
 
+// Sidebar goal presentation needs the goal records, terminal boundaries and
+// last observed time. Neither chat bodies nor tool output belong in this view.
+function sidebarGoalEvents(events: RuntimeEvent[]): RuntimeEvent[] {
+  const rows: RuntimeEvent[] = [];
+  for (const event of events) {
+    const { id, name, timestamp, data } = event;
+    const kind = data && typeof data === "object" && "kind" in data ? data.kind : null;
+    if (name === "create_improve.updated" || (name === "diagnostic" &&
+        (kind === "thread_goal" || kind === "thread_goal_cleared" || kind === "goal_context"))) {
+      rows.push(event);
+    } else if (name === "turn.completed" || name === "turn.interrupted" || name === "turn.failed" ||
+        event === events.at(-1)) {
+      rows.push({ id, name, timestamp });
+    }
+  }
+  return rows;
+}
+
 export function createCodexHistoryPayloads(input: {
   attachmentRootDir: string;
   store: SqliteStore;
@@ -54,9 +73,10 @@ export function createCodexHistoryPayloads(input: {
 
   async function threadPayload(sessionId: string, requestUrl?: URL): Promise<unknown> {
     const incremental = requestUrl?.searchParams.get("incremental") === "1";
+    const sidebar = incremental && requestUrl?.searchParams.get("projection") === "sidebar";
     const requestedRevision = requestUrl?.searchParams.get("revision") ?? null;
     const before = incremental ? await readCodexHistoryThreadRevision(sessionId) : null;
-    const revisionBeforeRead = before?.revision;
+    const revisionBeforeRead = sidebar && before ? "sidebar:" + before.revision : before?.revision;
     const watching = before && historyChanges.track(sessionId, before.thread.filePath) ? { watching: true } : {};
     const liveRevisionBeforeRead = revisionBeforeRead
       ? `${revisionBeforeRead}:${turnIsActive(sessionId) ? "active" : "idle"}`
@@ -67,8 +87,7 @@ export function createCodexHistoryPayloads(input: {
     const [payload, preferences] = await Promise.all([
       readCodexHistoryThreadPayload(sessionId, {
         ...codexHistoryThreadReadOptions(requestUrl),
-        attachmentRootDir: input.attachmentRootDir,
-        storageHome: input.store.home,
+        ...(sidebar ? { tail: true } : { attachmentRootDir: input.attachmentRootDir, storageHome: input.store.home }),
       }),
       loadCodexHistorySidebarPreferences(input.store),
     ]);
@@ -84,6 +103,10 @@ export function createCodexHistoryPayloads(input: {
     if (!incremental) return resolvedPayload;
     // A write during the read may not be part of the returned tail. Only
     // acknowledge the checkpoint we know was present before reading it.
+    if (sidebar) return {
+      unchanged: false, ...watching, revision: liveRevisionBeforeRead!, reset: true,
+      session: resolvedPayload.session, events: sidebarGoalEvents(resolvedPayload.events),
+    };
     const afterEventId = requestUrl?.searchParams.get("afterEventId") ?? null;
     const afterIndex = afterEventId
       ? resolvedPayload.events.findIndex((event) => event.id === afterEventId)

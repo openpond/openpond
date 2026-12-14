@@ -44,7 +44,6 @@ import type {
   PreferenceComparisonReleaseRecord,
 } from "./preference-comparison-records.js";
 import type { createPreferenceComparisonModelJudge } from "./preference-comparison-model-judge.js";
-import { renderManagedCalibrationArtifact } from "./managed-calibration-artifact-renderer.js";
 
 export type PreferenceComparisonAuthorization = (input: {
   action: "publish" | "review" | "calibrate";
@@ -430,6 +429,7 @@ export function createPreferenceComparisonService(deps: {
           },
         })));
       }
+      const { renderManagedCalibrationArtifact } = await import("./managed-calibration-artifact-renderer.js");
       const rendered = await renderManagedCalibrationArtifact({
         store: deps.store,
         tasksetId: input.tasksetId,

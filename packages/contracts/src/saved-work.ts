@@ -1,3 +1,4 @@
+import { deferredObject, deferredStrictObject } from "./deferred-object.js";
 import { z } from "zod";
 import { OpenPondProfileRefSchema } from "./profile-ref.js";
 import { ProjectMembershipOriginSchema } from "./project-memberships.js";
@@ -12,7 +13,7 @@ export const SavedWorkWeekdaySchema = z.enum([
   "saturday",
 ]);
 
-export const SavedWorkRecurrenceSchema = z
+const recurrenceFields = z
   .object({
     version: z.literal(1),
     kind: z.enum(["once", "daily", "weekdays", "weekly", "monthly"]),
@@ -32,7 +33,9 @@ export const SavedWorkRecurrenceSchema = z
         occurrences: z.number().int().min(1).max(100_000),
       }),
     ]),
-  })
+  });
+
+export const SavedWorkRecurrenceSchema = recurrenceFields
   .superRefine((value, context) => {
     if (value.kind === "weekly" && !value.weekdays?.length) {
       context.addIssue({
@@ -50,19 +53,29 @@ export const SavedWorkRecurrenceSchema = z
     }
   });
 
-export const HostedSavedWorkScheduleSchema = z.object({
+// The cloud scheduler also accepts expressions. Desktop's local scheduler and
+// preset editor only support the calendar frequencies above.
+const hostedRecurrence = z.union([
+  SavedWorkRecurrenceSchema,
+  recurrenceFields.extend({
+    kind: z.literal("custom"),
+    expression: z.string().trim().min(1).max(500),
+  }),
+]);
+
+export const HostedSavedWorkScheduleSchema = deferredObject(() => ({
   id: z.string(),
   expression: z.string().nullable(),
   timeZone: z.string(),
-  recurrence: SavedWorkRecurrenceSchema.nullable(),
+  recurrence: hostedRecurrence.nullable(),
   configurationVersion: z.number().int(),
   enabled: z.boolean(),
   nextRunAt: z.string().nullable(),
   lastTriggeredAt: z.string().nullable(),
   delivery: z.record(z.string(), z.unknown()).default({}),
-});
+}));
 
-export const HostedSavedWorkDefinitionSchema = z.object({
+export const HostedSavedWorkDefinitionSchema = deferredObject(() => ({
   id: z.string(),
   definitionKey: z.string(),
   taskId: z.string().nullable().optional(),
@@ -75,9 +88,9 @@ export const HostedSavedWorkDefinitionSchema = z.object({
   prompt: z.string(),
   modelId: z.string(),
   schedules: z.array(HostedSavedWorkScheduleSchema),
-});
+}));
 
-export const HostedSavedWorkRunSchema = z.object({
+export const HostedSavedWorkRunSchema = deferredObject(() => ({
   id: z.string(),
   definitionId: z.string(),
   taskId: z.string().nullable().optional(),
@@ -91,14 +104,14 @@ export const HostedSavedWorkRunSchema = z.object({
   deliveryStatus: z.string(),
   deliveryError: z.string().nullable(),
   createdAt: z.string(),
-});
+}));
 
-export const HostedSavedWorkResponseSchema = z.object({
+export const HostedSavedWorkResponseSchema = deferredObject(() => ({
   definitions: z.array(HostedSavedWorkDefinitionSchema),
   runs: z.array(HostedSavedWorkRunSchema),
   asOf: z.string(),
   webBaseUrl: z.string().url().optional(),
-});
+}));
 
 export const DesktopHostedSavedWorkResponseSchema = HostedSavedWorkResponseSchema.extend({
   definitions: z.array(HostedSavedWorkDefinitionSchema.extend({ teamId: z.string().min(1), workspaceName: z.string().min(1) })),
@@ -107,7 +120,7 @@ export const DesktopHostedSavedWorkResponseSchema = HostedSavedWorkResponseSchem
 
 export type DesktopHostedSavedWorkResponse = z.infer<typeof DesktopHostedSavedWorkResponseSchema>;
 
-export const CreateHostedSavedWorkRequestSchema = z.object({
+export const CreateHostedSavedWorkRequestSchema = deferredObject(() => ({
   clientRequestId: z.string().trim().min(1).max(191),
   sourceTurnId: z.string().trim().min(1).max(191).nullable().optional(),
   targetSessionId: z.string().trim().min(1).max(191).nullable().optional(),
@@ -115,7 +128,7 @@ export const CreateHostedSavedWorkRequestSchema = z.object({
   prompt: z.string().trim().min(1).max(20_000),
   recurrence: SavedWorkRecurrenceSchema,
   modelId: z.string().trim().min(1).max(191).default("openpond-chat"),
-});
+}));
 
 export const UpdateHostedSavedWorkRequestSchema = z.union([
   z.object({ enabled: z.boolean() }),
@@ -146,22 +159,22 @@ export type UpdateHostedSavedWorkRequest = z.infer<
   typeof UpdateHostedSavedWorkRequestSchema
 >;
 
-export const AutomationDraftSourceSchema = z.object({
+export const AutomationDraftSourceSchema = deferredStrictObject(() => ({
   name: z.string().trim().min(1).max(180),
   markdown: z.string().max(200_000).refine((value) => value.trim().length > 0),
   initialRecurrence: SavedWorkRecurrenceSchema.nullable().default(null),
   options: z.record(z.string(), z.unknown()).optional(),
-}).strict();
+}));
 
-export const CreateAutomationDraftRequestSchema = z.object({
+export const CreateAutomationDraftRequestSchema = deferredStrictObject(() => ({
   clientRequestId: z.string().uuid(),
   source: AutomationDraftSourceSchema,
-}).strict();
+}));
 
-export const AutomationDraftRevisionSchema = z.object({
+export const AutomationDraftRevisionSchema = deferredStrictObject(() => ({
   baseRevision: z.number().int().min(0),
   activeVersion: z.number().int().positive().nullable(),
-}).strict();
+}));
 
 export const PublishAutomationDraftRequestSchema = AutomationDraftRevisionSchema.extend({
   webhookSecret: z.string().regex(/^[A-Za-z0-9_-]{40,150}$/).optional(),
@@ -171,14 +184,14 @@ export const SaveAutomationDraftRequestSchema = AutomationDraftRevisionSchema.ex
   source: AutomationDraftSourceSchema,
 });
 
-export const AutomationDraftSchema = z.object({
+export const AutomationDraftSchema = deferredObject(() => ({
   taskId: z.string(),
   revision: z.number().int().nonnegative(),
   source: AutomationDraftSourceSchema,
   activeVersion: z.number().int().positive().nullable(),
   hasUnpublishedChanges: z.boolean(),
   activeVersionChanged: z.boolean(),
-});
+}));
 
 export const AutomationDraftListSchema = z.object({ drafts: z.array(AutomationDraftSchema) });
 export const AutomationDraftResponseSchema = z.object({ draft: AutomationDraftSchema });
@@ -203,25 +216,25 @@ export const ChatWorkflowRunStatusSchema = z.enum([
   "skipped",
 ]);
 
-const AutomationConnectionToolSchema = z.object({
+const AutomationConnectionToolSchema = deferredStrictObject(() => ({
   kind: z.literal("connected-app"),
   connection: z.string().min(1).max(191),
   provider: z.string().min(1).max(80),
   operation: z.string().min(1).max(191),
   args: z.record(z.string(), z.json()).default({}),
-}).strict();
+}));
 
-const AutomationMcpToolSchema = z.object({
+const AutomationMcpToolSchema = deferredStrictObject(() => ({
   kind: z.literal("mcp"),
   connection: z.string().regex(/^[\w.-]{1,100}$/),
   operation: z.string().min(1).max(191),
   args: z.record(z.string(), z.json()).default({}),
-}).strict();
+}));
 
-const AutomationConditionSchema = z.object({
+const AutomationConditionSchema = deferredStrictObject(() => ({
   path: z.array(z.string().min(1).max(80)).min(1).max(8),
   equals: z.union([z.string().max(512), z.boolean(), z.number()]),
-}).strict();
+}));
 
 export const AutomationMessageDeliverySchema = AutomationMcpToolSchema.omit({ kind: true, args: true }).extend({
   kind: z.literal("message"),
@@ -233,9 +246,18 @@ export const AutomationMessageDeliverySchema = AutomationMcpToolSchema.omit({ ki
   if (!valid) context.addIssue({ code: "custom", path: ["destination"], message: delivery.via === "email" ? "Enter a recipient email address." : "Enter the exact Slack channel ID." });
 });
 
-export const AutomationExecutionPlanSchema = z.object({
+export const AutomationActionPinSchema = z.object({
+  agentId: z.string().min(1).max(191),
+  snapshotId: z.string().min(1).max(191),
+  actionName: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/),
+}).strict();
+export type AutomationActionPin = z.infer<typeof AutomationActionPinSchema>;
+export type AutomationActionOption = AutomationActionPin & { label: string; agentName: string };
+
+export const AutomationExecutionPlanSchema = deferredStrictObject(() => ({
   version: z.literal(1),
   workMode: z.literal("compose").optional(),
+  actions: z.array(AutomationActionPinSchema).max(8).optional(),
   check: z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("file"), path: z.string().min(1).max(1_024), lines: z.number().int().min(1).max(100).default(10) }).strict(),
     AutomationConnectionToolSchema,
@@ -248,11 +270,11 @@ export const AutomationExecutionPlanSchema = z.object({
     AutomationMcpToolSchema.extend({ resultField: z.string().min(1).max(80) }),
     AutomationMessageDeliverySchema,
   ]).optional(),
-}).strict().refine((plan) => !plan.condition || Boolean(plan.check), { message: "A condition requires a check." });
+})).refine((plan) => !plan.condition || Boolean(plan.check), { message: "A condition requires a check." });
 
 export type AutomationExecutionPlan = z.infer<typeof AutomationExecutionPlanSchema>;
 
-export const LocalAutomationProposalSchema = z.object({
+export const LocalAutomationProposalSchema = deferredStrictObject(() => ({
   name: z.string().trim().min(1).max(180),
   prompt: z.string().trim().min(1).max(20_000),
   repeat: z.enum(["daily", "weekdays", "weekly", "monthly", "once"]),
@@ -261,15 +283,16 @@ export const LocalAutomationProposalSchema = z.object({
   file: z.string().trim().max(1024).optional(),
   condition: AutomationConditionSchema.optional(),
   delivery: z.enum(["none", "report-file", "email", "slack"]),
-}).strict();
+}));
 
-export const LocalAutomationPreviewRequestSchema = z.object({
+export const LocalAutomationPreviewRequestSchema = deferredStrictObject(() => ({
+  actions: AutomationExecutionPlanSchema.shape.actions,
   sessionId: z.string().trim().min(1).max(191),
   prompt: z.string().trim().min(1).max(20_000),
   check: AutomationExecutionPlanSchema.shape.check,
   condition: AutomationExecutionPlanSchema.shape.condition,
   fixture: z.json().optional(),
-}).strict();
+}));
 
 export type LocalAutomationProposal = z.infer<typeof LocalAutomationProposalSchema>;
 export type LocalAutomationPreviewRequest = z.input<typeof LocalAutomationPreviewRequestSchema>;
@@ -285,7 +308,11 @@ export type LocalAutomationMcpTool = {
   messageKinds: Array<"email" | "slack">;
 };
 
-export const AutomationStepResultsSchema = z.object({
+export const AutomationStepResultsSchema = deferredStrictObject(() => ({
+  actions: z.array(z.object({
+    actionName: z.string(), toolCallId: z.string(), status: z.enum(["running", "completed", "failed"]),
+    output: z.string().max(65_536).optional(), runId: z.string().optional(),
+  })).max(8).optional(),
   check: z.object({ value: z.json(), matched: z.boolean() }).optional(),
   work: z.object({ output: z.string().max(65_536), conversationId: z.string(), turnId: z.string() }).optional(),
   delivery: z.object({
@@ -293,11 +320,11 @@ export const AutomationStepResultsSchema = z.object({
     path: z.string().optional(),
     receipt: z.json().optional(),
   }).optional(),
-}).strict();
+}));
 
 export type AutomationStepResults = z.infer<typeof AutomationStepResultsSchema>;
 
-export const ChatWorkflowSchema = z.object({
+export const ChatWorkflowSchema = deferredObject(() => ({
   id: z.string(),
   sessionId: z.string(),
   sessionTitle: z.string(),
@@ -321,9 +348,9 @@ export const ChatWorkflowSchema = z.object({
   scheduledRunCount: z.number().int().nonnegative(),
   createdAt: z.string(),
   updatedAt: z.string(),
-});
+}));
 
-export const ChatWorkflowRunSchema = z.object({
+export const ChatWorkflowRunSchema = deferredObject(() => ({
   definitionSnapshot: ChatWorkflowSchema.optional(),
   configurationSnapshot: z.record(z.string(), z.unknown()).optional(),
   stepResults: AutomationStepResultsSchema.optional(),
@@ -339,9 +366,9 @@ export const ChatWorkflowRunSchema = z.object({
   startedAt: z.string().nullable(),
   completedAt: z.string().nullable(),
   updatedAt: z.string(),
-});
+}));
 
-export const CreateChatWorkflowRequestSchema = z.object({
+export const CreateChatWorkflowRequestSchema = deferredObject(() => ({
   sessionId: z.string().trim().min(1).max(191),
   sourceTurnId: z.string().trim().min(1).max(191).nullable().optional(),
   name: z.string().trim().min(1).max(180),
@@ -350,7 +377,7 @@ export const CreateChatWorkflowRequestSchema = z.object({
   conversationMode: z.literal("new").optional(),
   clientRequestId: z.string().uuid().optional(),
   executionPlan: AutomationExecutionPlanSchema.optional(),
-});
+}));
 
 export const UpdateChatWorkflowRequestSchema = z.union([
   z.object({ enabled: z.boolean() }),
@@ -362,11 +389,11 @@ export const UpdateChatWorkflowRequestSchema = z.union([
   }),
 ]);
 
-export const ChatWorkflowsResponseSchema = z.object({
+export const ChatWorkflowsResponseSchema = deferredObject(() => ({
   workflows: z.array(ChatWorkflowSchema),
   runs: z.array(ChatWorkflowRunSchema),
   asOf: z.string(),
-});
+}));
 
 export type ChatWorkflowRunStatus = z.infer<
   typeof ChatWorkflowRunStatusSchema

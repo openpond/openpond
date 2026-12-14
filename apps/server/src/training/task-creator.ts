@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { loadOpenPondProfileState } from "@openpond/cloud";
+import { loadGlobalConfig, loadOpenPondProfileState } from "@openpond/cloud";
 import {
   TASK_AUTHORING_MAX_DISCLOSED_EVIDENCE_TOKENS,
   conciseWorkproductName,
@@ -76,14 +76,17 @@ export function createTaskCreatorService(deps: {
   store: SqliteStore;
   tasksetRootDir?: string | null;
   authorProposal?: TaskProposalAuthor | null;
-  authoringSkillHash: string;
+  authoringSkillHash: string | (() => Promise<string>);
   loadProfileState?: typeof loadOpenPondProfileState;
   loadCodexHistoryThread?: ((sessionId: string) => Promise<{ session: Session; events: RuntimeEvent[] }>) | null;
 }) {
   async function reconcileInterruptedCreations(): Promise<void> {
-    const profile = await (deps.loadProfileState ?? loadOpenPondProfileState)();
-    const profileId = profile.activeProfile ?? "default";
-    const snapshots = await deps.store.listTaskCreationSnapshots(profileId);
+    // Recovery only needs the profile key. Avoid scanning Git, skills and
+    // action catalogs again before the desktop requests the actual profile.
+    const selected = deps.loadProfileState
+      ? (await deps.loadProfileState()).activeProfile
+      : (await loadGlobalConfig()).openpondProfile?.profile;
+    const snapshots = await deps.store.listTaskCreationSnapshots(selected ?? "default", { interruptedOnly: true });
     for (const snapshot of snapshots) {
       if (!(["planning", "materializing", "validating"] as const).includes(snapshot.state as "planning" | "materializing" | "validating")) continue;
       if ((snapshot.state === "materializing" || snapshot.state === "validating") && snapshot.proposal) {
@@ -166,7 +169,7 @@ export function createTaskCreatorService(deps: {
 
   async function estimateSessionSources(sessionIds: string[]): Promise<TrainingSourceEstimate[]> {
     const estimates: TrainingSourceEstimate[] = [];
-    for (const sessionId of [...new Set(sessionIds)]) {
+    for (const sessionId of new Set(sessionIds)) {
       const loaded = await loadSessionEvidence(deps, sessionId);
       estimates.push(estimateForEvidence(sessionId, loaded.evidence));
     }
@@ -446,6 +449,8 @@ export function createTaskCreatorService(deps: {
   }
 
   async function materializeTaskset(snapshot: TaskCreationSnapshot, proposal: TaskDesignProposal, sources: TrainingSourceRef[]): Promise<Taskset> {
+    const skillHash = typeof deps.authoringSkillHash === "string"
+      ? deps.authoringSkillHash : await deps.authoringSkillHash();
     const profile = await (deps.loadProfileState ?? loadOpenPondProfileState)();
     if (profile.mode !== "local" || !profile.sourcePath) throw new Error("An active local OpenPond profile is required to materialize Tasksets.");
     if ((profile.activeProfile ?? "default") !== snapshot.request.profileId) throw new Error(`Active profile ${profile.activeProfile ?? "default"} does not match Taskset profile ${snapshot.request.profileId}.`);
@@ -518,7 +523,7 @@ export function createTaskCreatorService(deps: {
       graderFixtures: proposal.graderFixtures.map((fixture) => {
         const task = fixture.metadata.preferFrozenEvaluation === true ? tasks.find((item) => item.split === "frozen_eval") ?? tasks[fixture.taskIndex] ?? tasks[0]! : tasks[fixture.taskIndex] ?? tasks[0]!;
         const output = fixture.metadata.substituteExpectedOutput === true
-          ? { ...(task.expectedOutput ?? {}), ...Object.fromEntries(Object.entries(fixture.output).filter(([, value]) => value !== "__EXPECTED_OUTPUT__")) }
+          ? { ...task.expectedOutput, ...Object.fromEntries(Object.entries(fixture.output).filter(([, value]) => value !== "__EXPECTED_OUTPUT__")) }
           : fixture.output;
         return { ...fixture, taskId: task.id, output };
       }),
@@ -560,7 +565,7 @@ export function createTaskCreatorService(deps: {
           })),
         },
       ),
-      authoringProvenance: { schemaVersion: "openpond.taskAuthoringProvenance.v1" as const, model: snapshot.request.analysisModel, modelConfig: snapshot.request.analysisReasoningEffort ? { reasoningEffort: snapshot.request.analysisReasoningEffort } : {}, skillHash: deps.authoringSkillHash, promptTemplateVersion: "task-authoring.v2", buildIntent: snapshot.request.buildIntent, buildSpecification: snapshot.request.buildSpecification, evidenceHashes: effectiveSources.map((source) => source.sourceHash), tasksetSdkVersion: "0.0.1", sourceCommit: profile.git?.head ?? null, repairHistory: snapshot.repairHistory, createdAt: timestamp },
+      authoringProvenance: { schemaVersion: "openpond.taskAuthoringProvenance.v1" as const, model: snapshot.request.analysisModel, modelConfig: snapshot.request.analysisReasoningEffort ? { reasoningEffort: snapshot.request.analysisReasoningEffort } : {}, skillHash, promptTemplateVersion: "task-authoring.v2", buildIntent: snapshot.request.buildIntent, buildSpecification: snapshot.request.buildSpecification, evidenceHashes: effectiveSources.map((source) => source.sourceHash), tasksetSdkVersion: "0.0.1", sourceCommit: profile.git?.head ?? null, repairHistory: snapshot.repairHistory, createdAt: timestamp },
       readiness: null,
       contentHash: "",
       createdAt: existingTaskset?.createdAt ?? timestamp,

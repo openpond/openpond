@@ -73,12 +73,11 @@ import {
 } from "@openpond/runtime";
 import {
   createGithubExtensionManager,
-  emptyProfileState,
-  initLocalProfileRepo,
-  loadOpenPondProfileLibrary,
+  loadOpenPondProfileSnapshot,
   loadOpenPondProfileState,
 } from "@openpond/cloud";
-import { readPreferences, updatePreferences, resolveEffectiveConfig, configToPreferences, layoutPreferences } from "@openpond/persistence";
+import type { WorkspaceBootstrapPayload } from "@openpond/contracts";
+import { clientChoicesFromConfig, readPreferences, updatePreferences, resolveEffectiveConfig, configToPreferences, layoutPreferences } from "@openpond/persistence";
 import {
   loadPersonalizationSettings,
   savePersonalizationSettings,
@@ -126,6 +125,7 @@ import {
   deleteProviderCredential,
   parseProviderCredentialDeleteRequest,
   parseProviderCredentialWriteRequest,
+  readLocalProviderSnapshot,
   readProviderSecrets,
   updateProviderCredentialValidation,
   writeProviderChatGptSubscriptionCredential,
@@ -188,6 +188,8 @@ export type BootstrapOptions = {
   refreshCloudProjects?: boolean;
   ensureProfile?: boolean;
   deferProviderDiscovery?: boolean;
+  deferHistory?: boolean;
+  includeClientState?: boolean;
   resolveAccountProfile?: boolean;
 };
 
@@ -247,15 +249,13 @@ export function createServerPayloads(deps: ServerPayloadDependencies) {
     },
   });
   const providerDiagnostics = new ProviderDiagnosticsTracker();
+  const reservedSkills = (profile: Awaited<ReturnType<typeof loadOpenPondProfileState>>) => [
+    ...SHIPPED_OPENPOND_SKILL_NAMES,
+    ...CONNECTED_APP_INTEGRATION_SKILLS.map(skill => skill.name),
+    ...profile.skills.map(skill => skill.name),
+  ];
   const extensionManager = createGithubExtensionManager({
-    reservedSkillNames: async () => {
-      const profile = await loadOpenPondProfileState();
-      return [
-        ...SHIPPED_OPENPOND_SKILL_NAMES,
-        ...CONNECTED_APP_INTEGRATION_SKILLS.map((skill) => skill.name),
-        ...profile.skills.map((skill) => skill.name),
-      ];
-    },
+    reservedSkillNames: async () => reservedSkills(await loadOpenPondProfileState()),
   });
   const {
     activeCodexHistoryClient, codexHistorySessionsWithLiveStatus,
@@ -299,17 +299,18 @@ export function createServerPayloads(deps: ServerPayloadDependencies) {
       account?: AccountState | null;
       codex?: CodexStatus | null;
       refreshCatalog?: boolean;
-      discover?: boolean;
+      local?: Awaited<ReturnType<typeof readLocalProviderSnapshot>>;
       workspaceTeamId?: string | null;
     } = {}
   ): Promise<ProviderSettings> {
     const [providerState, secrets, managedAdapterModels] = await Promise.all([
-      loadProvidersFileWithCatalog({ refresh: input.refreshCatalog ?? true }),
-      readProviderSecrets(providerSecretPaths),
+      input.local ? { file: input.local.file, catalog: cachedProviderCatalog(input.local.file) }
+        : loadProvidersFileWithCatalog({ refresh: input.refreshCatalog ?? true }),
+      input.local?.secrets ?? readProviderSecrets(providerSecretPaths),
       (input.workspaceTeamId === undefined
         ? loadAppPreferences().then(preferences => preferences.defaultTeamId)
         : Promise.resolve(input.workspaceTeamId))
-        .then(teamId => listManagedAdapterProviderModels(store, teamId, { includeHosted: input.discover !== false })),
+        .then(teamId => listManagedAdapterProviderModels(store, teamId, { includeHosted: !input.local })),
     ]);
     const settings = withManagedAdapterProviderModels(
       buildProviderSettings({
@@ -321,7 +322,7 @@ export function createServerPayloads(deps: ServerPayloadDependencies) {
       }),
       managedAdapterModels
     );
-    if (input.discover === false) return withUrlModels(store.home, settings);
+    if (input.local) return withUrlModels(store.home, settings);
     return withUrlModels(store.home, await providerModelCatalogs(
       await applyNativeAgentStatus(settings), secrets, input.codex ?? getCodexStatus()
     ));
@@ -767,7 +768,9 @@ export function createServerPayloads(deps: ServerPayloadDependencies) {
     const [openPond, preferences, codex] = await Promise.all([
       loadOpenPondData(),
       loadAppPreferences(),
-      refreshCodexStatus?.(true) ?? getCodexStatus(),
+      // Packaged startup begins discovery here. Other clients can join
+      // a running probe or reuse its result until the next explicit refresh.
+      refreshCodexStatus?.() ?? getCodexStatus(),
     ]);
     const workspaceTeamId = preferences.defaultTeamId;
     const settings = await loadProviderSettings({ account: openPond.account, codex, workspaceTeamId });
@@ -812,19 +815,6 @@ export function createServerPayloads(deps: ServerPayloadDependencies) {
     return bootstrapPayload();
   }
 
-  async function loadBootstrapProfile(ensureProfile: boolean) {
-    const profile = await loadOpenPondProfileState();
-    if (!ensureProfile || profile.mode !== "none") return profile;
-    try {
-      return await initLocalProfileRepo();
-    } catch (error) {
-      return {
-        ...emptyProfileState(),
-        error: error instanceof Error ? error.message : String(error),
-      };
-    }
-  }
-
   async function skillSourceFilePayload(
     scope: "codex" | "profile" | "extension" | "builtin",
     skillName: string,
@@ -847,7 +837,7 @@ export function createServerPayloads(deps: ServerPayloadDependencies) {
         relativeFilePath: filePath,
       });
     }
-    const profile = await loadBootstrapProfile(false);
+    const profile = await loadOpenPondProfileState();
     const skill = profile.skills.find(
       (candidate) => candidate.name === skillName
     );
@@ -923,9 +913,37 @@ export function createServerPayloads(deps: ServerPayloadDependencies) {
     return cached?.payload ?? [];
   }
 
+  async function bootstrapHistory(sessionShells: Session[]) {
+    const excludeThreadIds = new Set(sessionShells.flatMap(session => session.codexThreadId ? [session.codexThreadId] : []));
+    const [recent, preferences] = await Promise.all([
+      loadCodexHistorySessions({ excludeThreadIds, metadataLimit: BOOTSTRAP_CODEX_HISTORY_LIMIT, summaryCacheHome: storeDir }).catch(() => []),
+      loadCodexHistorySidebarPreferences(store),
+    ]);
+    // Explicitly promoted workers stay visible outside the recent history window.
+    const recentIds = new Set(recent.map(session => session.codexThreadId));
+    const onlyThreadIds = new Set(Object.entries(preferences)
+      .filter(([id, preference]) => preference.hiddenFromDefaultSidebar === false && !recentIds.has(id) && !excludeThreadIds.has(id))
+      .map(([id]) => id));
+    const promoted = onlyThreadIds.size
+      ? await loadCodexHistorySessions({ onlyThreadIds, metadataLimit: onlyThreadIds.size }) : [];
+    const retained = [...recent, ...promoted];
+    return validBootstrapSessions(codexHistorySessionsWithLiveStatus(
+      applyCodexHistorySidebarPreferences(
+        resolveNativeWorkerParents(retained, [...sessionShells, ...retained]),
+        preferences,
+      ),
+    ));
+  }
+
+  async function desktopHistoryPayload() {
+    const sessions = (await store.sessionShells()).filter(row => !isProjectAgentSessionId(row.id));
+    const rows = await bootstrapHistory(sessions);
+    return { serverId, sessions: rows };
+  }
+
   async function bootstrapPayload(
     bootstrapOptions: BootstrapOptions = {}
-  ): Promise<BootstrapPayload> {
+  ): Promise<WorkspaceBootstrapPayload> {
     // Start each branch as soon as its own inputs are ready. A slow account
     // read must not serialize local history, skills or session hydration.
     const sessions = store.sessionShells().then(rows => rows.filter(row => !isProjectAgentSessionId(row.id)));
@@ -933,39 +951,28 @@ export function createServerPayloads(deps: ServerPayloadDependencies) {
       force: bootstrapOptions.forceOpenPond, resolveAccountProfile: bootstrapOptions.resolveAccountProfile,
     });
     const settings = loadAppPreferences();
-    const history = sessions.then(async sessionShells => {
-      const excludeThreadIds = new Set(sessionShells.flatMap(session => session.codexThreadId ? [session.codexThreadId] : []));
-      const [recent, preferences] = await Promise.all([
-        loadCodexHistorySessions({ excludeThreadIds, metadataLimit: BOOTSTRAP_CODEX_HISTORY_LIMIT }).catch(() => []),
-        loadCodexHistorySidebarPreferences(store),
-      ]);
-      // Explicitly promoted workers stay visible outside the recent history window.
-      const recentIds = new Set(recent.map(session => session.codexThreadId));
-      const onlyThreadIds = new Set(Object.entries(preferences)
-        .filter(([id, preference]) => preference.hiddenFromDefaultSidebar === false && !recentIds.has(id) && !excludeThreadIds.has(id))
-        .map(([id]) => id));
-      const promoted = onlyThreadIds.size
-        ? await loadCodexHistorySessions({ onlyThreadIds, metadataLimit: onlyThreadIds.size }) : [];
-      return { retained: [...recent, ...promoted], preferences };
-    });
-    const providerRead = Promise.all([account, settings]).then(async ([openPond, preferences]) => {
+    const history = bootstrapOptions.deferHistory ? [] : sessions.then(bootstrapHistory);
+    const snapshot = loadOpenPondProfileSnapshot(Boolean(bootstrapOptions.ensureProfile));
+    // Local files belong to this home. Only the model projection depends on
+    // the selected team and account. Keep live discovery out of this read.
+    const localProviders = bootstrapOptions.deferProviderDiscovery
+      ? readLocalProviderSnapshot(providerSecretPaths) : undefined;
+    const providerRead = Promise.all([account, settings, localProviders]).then(async ([openPond, preferences, local]) => {
       const codex = getCodexStatus();
       const providers = providerSettingsBootstrapSummary(await loadProviderSettings({
         account: openPond.account, codex,
-        refreshCatalog: !bootstrapOptions.deferProviderDiscovery,
-        discover: !bootstrapOptions.deferProviderDiscovery,
+        local,
         workspaceTeamId: preferences.defaultTeamId,
       }));
       return { codex, providers, providerPlanUsage: await cachedProviderPlanUsage(providers.providers) };
     });
     const [
-      sessionShells, eventWindow, diagnostics, pendingApprovals, openPond, preferences,
-      personalization, linkedLocalProjects, profile, profileLibrary, codexPersonalSkills,
+      eventWindow, diagnostics, pendingApprovals, openPond, preferences,
+      personalization, linkedLocalProjects, { profile, profileLibrary }, codexPersonalSkills,
       builtInSkills, extensionCatalog, { codex, providers, providerPlanUsage }, cloudProjects,
-      { retained: retainedCodexHistorySessions, preferences: codexHistorySidebarPreferences },
+      codexHistorySessions,
       namedSessionShells, sidebarAppPreferences, sidebarFileBookmarks,
     ] = await Promise.all([
-      sessions,
       store.recentRuntimeEventWindow(BOOTSTRAP_EVENT_WINDOW_LIMIT, true),
       store.recentDiagnostics(BOOTSTRAP_DIAGNOSTIC_LIMIT, true),
       store.pendingApprovals().then(approvals => approvals.filter(approval => !isProjectAgentSessionId(approval.sessionId))),
@@ -973,11 +980,10 @@ export function createServerPayloads(deps: ServerPayloadDependencies) {
       settings,
       loadPersonalizationSettings(store, storeDir),
       Promise.all([listLocalProjects(store), account]).then(([local, data]) => inferLocalProjectOpenPondLinks(local, data.apps)),
-      loadBootstrapProfile(Boolean(bootstrapOptions.ensureProfile)),
-      loadOpenPondProfileLibrary(),
+      snapshot,
       loadCodexPersonalSkills(),
       loadBuiltInSkillCatalog(),
-      extensionManager.list(),
+      extensionManager.list(async () => reservedSkills((await snapshot).profile)),
       providerRead,
       account.then(data => loadCloudProjectsForBootstrap(data.account, {
         force: bootstrapOptions.refreshCloudProjects === true,
@@ -1015,14 +1021,7 @@ export function createServerPayloads(deps: ServerPayloadDependencies) {
       codexPersonalSkills,
       builtInSkills,
       extensionCatalog,
-      codexHistorySessions: validBootstrapSessions(
-        codexHistorySessionsWithLiveStatus(
-          applyCodexHistorySidebarPreferences(
-            resolveNativeWorkerParents(retainedCodexHistorySessions, [...sessionShells, ...retainedCodexHistorySessions]),
-            codexHistorySidebarPreferences
-          )
-        )
-      ),
+      codexHistorySessions,
       sidebarAppPreferences,
       sidebarFileBookmarks,
       appsError: openPond.appsError,
@@ -1041,7 +1040,11 @@ export function createServerPayloads(deps: ServerPayloadDependencies) {
       placeholders: createPlaceholderPanes(),
       diagnostics,
     };
-    return BootstrapPayloadSchema.parse(payload);
+    const validated = BootstrapPayloadSchema.parse(payload);
+    if (!bootstrapOptions.includeClientState) return validated;
+    // The initial workspace has no project overlays. Scope the layout to
+    // this same validated revision instead of resolving the home twice.
+    return { ...validated, clientState: clientChoicesFromConfig(storeDir, configuration.document) };
   }
 
   async function recordPreflightTurnFailure(
@@ -1093,9 +1096,12 @@ export function createServerPayloads(deps: ServerPayloadDependencies) {
   }
 
   function validBootstrapSessions(sessions: Session[]): Session[] {
-    return sessions.filter(
-      (session) => SessionSchema.safeParse(session).success
-    );
+    const valid: Session[] = [];
+    for (const session of sessions) {
+      const parsed = SessionSchema.safeParse(session);
+      if (parsed.success) valid.push(parsed.data);
+    }
+    return valid;
   }
 
   async function findOpenPondApp(appId: string): Promise<OpenPondApp> {
@@ -1878,7 +1884,7 @@ export function createServerPayloads(deps: ServerPayloadDependencies) {
       const input = payload && typeof payload === "object" ? payload as Record<string, unknown> : {};
       if (provider === "codex") {
         if (input.action === "login") {
-          const binary = getCodexStatus().binaryPath;
+          const binary = (await refreshCodexStatus?.() ?? getCodexStatus()).binaryPath;
           if (!binary) throw new Error("Install Codex before signing in.");
           return { displayCommand: "codex login", command: nativeTerminalCommand(binary, ["login"], { PATH: process.env.PATH ?? "", ...(process.env.CODEX_HOME ? { CODEX_HOME: process.env.CODEX_HOME } : {}) }) };
         }
@@ -1938,6 +1944,7 @@ export function createServerPayloads(deps: ServerPayloadDependencies) {
     recordClientDiagnosticPayload,
     updatePersonalizationPayload,
     bootstrapPayload,
+    desktopHistoryPayload,
     extensionCatalogPayload,
     extensionPreviewPayload,
     extensionAddPayload,

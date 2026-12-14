@@ -21,7 +21,6 @@ export type CodexHistoryIndexEntry = {
 
 export type CodexHistoryPromptEntry = {
   firstPrompt: string | null;
-  latestPrompt: string | null;
   firstAt: string | null;
   latestAt: string | null;
 };
@@ -71,6 +70,19 @@ export const readSessionIndex = (home: string) => index(path.join(home, "session
 export const readGlobalState = (home: string) =>
   globalState(path.join(home, ".codex-global-state.json"));
 
+// A sliced V8 string can retain an entire JSONL record in the sidebar cache.
+// Only normalize the visible prefix, then detach it from the original prompt.
+function promptPreview(text: string): string {
+  const limit = 160;
+  let preview = "";
+  for (const [word] of text.matchAll(/\S{1,160}/g)) {
+    if (preview) preview += " ";
+    preview += word;
+    if (preview.length >= limit) break;
+  }
+  return Buffer.from(preview.slice(0, limit), "utf16le").toString("utf16le");
+}
+
 async function parsePromptHistory(filePath: string): Promise<Map<string, CodexHistoryPromptEntry>> {
   const entries = new Map<string, CodexHistoryPromptEntry>();
   await readJsonlRecords(filePath, (record) => {
@@ -81,13 +93,12 @@ async function parsePromptHistory(filePath: string): Promise<Map<string, CodexHi
     if (!threadId || !/\S/.test(rawText) || !timestamp) return;
     const current = entries.get(threadId) ?? {
       firstPrompt: null,
-      latestPrompt: null,
       firstAt: null,
       latestAt: null,
     };
     if (!current.firstAt || millisFromIso(timestamp) < millisFromIso(current.firstAt)) {
       current.firstAt = timestamp;
-      current.firstPrompt = normalizeTitleText(rawText).slice(0, 160);
+      current.firstPrompt = promptPreview(rawText);
     }
     if (!current.latestAt || millisFromIso(timestamp) > millisFromIso(current.latestAt)) {
       current.latestAt = timestamp;

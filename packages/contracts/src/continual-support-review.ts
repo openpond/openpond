@@ -1,3 +1,4 @@
+import { deferredStrictObject } from "./deferred-object.js";
 import { z } from "zod";
 
 import { ContinualBenchIssuePacketSchema } from "./continual-support.js";
@@ -5,26 +6,26 @@ import { ModelComparisonEntryRefSchema } from "./model-comparisons.js";
 import { ReleaseHashSchema, ReleaseIdSchema, ReleaseTimestampSchema, VersionedReleaseRefSchema } from "./release-core.js";
 
 export const ContinualLearningResponseTargetSchema = z.discriminatedUnion("kind", [
-  z.object({
+  deferredStrictObject(() => ({
     kind: z.literal("base_model"),
     id: ReleaseIdSchema,
     revision: z.string().trim().min(1).max(500),
     label: z.string().trim().min(1).max(300),
-  }).strict(),
-  z.object({
+  })),
+  deferredStrictObject(() => ({
     kind: z.literal("model_version"),
     id: ReleaseIdSchema,
     label: z.string().trim().min(1).max(300),
-  }).strict(),
-  z.object({
+  })),
+  deferredStrictObject(() => ({
     kind: z.literal("captured_model"),
     id: ReleaseIdSchema,
     label: z.string().trim().min(1).max(300),
-  }).strict(),
+  })),
 ]);
 
 export const ContinualLearningCapturedAttemptSchema = z.union([
-  z.object({
+  deferredStrictObject(() => ({
     source: z.literal("evaluation_run").default("evaluation_run"),
     evaluationRunId: ReleaseIdSchema,
     attemptId: ReleaseIdSchema,
@@ -32,15 +33,15 @@ export const ContinualLearningCapturedAttemptSchema = z.union([
     modelVersionId: ReleaseIdSchema.nullable().default(null),
     reward: z.number().finite().nullable(),
     components: z.record(z.string(), z.number().finite()).default({}),
-  }).strict(),
-  z.object({
+  })),
+  deferredStrictObject(() => ({
     source: z.literal("imported_response"),
     modelLabel: z.string().trim().min(1).max(300),
     modelVersionId: ReleaseIdSchema.nullable().default(null),
     response: z.unknown().refine((value) => value !== undefined, "An imported model response is required."),
     reward: z.number().finite().nullable().default(null),
     components: z.record(z.string(), z.number().finite()).default({}),
-  }).strict(),
+  })),
 ]);
 
 const ContinualLearningObservedAttemptSchema = z.union([
@@ -49,26 +50,26 @@ const ContinualLearningObservedAttemptSchema = z.union([
     target: ContinualLearningResponseTargetSchema,
     attempt: ContinualLearningCapturedAttemptSchema,
   }).strict(),
-  z.object({
+  deferredStrictObject(() => ({
     taskId: ReleaseIdSchema,
     target: z.enum(["base", "current"]).default("current"),
     attempt: ContinualLearningCapturedAttemptSchema,
-  }).strict(),
-  z.object({
+  })),
+  deferredStrictObject(() => ({
     taskId: ReleaseIdSchema,
     target: z.enum(["base", "current"]).default("current"),
     evaluationRunId: ReleaseIdSchema,
     attemptId: ReleaseIdSchema,
     reward: z.number().finite().nullable(),
     components: z.record(z.string(), z.number().finite()).default({}),
-  }).strict().transform(({ taskId, target, ...attempt }) => ({
+  })).transform(({ taskId, target, ...attempt }) => ({
     taskId,
     target,
     attempt: { source: "evaluation_run" as const, modelLabel: null, modelVersionId: null, ...attempt },
   })),
 ]);
 
-export const ContinualLearningDailyBatchManifestSchema = z.object({
+export const ContinualLearningDailyBatchManifestSchema = deferredStrictObject(() => ({
   schemaVersion: z.literal("openpond.continualLearningDailyBatchManifest.v1"),
   id: ReleaseIdSchema,
   seriesId: ReleaseIdSchema,
@@ -79,7 +80,7 @@ export const ContinualLearningDailyBatchManifestSchema = z.object({
   observedAttempts: z.array(ContinualLearningObservedAttemptSchema).max(1_000).default([]),
   sourceFileName: z.string().trim().min(1).max(500).nullable().default(null),
   availableAt: ReleaseTimestampSchema,
-}).strict().superRefine((batch, context) => {
+})).superRefine((batch, context) => {
   if (new Set(batch.taskIds).size !== batch.taskIds.length) {
     context.addIssue({ code: "custom", path: ["taskIds"], message: "A daily batch cannot repeat a task." });
   }
@@ -92,7 +93,7 @@ export const ContinualLearningDailyBatchManifestSchema = z.object({
   }
 });
 
-export const ContinualLearningDailyBatchSchema = z.object({
+export const ContinualLearningDailyBatchSchema = deferredStrictObject(() => ({
   schemaVersion: z.literal("openpond.continualLearningDailyBatch.v1"),
   id: ReleaseIdSchema,
   seriesId: ReleaseIdSchema,
@@ -152,7 +153,7 @@ export const ContinualLearningDailyBatchSchema = z.object({
   revision: z.number().int().positive(),
   createdAt: ReleaseTimestampSchema,
   updatedAt: ReleaseTimestampSchema,
-}).strict().superRefine((batch, context) => {
+})).superRefine((batch, context) => {
   if (new Set(batch.tasks.map((task) => task.taskId)).size !== batch.tasks.length) {
     context.addIssue({ code: "custom", path: ["tasks"], message: "A daily batch cannot repeat a task." });
   }
@@ -181,7 +182,7 @@ export const ContinualLearningDailyBatchSchema = z.object({
   }
 });
 
-export const ContinualBenchIssueReviewSchema = z.object({
+export const ContinualBenchIssueReviewSchema = deferredStrictObject(() => ({
   schemaVersion: z.literal("openpond.continualBenchIssueReview.v1"),
   id: ReleaseIdSchema,
   seriesId: ReleaseIdSchema,
@@ -201,9 +202,9 @@ export const ContinualBenchIssueReviewSchema = z.object({
   revision: z.number().int().positive(),
   createdAt: ReleaseTimestampSchema,
   updatedAt: ReleaseTimestampSchema,
-}).strict().superRefine((review, context) => {
-  const caseIds = [...review.packet.cases.map((item) => item.taskId)].sort();
-  const decisionIds = [...review.decisions.map((item) => item.taskId)].sort();
+})).superRefine((review, context) => {
+  const caseIds = review.packet.cases.map((item) => item.taskId).sort();
+  const decisionIds = review.decisions.map((item) => item.taskId).sort();
   if (JSON.stringify(caseIds) !== JSON.stringify(decisionIds)) context.addIssue({ code: "custom", path: ["decisions"], message: "Review decisions must cover the exact issue-packet cases." });
   const complete = review.decisions.every((item) => item.disposition !== null && item.note.length > 0);
   if (review.status !== "pending" && !complete) context.addIssue({ code: "custom", path: ["decisions"], message: "Every case requires a disposition and note before review completes." });

@@ -506,14 +506,24 @@ function rewriteAgentSdkPackageJsonForMaterialization(
 ): Record<string, unknown> {
   const rewritten: Record<string, unknown> = { ...packageJson };
   const dependencies = recordCopy(rewritten.dependencies);
+  const optionalDependencies = recordCopy(rewritten.optionalDependencies);
   const overrides = recordCopy(rewritten.overrides);
   dependencies["openpond-agent-sdk"] = AGENT_SDK_MATERIALIZED_DEPENDENCY_SPEC;
   for (const tarball of dependencyTarballs) {
     const dependencySpec = `file:${tarball.path}`;
-    dependencies[tarball.packageName] = dependencySpec;
+    // npm rejects a required binary for a different CPU before running setup.
+    if (packageManager === "npm" && tarball.packageName.startsWith("@esbuild/")) {
+      optionalDependencies[tarball.packageName] = dependencySpec;
+      delete dependencies[tarball.packageName];
+    } else {
+      dependencies[tarball.packageName] = dependencySpec;
+      delete optionalDependencies[tarball.packageName];
+    }
     overrides[tarball.packageName] = dependencySpec;
   }
   rewritten.dependencies = dependencies;
+  if (Object.keys(optionalDependencies).length) rewritten.optionalDependencies = optionalDependencies;
+  else delete rewritten.optionalDependencies;
   if (Object.keys(overrides).length > 0) {
     rewritten.overrides = overrides;
   }
@@ -527,6 +537,8 @@ function rewriteAgentSdkPackageJsonForMaterialization(
   for (const key of ["devDependencies", "peerDependencies"]) {
     const entries = recordCopy(rewritten[key]);
     delete entries["openpond-agent-sdk"];
+    // A second direct spec for a vendored package conflicts with its file override.
+    for (const tarball of dependencyTarballs) delete entries[tarball.packageName];
     if (Object.keys(entries).length > 0) {
       rewritten[key] = entries;
     } else {

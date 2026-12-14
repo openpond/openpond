@@ -19,6 +19,18 @@ The Desktop process owns the main window and browser views. It either reuses a h
 
 Durable sessions, events, approvals, usage, and projections live in the local SQLite store. Renderer state is a bounded live projection, so opening a long-running chat does not load all durable history into memory. Older selected-thread history is loaded in pages.
 
+## Activity
+
+Open **Activity** and choose **All activity** to see agents, schedules, actions and model requests together. Choose **Models** in the same menu for served custom models. Chat turns, tool calls and background reviews remain in **Usage**. Hosted requests come from your selected workspace, including requests made while Desktop was closed. All members of a shared workspace can see its hosted model requests, subject to model and project access. The initials beside each request match the team avatars in the top bar. Hover for the caller’s name or open the request for details.
+
+Active requests appear first. Select a model request and open **Runs** in the details sidebar to browse that model’s history across callers. Select a run to inspect it, then return to **Runs** to continue from the selected request. You can also expand the model in the main list or select **Load earlier model requests** for older pages. Select a request to inspect its ID, execution outcome, serving mode and available usage. **Unknown** means the service lacks enough evidence to confirm the outcome. History can remain visible after output retention expires.
+
+### Publish an action
+
+A Profile Agent owns its action code. Open **Activity → Actions**, select a local action and choose **Publish to cloud**. Check the workspace, package files, included actions and MCP setting. **Confirm publish** uploads that Agent package and requests cloud validation and publication. Other Profile packages stay on the device. **Uploaded** means the source reached the workspace. **Published** means a snapshot is available. Publishing does not start a schedule.
+
+**Delete agent** archives a completed local agent conversation. For definitions and shared items, deletion removes the entry from your Activity list and preserves the source, deployment and history. Use **Undo** to restore the item or **Filter → Restore deleted items** for removed definitions.
+
 ## Projects and local folders
 
 Use **Home** to browse registered local folders and the hosted resources you can access in the selected workspace. Choose a Project to narrow the view. Personal and workspace Projects have separate visibility. You can keep the default Project or create another in **Manage projects**.
@@ -32,6 +44,66 @@ To work with an existing folder, open the hosted Project in **Manage projects**.
 Attaching a folder leaves it in place. Detaching it preserves the files. Submit or publish the resources you want hosted. A repository checkout and its runtime stay separate from these organizational links. Private benchmark drafts remain visible only to their author.
 
 Desktop remembers folder associations on this device. For a portable destination shared with the CLI, see [trusted project settings](./configuration.md#optional-hosted-project-destination). The **New project directory** preference controls where new folders start.
+
+## Python in a local folder
+
+Open **Terminal**. **+ Shell** starts a shell. **+ Python** starts a live
+prompt using the saved interpreter, or asks you to choose one the first time.
+**Environments** lets you select a trusted Python 3 executable and manage
+packages without opening a terminal session. **Use for project** saves the
+selection for the local folder. **Start Python** also opens a prompt. The editor,
+Pyright language server and debugger use the project selection. An existing
+terminal keeps the interpreter it started with.
+
+With `uv` installed, **Create .venv with uv** creates a new environment in the
+project. The package controls list installed versions, install packages by
+name or version, install the project's `requirements.txt` and remove packages.
+Package changes require a virtual environment. Review dependencies before
+installation because installers can run code on the machine.
+
+### Run and inspect code
+
+Open a local Python file. Use the editor menu or the status bar to run code.
+The file and cell actions use the current editor text, including unsaved edits.
+A line starting with `# %%` separates cells.
+
+| Action | Shortcut |
+| --- | --- |
+| Run the selection or current line | Shift+Enter |
+| Run the current cell | Ctrl/Cmd+Enter |
+| Run the file | Ctrl/Cmd+Shift+Enter |
+| Toggle a breakpoint | F9 |
+| Debug a saved file or continue | F5 |
+| Step over, in or out | F10, F11 or Shift+F11 |
+
+The prompt retains variables across commands while the session is running.
+Hiding the dock keeps the session alive. Restarting Python clears its state.
+**Inspect Python variables** captures a snapshot with small previews of pandas
+DataFrames, NumPy arrays and PyTorch tensors. Refresh after running more code.
+Matplotlib plots appear beside the prompt. Use `display(image)` for a Pillow
+image or `display(figure)` for a specific figure. Select a preview to download
+the PNG.
+
+### Debug a saved file
+
+Choose **Environments** and **Install debugpy** in a virtual environment.
+Open **Debugger** in the terminal toolbar to show the debugger in the Variables
+dock. Open a local Python file, save it, click the gutter to set a breakpoint
+and choose **Debug file**. You can also press F5 in the editor. The Variables
+dock shows the paused line, call stack, locals, watches and debug console.
+Select a frame to inspect it. Watch expressions execute when the frame is
+inspected and can change program state. The debugger pauses on uncaught
+exceptions by default. It runs in a separate process and leaves the live
+terminal intact. Switching away from the current workspace ends debugging.
+
+### Share a session with a chat
+
+In a local chat, choose **Share with agent** on one Python tab. Agents with
+the `python_session` tool can request a snippet for that chat and folder.
+Review each request before choosing **Allow once**. Approved code runs locally
+with your permissions and can read files or change live variables. Up to 8,000
+characters of printed output and errors go back to the agent. **Stop sharing**
+revokes access. Use **Interrupt** to stop code that is already running.
 
 ## Data locations
 

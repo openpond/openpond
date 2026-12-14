@@ -1,5 +1,16 @@
+import type { PythonDebugger } from "./python-debug.js";
+import { resolveOpenPondHome } from "@openpond/persistence";
+import {
+  PythonVariableSummarySchema,
+  PythonDebugRequestSchema,
+  PythonEnvironmentRequestSchema,
+  type PythonEnvironmentRequest,
+  type PythonDebugRequest,
+} from "@openpond/contracts";
+import type { PythonAgentSessions } from "./python-agent.js";
 import { Buffer } from "node:buffer";
-import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { statSync } from "node:fs";
+import { defaultShell, removeShellIntegrationDir } from "./terminal-shell.js";
 import os from "node:os";
 import path from "node:path";
 import type { Duplex } from "node:stream";
@@ -10,7 +21,7 @@ import { WebSocket, WebSocketServer, type RawData } from "ws";
 import { TerminalPythonRequestSchema, TerminalScopeSchema, type PythonVariableSummary, type TerminalPythonRequest, type TerminalScope } from "@openpond/contracts";
 import { hasAuth } from "../api/http.js";
 import { executableSearchPath } from "./executable-search-path-bun-compat.js";
-import { parsePythonVariableRows, pythonTerminalArgs, pythonTerminalCommand } from "./python-terminal.js";
+
 
 export const TERMINAL_WEBSOCKET_PROTOCOL = "openpond-terminal";
 export const TERMINAL_WEBSOCKET_TOKEN_PROTOCOL_PREFIX = "openpond-token.";
@@ -22,6 +33,10 @@ type TerminalLogger = {
 };
 
 type TerminalClientMessage =
+  | PythonEnvironmentRequest
+  | { type: "python_debug"; input: PythonDebugRequest }
+  | { type: "python_share"; terminalId: string; enabled: boolean; sessionId: string }
+  | { type: "python_decide"; terminalId: string; requestId: string; approve: boolean }
   | {
       type: "start" | "start_python";
       interpreter?: string;
@@ -71,6 +86,7 @@ type TerminalSession = {
   outputBuffer: string;
   promptReady: boolean;
   pendingPromptInput: string[];
+  pythonEcho?: { command: string; label: string; buffer: string };
   pythonRuntime?: { executable: string; version: string };
   pendingVariables?: { requestId: string; timeout: NodeJS.Timeout };
 };
@@ -86,9 +102,12 @@ const DEFAULT_ROWS = 28;
 const OPENPOND_TERMINAL_MARKER_START = "\x1b]1337;OpenPond;";
 const OPENPOND_TERMINAL_MARKER_END = "\x07";
 const MAX_INTEGRATION_PENDING_CHARS = 65_536;
+const MAX_PYTHON_PAYLOAD_CHARS = 1_400_000;
 const PYTHON_VARIABLE_TIMEOUT_MS = 4_000;
 
 export type TerminalIntegrationEvent =
+  | { type: "python_image"; png: string; sequence: number }
+  | { type: "python_result"; requestId: string; ok: boolean; output: string; sequence: number }
   | { type: "command_start"; command: string | null; sequence: number }
   | { type: "command_end"; exitCode: number; sequence: number }
   | { type: "prompt_ready"; sequence: number }
@@ -110,7 +129,30 @@ export function parseClientMessage(raw: RawData, isBinary: boolean): TerminalCli
   try {
     const payload = JSON.parse(raw.toString("utf8")) as Partial<TerminalClientMessage>;
     if (!payload || typeof payload !== "object") return null;
-    if ((payload.type === "start" || payload.type === "start_python") && typeof payload.terminalId === "string") {
+    if (payload.type === "python_environment")
+      return PythonEnvironmentRequestSchema.safeParse(payload).data ?? null;
+    if (payload.type === "python_debug") {
+      const input = PythonDebugRequestSchema.safeParse(payload.input);
+      return input.success ? { type: "python_debug", input: input.data } : null;
+    }
+    if (
+      payload.type === "python_share" &&
+      typeof payload.terminalId === "string" &&
+      typeof payload.enabled === "boolean" &&
+      typeof payload.sessionId === "string"
+    )
+      return payload as TerminalClientMessage;
+    if (
+      payload.type === "python_decide" &&
+      typeof payload.terminalId === "string" &&
+      typeof payload.requestId === "string" &&
+      typeof payload.approve === "boolean"
+    )
+      return payload as TerminalClientMessage;
+    if (
+      (payload.type === "start" || payload.type === "start_python") &&
+      typeof payload.terminalId === "string"
+    ) {
       const scope = TerminalScopeSchema.safeParse(payload.scope);
       if (!scope.success) return null;
       if (payload.cwd != null && typeof payload.cwd !== "string" ||
@@ -147,26 +189,8 @@ function send(socket: WebSocket, payload: unknown): void {
   socket.send(JSON.stringify(payload));
 }
 
-function defaultShell(): { command: string; args: string[]; label: string; env?: Record<string, string>; integrationDir?: string | null } {
-  if (process.env.OPENPOND_TERMINAL_SHELL) {
-    const command = process.env.OPENPOND_TERMINAL_SHELL;
-    return shellLaunch(command, interactiveShellArgs(command), path.basename(command));
-  }
-  if (process.platform === "win32") {
-    return { command: "powershell.exe", args: ["-NoLogo"], label: "PowerShell" };
-  }
-  const command = process.platform === "darwin" && existsSync("/bin/zsh") ? "/bin/zsh" : "/bin/bash";
-  return shellLaunch(command, ["-i"], path.basename(command) || "bash");
-}
-
 function terminalPath(): string {
   return executableSearchPath();
-}
-
-function interactiveShellArgs(command: string): string[] {
-  if (process.platform === "win32") return [];
-  const name = path.basename(command);
-  return name === "bash" || name === "zsh" || name === "fish" ? ["-i"] : [];
 }
 
 function safeCwd(input: unknown, fallback: string): string {
@@ -189,233 +213,6 @@ export function terminalScopesCompatibleForAttach(existing: TerminalScope, reque
 
 function terminalScopeLogValue(scope: TerminalScope): string {
   return `${scope.kind}:${scope.id}`;
-}
-
-function shellLaunch(
-  command: string,
-  fallbackArgs: string[],
-  label: string,
-): { command: string; args: string[]; label: string; env?: Record<string, string>; integrationDir?: string | null } {
-  if (process.platform === "win32") return { command, args: fallbackArgs, label, integrationDir: null };
-  const name = path.basename(command);
-  if (name === "bash") return bashShellLaunch(command, label);
-  if (name === "zsh") return zshShellLaunch(command, label);
-  if (name === "fish") return fishShellLaunch(command, label);
-  return { command, args: fallbackArgs, label, integrationDir: null };
-}
-
-function createShellIntegrationDir(): string {
-  return mkdtempSync(path.join(os.tmpdir(), "openpond-terminal-"));
-}
-
-function removeShellIntegrationDir(dir: string | null): void {
-  if (!dir) return;
-  try {
-    rmSync(dir, { recursive: true, force: true });
-  } catch {
-    // Best-effort cleanup only. These files contain no credentials.
-  }
-}
-
-function bashShellLaunch(command: string, label: string) {
-  const integrationDir = createShellIntegrationDir();
-  const rcFile = path.join(integrationDir, "openpond.bashrc");
-  writeFileSync(rcFile, bashIntegrationScript(), "utf8");
-  return {
-    command,
-    args: ["--rcfile", rcFile, "-i"],
-    label,
-    env: {
-      OPENPOND_ORIGINAL_BASHRC: path.join(process.env.HOME ?? "", ".bashrc"),
-    },
-    integrationDir,
-  };
-}
-
-function zshShellLaunch(command: string, label: string) {
-  const integrationDir = createShellIntegrationDir();
-  writeFileSync(path.join(integrationDir, ".zshenv"), zshEnvScript(), "utf8");
-  writeFileSync(path.join(integrationDir, ".zshrc"), zshIntegrationScript(), "utf8");
-  return {
-    command,
-    args: ["-i"],
-    label,
-    env: {
-      ZDOTDIR: integrationDir,
-      OPENPOND_INTEGRATION_ZDOTDIR: integrationDir,
-      OPENPOND_ORIGINAL_ZDOTDIR: process.env.ZDOTDIR ?? process.env.HOME ?? "",
-    },
-    integrationDir,
-  };
-}
-
-function fishShellLaunch(command: string, label: string) {
-  const integrationDir = createShellIntegrationDir();
-  const scriptPath = path.join(integrationDir, "openpond.fish");
-  writeFileSync(scriptPath, fishIntegrationScript(), "utf8");
-  return {
-    command,
-    args: ["-i", "--init-command", `source ${shellQuote(scriptPath)}`],
-    label,
-    integrationDir,
-  };
-}
-
-function shellQuote(value: string): string {
-  return `'${value.replace(/'/g, "'\\''")}'`;
-}
-
-function bashIntegrationScript(): string {
-  const parameter = "$";
-  return String.raw`if [ -n "${parameter}{OPENPOND_ORIGINAL_BASHRC:-}" ] && [ -r "$OPENPOND_ORIGINAL_BASHRC" ]; then
-  . "$OPENPOND_ORIGINAL_BASHRC"
-fi
-
-__openpond_seq=0
-__openpond_command_running=0
-__openpond_in_prompt=0
-
-__openpond_b64() {
-  printf "%s" "$1" | base64 | tr '+/' '-_' | tr -d '=\n'
-}
-
-__openpond_marker() {
-  printf '\033]1337;OpenPond;%s;sequence=%s%s\007' "$1" "$2" "$3"
-}
-
-__openpond_debug_trap() {
-  local status=$?
-  if [ "${parameter}{__openpond_in_prompt:-0}" = "1" ]; then return "$status"; fi
-  if [ "${parameter}{__openpond_command_running:-0}" = "1" ]; then return "$status"; fi
-  case "$BASH_COMMAND" in
-    __openpond_*|trap\ *|PROMPT_COMMAND=*|return\ *|local\ *) return "$status" ;;
-  esac
-  __openpond_seq=$((__openpond_seq + 1))
-  __openpond_command_running=1
-  __openpond_marker "command_start" "$__openpond_seq" ";command=$(__openpond_b64 "$BASH_COMMAND")"
-  return "$status"
-}
-
-__openpond_prompt_start() {
-  local exit_code=$?
-  __openpond_in_prompt=1
-  if [ "${parameter}{__openpond_command_running:-0}" = "1" ]; then
-    __openpond_seq=$((__openpond_seq + 1))
-    __openpond_marker "command_end" "$__openpond_seq" ";exitCode=$exit_code"
-    __openpond_command_running=0
-  fi
-  return "$exit_code"
-}
-
-__openpond_prompt_finish() {
-  local prompt_status=$?
-  __openpond_seq=$((__openpond_seq + 1))
-  __openpond_marker "prompt_ready" "$__openpond_seq" ""
-  __openpond_in_prompt=0
-  return "$prompt_status"
-}
-
-if declare -p PROMPT_COMMAND 2>/dev/null | grep -q '^declare \-[^ ]*a'; then
-  PROMPT_COMMAND=(__openpond_prompt_start "${parameter}{PROMPT_COMMAND[@]}" __openpond_prompt_finish)
-elif [ -n "${parameter}{PROMPT_COMMAND:-}" ]; then
-  PROMPT_COMMAND="__openpond_prompt_start
-${parameter}{PROMPT_COMMAND}
-__openpond_prompt_finish"
-else
-  PROMPT_COMMAND="__openpond_prompt_start
-__openpond_prompt_finish"
-fi
-
-if [ -z "$(trap -p DEBUG)" ]; then
-  trap '__openpond_debug_trap' DEBUG
-fi
-`;
-}
-
-function zshEnvScript(): string {
-  const parameter = "$";
-  return String.raw`if [[ -n "${parameter}{OPENPOND_ORIGINAL_ZDOTDIR:-}" && -r "${parameter}{OPENPOND_ORIGINAL_ZDOTDIR}/.zshenv" ]]; then
-  source "${parameter}{OPENPOND_ORIGINAL_ZDOTDIR}/.zshenv"
-fi
-# A user's .zshenv may relocate their configuration. Keep that location for
-# .zshrc, but let zsh load our wrapper before restoring it.
-if [[ "$ZDOTDIR" != "$OPENPOND_INTEGRATION_ZDOTDIR" ]]; then
-  export OPENPOND_ORIGINAL_ZDOTDIR="${parameter}{ZDOTDIR:-$HOME}"
-fi
-export ZDOTDIR="$OPENPOND_INTEGRATION_ZDOTDIR"
-`;
-}
-
-function zshIntegrationScript(): string {
-  const parameter = "$";
-  return String.raw`export ZDOTDIR="$OPENPOND_ORIGINAL_ZDOTDIR"
-if [[ -n "${parameter}{OPENPOND_ORIGINAL_ZDOTDIR:-}" && -r "${parameter}{OPENPOND_ORIGINAL_ZDOTDIR}/.zshrc" ]]; then
-  source "${parameter}{OPENPOND_ORIGINAL_ZDOTDIR}/.zshrc"
-fi
-
-autoload -Uz add-zsh-hook
-typeset -g __openpond_seq=0
-typeset -g __openpond_command_running=0
-
-__openpond_b64() {
-  printf "%s" "$1" | base64 | tr '+/' '-_' | tr -d '=\n'
-}
-
-__openpond_marker() {
-  printf '\033]1337;OpenPond;%s;sequence=%s%s\007' "$1" "$2" "$3"
-}
-
-__openpond_preexec() {
-  __openpond_seq=$((__openpond_seq + 1))
-  __openpond_command_running=1
-  __openpond_marker "command_start" "$__openpond_seq" ";command=$(__openpond_b64 "$1")"
-}
-
-__openpond_precmd() {
-  local exit_code=$?
-  if [[ "$__openpond_command_running" == "1" ]]; then
-    __openpond_seq=$((__openpond_seq + 1))
-    __openpond_marker "command_end" "$__openpond_seq" ";exitCode=$exit_code"
-    __openpond_command_running=0
-  fi
-  __openpond_seq=$((__openpond_seq + 1))
-  __openpond_marker "prompt_ready" "$__openpond_seq" ""
-}
-
-add-zsh-hook preexec __openpond_preexec
-add-zsh-hook precmd __openpond_precmd
-`;
-}
-
-function fishIntegrationScript(): string {
-  return String.raw`set -g __openpond_seq 0
-set -g __openpond_command_running 0
-
-function __openpond_b64
-  printf "%s" "$argv" | base64 | tr '+/' '-_' | tr -d '=\n'
-end
-
-function __openpond_marker
-  printf '\e]1337;OpenPond;%s;sequence=%s%s\a' "$argv[1]" "$argv[2]" "$argv[3]"
-end
-
-function __openpond_preexec --on-event fish_preexec
-  set -g __openpond_seq (math $__openpond_seq + 1)
-  set -g __openpond_command_running 1
-  __openpond_marker command_start $__openpond_seq ";command="(__openpond_b64 "$argv")
-end
-
-function __openpond_postexec --on-event fish_postexec
-  set exit_code $status
-  if test "$__openpond_command_running" = "1"
-    set -g __openpond_seq (math $__openpond_seq + 1)
-    __openpond_marker command_end $__openpond_seq ";exitCode=$exit_code"
-    set -g __openpond_command_running 0
-  end
-  set -g __openpond_seq (math $__openpond_seq + 1)
-  __openpond_marker prompt_ready $__openpond_seq ""
-end
-`;
 }
 
 export function parseTerminalIntegrationOutput(input: string): {
@@ -444,22 +241,38 @@ export function parseTerminalIntegrationOutput(input: string): {
     }
     output += input.slice(cursor, markerStart);
     const payloadStart = markerStart + OPENPOND_TERMINAL_MARKER_START.length;
+    const limit =
+      input.startsWith("python_image;", payloadStart) || input.startsWith("python_variables;", payloadStart)
+        ? MAX_PYTHON_PAYLOAD_CHARS
+        : MAX_INTEGRATION_PENDING_CHARS;
     const markerEnd = input.indexOf(OPENPOND_TERMINAL_MARKER_END, payloadStart);
     if (markerEnd === -1) {
       pending = input.slice(markerStart);
-      if (pending.length > MAX_INTEGRATION_PENDING_CHARS) {
+      if (pending.length > limit) {
         output += pending;
         pending = "";
       }
       break;
     }
-    const event = markerEnd - payloadStart <= MAX_INTEGRATION_PENDING_CHARS
-      ? parseTerminalIntegrationMarker(input.slice(payloadStart, markerEnd)) : null;
+    const event =
+      markerEnd - payloadStart <= limit
+        ? parseTerminalIntegrationMarker(input.slice(payloadStart, markerEnd))
+        : null;
     if (event) events.push(event);
     cursor = markerEnd + OPENPOND_TERMINAL_MARKER_END.length;
   }
 
   return { output, pending, events };
+}
+
+function parsePythonVariableRows(value: string) {
+  try {
+    const rows = JSON.parse(Buffer.from(value, "base64url").toString("utf8")) as unknown;
+    const parsed = PythonVariableSummarySchema.array().max(64).safeParse(rows);
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
 }
 
 function parseTerminalIntegrationMarker(marker: string): TerminalIntegrationEvent | null {
@@ -482,6 +295,27 @@ function parseTerminalIntegrationMarker(marker: string): TerminalIntegrationEven
     return { type: "command_end", sequence, exitCode };
   }
   if (kind === "prompt_ready") return { type: "prompt_ready", sequence };
+  if (kind === "python_image") {
+    const png = values.get("png") ?? "";
+    const bytes = Buffer.from(png, "base64");
+    if (
+      bytes.length < 24 ||
+      bytes.length > 1_000_000 ||
+      bytes.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a" ||
+      bytes.readUInt32BE(16) > 2400 ||
+      bytes.readUInt32BE(20) > 2400
+    )
+      return null;
+    return { type: "python_image", png: bytes.toString("base64"), sequence };
+  }
+  if (kind === "python_result")
+    return {
+      type: "python_result",
+      requestId: values.get("requestId") ?? "",
+      ok: values.get("ok") === "1",
+      output: base64UrlToText(values.get("data") ?? ""),
+      sequence,
+    };
   if (kind === "python_ready") {
     const runtime = values.get("runtime");
     const version = values.get("version");
@@ -501,6 +335,8 @@ function parseTerminalIntegrationMarker(marker: string): TerminalIntegrationEven
 }
 
 export function createTerminalWebSocketHandler(deps: {
+  home?: string;
+  loadPythonSessions?: () => Promise<PythonAgentSessions>;
   host: string;
   getActualPort: () => number;
   token: string;
@@ -516,6 +352,12 @@ export function createTerminalWebSocketHandler(deps: {
     handleProtocols: (protocols) =>
       protocols.has(TERMINAL_WEBSOCKET_PROTOCOL) ? TERMINAL_WEBSOCKET_PROTOCOL : false,
   });
+  const home = deps.home ?? resolveOpenPondHome();
+  let pythonSessions: PythonAgentSessions | undefined;
+  let pythonTerminal: typeof import("./python-terminal.js") | undefined;
+  let debugModule: typeof import("./python-debug.js") | undefined;
+  const debug = new WeakMap<WebSocket, PythonDebugger>();
+  const jobs = new WeakMap<WebSocket, AbortController>();
   const sockets = new Set<WebSocket>();
   const sessions = new Map<string, TerminalSession>();
   const socketTerminalIds = new Map<WebSocket, Set<string>>();
@@ -541,6 +383,11 @@ export function createTerminalWebSocketHandler(deps: {
   }
 
   function sendIntegrationEvent(session: TerminalSession, event: TerminalIntegrationEvent): void {
+    if (event.type === "python_result") {
+      pythonSessions?.result(session.id, event.requestId, event.ok, event.output);
+      return;
+    }
+    if (event.type === "python_image" && !session.interpreter) return;
     if (event.type === "python_ready") {
       if (!session.interpreter) return;
       session.pythonRuntime = { executable: event.executable, version: event.version };
@@ -571,7 +418,20 @@ export function createTerminalWebSocketHandler(deps: {
   function handleSessionData(session: TerminalSession, data: string): void {
     const parsed = parseTerminalIntegrationOutput(session.integrationPending + data);
     session.integrationPending = parsed.pending;
-    if (parsed.output) sendSessionOutput(session, parsed.output);
+    let output = parsed.output;
+    const echo = session.pythonEcho;
+    if (echo && output) {
+      // Replace only our exact PTY echo, even when it spans several reads.
+      output = echo.buffer + output;
+      if (output.startsWith(echo.command)) {
+        output = echo.label + output.slice(echo.command.length);
+        session.pythonEcho = undefined;
+      } else if (echo.command.startsWith(output) && !parsed.events.length) {
+        echo.buffer = output;
+        output = "";
+      } else session.pythonEcho = undefined;
+    }
+    if (output) sendSessionOutput(session, output);
     for (const event of parsed.events) sendIntegrationEvent(session, event);
   }
 
@@ -584,6 +444,7 @@ export function createTerminalWebSocketHandler(deps: {
   function closeSession(terminalId: string, reason = "closed"): void {
     const session = sessions.get(terminalId);
     if (!session) return;
+    pythonSessions?.share(terminalId);
     sessions.delete(terminalId);
     if (session.cleanupTimer) clearTimeout(session.cleanupTimer);
     clearPythonVariableRequest(session);
@@ -612,6 +473,7 @@ export function createTerminalWebSocketHandler(deps: {
     for (const terminalId of terminalIds) {
       const session = sessions.get(terminalId);
       if (!session || session.socket !== socket) continue;
+      pythonSessions?.share(session.id);
       session.socket = null;
       clearPythonVariableRequest(session);
       scheduleSessionCleanup(session);
@@ -623,7 +485,10 @@ export function createTerminalWebSocketHandler(deps: {
       clearTimeout(session.cleanupTimer);
       session.cleanupTimer = null;
     }
-    if (session.socket && session.socket !== socket) removeSocketTerminal(session.socket, session.id);
+    if (session.socket && session.socket !== socket) {
+      pythonSessions?.share(session.id);
+      removeSocketTerminal(session.socket, session.id);
+    }
     session.socket = socket;
     socketSessions(socket).add(session.id);
     send(socket, {
@@ -693,8 +558,30 @@ export function createTerminalWebSocketHandler(deps: {
     // them as a PTY process, never as text typed into a user's interactive rc.
     // Spawn the selected executable directly. Paths can contain spaces and must
     // never be interpreted as shell syntax.
+    let folder: string | null = null;
+    try {
+      if (message.interpreter) folder = createShellIntegrationDir();
+    } catch {
+      send(socket, {
+        type: "error",
+        terminalId: message.terminalId,
+        message: "Cannot create the Python session directory.",
+      });
+      return;
+    }
     const shell = message.interpreter
-      ? { command: message.interpreter, args: pythonTerminalArgs, label: message.interpreter, env: { PYTHON_BASIC_REPL: "1" }, integrationDir: null }
+      ? {
+          command: message.interpreter,
+          args: pythonTerminal!.pythonTerminalArgs,
+          label: message.interpreter,
+          env: {
+            ...pythonTerminal!.pythonProcessEnv(message.interpreter),
+            PYTHON_BASIC_REPL: "1",
+            MPLBACKEND: "Agg",
+            OPENPOND_PYTHON_INPUT: folder!,
+          },
+          integrationDir: folder,
+        }
       : message.setup
       ? { command: process.platform === "win32" ? "powershell.exe" : "/bin/sh",
           args: process.platform === "win32" ? ["-NoLogo", "-NoProfile", "-Command", message.setup.command] : ["-c", message.setup.command],
@@ -702,20 +589,23 @@ export function createTerminalWebSocketHandler(deps: {
       : defaultShell();
 
     try {
+      // A user launching another Electron app here needs its normal GUI.
+      const terminalEnv: NodeJS.ProcessEnv = {
+        ...process.env,
+        COLORTERM: "truecolor",
+        OPENPOND_TERMINAL: "1",
+        PATH: terminalPath(),
+        SHELL: message.interpreter || process.platform === "win32" ? process.env.SHELL : shell.command,
+        TERM: "xterm-256color",
+        ...shell.env,
+      };
+      delete terminalEnv.ELECTRON_RUN_AS_NODE;
       const pty = spawnPty(shell.command, shell.args, {
         name: "xterm-256color",
         cols,
         rows,
         cwd,
-        env: {
-          ...process.env,
-          COLORTERM: "truecolor",
-          OPENPOND_TERMINAL: "1",
-          PATH: terminalPath(),
-          SHELL: message.interpreter || process.platform === "win32" ? process.env.SHELL : shell.command,
-          TERM: "xterm-256color",
-          ...shell.env,
-        },
+        env: terminalEnv,
       });
       const session: TerminalSession = {
         interpreter: message.interpreter,
@@ -743,6 +633,7 @@ export function createTerminalWebSocketHandler(deps: {
           if (message.setup && session.socket) send(session.socket, {
             type: "command_end", terminalId: session.id, exitCode: exit.exitCode, sequence: 2,
           });
+          pythonSessions?.share(session.id);
           sessions.delete(message.terminalId);
           if (session.socket) removeSocketTerminal(session.socket, message.terminalId);
           if (session.cleanupTimer) clearTimeout(session.cleanupTimer);
@@ -793,15 +684,30 @@ export function createTerminalWebSocketHandler(deps: {
     }
   }
 
-  function handlePythonRequest(socket: WebSocket, session: TerminalSession, request: TerminalPythonRequest) {
-    const reject = (message: string) => send(socket, {
-      type: "python_action_error", terminalId: session.id, requestId: request.requestId, message,
-    });
+  function handlePythonRequest(
+    socket: WebSocket,
+    session: TerminalSession,
+    request: TerminalPythonRequest,
+    agent = false,
+  ) {
+    const reject = (message: string) =>
+      send(socket, {
+        type: "python_action_error",
+        terminalId: session.id,
+        requestId: request.requestId,
+        message,
+      });
     if (!session.interpreter || !session.pythonRuntime || !session.promptReady) {
       reject("Wait for a fresh Python prompt.");
       return;
     }
-    const command = pythonTerminalCommand(request, session.cwd);
+    let command: string | null;
+    try {
+      command = pythonTerminal!.pythonTerminalCommand(request, session.cwd, session.integrationDir!, agent);
+    } catch {
+      reject("Could not prepare the Python command.");
+      return;
+    }
     if (!command) {
       reject("The source file must be inside this Python session's working directory.");
       return;
@@ -818,16 +724,80 @@ export function createTerminalWebSocketHandler(deps: {
         }, PYTHON_VARIABLE_TIMEOUT_MS),
       };
     }
+    let label = "# Inspect variables";
+    if (request.type === "python_run") {
+      const origin = request.source;
+      label = agent
+        ? "# Approved agent request"
+        : origin
+          ? "# " + origin.path + (request.file ? "" : " (line " + origin.line + ")")
+          : "# Run selection";
+    }
+    session.pythonEcho = { command: command.trimEnd(), label, buffer: "" };
     session.pty.write(command);
+    return true;
   }
 
   function handleClientMessage(socket: WebSocket, message: TerminalClientMessage): void {
+    if (message.type === "python_debug") {
+      let adapter = debug.get(socket);
+      if (!adapter) {
+        adapter = new debugModule!.PythonDebugger(home, (event) => send(socket, { type: "python_debug", event }));
+        debug.set(socket, adapter);
+      }
+      void adapter.handle(message.input);
+      return;
+    }
+    if (message.type === "python_environment") {
+      if (jobs.has(socket)) return;
+      const job = new AbortController();
+      jobs.set(socket, job);
+      void import("./python-environment.js")
+        .then(({pythonEnvironment}) => pythonEnvironment(message, home, job.signal))
+        .then(
+          (result) => send(socket, { type: "python_environment", result }),
+          (error) => send(socket, { type: "error", message: error.message }),
+        )
+        .finally(() => jobs.delete(socket));
+      return;
+    }
     if (message.type === "start" || message.type === "start_python") {
       startSession(socket, message);
       return;
     }
     const session = sessions.get(message.terminalId);
     if (!session || session.socket !== socket) return;
+    if (message.type === "python_share") {
+      if (!session.interpreter || !pythonSessions) return;
+      if (session.scope.kind === "draft" && message.enabled)
+        session.scope = { kind: "session", id: message.sessionId };
+      const enabled =
+        message.enabled && session.scope.kind === "session" && session.scope.id === message.sessionId;
+      pythonSessions.share(
+        session.id,
+        enabled
+          ? {
+              sessionId: message.sessionId,
+              cwd: session.cwd,
+              review: (request) => send(socket, { type: "python_review", terminalId: session.id, request }),
+              run: (requestId, code) =>
+                session.socket === socket &&
+                !!handlePythonRequest(
+                  socket,
+                  session,
+                  { type: "python_run", requestId, terminalId: session.id, code },
+                  true,
+                ),
+            }
+          : undefined,
+      );
+      send(socket, { type: "python_shared", terminalId: session.id, enabled });
+      return;
+    }
+    if (message.type === "python_decide") {
+      pythonSessions?.decide(session.id, message.requestId, message.approve);
+      return;
+    }
     if (message.type === "python_run" || message.type === "python_variables") {
       handlePythonRequest(socket, session, message);
       return;
@@ -861,15 +831,51 @@ export function createTerminalWebSocketHandler(deps: {
   server.on("connection", (socket) => {
     sockets.add(socket);
     send(socket, { type: "hello" });
+    // Serialize only while an optional module loads. A kill, resize or watch
+    // request must not race its start. Normal shell input stays synchronous.
+    let loading = false;
+    const backlog: TerminalClientMessage[] = [];
+    function dispatch(message: TerminalClientMessage): void {
+      if (socket.readyState !== WebSocket.OPEN) return;
+      if (loading) {
+        backlog.push(message);
+        return;
+      }
+      let task: Promise<void> | undefined;
+      if (message.type === "start_python" && !pythonTerminal)
+        task = import("./python-terminal.js").then(module => { pythonTerminal = module; });
+      if (message.type === "python_debug" && !debugModule)
+        task = import("./python-debug.js").then(module => { debugModule = module; });
+      if (message.type === "python_share" && message.enabled && !pythonSessions && deps.loadPythonSessions)
+        task = deps.loadPythonSessions().then(sessions => { pythonSessions = sessions; });
+      if (!task) {
+        handleClientMessage(socket, message);
+        return;
+      }
+      loading = true;
+      void task.then(() => {
+        if (socket.readyState === WebSocket.OPEN) handleClientMessage(socket, message);
+      }).catch(() => {
+        send(socket, {
+          type: "error", terminalId: "terminalId" in message ? message.terminalId : null,
+          message: "Could not load Python support.",
+        });
+      }).finally(() => {
+        loading = false;
+        while (!loading && backlog.length) dispatch(backlog.shift()!);
+      });
+    }
     socket.on("message", (raw, isBinary) => {
       const message = parseClientMessage(raw, isBinary);
       if (!message) {
         send(socket, { type: "error", terminalId: null, message: "Invalid terminal message" });
         return;
       }
-      handleClientMessage(socket, message);
+      dispatch(message);
     });
     socket.on("close", () => {
+      jobs.get(socket)?.abort();
+      debug.get(socket)?.close();
       sockets.delete(socket);
       detachSocketSessions(socket);
     });

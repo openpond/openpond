@@ -1,3 +1,4 @@
+import { deferredObject } from "@openpond/harness/common";
 import { z } from "zod";
 import { ChatModelRefSchema } from "@openpond/harness/models";
 import { CustomVerifierRuntimeSchema } from "@openpond/evals/tasksets";
@@ -46,7 +47,7 @@ export const TasksetSplitSchema = DatasetSplitSchema;
 
 export const TasksetPurposeSchema = z.enum(["general", "benchmark"]);
 
-export const TasksetBenchmarkBindingSchema = z.object({
+export const TasksetBenchmarkBindingSchema = deferredObject(() => ({
   schemaVersion: z.literal("openpond.tasksetBenchmark.v1"),
   definitionId: IdSchema,
   releaseId: IdSchema,
@@ -64,25 +65,25 @@ export const TasksetBenchmarkBindingSchema = z.object({
   qualityGate: z.enum(["none", "non_regression", "all_pass"]),
   source: z.enum(["builtin", "imported"]),
   metadata: MetadataSchema,
-});
+}));
 
-export const TasksetPreferenceComparisonBindingSchema = z.object({
+export const TasksetPreferenceComparisonBindingSchema = deferredObject(() => ({
   schemaVersion: z.literal("openpond.tasksetPreferenceComparisonBinding.v1"),
   releaseId: IdSchema,
   releaseHash: Sha256Schema,
   publishedAt: TimestampSchema,
   metadata: MetadataSchema,
-});
+}));
 
-export const TrainingSourceConsentSchema = z.object({
+export const TrainingSourceConsentSchema = deferredObject(() => ({
   status: z.enum(["pending", "granted", "denied", "revoked"]),
   scope: z.enum(["metadata_only", "selected_turns", "full_session"]),
   grantedBy: NullableIdSchema,
   grantedAt: TimestampSchema.nullable(),
   purpose: z.literal("task_authoring_and_evaluation"),
-});
+}));
 
-export const TrainingSourceRefSchema = z.object({
+export const TrainingSourceRefSchema = deferredObject(() => ({
   schemaVersion: z.literal("openpond.trainingSource.v1"),
   id: IdSchema,
   profileId: IdSchema,
@@ -99,7 +100,7 @@ export const TrainingSourceRefSchema = z.object({
   piiScanStatus: z.enum(["pending", "passed", "review", "blocked"]),
   licensingStatus: z.enum(["pending", "approved", "review", "blocked"]),
   metadata: MetadataSchema,
-});
+}));
 
 export const TasksetSourceRefSchema = z.union([
   TrainingSourceRefSchema,
@@ -107,14 +108,14 @@ export const TasksetSourceRefSchema = z.union([
   ConnectedDatasetSourceRefSchema,
 ]);
 
-export const TaskPolicyBoundarySchema = z.object({
+export const TaskPolicyBoundarySchema = deferredObject(() => ({
   policyVisibleFields: z.array(IdSchema).max(1_000).default([]),
   privilegedFields: z.array(IdSchema).max(1_000).default([]),
   hiddenGraderRefs: z.array(IdSchema).max(100).default([]),
   connectedAppScopes: z.array(IdSchema).max(100).default([]),
-});
+}));
 
-export const TaskAssetRefSchema = z.object({
+export const TaskAssetRefSchema = deferredObject(() => ({
   id: IdSchema,
   sourceRefId: IdSchema,
   artifactRef: z.string().trim().min(1).max(4_000)
@@ -128,12 +129,12 @@ export const TaskAssetRefSchema = z.object({
   sizeBytes: z.number().int().nonnegative().max(250_000_000),
   split: TasksetSplitSchema,
   metadata: MetadataSchema,
-}).superRefine((value, ctx) => {
+})).superRefine((value, ctx) => {
   if (value.stagingPath && value.stagingPath.split("/").at(-1) !== value.fileName)
     ctx.addIssue({ code: "custom", message: "Staged task assets must preserve their source file name.", path: ["stagingPath"] });
 });
 
-export const TaskRequiredOutputSchema = z.object({
+export const TaskRequiredOutputSchema = deferredObject(() => ({
   path: z.string().trim().min(1).max(1_000)
     .refine(safeRelativeFilePath, "Required output paths must stay inside the Work output directory."),
   mediaType: z.string().trim().min(1).max(200),
@@ -141,9 +142,9 @@ export const TaskRequiredOutputSchema = z.object({
   submissionMode: z.literal("structured_json").optional(),
   maxBytes: z.number().int().positive().max(10_000_000).optional(),
   metadata: MetadataSchema,
-});
+}));
 
-export const TaskDataRecordSchema = z.object({
+export const TaskDataRecordSchema = deferredObject(() => ({
   schemaVersion: z.literal("openpond.taskData.v1"),
   id: IdSchema,
   clusterKey: IdSchema,
@@ -158,9 +159,9 @@ export const TaskDataRecordSchema = z.object({
   requiredOutputs: z.array(TaskRequiredOutputSchema).max(100).optional(),
   tags: z.array(IdSchema).max(100).default([]),
   metadata: MetadataSchema,
-});
+}));
 
-export const TasksetEnvironmentResourceSchema = z.object({
+export const TasksetEnvironmentResourceSchema = deferredObject(() => ({
   id: IdSchema,
   kind: z.enum(["file", "catalog", "configuration", "code_module"]),
   path: z.string().trim().min(1).max(1_000)
@@ -169,9 +170,9 @@ export const TasksetEnvironmentResourceSchema = z.object({
   visibility: z.enum(["policy_visible", "policy_hidden", "privileged"]),
   required: z.boolean(),
   metadata: MetadataSchema,
-});
+}));
 
-const LearningSignalBaseSchema = z.object({
+const LearningSignalBaseSchema = deferredObject(() => ({
   id: IdSchema,
   taskId: NullableIdSchema,
   sourceRefs: z.array(IdSchema).min(1).max(100),
@@ -179,7 +180,7 @@ const LearningSignalBaseSchema = z.object({
   approved: z.boolean(),
   confidence: z.number().min(0).max(1),
   metadata: MetadataSchema,
-});
+}));
 
 export const DemonstrationSignalSchema = LearningSignalBaseSchema.extend({
   kind: z.literal("demonstration"),
@@ -211,11 +212,11 @@ export const FeedbackSignalSchema = LearningSignalBaseSchema.extend({
 export const RewardSignalSchema = LearningSignalBaseSchema.extend({
   kind: z.literal("reward"),
   task: z.string().max(100_000),
-  rules: z.array(z.object({
+  rules: z.array(deferredObject(() => ({
     id: IdSchema,
     points: z.number().finite(),
     condition: z.string().trim().min(1).max(100_000),
-  })).min(1).max(1_000),
+  }))).min(1).max(1_000),
   otherwisePoints: z.number().finite(),
   executable: z.boolean(),
 });
@@ -224,16 +225,16 @@ export const LabelSignalSchema = LearningSignalBaseSchema.extend({
   kind: z.literal("label"),
   labelKind: z.literal("rubric"),
   task: z.string().max(100_000),
-  criteria: z.array(z.object({
+  criteria: z.array(deferredObject(() => ({
     id: IdSchema,
     label: z.string().trim().min(1).max(500),
     description: z.string().trim().min(1).max(100_000),
-  })).min(1).max(1_000),
-  calibrationExamples: z.object({
+  }))).min(1).max(1_000),
+  calibrationExamples: deferredObject(() => ({
     positive: z.string().trim().min(1).max(200_000),
     negative: z.string().trim().min(1).max(200_000),
     boundary: z.string().trim().min(1).max(200_000),
-  }),
+  })),
 });
 
 export const LearningSignalRefSchema = z.discriminatedUnion("kind", [
@@ -245,16 +246,16 @@ export const LearningSignalRefSchema = z.discriminatedUnion("kind", [
   LabelSignalSchema,
 ]);
 
-export const LearningSignalInventorySchema = z.object({
+export const LearningSignalInventorySchema = deferredObject(() => ({
   demonstrations: z.array(DemonstrationSignalSchema).max(100_000).default([]),
   preferences: z.array(PreferenceSignalSchema).max(100_000).default([]),
   corrections: z.array(CorrectionSignalSchema).max(100_000).default([]),
   feedback: z.array(FeedbackSignalSchema).max(100_000).default([]),
   rewards: z.array(RewardSignalSchema).max(100_000).default([]),
   labels: z.array(LabelSignalSchema).max(100_000).default([]),
-});
+}));
 
-export const TasksetEnvironmentContractSchema = z.object({
+export const TasksetEnvironmentContractSchema = deferredObject(() => ({
   protocolVersion: z.literal("openpond.taskEnvironment.v1"),
   kind: z.enum(["chat", "agent", "program", "stateful_harness", "work"]),
   entrypoint: z.string().trim().min(1).max(1_000),
@@ -267,9 +268,9 @@ export const TasksetEnvironmentContractSchema = z.object({
   networkPolicy: z.enum(["none", "declared_read_only", "declared_scoped"]),
   resources: z.array(TasksetEnvironmentResourceSchema).max(10_000).optional(),
   metadata: MetadataSchema,
-});
+}));
 
-export const TasksetCapabilityManifestSchema = z.object({
+export const TasksetCapabilityManifestSchema = deferredObject(() => ({
   schemaVersion: z.literal("openpond.tasksetCapabilities.v1"),
   taskKind: z.enum(["chat", "single_agent", "multi_agent", "custom_program"]),
   supportedSignals: z.array(z.enum(["demonstration", "preference", "correction", "feedback", "reward", "label"])),
@@ -281,9 +282,9 @@ export const TasksetCapabilityManifestSchema = z.object({
   environmentPlacements: z.array(z.enum(["local", "remote", "colocated", "provider_native"])),
   exportable: z.boolean(),
   portabilityBlockers: z.array(z.string().trim().min(1).max(2_000)).default([]),
-});
+}));
 
-const GraderBaseSchema = z.object({
+const GraderBaseSchema = deferredObject(() => ({
   id: IdSchema,
   taskIds: z.array(IdSchema).min(1).max(10_000).refine(ids => new Set(ids).size === ids.length, "Grader task IDs must be unique.").optional(),
   version: z.string().trim().min(1).max(100),
@@ -293,7 +294,7 @@ const GraderBaseSchema = z.object({
   rewardEligible: z.boolean().default(false),
   privileged: z.boolean().default(false),
   metadata: MetadataSchema,
-});
+}));
 
 export const DeterministicGraderSpecSchema = GraderBaseSchema.extend({
   kind: z.enum(["content", "schema", "file", "diff", "test", "runtime_event", "state"]),
@@ -342,7 +343,7 @@ export const GraderFixtureLabelSchema = z.enum([
   "infrastructure_failure",
 ]);
 
-export const GraderFixtureSchema = z.object({
+export const GraderFixtureSchema = deferredObject(() => ({
   id: IdSchema,
   taskId: IdSchema,
   label: GraderFixtureLabelSchema,
@@ -351,7 +352,7 @@ export const GraderFixtureSchema = z.object({
   expectedPassed: z.boolean(),
   expectedRewardEligible: z.boolean(),
   metadata: MetadataSchema,
-});
+}));
 
 export type TrainingSourceRef = z.infer<typeof TrainingSourceRefSchema>;
 export type TasksetSourceRef = z.infer<typeof TasksetSourceRefSchema>;

@@ -28,6 +28,13 @@ export async function handleSavedWorkRoutes({
     }
   }
 
+  if (request.method === "GET" && requestUrl.pathname === "/v1/saved-work/actions") {
+    sendJson(response, 200, await deps.automationDraftPayload({
+      method: "GET", actions: true,
+      scope: { teamId: requestUrl.searchParams.get("teamId") ?? "", actorId: requestUrl.searchParams.get("actorId") ?? "" },
+    }));
+    return true;
+  }
   const draftMatch = /^\/v1\/saved-work\/drafts(?:\/([^/]+)(\/publish)?)?$/.exec(requestUrl.pathname);
   if (draftMatch) {
     const taskId = draftMatch[1] ? decodeURIComponent(draftMatch[1]) : undefined;

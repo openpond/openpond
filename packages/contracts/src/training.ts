@@ -1,5 +1,5 @@
+import { deferredObject, deferredStrictObject } from "./deferred-object.js";
 import { z } from "zod";
-import { deferredObject } from "./deferred-object.js";
 import {
   EvaluationResultSchema,
   type BenchmarkComparison,
@@ -582,7 +582,7 @@ export const TrainingApprovalSchema = deferredObject(() => ({
  * setup is submitted. Runtime reconciliation must read this snapshot instead
  * of mutable Project authoring state.
  */
-export const TrainingJobSourceSnapshotSchema = deferredObject(() => ({
+export const TrainingJobSourceSnapshotSchema = deferredStrictObject(() => ({
   schemaVersion: z.literal("openpond.trainingJobSourceSnapshot.v1"),
   evaluationTasksetRef: VersionedReleaseRefSchema.nullable().optional(),
   modelProjectId: IdSchema,
@@ -597,7 +597,7 @@ export const TrainingJobSourceSnapshotSchema = deferredObject(() => ({
   harnessRelease: ImmutableReleaseRefSchema,
   baseModel: BaseModelPreferenceSchema,
   method: TrainingMethodSchema,
-})).strict();
+}));
 
 export const TrainingJobStatusSchema = z.enum([
   "queued",

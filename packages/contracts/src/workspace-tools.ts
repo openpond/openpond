@@ -37,6 +37,7 @@ export const WorkspaceToolNameSchema = z.enum([
   "edit_file",
   "delete_file",
   "workspace_status",
+  "python_session",
   "validate_sandbox_template",
   "build_sandbox_template",
   "run_sandbox_template",

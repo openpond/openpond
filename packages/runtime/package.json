@@ -1,6 +1,6 @@
 {
   "name": "@openpond/runtime",
-  "version": "0.2.85",
+  "version": "0.2.86",
   "openpondReleaseVersioned": true,
   "license": "MIT",
   "private": true,
@@ -11,6 +11,10 @@
     ".": {
       "import": "./dist/index.js",
       "types": "./dist/index.d.ts"
+    },
+    "./static-web": {
+      "import": "./dist/static-web.js",
+      "types": "./dist/static-web.d.ts"
     },
     "./ready-line-parser": {
       "import": "./dist/ready-line-parser.js",

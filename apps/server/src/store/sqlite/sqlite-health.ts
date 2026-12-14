@@ -1,4 +1,54 @@
+import { unlink } from "node:fs/promises";
+import path from "node:path";
+import { atomicWriteFile, PersistenceError, readOptionalFile } from "@openpond/persistence";
+import type { StorageStartupProgress } from "@openpond/runtime/ready-line-parser";
+import { CURRENT_SQLITE_SCHEMA_VERSION } from "../store-schema.js";
+
 const SQLITE_HEALTH_RETRY_DELAYS_MS = [50, 100, 200, 400, 800] as const;
+
+export type StartupCheck = "schema" | "database";
+
+function recoveryMarker(home: string): string {
+  return path.join(home, "runtime", "sqlite-recovery-required");
+}
+
+export async function checkSqliteStartup(input: {
+  home: string;
+  version: number;
+  startupCheck: StartupCheck;
+  check: (scope: StartupCheck) => Promise<void>;
+  progress?: (progress: StorageStartupProgress) => void;
+}): Promise<void> {
+  const marker = recoveryMarker(input.home);
+  const recovering = await readOptionalFile(marker) !== null;
+  // On an ordinary reopen, check the schema and let the store read its startup
+  // records without also walking every page of the event history.
+  if (input.startupCheck === "schema" && input.version === CURRENT_SQLITE_SCHEMA_VERSION && !recovering) {
+    await input.check("schema");
+    return;
+  }
+  const upgrading = input.version < CURRENT_SQLITE_SCHEMA_VERSION;
+  input.progress?.({
+    phase: "verify",
+    message: upgrading ? "Checking your data before the upgrade" : "Checking your local database",
+  });
+  await input.check("database");
+  if (recovering) await unlink(marker);
+  // Upgrades keep the storage deadline until the migration commits.
+  if (!upgrading) input.progress?.({ phase: "complete", message: "Database verified. Starting OpenPond" });
+}
+
+export async function failSqliteStartup(home: string, storePath: string, error: unknown): Promise<never> {
+  if (!isConfirmedSqliteCorruption(error)) throw error;
+  // The recovery UI can retry after the interrupted runtime's endpoint has
+  // been removed. Never let a schema-only check clear a known failure.
+  await atomicWriteFile(recoveryMarker(home), "1");
+  throw new PersistenceError({
+    code: "DATABASE_RECOVERY_REQUIRED", path: storePath,
+    message: "The authoritative database failed its integrity check.",
+    action: "Restore a verified backup into a separate home. Existing history has been preserved.",
+  }, { cause: error });
+}
 
 export type SqliteHealthRetry = {
   attempt: number;

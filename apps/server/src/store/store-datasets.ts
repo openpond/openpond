@@ -197,9 +197,11 @@ export class SqliteDatasetStore extends SqliteStoreDomain {
     );
   }
 
-  async listAllDatasetImportJobs(): Promise<DatasetImportJob[]> {
+  async listAllDatasetImportJobs(options?: { interruptedOnly: true }): Promise<DatasetImportJob[]> {
     return this.listParsedPayloads(
-      "SELECT payload FROM dataset_import_jobs ORDER BY updated_at DESC",
+      options?.interruptedOnly
+        ? "SELECT payload FROM dataset_import_jobs WHERE status IN ('inspecting', 'materializing', 'validating', 'cancelling') ORDER BY updated_at DESC"
+        : "SELECT payload FROM dataset_import_jobs ORDER BY updated_at DESC",
       [],
       DatasetImportJobSchema.parse,
     );

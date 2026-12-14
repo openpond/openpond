@@ -1,3 +1,4 @@
+import { deferredStrictObject } from "./deferred-object.js";
 import { z } from "zod";
 import { contentHash, ImmutableReleaseRefSchema } from "@openpond/harness";
 import { TasksetDraftStatusSchema } from "./taskset-drafts.js";
@@ -10,19 +11,19 @@ const LocalProjectKeySchema = z.string().regex(/^local:[^\s/]+$/).max(506);
 const TrainingProjectKeySchema = z.string().regex(/^training:[^\s/]+$/).max(248);
 
 export const ProjectMembershipKindSchema = z.enum(["model", "benchmark", "dataset", "grader"]);
-export const ProjectMembershipResourceSchema = z.object({
+export const ProjectMembershipResourceSchema = deferredStrictObject(() => ({
   kind: ProjectMembershipKindSchema,
   location: z.enum(["local", "hosted"]),
   id,
   label: z.string().trim().min(1).max(500).optional(),
-}).strict();
+}));
 
-export const ProjectMembershipSchema = z.object({
+export const ProjectMembershipSchema = deferredStrictObject(() => ({
   projectKey: ProjectMembershipProjectKeySchema,
   resource: ProjectMembershipResourceSchema,
   source: z.enum(["hosted", "device"]).optional(),
   canUnlink: z.boolean().optional(),
-}).strict();
+}));
 
 export const ProjectCheckoutAssociationSchema = z.object({
   cloudProjectKey: CloudProjectKeySchema,
@@ -31,7 +32,7 @@ export const ProjectCheckoutAssociationSchema = z.object({
 
 const evidenceHash = z.string().regex(/^[a-f0-9]{64}$/);
 
-export const RetainedProjectEvaluationSchema = z.object({
+export const RetainedProjectEvaluationSchema = deferredStrictObject(() => ({
   id: evidenceHash,
   name: id,
   jobId: id,
@@ -52,25 +53,25 @@ export const RetainedProjectEvaluationSchema = z.object({
   total: z.number().int().positive(),
   meanScore: z.number().min(0).max(1),
   pages: z.array(z.object({ offset: z.number().int().nonnegative(), hash: evidenceHash }).strict()).min(1),
-}).strict();
+}));
 
 export type RetainedProjectEvaluation = z.infer<typeof RetainedProjectEvaluationSchema>;
 
-export const RetainedEvaluationReviewSchema = z.object({
+export const RetainedEvaluationReviewSchema = deferredStrictObject(() => ({
   reviewHash: evidenceHash,
   runs: z.array(RetainedProjectEvaluationSchema),
   pageCount: z.number().int().nonnegative(),
-}).strict();
+}));
 
-export const AuthoredDatasetSourceRefSchema = z.object({
+export const AuthoredDatasetSourceRefSchema = deferredStrictObject(() => ({
   localProjectKey: LocalProjectKeySchema,
   localProjectCreatedAt: id,
   folderPath: z.string().min(1).max(4096),
   relativePath: z.string().max(4096),
   draftId: id,
-}).strict();
+}));
 
-export const AuthoredDatasetSourcesSchema = z.object({
+export const AuthoredDatasetSourcesSchema = deferredStrictObject(() => ({
   entries: z.array(AuthoredDatasetSourceRefSchema.extend({
     name: z.string(), revision: z.number().int().positive(), updatedAt: z.string(),
     taskCount: z.number().int().nonnegative().optional(), status: TasksetDraftStatusSchema.optional(),
@@ -78,11 +79,11 @@ export const AuthoredDatasetSourcesSchema = z.object({
       kind: z.string(), hash: evidenceHash }).strict()).optional(),
   })),
   incomplete: z.boolean(),
-}).strict();
+}));
 
 export type AuthoredDatasetSourceRef = z.infer<typeof AuthoredDatasetSourceRefSchema>;
 
-export const ProjectWorkspaceReferenceSchema = z.object({
+export const ProjectWorkspaceReferenceSchema = deferredStrictObject(() => ({
   projectKey: ProjectMembershipProjectKeySchema,
   kind: z.enum(["dataset", "model", "grader", "benchmark", "run"]),
   location: z.enum(["local", "hosted", "folder", "retained"]),
@@ -90,7 +91,7 @@ export const ProjectWorkspaceReferenceSchema = z.object({
   sourceId: id.optional(),
   revision: z.number().int().positive().optional(),
   contentHash: evidenceHash.optional(),
-}).strict();
+}));
 export type ProjectWorkspaceReference = z.infer<typeof ProjectWorkspaceReferenceSchema>;
 
 export function authoredDatasetReferenceId({ localProjectKey, localProjectCreatedAt, folderPath, relativePath, draftId }: AuthoredDatasetSourceRef) {
@@ -112,12 +113,12 @@ export function parseProjectWorkspaceReference(href: string) {
 
 const LinkedDeploymentSchema = z.object({ id, role: id, release: ImmutableReleaseRefSchema.nullable() }).strict();
 
-export const DesktopProjectDeploymentsSchema = z.object({
+export const DesktopProjectDeploymentsSchema = deferredStrictObject(() => ({
   projectKey: TrainingProjectKeySchema,
   deployments: z.array(LinkedDeploymentSchema),
-}).strict();
+}));
 
-export const ProjectMembershipListSchema = z.object({
+export const ProjectMembershipListSchema = deferredStrictObject(() => ({
   memberships: z.array(ProjectMembershipSchema),
   checkouts: z.array(ProjectCheckoutAssociationSchema),
   uploadedCheckouts: z.array(ProjectCheckoutAssociationSchema),
@@ -129,9 +130,9 @@ export const ProjectMembershipListSchema = z.object({
     deviceTraining: z.object({ projectId: id, jobs: z.array(z.object({ id, modelProjectId: id }).strict()) }).strict().optional(),
     deployments: z.array(LinkedDeploymentSchema),
   }).strict().optional(),
-}).strict();
+}));
 
-export const ProjectMembershipScopeSchema = z.object({
+export const ProjectMembershipScopeSchema = deferredStrictObject(() => ({
   profileId: z.string().trim().min(1).max(200),
   profileRepoPath: z.string().max(4096).nullable(),
   actorId: id.nullable(),
@@ -139,64 +140,64 @@ export const ProjectMembershipScopeSchema = z.object({
   accountBaseUrl: id.nullable(),
   apiBaseUrl: id.nullable(),
   teamId: id.nullable(),
-}).strict();
+}));
 
-export const DesktopTrainingProjectSchema = z.object({
+export const DesktopTrainingProjectSchema = deferredStrictObject(() => ({
   id, name: z.string().min(1).max(200), description: z.string().max(10_000),
   ownerScope: z.enum(["personal", "workspace"]), archived: z.boolean(),
   revision: z.number().int().positive(), createdAt: z.string(), updatedAt: z.string(),
-}).strict();
+}));
 
-export const DesktopTrainingProjectFolderSchema = z.object({
+export const DesktopTrainingProjectFolderSchema = deferredStrictObject(() => ({
   projectKey: TrainingProjectKeySchema, localProjectKey: LocalProjectKeySchema,
   source: z.enum(["desktop", "manifest"]),
-}).strict();
+}));
 
-export const DesktopTrainingProjectCatalogSchema = z.object({
+export const DesktopTrainingProjectCatalogSchema = deferredStrictObject(() => ({
   projects: z.array(DesktopTrainingProjectSchema), personalProjectId: id, sharedProjectId: id,
   workspaceKind: z.enum(["personal", "shared"]).nullable().optional(),
   folders: z.array(DesktopTrainingProjectFolderSchema),
   folderIssues: z.array(z.object({ localProjectKey: LocalProjectKeySchema,
     recordedProjectKey: TrainingProjectKeySchema.optional(), canForget: z.boolean().optional(),
     issue: z.enum(["missing", "review", "conflict", "unavailable"]) }).strict()),
-}).strict();
+}));
 
 export const DesktopUnavailableFolderPathsSchema = z.array(z.string());
 
-export const DesktopProjectAvailableResourcesSchema = z.object({
+export const DesktopProjectAvailableResourcesSchema = deferredStrictObject(() => ({
   items: z.array(ProjectMembershipResourceSchema), nextCursor: z.string().nullable(),
-}).strict();
+}));
 
-export const DesktopProjectBackfillStatusSchema = z.object({
+export const DesktopProjectBackfillStatusSchema = deferredStrictObject(() => ({
   complete: z.boolean(), denied: z.boolean(), blocked: z.record(z.string(), z.number().int().nonnegative()),
-}).strict();
+}));
 
-export const ProjectMembershipOriginSchema = z.object({
+export const ProjectMembershipOriginSchema = deferredStrictObject(() => ({
   projectKey: ProjectMembershipProjectKeySchema,
   projectCreatedAt: id.nullable(),
   sourceProjectKey: LocalProjectKeySchema.optional(),
   scope: ProjectMembershipScopeSchema,
-}).strict().refine(origin => !origin.projectKey.startsWith("local:") || origin.projectCreatedAt !== null,
+})).refine(origin => !origin.projectKey.startsWith("local:") || origin.projectCreatedAt !== null,
   "A local project origin requires its creation time.");
 
-export const DesktopProjectFocusSchema = z.object({
+export const DesktopProjectFocusSchema = deferredStrictObject(() => ({
   projectKey: ProjectMembershipProjectKeySchema.nullable(),
   destination: z.object({ origin: ProjectMembershipOriginSchema, name: z.string().max(200) }).strict().nullable(),
   destinationExplicit: z.boolean().optional(),
-}).strict();
+}));
 
-export const DesktopProjectFocusPreferenceSchema = z.object({
+export const DesktopProjectFocusPreferenceSchema = deferredStrictObject(() => ({
   scope: ProjectMembershipScopeSchema,
   focus: DesktopProjectFocusSchema.nullable(),
-}).strict().nullable();
+})).nullable();
 
-const RetainedEvaluationSelectionSchema = z.object({
+const RetainedEvaluationSelectionSchema = deferredStrictObject(() => ({
   scope: ProjectMembershipScopeSchema,
   projectKey: TrainingProjectKeySchema,
   folderPath: z.string().min(1).max(4096),
   sourcePaths: z.array(z.string().min(1).max(4096)).min(1).max(50),
   name: id.optional(),
-}).strict();
+}));
 
 export const ProjectMembershipCommandSchema = z.discriminatedUnion("action", [
   z.object({

@@ -132,7 +132,7 @@ export function mergeProfileRepoManifestEntry(
       ? existing.enabledAgents
       : [defaultAgent];
   return {
-    ...(existing ?? {}),
+    ...existing,
     path: profilePath,
     defaultAgent,
     enabledAgents,
@@ -260,6 +260,10 @@ export function emptyProfileState(
 export async function initLocalProfileRepo(
   input: InitLocalProfileInput = {}
 ): Promise<OpenPondProfileState> {
+  return loadOpenPondProfileStateForConfig(await prepareLocalProfileRepo(input));
+}
+
+async function prepareLocalProfileRepo(input: InitLocalProfileInput): Promise<LocalOpenPondProfileConfig> {
   const repoPath = path.resolve(
     input.repoPath ?? defaultLocalProfileRepoPath()
   );
@@ -294,21 +298,16 @@ export async function initLocalProfileRepo(
       Boolean(input.force)
     );
   }
-  await ensureProfileDependencies(profileSourcePath);
-  await ensureProfileScaffoldFiles(repoPath, profileSourcePath, profile, {
-    includeDefaultAgent: !blankProfile,
-  });
+  await Promise.all([
+    ensureProfileDependencies(profileSourcePath),
+    blankProfile ? undefined : ensureProfileScaffoldFiles(profileSourcePath, profile),
+  ]);
   await writeProfileManifest(repoPath, manifest);
   await ensureProfileGitRepo(repoPath);
   const currentConfig = (await loadGlobalConfig()).openpondProfile;
-  await saveGlobalConfig({
-    openpondProfile: mergeActiveLocalProfileConfig(
-      currentConfig,
-      repoPath,
-      profile
-    ),
-  });
-  return loadOpenPondProfileState();
+  const openpondProfile = mergeActiveLocalProfileConfig(currentConfig, repoPath, profile);
+  await saveGlobalConfig({ openpondProfile });
+  return openpondProfile;
 }
 
 export async function loadLocalProfileRepo(
@@ -399,7 +398,7 @@ export async function renameActiveProfileAgent(
     );
   }
 
-  const agentNames = { ...(profileConfig.agentNames ?? {}) };
+  const agentNames = { ...profileConfig.agentNames };
   if (name === agentId) delete agentNames[agentId];
   else agentNames[agentId] = name;
   if (Object.keys(agentNames).length) profileConfig.agentNames = agentNames;
@@ -468,7 +467,7 @@ export async function installAgentPackageIntoActiveProfile(input: {
       profileConfig.defaultAgent = agentPackage.agentId;
     }
     profileConfig.agentNames = {
-      ...(profileConfig.agentNames ?? {}),
+      ...profileConfig.agentNames,
       [agentPackage.agentId]: agentPackage.title,
     };
     await writeProfileManifest(active.config.repoPath, manifest);
@@ -515,6 +514,10 @@ export type InstallableAgentPackage = {
   }>;
 };
 
+export async function ensureDefaultLocalProfile(): Promise<void> {
+  if (!(await loadGlobalConfig()).openpondProfile) await prepareLocalProfileRepo({});
+}
+
 export async function loadOpenPondProfileState(): Promise<OpenPondProfileState> {
   const config = await loadGlobalConfig();
   const active = config.openpondProfile;
@@ -535,45 +538,80 @@ export function openPondProfileRef(input: {
   };
 }
 
-export async function loadOpenPondProfileLibrary(): Promise<OpenPondProfileLibrary> {
+// The scheduler needs the accepted profile identities and their agent paths.
+// Walking Git history, actions, skills and evaluations on every tick is unnecessary.
+export async function loadProfileAgentSources() {
   const active = (await loadGlobalConfig()).openpondProfile;
   if (!active) return { lastUsed: null, profiles: [] };
+  const { entries, index } = selectedProfileEntries(active);
+  const profiles = await Promise.all(entries.map(async entry => {
+    const ref = openPondProfileRef(entry);
+    const profile = { mode: "local" as const, repoPath: entry.repoPath, activeProfile: entry.profile };
+    try {
+      const manifest = await readProfileManifest(entry.repoPath);
+      const sourcePath = profileSourcePath(manifest, entry.repoPath, entry.profile);
+      const agents = await listProfileAgents(manifest, entry.profile);
+      return { ref, state: { ...profile, sourcePath, agents, error: null } };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      return { ref, state: { ...profile, sourcePath: null, agents: [], error: message } };
+    }
+  }));
+  return { lastUsed: profiles[index]!.ref, profiles };
+}
+
+function selectedProfileEntries(active: LocalOpenPondProfileConfig) {
+  // profileConfigEntries always includes the selected (repository, profile).
   const entries = profileConfigEntries(active);
-  const profiles = await Promise.all(
-    entries.map(async (entry) => {
-      const state = await loadOpenPondProfileStateForConfig({
-        repoPath: entry.repoPath,
-        profile: entry.profile,
-        mode: "local",
-        ...(entry.lastCheck ? { lastCheck: entry.lastCheck } : {}),
-        ...(entry.lastPush ? { lastPush: entry.lastPush } : {}),
-      });
-      return {
-        ref: openPondProfileRef(entry),
-        name: entry.profile,
-        repoPath: entry.repoPath,
-        sourcePath: state.sourcePath,
-        state,
-      };
-    })
+  const index = entries.findIndex(entry =>
+    path.resolve(entry.repoPath) === path.resolve(active.repoPath) && entry.profile === active.profile
   );
-  return {
-    lastUsed: openPondProfileRef({
-      repoPath: active.repoPath,
-      profile: active.profile,
-      source: profileConfigEntries(active).find(
-        (entry) =>
-          path.resolve(entry.repoPath) === path.resolve(active.repoPath) &&
-          entry.profile === active.profile
-      )?.source,
-      repositoryId: profileConfigEntries(active).find(
-        (entry) =>
-          path.resolve(entry.repoPath) === path.resolve(active.repoPath) &&
-          entry.profile === active.profile
-      )?.repositoryId,
-    }),
-    profiles,
-  };
+  return { entries, index };
+}
+
+export async function loadOpenPondProfileLibrary(): Promise<OpenPondProfileLibrary> {
+  return (await loadOpenPondProfileSnapshot(false)).profileLibrary;
+}
+
+// Bootstrap needs both projections of the same selection. Resolve it before
+// walking the library so a just-created profile is visible on the first read.
+export async function loadOpenPondProfileSnapshot(ensureProfile: boolean): Promise<{
+  profile: OpenPondProfileState;
+  profileLibrary: OpenPondProfileLibrary;
+}> {
+  let active = (await loadGlobalConfig()).openpondProfile;
+  if (!active && ensureProfile) {
+    try {
+      active = await prepareLocalProfileRepo({});
+    } catch (error) {
+      return {
+        profile: emptyProfileState(error instanceof Error ? error.message : String(error)),
+        profileLibrary: { lastUsed: null, profiles: [] },
+      };
+    }
+  }
+  if (!active) return { profile: emptyProfileState(), profileLibrary: { lastUsed: null, profiles: [] } };
+
+  const selected = active;
+  const { entries, index } = selectedProfileEntries(selected);
+  const profiles = await Promise.all(entries.map(async (entry, i) => {
+    const state = await loadOpenPondProfileStateForConfig(i === index ? selected : {
+      repoPath: entry.repoPath,
+      profile: entry.profile,
+      mode: "local",
+      lastCheck: entry.lastCheck,
+      lastPush: entry.lastPush,
+    });
+    return {
+      ref: openPondProfileRef(entry),
+      name: entry.profile,
+      repoPath: entry.repoPath,
+      sourcePath: state.sourcePath,
+      state,
+    };
+  }));
+  const current = profiles[index]!;
+  return { profile: current.state, profileLibrary: { lastUsed: current.ref, profiles } };
 }
 
 export async function loadOpenPondProfileStateForRef(
@@ -1092,17 +1130,10 @@ async function ensureProfileSource(
   await rewriteTemplateSdkDependency(profileSourcePath, sdkRoot);
 }
 
-async function ensureProfileScaffoldFiles(
-  repoPath: string,
-  profileSourcePath: string,
-  profile: string,
-  options: { includeDefaultAgent?: boolean } = {}
-): Promise<void> {
-  await mkdir(path.join(repoPath, "profiles"), { recursive: true });
-  // An Agent-free Profile needs only its root repo manifest. Component folders
-  // appear when the author adds source; empty Goals and Settings are noise.
-  if (options.includeDefaultAgent === false) return;
-  for (const dir of [
+async function ensureProfileScaffoldFiles(profileSourcePath: string, profile: string): Promise<void> {
+  // The template copy has completed. Populate independent component directories
+  // together, before the repository is staged for its initial commit.
+  const directories = [
     "agents",
     "skills",
     "workflows",
@@ -1113,9 +1144,8 @@ async function ensureProfileScaffoldFiles(
     "evals",
     "settings",
     "traces",
-  ]) {
-    await mkdir(path.join(profileSourcePath, dir), { recursive: true });
-  }
+  ];
+  await Promise.all(directories.map(dir => mkdir(path.join(profileSourcePath, dir), { recursive: true })));
   const profileManifestPath = path.join(profileSourcePath, PROFILE_MANIFEST);
   if (!existsSync(profileManifestPath)) {
     await writeFile(
@@ -1152,7 +1182,7 @@ async function rewriteTemplateSdkDependency(
     dependencies?: Record<string, string>;
   };
   packageJson.dependencies = {
-    ...(packageJson.dependencies ?? {}),
+    ...packageJson.dependencies,
     "openpond-agent-sdk": `file:${sdkRoot}`,
   };
   await writeFile(
@@ -1562,6 +1592,8 @@ function normalizeAgentDisplayName(value: string): string {
   if (!name) throw new Error("Agent name is required.");
   if (name.length > 80)
     throw new Error("Agent name must be 80 characters or fewer.");
+  // Reject ASCII control characters, including DEL, in display names.
+  // oxlint-disable-next-line no-control-regex
   if (/[\u0000-\u001f\u007f]/.test(name)) {
     throw new Error("Agent name cannot contain control characters.");
   }
@@ -1690,7 +1722,7 @@ async function materializeAgentPackage(
         dependencies?: Record<string, string>;
       };
       packageJson.dependencies = {
-        ...(packageJson.dependencies ?? {}),
+        ...packageJson.dependencies,
         "openpond-agent-sdk": `file:${resolveAgentSdkRoot()}`,
       };
       bytes = Buffer.from(`${JSON.stringify(packageJson, null, 2)}\n`, "utf8");

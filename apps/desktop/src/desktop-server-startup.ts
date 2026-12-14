@@ -7,6 +7,46 @@ import {
   STORAGE_STARTUP_PROGRESS_PREFIX,
   type StorageStartupProgress,
 } from "@openpond/runtime/ready-line-parser";
+import type { DesktopServerHealth } from "./desktop-server-compatibility.js";
+
+export async function health(url: string): Promise<DesktopServerHealth | null> {
+  try {
+    const response = await fetch(`${url}/health`, { signal: AbortSignal.timeout(5_000) });
+    if (!response.ok) return null;
+    return (await response.json()) as DesktopServerHealth;
+  } catch {
+    return null;
+  }
+}
+
+export async function urlAvailable(url: string): Promise<boolean> {
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(5_000) });
+    await response.body?.cancel();
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function waitForUrl(url: string, timeoutMs = 20000): Promise<void> {
+  const startedAt = Date.now();
+  while (Date.now() - startedAt < timeoutMs) {
+    if (await urlAvailable(url)) return;
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  }
+  throw new Error(`Renderer did not become available at ${url}`);
+}
+
+export async function waitForServerHealth(url: string, timeoutMs = 15_000): Promise<DesktopServerHealth | null> {
+  const startedAt = Date.now();
+  while (Date.now() - startedAt < timeoutMs) {
+    const current = await health(url);
+    if (current?.ok) return current;
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  }
+  return null;
+}
 
 /** Share one backend launch between initial load, connection requests and retries. */
 export function singleFlightDesktopStartup<T>(start: () => Promise<T>): () => Promise<T> {

@@ -4,18 +4,17 @@ import {
   type MouseEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent,
 } from "react";
 import { createPortal } from "react-dom";
-import { DockviewReact, Orientation, type DockviewApi, type IDockviewPanelProps, type SerializedDockview } from "dockview-react";
+import { Orientation, type DockviewApi, type SerializedDockview } from "dockview-react";
 import { arrangeAroundChat } from "./chat-columns";
 import { researchInputs, researchLayout, researchSize } from "./research-layout";
 import { DockContextMenu, RailInsertion } from "./DockContextMenu";
 import { DockKeyboardDividers } from "./DockKeyboardDividers";
-import { ToolAddTab, ToolHeaderActions, ToolScopeLabels, ToolTab } from "./WorkspaceDockTabs";
+import { DockSurface, usePreparedGrid } from "./DockSurface";
 import { WorkspaceDockHeaderContext, useWorkspaceDock } from "./workspace-dock-context";
-import { WorkspaceCommandMenu } from "../ui/WorkspaceFrame";
 import { useAppToast } from "../../../app/AppToastContext";
 import { consoleTools, dockPositions, isConsoleTool, isWorkspaceTool, type DockPosition, type WorkspaceToolId, workspaceTool, workspaceToolIds } from "./workspace-tools";
 import { compactLayout } from "./compact-layout";
-import { addWorkspacePanel, closeDockPanel, defaultTabGroup, dockOptions, loadDockGeometry, minDockSize, oppositeDefaultTarget, placeWorkspacePanel, proposeDockPlacement, revealWorkspaceToolsTogether, type DockTarget } from "./dock-placement";
+import { addDefaultAutomations, addDefaultChatLayout, addWorkspacePanel, closeDockPanel, defaultTabGroup, dockOptions, loadDockGeometry, minDockSize, oppositeDefaultTarget, placeWorkspacePanel, proposeDockPlacement, revealWorkspaceToolsTogether, type DockTarget } from "./dock-placement";
 import { baseArrangement, useWorkspaceLayouts, WorkspaceLayoutMenu, type WorkspaceLayout } from "./workspace-layouts";
 import type { DockRailSide } from "./layout-record";
 import "dockview-react/dist/styles/dockview.css";
@@ -57,19 +56,6 @@ function isLegacyChatLayout(layout: WorkspaceLayout) {
       data.views[0] === (index === 0 ? "conversations" : "chat"));
 }
 
-function addDefaultAutomations(view: DockviewApi) {
-  const conversations = view.getPanel("conversations");
-  if (conversations) addWorkspacePanel(view, "agents", { referenceGroup: conversations.group.id, direction: "below" });
-  else placeWorkspacePanel(view, "agents", { position: "left" });
-}
-
-function addDefaultChatLayout(view: DockviewApi, conversations: boolean) {
-  const chat = addWorkspacePanel(view, "chat");
-  if (conversations) placeWorkspacePanel(view, "conversations", { position: "left" });
-  addDefaultAutomations(view);
-  chat.api.setActive();
-}
-
 export function useWorkspaceDockController({ scope, conversations, onOpenHiddenTool, onToolActivation, onArrangementApplied, onNewChat }: DockProps) {
   const layouts = useWorkspaceLayouts(scope);
   const toast = useAppToast();
@@ -87,6 +73,7 @@ export function useWorkspaceDockController({ scope, conversations, onOpenHiddenT
   const resume = useRef<WorkspaceLayout["resume"]>({});
   const arrangement = useRef<Preset>("Chat");
   const customized = useRef(false);
+  const starter = useRef(false);
   const previous = useRef<WorkspaceLayout | null | undefined>(undefined);
   const changing = useRef(false);
   const lastGeometry = useRef("");
@@ -330,7 +317,7 @@ export function useWorkspaceDockController({ scope, conversations, onOpenHiddenT
     const view = api.current;
     if (!view) return;
     changing.current = true;
-    const previouslyOpen = new Set(view.panels.map(panel => panel.id));
+    const previouslyOpen = new Set(starter.current ? [] : view.panels.map(panel => panel.id));
     compactGeometry.current = null;
     const { order, hidden, pins: savedPins } = layouts.shortcuts;
     // The old defaults hid Chat. An explicit shortcut edit always records an order.
@@ -350,7 +337,9 @@ export function useWorkspaceDockController({ scope, conversations, onOpenHiddenT
     customized.current = layout?.customized ?? preset !== "Chat";
     try {
       view.exitMaximizedGroup();
-      view.clear();
+      const reuse = starter.current && !layout && preset === "Chat";
+      starter.current = false;
+      if (!reuse) view.clear();
       if (layout) {
         loadDockGeometry(view, layout.geometry, available);
         if (!view.panels.length) addDefaultChatLayout(view, conversations);
@@ -378,11 +367,11 @@ export function useWorkspaceDockController({ scope, conversations, onOpenHiddenT
         }
         loadDockGeometry(view, researchLayout(panels, researchTools, viewportSize));
         view.getPanel("chat")?.api.setActive();
-      } else {
+      } else if (!reuse) {
         addDefaultChatLayout(view, conversations);
       }
       if (arrangement.current === "Chat" && !customized.current && view.getPanel("agents")) {
-        resume.current["agents.section"] ??= "scheduled";
+        resume.current["agents.section"] ??= "all";
       }
       syncOpenRailSides(view);
       for (const panel of view.panels) if (isWorkspaceTool(panel.id)) {
@@ -457,11 +446,17 @@ export function useWorkspaceDockController({ scope, conversations, onOpenHiddenT
     if (save) store({ immediate: true });
   }
 
-  function connect(view: DockviewApi) {
+  function connect(view: DockviewApi, prepared = false) {
+    starter.current = prepared;
     subscriptions.current.forEach(item => item.dispose());
     api.current = view;
-    fitViewport();
-    if (layouts.ready) restoreCurrent(view);
+    // A prepared grid attaches in the child's layout effect. The parent's
+    // effect below will restore it in this same commit. A newly created
+    // Dockview connects later, after that effect has already run.
+    if (!prepared) {
+      fitViewport();
+      if (layouts.ready) restoreCurrent(view);
+    }
     subscriptions.current = [
       view.onDidActivePanelChange(refresh),
       view.onDidMaximizedGroupChange(refresh),
@@ -481,6 +476,8 @@ export function useWorkspaceDockController({ scope, conversations, onOpenHiddenT
     const element = viewport.current;
     if (!element) return;
     const observer = new ResizeObserver(() => {
+      const view = api.current;
+      if (view && view.width === element.clientWidth && view.height === element.clientHeight) return;
       dragCleanup.current?.();
       layoutViewport.current();
     });
@@ -715,7 +712,7 @@ export function useWorkspaceDockController({ scope, conversations, onOpenHiddenT
 
   return {
     viewport, dockview: api.current, parking, connect, mountHost, host, headerHost, revision, drag, menu, menuState,
-    ready: layouts.ready, resume: resume.current, arrangement: () => arrangement.current,
+    ready: layouts.ready, starterLayout: !!scope && layouts.ready && !layouts.current && !layouts.error, resume: resume.current, arrangement: () => arrangement.current,
     setResume(id: WorkspaceToolId | "connections", reference: Record<string, string>) {
       const next = Object.fromEntries(Object.entries(resume.current).filter(([key]) => !key.startsWith(id + ".")));
       for (const [field, value] of Object.entries(reference)) next[id + "." + field] = value;
@@ -896,31 +893,10 @@ function globalGuideAt(x: number, y: number, width: number, height: number) {
   return undefined;
 }
 
-function ToolBody({ api }: IDockviewPanelProps) {
-  const dock = useWorkspaceDock();
-  const slot = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => slot.current && isWorkspaceTool(api.id) ? dock.mountHost(api.id, slot.current) : undefined, [api.id]);
-  return <div ref={slot} className="workspace-dock-slot" />;
-}
-
-function EmptyDock() {
-  const dock = useWorkspaceDock();
-  return <div className="workspace-dock-empty">
-    <p>Nothing is open</p>
-    <div className="workspace-dock-empty-actions">
-      <button type="button" className="training-button" onClick={() => { dock.reveal("chat"); dock.onNewChat(); }}>New chat</button>
-      <WorkspaceCommandMenu label="Open tool" showLabel searchable triggerClassName="workspace-dock-empty-open"
-        actions={dock.tools.map(id => ({ id, label: workspaceTool(id).label, action: () => dock.open(id) }))} />
-    </div>
-  </div>;
-}
-
-const components = { tool: ToolBody };
-const tabComponents = { tool: ToolTab };
-
 export function WorkspaceDockGrid({ scopeLabels }: { scopeLabels: Partial<Record<WorkspaceToolId, string>> }) {
   const dock = useWorkspaceDock();
-  return <ToolScopeLabels.Provider value={scopeLabels}><div className="workspace-dock-grid" ref={dock.viewport}
+  const prepared = usePreparedGrid(dock, scopeLabels);
+  return <div className="workspace-dock-grid" ref={dock.viewport}
     onPointerDownCapture={event => {
       const target = event.target as HTMLElement;
       if (!target.closest(".dv-sash")) {
@@ -935,9 +911,7 @@ export function WorkspaceDockGrid({ scopeLabels }: { scopeLabels: Partial<Record
       window.addEventListener("pointerup", end, { once: true });
       window.addEventListener("pointercancel", end, { once: true });
     }}>
-    <DockviewReact {...dockOptions} components={components} tabComponents={tabComponents}
-      watermarkComponent={EmptyDock} leftHeaderActionsComponent={ToolAddTab} rightHeaderActionsComponent={ToolHeaderActions}
-      onReady={event => dock.connect(event.api)} />
+    {!prepared && <DockSurface labels={scopeLabels} onReady={dock.connect} />}
     <div hidden ref={dock.parking} />
     {dock.drag && !dock.drag.insert ? <div className="workspace-drop-guides" aria-hidden="true">
       {dockPositions.map(([position, label]) => <span key={position} data-position={position}
@@ -952,7 +926,7 @@ export function WorkspaceDockGrid({ scopeLabels }: { scopeLabels: Partial<Record
     <DockKeyboardDividers />
     <DockContextMenu />
     <span className="workspace-dock-announcer" role="status">{dock.announcement}</span>
-  </div></ToolScopeLabels.Provider>;
+  </div>;
 }
 
 export function WorkspaceDockBody({ tool, children, retain = false }: { tool: WorkspaceToolId; children: ReactNode; retain?: boolean }) {

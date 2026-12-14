@@ -22,7 +22,7 @@ import {
   type OpenPondCommandRunResult,
 } from "./command-access.js";
 import type { NativeModelToolResult } from "./native-tool-calls.js";
-import { workspaceToolResultToModelToolResult } from "./model-tool-result.js";
+import { resourceReadResultToModelToolResult, resourceSearchResultToModelToolResult, workspaceToolResultToModelToolResult } from "./model-tool-result.js";
 import {
   readSessionResource,
   searchSessionResources,
@@ -106,7 +106,7 @@ export function createResourceModelToolDefinitions(deps: {
   executeWorkspaceTool: (
     sessionId: string,
     payload: unknown,
-    options?: { turnId?: string; workspaceDiffBaseline?: WorkspaceDiffSummary | null },
+    options?: { turnId?: string; signal?: AbortSignal; workspaceDiffBaseline?: WorkspaceDiffSummary | null },
   ) => Promise<WorkspaceToolResult>;
 }): ModelToolDefinition[] {
   const resourceEnabled = (context: ToolVisibilityContext) => {
@@ -122,6 +122,33 @@ export function createResourceModelToolDefinitions(deps: {
     Boolean(context.session.workspaceId);
 
   return [
+    {
+      name: "python_session",
+      description:
+        "Request a single reviewed snippet in this chat's shared local Python terminal. State persists. Print only relevant output. Each execution requires desktop approval. Never use this for sandbox work.",
+      parameters: {
+        type: "object",
+        additionalProperties: false,
+        properties: { code: { type: "string", minLength: 1, maxLength: 24000 } },
+        required: ["code"],
+      },
+      enabled: ({ session }) =>
+        !session.subagentRunId && resolveWorkspaceExecutionTarget({ session }).target === "local",
+      execute: async (context) => {
+        if (context.turnPermissions.sandbox === "read-only")
+          throw new Error("Live Python is unavailable in read-only turns.");
+        const result = await deps.executeWorkspaceTool(
+          context.session.id,
+          { action: "python_session", args: { code: context.args.code } },
+          {
+            turnId: context.turnId,
+            signal: context.signal,
+            workspaceDiffBaseline: context.workspaceDiffBaseline,
+          },
+        );
+        return workspaceToolResultToModelToolResult(context.callId, "python_session", result);
+      },
+    },
     {
       name: "resource_search",
       description:
@@ -1865,50 +1892,6 @@ function parentResourcePath(value: string): string {
   const index = normalized.lastIndexOf("/");
   if (index <= 0) return ".";
   return normalized.slice(0, index);
-}
-
-function resourceSearchResultToModelToolResult(
-  callId: string,
-  result: ResourceSearchResult,
-): NativeModelToolResult {
-  return {
-    toolCallId: callId,
-    name: "resource_search",
-    ok: true,
-    contentText: JSON.stringify(
-      {
-        ok: true,
-        action: "resource_search",
-        output: `Found ${result.items.length} resource${result.items.length === 1 ? "" : "s"}.`,
-        data: { result },
-      },
-      null,
-      2,
-    ),
-    data: { result },
-  };
-}
-
-function resourceReadResultToModelToolResult(
-  callId: string,
-  resource: ResourceReadResult,
-): NativeModelToolResult {
-  return {
-    toolCallId: callId,
-    name: "resource_read",
-    ok: true,
-    contentText: JSON.stringify(
-      {
-        ok: true,
-        action: "resource_read",
-        output: `Read resource ${resource.ref}.`,
-        data: { resource },
-      },
-      null,
-      2,
-    ),
-    data: { resource },
-  };
 }
 
 function stringArg(args: Record<string, unknown>, key: string): string {

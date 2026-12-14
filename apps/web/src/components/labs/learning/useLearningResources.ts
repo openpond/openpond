@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { OpenPondLearningClient, type LearningCommand, type LearningResourceKind, type LearningResourceQuery, type LearningRevisionRef } from "openpond-sdk/learning";
 import type { ClientConnection } from "../../../api";
 import { fetchApiResponse } from "../../../api/api-client";
-import { connectionQueryScope, learningQueryScope, scopeLearningClient } from "../../../lib/query-scope";
+import { learningConnectionScope, learningQueryScope, scopeLearningClient } from "../../../lib/query-scope";
 
 export function useLearningInspection(client: OpenPondLearningClient | null, evidence: LearningRevisionRef) {
   const result = useQuery({ queryKey: [...learningQueryScope(client), "inspection", evidence], enabled: Boolean(client),
@@ -11,14 +11,18 @@ export function useLearningInspection(client: OpenPondLearningClient | null, evi
   return { inspection: result.data?.inspection ?? null, error: result.error?.message ?? null };
 }
 
-export function useLearningClient(connection: ClientConnection | null, scope: string) {
-  return useMemo(() => connection ? scopeLearningClient(new OpenPondLearningClient({ baseUrl: connection.serverUrl, apiKey: connection.token, scope,
+export function createLearningClient(connection: ClientConnection, scope: string) {
+  return scopeLearningClient(new OpenPondLearningClient({
+    baseUrl: connection.serverUrl, apiKey: connection.token, scope,
     fetch: (url, init) => {
       const target = new URL(String(url));
       return fetchApiResponse(connection, `${target.pathname}${target.search}`, init);
     },
-  }),
-    ["learning", connectionQueryScope(connection), scope]) : null, [connection, scope]);
+  }), learningConnectionScope(connection, scope));
+}
+
+export function useLearningClient(connection: ClientConnection | null, scope: string) {
+  return useMemo(() => connection ? createLearningClient(connection, scope) : null, [connection, scope]);
 }
 
 export function useLearningResources<K extends LearningResourceKind>(client: OpenPondLearningClient | null, kind: K, query: Partial<LearningResourceQuery> = {}, poll = false) {

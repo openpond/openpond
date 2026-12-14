@@ -1,3 +1,4 @@
+import { deferredStrictObject } from "@openpond/harness/common";
 import { z } from "zod";
 import { AcpAgentConfigSchema, ProviderIdSchema } from "./schemas/providers.js";
 import { CodexPermissionModeSchema, CodexReasoningEffortSchema, OpenPondCommandAccessModeSchema } from "./schemas/settings.js";
@@ -13,26 +14,26 @@ const endpoint = string.max(2048).refine((value) => {
       ![...url.searchParams.keys()].some((key) => /(?:token|secret|password|authorization|api[_-]?key|credential)/i.test(key));
   } catch { return false; }
 }, "Use an HTTP endpoint without embedded credentials; configure authentication through a credential reference.");
-const model = z.strictObject({ provider_id: ProviderIdSchema, model_id: string.max(300) });
-const inheritedModel = z.discriminatedUnion("mode", [z.strictObject({ mode: z.literal("inherit") }), z.strictObject({ mode: z.literal("custom"), ref: model })]);
+const model = deferredStrictObject(() => ({ provider_id: ProviderIdSchema, model_id: string.max(300) }));
+const inheritedModel = z.discriminatedUnion("mode", [deferredStrictObject(() => ({ mode: z.literal("inherit") })), deferredStrictObject(() => ({ mode: z.literal("custom"), ref: model }))]);
 export const CredentialReferenceSchema = z.discriminatedUnion("source", [
-  z.strictObject({ source: z.literal("secret"), id: identifier }),
-  z.strictObject({ source: z.literal("env"), name: string.regex(/^[A-Za-z_][A-Za-z0-9_]*$/).max(160) }),
+  deferredStrictObject(() => ({ source: z.literal("secret"), id: identifier })),
+  deferredStrictObject(() => ({ source: z.literal("env"), name: string.regex(/^[A-Za-z_][A-Za-z0-9_]*$/).max(160) })),
 ]);
-const account = z.strictObject({ handle: string, base_url: endpoint.optional(), api_base_url: endpoint.optional(), chat_api_base_url: endpoint.optional(), environment: string.optional(), credential: CredentialReferenceSchema.optional(), enabled: z.boolean().optional() });
+const account = deferredStrictObject(() => ({ handle: string, base_url: endpoint.optional(), api_base_url: endpoint.optional(), chat_api_base_url: endpoint.optional(), environment: string.optional(), credential: CredentialReferenceSchema.optional(), enabled: z.boolean().optional() }));
 const acpAgent = AcpAgentConfigSchema.omit({ registryId: true, version: true, installUrl: true, authMethodId: true }).extend({
   registryId: string.max(160).optional(), version: string.max(200).optional(), installUrl: z.string().url().optional(), authMethodId: string.max(200).optional(),
 });
-const provider = z.strictObject({ acp: acpAgent.optional(), enabled: z.boolean().optional(), binary_path: string.max(4096).optional(), source_home: string.max(4096).optional(), native_mode: string.max(200).optional(), native_options: z.record(z.string().max(200), z.string().max(300)).optional(), base_url: endpoint.optional(), default_model: string.max(300).optional(), model_overrides: z.array(string.max(300)).max(500).optional(), credential: CredentialReferenceSchema.optional() });
-const language = z.strictObject({ mode: z.enum(["auto", "disabled", "custom"]).optional(), custom_command: pathString.optional() });
+const provider = deferredStrictObject(() => ({ acp: acpAgent.optional(), enabled: z.boolean().optional(), binary_path: string.max(4096).optional(), source_home: string.max(4096).optional(), native_mode: string.max(200).optional(), native_options: z.record(z.string().max(200), z.string().max(300)).optional(), base_url: endpoint.optional(), default_model: string.max(300).optional(), model_overrides: z.array(string.max(300)).max(500).optional(), credential: CredentialReferenceSchema.optional() }));
+const language = deferredStrictObject(() => ({ mode: z.enum(["auto", "disabled", "custom"]).optional(), custom_command: pathString.optional() }));
 const cap = z.union([z.number().int().min(1).max(32), z.literal("unlimited")]);
-const role = z.strictObject({
+const role = deferredStrictObject(() => ({
   enabled: z.boolean().optional(), model: inheritedModel.optional(), isolation_mode: SubagentIsolationModeSchema.optional(),
   max_concurrent_runs: z.number().int().min(1).max(16).optional(), tool_policy: SubagentToolPolicySchema.optional(),
   background: z.boolean().optional(), peer_messages: SubagentPeerMessagesSchema.optional(),
-});
-const profileRef = z.strictObject({ source: z.enum(["local", "github", "openpond_git"]), repository_id: string, profile_id: string });
-export const ConfigSchema = z.strictObject({
+}));
+const profileRef = deferredStrictObject(() => ({ source: z.enum(["local", "github", "openpond_git"]), repository_id: string, profile_id: string }));
+export const ConfigSchema = deferredStrictObject(() => ({
   schema_version: z.literal(1),
   chat: z.strictObject({ model: model.optional(), steer_active_responses: z.boolean().optional() }).optional(),
   codex: z.strictObject({ reasoning_effort: CodexReasoningEffortSchema.optional() }).optional(),
@@ -61,7 +62,7 @@ export const ConfigSchema = z.strictObject({
   storage: z.strictObject({ datasets_dir: pathString.optional() }).optional(),
   accounts: z.record(identifier, account).optional(),
   providers: z.record(identifier, provider).optional(),
-});
+}));
 
 export type ConfigDocument = z.infer<typeof ConfigSchema>;
 export type ConfigModel = z.infer<typeof model>;

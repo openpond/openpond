@@ -54,7 +54,6 @@ import type {
 } from "@openpond/contracts";
 import { api, type ClientConnection } from "../api";
 import { ModelProjectSchema } from "@openpond/contracts";
-import { checkModelConfiguration, modelConfigurationRequest } from "../lib/model-project-configuration";
 import type { TrainingProjection } from "../components/labs/models-route";
 import { trainingCreationForSession } from "../components/training/training-flow";
 import { createModelStarterActions } from "./model-starter-actions";
@@ -375,16 +374,20 @@ export function useTraining(input: { connection: ClientConnection | null; profil
       `/comparison-series-entries/${encodeURIComponent(input.entryId)}/promotion`,
       input,
     ),
-    checkModelProject: (project: ModelProject, expectedRevision = project.revision) =>
-      checkModelConfiguration(connection, project, expectedRevision),
+    checkModelProject: async (project: ModelProject, expectedRevision = project.revision) => {
+      const { checkModelConfiguration } = await import("../lib/model-project-configuration");
+      return checkModelConfiguration(connection, project, expectedRevision);
+    },
     ...modelBatchReviewActions(connection, profileId, request => mutate("begin-model-batch-review", "/models/batch-review", { profileId, request })),
-    saveModelProject: async (project: ModelProject, expectedRevision = project.revision) =>
-      mutate<ModelProject>(
+    saveModelProject: async (project: ModelProject, expectedRevision = project.revision) => {
+      const { modelConfigurationRequest } = await import("../lib/model-project-configuration");
+      return mutate<ModelProject>(
         "save-model-project",
         "/models",
         await modelConfigurationRequest(project, expectedRevision),
         "PUT",
-      ),
+      );
+    },
     openHostedModelProject: async (hostedProjectId: string, teamId: string, apiOrigin: string, options: { silent?: boolean; includeHistory?: boolean } = {}) => {
       if (!connection) return null;
       const key = `open-hosted-model-project:${hostedProjectId}`;

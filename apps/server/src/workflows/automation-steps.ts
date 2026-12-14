@@ -85,6 +85,7 @@ export function createAutomationStepExecutor(input: {
   }
 
   return {
+    verifyConnectionOwner: input.verifyConnectionOwner,
     async check(run: CheckContext, check: Check) {
       if (check.kind === "connected-app") return callConnectedApp(run, check);
       if (check.kind === "mcp") return callMcp(run, check);

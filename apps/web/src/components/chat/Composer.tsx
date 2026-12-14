@@ -107,14 +107,12 @@ import {
 } from "./ComposerMentionMenu";
 import { ComposerPrimaryControls, ConfigureSavedBenchmark } from "./ComposerPrimaryControls";
 import { useDesktopLogIssueAction } from "./DesktopLogIssueAction";
-import { ResourceSetupEditor } from "./ResourceSetupEditor";
 import { benchmarkAccountMessage, canSubmitBenchmarkSetup, carryResourcePromptEdits, snapshotResourceSetup } from "../../lib/resource-setup-prompt";
 import {
   ComposerSkillMenu,
   type ComposerSkillMenuItem,
 } from "./ComposerSkillMenu";
 import { ComposerSlashMenu, type SlashMenuItem } from "./ComposerSlashMenu";
-import { SubmitIssueDialog } from "./SubmitIssueDialog";
 import {
   ComposerAttachmentPreview,
   createComposerPastedTextFile,
@@ -143,10 +141,14 @@ export {
   selectedActionDisplayPrompt,
 } from "./composer-input-helpers";
 
+const ResourceSetupEditor = lazy(() =>
+  import("./ResourceSetupEditor").then(module => ({ default: module.ResourceSetupEditor })),
+);
+const SubmitIssueDialog = lazy(() =>
+  import("./SubmitIssueDialog").then(module => ({ default: module.SubmitIssueDialog })),
+);
 const ComposerCreateImproveStrip = lazy(() =>
-  import("./ComposerCreateImproveStrip").then((module) => ({
-    default: module.ComposerCreateImproveStrip,
-  }))
+  import("./ComposerCreateImproveStrip").then(module => ({ default: module.ComposerCreateImproveStrip })),
 );
 
 export type {
@@ -245,6 +247,7 @@ export function Composer({
   const inputShellRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<ComposerInlineInputHandle | null>(null);
   const resourceEditorRef = useRef<HTMLDivElement | null>(null);
+  const [resourceEditorReady, setResourceEditorReady] = useState(false);
   const originDraftScopeKey = composerDraftStore?.getScopeKey();
   const voiceSubmitMode = useRef<{ channel: string; queue: boolean } | null>(null);
   const onVoiceInputActiveChange = useCallback((active: boolean) => {
@@ -779,7 +782,7 @@ export function Composer({
       autoFocusAppliedRef.current = false;
       return;
     }
-    if (autoFocusAppliedRef.current || inputDisabled) return;
+    if (autoFocusAppliedRef.current || inputDisabled || (editingResourceSetup && !resourceEditorReady)) return;
     const frame = window.requestAnimationFrame(() => {
       autoFocusAppliedRef.current = true;
       const focused = document.activeElement;
@@ -788,7 +791,7 @@ export function Composer({
       else inputRef.current?.focusAtPromptIndex(prompt.length);
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [autoFocus, inputDisabled, prompt.length]);
+  }, [autoFocus, inputDisabled, prompt.length, editingResourceSetup, resourceEditorReady]);
 
   useEffect(() => {
     if (
@@ -809,7 +812,7 @@ export function Composer({
       focusRequestAppliedRef.current = focusRequestId;
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [focusRequestId, inputDisabled, prompt.length]);
+  }, [focusRequestId, inputDisabled, prompt.length, resourceEditorReady]);
 
   useEffect(() => {
     if (!goalRuntime) setGoalDetailsOpen(false);
@@ -1650,13 +1653,12 @@ export function Composer({
           style={actionMenuStyle}
         />
       )}
-      <SubmitIssueDialog
+      {submitIssueDialogOpen && <Suspense fallback={null}><SubmitIssueDialog
         busy={submitIssueSubmitting}
         initialDescription={submitIssueInitialDescription}
-        open={submitIssueDialogOpen}
         onClose={closeSubmitIssueDialog}
         onSubmit={submitIssueForm}
-      />
+      /></Suspense>}
       {(projectInFooter || (mode === "start" && surface === "chat")) && (
         <div className="composer-footer">
           {projectInFooter ? projectContext : null}
@@ -1769,11 +1771,12 @@ export function Composer({
             else inputRef.current?.focusAtPromptIndex(cursorIndex);
           }}
         >
-          {editingResourceSetup ? <ResourceSetupEditor
+          {editingResourceSetup ? <Suspense fallback={<div role="status">Loading setup…</div>}><ResourceSetupEditor
             key={originDraftScopeKey}
             draft={resourceSetup}
             configureTarget={configureSlot}
             editorRef={resourceEditorRef}
+            onReadyChange={setResourceEditorReady}
             instructions={prompt}
             onEditBody={promptBody => composerDraftStore.setResourceSetup(originDraftScopeKey, current =>
               current === resourceSetup ? { ...current, promptBody, revision: current.revision + 1 } : current, prompt)}
@@ -1787,7 +1790,7 @@ export function Composer({
             onAttachDataset={reference => chatResources.select("dataset", reference.id, reference.revision)}
             onChange={(previous, next) => composerDraftStore.setResourceSetup(originDraftScopeKey, current =>
               current === previous ? carryResourcePromptEdits(previous, next) : current)}
-          /> : <>
+          /></Suspense> : <>
           <ComposerNextStep next={nextStep} />
           <ComposerInlineInput
             ref={inputRef}

@@ -1,4 +1,5 @@
 export const MUTATING_WORKSPACE_TOOL_ACTIONS = [
+  "python_session",
   "write_file",
   "write_files",
   "edit_file",

@@ -1,6 +1,6 @@
 ---
 name: openpond-agent-authoring
-description: Create, improve, review, or repair source-backed OpenPond Profile Agents. Use for /agent create or improve, Make Agent, Improve Agent, and ordinary requests to build or change an Agent SDK project.
+description: Create, improve, review, or repair OpenPond Profile Agents and callable actions. Use for /agent create or improve, script-based automations, reusable operations and Agent SDK projects.
 ---
 
 # OpenPond Agent Authoring
@@ -12,6 +12,14 @@ Create durable Agent source through a normal model turn. Do not create a Goal, C
 Inside OpenPond, use the Profile and Agent tools named below. In an external coding agent, first inspect `openpond profile current --json` and use its selected `sourcePath` as the Profile root. If no editable source is selected, request the intended source location or use `openpond profile load --path <repository>` only within the user's setup scope. Do not guess an app-data path.
 
 Map `agent_inspect`, `agent_build`, `agent_validate`, `agent_eval`, and `agent_traces` to `openpond agent inspect|build|validate|eval|traces --cwd <agent-package> --json`. Run inspect, build, validate, then eval in order for the final check; there is no `openpond agent check` command. Read the installed command help and the package's SDK configuration before executing evals or actions; provider-backed behavior needs the user's execution scope and budget. `openpond profile catalog --json` refreshes the source view. Ordinary clarification uses the client's question mechanism.
+
+## Choose the right destination
+
+For a reusable operation, look for an existing action in the selected project or Profile before creating a new Agent. Keep an existing Project Action in its repository. For sandbox code in a Profile, wrap the script in a typed Agent SDK action. Reuse its calculation logic, include dependencies in the uploaded agent package, validate its inputs, and declare the expected artifacts. A deterministic action can run without model inference.
+
+For a script-based automation, follow the [direct action recipe](references/action-and-chat-design.md). Keep the reusable operation separate from its trigger. A request for a reminder or a timer on existing work only needs the scheduling flow. If both are requested, verify the action first and confirm that the scheduler can invoke it with the required inputs.
+
+Activity → All activity combines available agents, actions, schedules and known runs across projects. Use the dropdown to narrow the list to Actions or Agents. Use Scheduled for timers and Models for recorded model calls. Publication, external MCP access and scheduling are separate decisions. Verify each requested step and report the scope of the evidence.
 
 ## Workflow
 
@@ -30,7 +38,7 @@ Read [Profile and Agent layout](references/profile-layout.md) before creating or
 ## Authoring Rules
 
 - Use an actual `openpond-agent-sdk` project with `package.json`, TypeScript configuration where needed, `agent/agent.ts`, deterministic evals, and generated `.openpond` artifacts.
-- Actions are the public runtime surface. Give every Agent a useful default `chat` action unless the requested product explicitly cannot chat.
+- For deterministic scripts, make the direct action the default. Add a `chat` action when the user needs conversational input or routing.
 - Keep declaration-time source deterministic. Do not read secrets, call providers, or create infrastructure while importing `agent/agent.ts`.
 - Use setup requirements and connection declarations for credentials; never embed secrets.
 - Prefer typed schemas and stable action IDs. Keep implementation details behind actions.

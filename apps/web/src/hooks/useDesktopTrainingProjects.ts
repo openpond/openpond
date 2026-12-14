@@ -1,9 +1,9 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   DesktopTrainingProjectCatalogSchema, DesktopTrainingProjectSchema,
   DesktopProjectBackfillStatusSchema, DesktopProjectFocusPreferenceSchema, DesktopProjectFocusSchema,
   DesktopUnavailableFolderPathsSchema,
-  type DesktopTrainingProject, type DesktopTrainingProjectFolder, type ProjectMembershipScope,
+  type AccountState, type OpenPondProfileState, type DesktopTrainingProject, type DesktopTrainingProjectFolder, type ProjectMembershipScope,
 } from "@openpond/contracts";
 import { apiFetch, type ClientConnection } from "../api/api-client";
 import { connectionQueryScope } from "../lib/query-scope";
@@ -21,6 +21,31 @@ type ArchiveCommand = { action: "archive_training_project"; id: string; operatio
 
 export const desktopTrainingProjectQueryKey = (connection: ClientConnection | null) =>
   ["desktop-training-projects", connectionQueryScope(connection)] as const;
+
+export function retainedProjectScopeKey(
+  account: AccountState | null | undefined,
+  profile: OpenPondProfileState | undefined,
+  defaultTeamId: string | null | undefined,
+) {
+  return account?.state === "signed_in" && account.activeProfile?.handle
+    ? JSON.stringify([account.activeProfile, account.apiBaseUrl, defaultTeamId, profile?.activeProfile, profile?.repoPath])
+    : null;
+}
+
+export function savedProjectFocusQuery(
+  connection: ClientConnection | null, scope: ProjectMembershipScope | null, localScopeKey: string | null,
+  startupSignal?: AbortSignal,
+) {
+  return queryOptions({
+    queryKey: [...desktopTrainingProjectQueryKey(connection), JSON.stringify(scope), "saved-project-focus", localScopeKey],
+    // The desktop reads from its local server even when the machine is offline.
+    enabled: Boolean(connection), networkMode: "always", staleTime: Infinity, retry: false,
+    queryFn: async ({ signal }) => DesktopProjectFocusPreferenceSchema.parse(await apiFetch(connection!, "/v1/project-memberships", {
+      method: "POST", body: JSON.stringify({ action: "read_project_focus" }),
+      signal: startupSignal ? AbortSignal.any([signal, startupSignal]) : signal,
+    })),
+  });
+}
 
 const noUnavailableFolders: ReadonlySet<string> = new Set();
 
@@ -46,12 +71,7 @@ export function useDesktopTrainingProjects(connection: ClientConnection | null, 
       method: "POST", body: JSON.stringify({ action: "local_folder_health" }), signal,
     }))),
   });
-  const savedFocus = useQuery({
-    queryKey: [...queryKey, "saved-project-focus", localScopeKey], enabled: Boolean(connection), staleTime: Infinity, retry: false,
-    queryFn: async ({ signal }) => DesktopProjectFocusPreferenceSchema.parse(await apiFetch(connection!, "/v1/project-memberships", {
-      method: "POST", body: JSON.stringify({ action: "read_project_focus" }), signal,
-    })),
-  });
+  const savedFocus = useQuery(savedProjectFocusQuery(connection, scope, localScopeKey));
   const offline = isTemporaryProjectReadError(query.error);
 
   async function update(command: CreateCommand | RenameCommand | ArchiveCommand | FolderCommand) {

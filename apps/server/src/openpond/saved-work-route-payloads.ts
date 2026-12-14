@@ -33,6 +33,7 @@ type DraftRequest = {
   taskId?: string;
   publish?: boolean;
   definitionId?: string;
+  actions?: boolean;
   payload?: unknown;
 };
 
@@ -41,6 +42,7 @@ async function automationDraftPayload(input: DraftRequest,
   const { scope } = input;
   const request = (params: Parameters<typeof scopedRequest>[1]) =>
     scope ? scopedRequest(scope, params) : requestOpenPondPublicApi(params);
+  if (input.actions && scope) return scopedRequest(scope, { path: "/saved-work/actions" });
   if (input.definitionId) {
     const body = z.object({ clientRequestId: z.string().uuid() }).strict().parse(input.payload);
     return requestOpenPondPublicApi({

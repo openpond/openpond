@@ -1,4 +1,9 @@
-import type { PythonVariableSummary, TerminalCommandStatus, TerminalPythonRequest, TerminalScope } from "@openpond/contracts";
+import type {
+  PythonVariableSummary,
+  TerminalCommandStatus,
+  TerminalPythonRequest,
+  TerminalScope,
+} from "@openpond/contracts";
 
 export type TerminalStatus = "connecting" | "running" | "exited" | "error";
 
@@ -6,6 +11,9 @@ export type TerminalTab = {
   interpreter?: string;
   python?: { executable: string; version: string; ready: boolean };
   pythonVariables?: TerminalVariableInspection;
+  images?: string[];
+  shared?: boolean;
+  review?: { requestId: string; code: string };
   attached?: boolean;
   id: string;
   scope: TerminalScope;
@@ -38,6 +46,8 @@ export type TerminalQueuedCommand = {
 };
 
 export type TerminalClientMessage =
+  | { type: "python_share"; terminalId: string; sessionId: string; enabled: boolean }
+  | { type: "python_decide"; terminalId: string; requestId: string; approve: boolean }
   | {
       type: "start" | "start_python";
       interpreter?: string;
@@ -69,6 +79,9 @@ export type TerminalClientMessage =
   | TerminalPythonRequest;
 
 export type TerminalServerMessage =
+  | { type: "python_review"; terminalId: string; request?: TerminalTab["review"] }
+  | { type: "python_shared"; terminalId: string; enabled: boolean }
+  | { type: "python_image"; terminalId: string; png: string }
   | {
       type: "hello";
       home?: string;
@@ -114,7 +127,12 @@ export type TerminalServerMessage =
     }
   | { type: "python_ready"; terminalId: string; executable: string; version: string }
   | { type: "python_busy"; terminalId: string }
-  | { type: "python_variables"; terminalId: string; requestId: string; rows: PythonVariableSummary[] }
+  | {
+      type: "python_variables";
+      terminalId: string;
+      requestId: string;
+      rows: PythonVariableSummary[];
+    }
   | { type: "python_action_error"; terminalId: string; requestId: string; message: string }
   | {
       type: "error";

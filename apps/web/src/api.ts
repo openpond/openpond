@@ -1,9 +1,10 @@
+import { DesktopHostedSavedWorkResponseSchema } from "@openpond/contracts/saved-work";
 import type { TrainingEvaluationTaskPage, TrainingCandidateDecision, TrainingCandidateDecisionRequest } from "openpond-sdk/training";
-import { DesktopHostedSavedWorkResponseSchema, TrainingStateResponseSchema } from "@openpond/contracts";
 import type { ChatModelRef, ImmutableReleaseRef, ProfileWorkflow, ProfileWorkflowBinding } from "@openpond/harness";
 import type { ProfileEvaluationComparison, ProfileEvaluationReport, TasksetMetricResult, TasksetRunManifest } from "@openpond/evals";
 import type {
   SessionFilesResponse,
+  AutomationActionOption,
   Approval,
   AppPreferences,
   BootstrapPayload,
@@ -257,7 +258,6 @@ export type {
   VoiceTranscriptionStatus,
 } from "./api/types";
 
-const ChatTrainingStateSchema = TrainingStateResponseSchema.pick({ sources: true, creations: true });
 
 export type AutomationOwner = { actorId: string; teamId: string };
 
@@ -276,7 +276,7 @@ export const api = {
       connection, "/v1/providers/desktop-snapshot", { signal }
     ),
   accountScopeSnapshot: (connection: ClientConnection) =>
-    apiFetch<BootstrapPayload>(connection, "/v1/bootstrap?ensureProfile=0"),
+    apiFetch<BootstrapPayload>(connection, "/v1/bootstrap?ensureProfile=0&projection=workspace"),
   localProjectActions: (connection: ClientConnection, projectId: string) =>
     apiFetch<{ projectId: string; actions: OpenPondActionCatalogEntry[] }>(
       connection,
@@ -746,18 +746,23 @@ export const api = {
       }
     ),
   trainingState: async (connection: ClientConnection, profileId: string, signal: AbortSignal, selection: string) => {
-    const state = TrainingStateResponseSchema.parse(await apiFetch<TrainingStateResponse>(
-      connection,
-      `/v1/training?profileId=${encodeURIComponent(profileId)}&${selection}&tasksets=library`,
-      { signal },
-    ));
+    const [{ TrainingStateResponseSchema }, response] = await Promise.all([
+      import("./api/chat-training-state"),
+      apiFetch<TrainingStateResponse>(
+        connection,
+        `/v1/training?profileId=${encodeURIComponent(profileId)}&${selection}&tasksets=library`,
+        { signal },
+      ),
+    ]);
+    const state = TrainingStateResponseSchema.parse(response);
     state.tasksets = state.modelTasksets.filter(taskset => taskset.profileId === profileId);
     return state;
   },
   chatTrainingCreation: async (connection: ClientConnection, profileId: string, sessionId: string, signal: AbortSignal) => {
-    const response = await apiFetch(connection,
-      `/v1/training?profileId=${encodeURIComponent(profileId)}&chatSessionId=${encodeURIComponent(sessionId)}`,
-      { signal });
+    const [{ ChatTrainingStateSchema }, response] = await Promise.all([
+      import("./api/chat-training-state"),
+      apiFetch(connection, `/v1/training?profileId=${encodeURIComponent(profileId)}&chatSessionId=${encodeURIComponent(sessionId)}`, { signal }),
+    ]);
     return ChatTrainingStateSchema.parse(response);
   },
   trainingActivity: (connection: ClientConnection, profileId: string, signal?: AbortSignal) =>
@@ -833,6 +838,8 @@ export const api = {
     }),
   hostedSavedWork: (connection: ClientConnection, signal?: AbortSignal) =>
     apiFetch<unknown>(connection, "/v1/saved-work", { signal }).then(DesktopHostedSavedWorkResponseSchema.parse),
+  automationActions: (connection: ClientConnection, owner: AutomationOwner, signal: AbortSignal) =>
+    apiFetch<{ actions: AutomationActionOption[] }>(connection, "/v1/saved-work/actions?" + new URLSearchParams(owner), { signal }),
   automationDrafts: (connection: ClientConnection, owner: AutomationOwner, signal?: AbortSignal) =>
     apiFetch<{ drafts: AutomationDraft[] }>(connection, automationPath(owner), { signal }),
   automationDraft: (connection: ClientConnection, owner: AutomationOwner, taskId: string) =>
@@ -1483,9 +1490,11 @@ export const api = {
       revision?: string;
       tail?: boolean;
       priority?: RequestPriority;
+      projection?: "sidebar";
     } = {}
   ) => {
     const params = new URLSearchParams({ incremental: "1" });
+    if (input.projection) params.set("projection", input.projection);
     if (input.afterEventId) params.set("afterEventId", input.afterEventId);
     if (input.limit !== undefined) params.set("limit", String(input.limit));
     if (input.revision) params.set("revision", input.revision);

@@ -10,7 +10,7 @@ export type CodexBinaryCandidate = {
   supportsListen: boolean;
 };
 
-function execFileText(command: string, args: string[], timeoutMs = 5000): Promise<string> {
+function execFileText(command: string, args: string[], timeoutMs: number, signal?: AbortSignal): Promise<string> {
   return new Promise((resolve, reject) => {
     const commandDir = path.dirname(command);
     const env = isExplicitCommand(command)
@@ -19,7 +19,7 @@ function execFileText(command: string, args: string[], timeoutMs = 5000): Promis
           PATH: [commandDir, process.env.PATH].filter(Boolean).join(path.delimiter),
         }
       : process.env;
-    const child = execFile(command, args, { timeout: timeoutMs, env }, (error, stdout, stderr) => {
+    const child = execFile(command, args, { timeout: timeoutMs, env, signal }, (error, stdout, stderr) => {
       if (error) {
         reject(new Error(stderr?.trim() || error.message));
         return;
@@ -70,12 +70,12 @@ function knownCodexCommands(command: string): string[] {
   return [...nvmCandidates, ...candidates.slice(1).filter((entry) => existsSync(entry))];
 }
 
-async function findBinaries(command: string): Promise<string[]> {
+async function findBinaries(command: string, signal?: AbortSignal): Promise<string[]> {
   if (isExplicitCommand(command)) return [command];
   const probe = process.platform === "win32" ? "where" : "which";
   const args = process.platform === "win32" ? [command] : ["-a", command];
   try {
-    const output = await execFileText(probe, args, 3000);
+    const output = await execFileText(probe, args, 3000, signal);
     return Array.from(
       new Set([...output.split(/\r?\n/).map((line) => line.trim()).filter(Boolean), ...knownCodexCommands(command)])
     );
@@ -84,11 +84,12 @@ async function findBinaries(command: string): Promise<string[]> {
   }
 }
 
-async function inspectCodexBinary(command: string): Promise<CodexBinaryCandidate> {
-  const versionOutput = await execFileText(command, ["--version"], 5000);
+async function inspectCodexBinary(command: string, signal?: AbortSignal): Promise<CodexBinaryCandidate> {
+  const versionOutput = await execFileText(command, ["--version"], 5000, signal);
+  signal?.throwIfAborted();
   let supportsListen = false;
   try {
-    const helpOutput = await execFileText(command, ["app-server", "--help"], 5000);
+    const helpOutput = await execFileText(command, ["app-server", "--help"], 5000, signal);
     supportsListen = helpOutput.includes("--listen");
   } catch {
     supportsListen = false;
@@ -101,13 +102,15 @@ async function inspectCodexBinary(command: string): Promise<CodexBinaryCandidate
   };
 }
 
-export async function resolveCodexBinary(binaryPath: string): Promise<CodexBinaryCandidate> {
-  const commands = await findBinaries(binaryPath);
+export async function resolveCodexBinary(binaryPath: string, signal?: AbortSignal): Promise<CodexBinaryCandidate> {
+  signal?.throwIfAborted();
+  const commands = await findBinaries(binaryPath, signal);
+  signal?.throwIfAborted();
   const candidates = (
     await Promise.all(
       (commands.length ? commands : [binaryPath]).map(async (command) => {
         try {
-          return await inspectCodexBinary(command);
+          return await inspectCodexBinary(command, signal);
         } catch {
           return null;
         }
@@ -115,6 +118,7 @@ export async function resolveCodexBinary(binaryPath: string): Promise<CodexBinar
     )
   ).filter((candidate): candidate is CodexBinaryCandidate => Boolean(candidate));
 
+  signal?.throwIfAborted();
   candidates.sort((left, right) => {
     const versionDelta = compareVersionParts(right.versionParts, left.versionParts);
     if (versionDelta !== 0) return versionDelta;

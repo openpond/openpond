@@ -23,6 +23,7 @@ export function runtimeInventoryVerification(
 ): RuntimeInventoryVerification {
   if (platform !== "darwin") return "sha256";
   return relativePath.endsWith(".node") || relativePath.endsWith("/spawn-helper")
+    || /^server\/node_modules\/@esbuild\/darwin-(arm64|x64)\/bin\/esbuild$/.test(relativePath)
     ? "darwin-code-signature"
     : "sha256";
 }

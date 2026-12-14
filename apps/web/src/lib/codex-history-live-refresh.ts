@@ -1,7 +1,8 @@
 import { recordQuery } from "./runtime-performance";
 import type { Session } from "@openpond/contracts";
-import type { ClientConnection } from "../api";
+import { api, type ClientConnection } from "../api";
 import {
+  CODEX_HISTORY_THREAD_TAIL_LIMIT,
   cachedCodexHistoryThreadPayload,
   isCodexHistoryWatched,
   loadCodexHistoryThreadPayload,
@@ -50,6 +51,27 @@ type CodexHistoryLiveRefreshSubscription = {
 
 type RefreshTimer = ReturnType<typeof globalThis.setTimeout>;
 
+type RefreshPayload = CodexHistoryThreadPayload & {
+  sidebar?: { revision: string; watching: boolean };
+};
+
+// Never put the partial events in the transcript cache. A thread opened while
+// this read is pending must still get the complete tail from the thread API.
+async function loadSidebar(entry: RefreshEntry): Promise<RefreshPayload> {
+  const previous = entry.latestPayload;
+  const response = await api.codexHistoryThreadIncremental(entry.connection, entry.sessionId, {
+    projection: "sidebar", tail: true, priority: "low", limit: CODEX_HISTORY_THREAD_TAIL_LIMIT,
+    revision: previous?.sidebar?.revision,
+  });
+  const sidebar = { revision: response.revision, watching: response.watching === true };
+  if (response.unchanged) {
+    if (!previous?.sidebar) throw new Error("Missing sidebar history snapshot.");
+    previous.sidebar = sidebar;
+    return previous;
+  }
+  return { session: response.session, events: response.events, sidebar };
+}
+
 type RefreshEntry = {
   connection: ClientConnection;
   disposed: boolean;
@@ -57,7 +79,7 @@ type RefreshEntry = {
   dirty?: boolean;
   goalActive?: boolean;
   inFlight: Promise<CodexHistoryThreadPayload> | null;
-  latestPayload: CodexHistoryThreadPayload | null;
+  latestPayload: RefreshPayload | null;
   nextRefreshAt: number | null;
   sessionId: string;
   subscribers: Map<number, CodexHistoryLiveRefreshSubscription>;
@@ -127,7 +149,7 @@ export function createCodexHistoryLiveRefreshCoordinator(
 
     const subscriberId = nextSubscriberId++;
     entry.subscribers.set(subscriberId, input);
-    if (entry.latestPayload) input.onPayload(entry.latestPayload);
+    if (entry.latestPayload && (!entry.latestPayload.sidebar || input.surface === "sidebar")) input.onPayload(entry.latestPayload);
     schedule(entry, isSpeculative(entry) ? SIDEBAR_STARTUP_DELAY_MS : 0);
 
     return () => {
@@ -176,7 +198,8 @@ export function createCodexHistoryLiveRefreshCoordinator(
     if (speculative) sidebarReading = true;
     const started = performance.now();
     entry.dirty = false;
-    const request = deps.loadPayload(entry.connection, entry.sessionId, {
+    const summaryOnly = speculative && (!entry.latestPayload || Boolean(entry.latestPayload.sidebar));
+    const request: Promise<RefreshPayload> = summaryOnly ? loadSidebar(entry) : deps.loadPayload(entry.connection, entry.sessionId, {
       force: Boolean(entry.latestPayload),
       // Only speculative sidebar reads yield to the visible workspace.
       priority: speculative ? "low" : "auto",
@@ -185,6 +208,10 @@ export function createCodexHistoryLiveRefreshCoordinator(
     try {
       const payload = await request;
       if (entry.disposed) return;
+      if (payload.sidebar && !isSpeculative(entry)) {
+        entry.dirty = true;
+        return;
+      }
       recordQuery("history", started, payload === entry.latestPayload);
       if (payload === entry.latestPayload) {
         entry.unchangedCount++;
@@ -196,6 +223,10 @@ export function createCodexHistoryLiveRefreshCoordinator(
       for (const subscriber of entry.subscribers.values()) subscriber.onPayload(payload);
     } catch (error) {
       if (entry.disposed) return;
+      if (summaryOnly && !isSpeculative(entry)) {
+        entry.dirty = true;
+        return;
+      }
       entry.unchangedCount++;
       for (const subscriber of entry.subscribers.values()) subscriber.onError?.(error);
     } finally {
@@ -221,7 +252,8 @@ export function createCodexHistoryLiveRefreshCoordinator(
       : "sidebar";
     // A file notification wakes the reader immediately. Reconcile periodically
     // for missed changes, server restarts and status-only transitions.
-    if (isCodexHistoryWatched(entry.connection, entry.sessionId) && entry.unchangedCount >= 1) {
+    const watching = entry.latestPayload?.sidebar?.watching ?? isCodexHistoryWatched(entry.connection, entry.sessionId);
+    if (watching && entry.unchangedCount >= 1) {
       if (surface === "thread") return active ? 3_000 : 30_000;
       return active && entry.unchangedCount < 4 ? 10_000 : 90_000;
     }

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactN
 import { Check, ChevronDown, Code2, Columns2, FlaskConical, Focus, MessageSquare, Maximize2, Pencil, Plus, RotateCcw, Save, Trash2, Undo2, X } from "../../icons";
 import { useAppToast } from "../../../app/AppToastContext";
 import { CreationDialog } from "../../dialogs/CreationDialog";
-import { createLayoutStore } from "./layout-store";
+import { workspaceLayoutStore } from "./layout-store";
 import type { WorkspaceLayout } from "./layout-record";
 import "../../../styles/workspace/layout-menu.css";
 
@@ -18,7 +18,7 @@ export function baseArrangement(layout: WorkspaceLayout | null) {
 }
 
 export function useWorkspaceLayouts(scope: string) {
-  const store = useMemo(() => createLayoutStore(scope), [scope]);
+  const store = useMemo(() => workspaceLayoutStore(scope), [scope]);
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const toast = useAppToast();
   useEffect(() => {

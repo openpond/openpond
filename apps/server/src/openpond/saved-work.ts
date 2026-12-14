@@ -6,7 +6,7 @@ import {
   type CreateHostedSavedWorkRequest,
 } from "@openpond/contracts";
 import { createOpenPondSandboxClient, openPondOrganizationWorkspaceKind } from "@openpond/cloud";
-import { loadOpenPondAccountContext } from "@openpond/runtime";
+import { loadAuthenticatedOpenPondAccountContext, loadOpenPondAccountContext } from "@openpond/runtime";
 import { createCapturedOpenPondPublicApiClient } from "./account-public-api-client.js";
 import { requestOpenPondPublicApi } from "./sandboxes.js";
 
@@ -15,8 +15,8 @@ export class SavedWorkScopeError extends Error {
 }
 
 export function createDesktopSavedWork(defaultTeam: () => Promise<string | null>) {
-  async function capture() {
-    const [context, selected] = await Promise.all([loadOpenPondAccountContext(), defaultTeam()]);
+  async function capture(loadContext = loadOpenPondAccountContext) {
+    const [context, selected] = await Promise.all([loadContext(), defaultTeam()]);
     const token = context.token?.trim();
     if (!token || context.accountState.state !== "signed_in")
       throw new SavedWorkScopeError(401, "Sign in to view hosted schedules.");
@@ -62,9 +62,9 @@ export function createDesktopSavedWork(defaultTeam: () => Promise<string | null>
     async draftRequest(scope: { teamId: string; actorId: string }, request: {
       path: string; method?: "GET" | "POST" | "PATCH"; body?: Record<string, unknown>;
     }) {
-      const access = await capture();
+      const access = await capture(loadAuthenticatedOpenPondAccountContext);
       if (!access.teams.has(scope.teamId) || access.context.accountState.profile?.id !== scope.actorId) {
-        throw new SavedWorkScopeError(403, "The automation workspace changed. Reopen Scheduled.");
+        throw new SavedWorkScopeError(403, "The automation workspace changed. Reopen Activity.");
       }
       await access.assertCurrent();
       const result = await access.client(scope.teamId).request({ ...request, redirect: "error" });

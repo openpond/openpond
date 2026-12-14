@@ -1,3 +1,4 @@
+import { deferredStrictObject } from "@openpond/harness/common";
 /** Credential-free training wire contracts. Schema owners import this leaf;
  * the public training client barrel composes owners and re-exports these values. */
 import { z } from "zod";
@@ -24,19 +25,16 @@ const TimestampSchema = z.string().datetime({ offset: true });
  * the executable schema, while the envelope provides bounded bytes,
  * idempotency, and a stable manifest lookup key.
  */
-export const TrainingInputArtifactUploadSchema = z
-  .object({
+export const TrainingInputArtifactUploadSchema = deferredStrictObject(() => ({
     schemaVersion: z.literal("openpond.trainingInputArtifactUpload.v2"),
     kind: z.enum(["portable_training_bundle", "reward_model_dataset"]),
     idempotencyKey: z.string().trim().min(1).max(500),
     sourceManifest: ModelProjectImmutableRefSchema,
     payload: z.unknown(),
     contentHash: HashSchema,
-  })
-  .strict();
+  }));
 
-export const TrainingInputArtifactSchema = z
-  .object({
+export const TrainingInputArtifactSchema = deferredStrictObject(() => ({
     schemaVersion: z.literal("openpond.trainingInputArtifact.v2"),
     kind: z.enum(["portable_training_bundle", "reward_model_dataset"]),
     sourceManifest: ModelProjectImmutableRefSchema,
@@ -44,8 +42,7 @@ export const TrainingInputArtifactSchema = z
     contentHash: HashSchema,
     sizeBytes: z.number().int().positive(),
     createdAt: TimestampSchema,
-  })
-  .strict();
+  }));
 
 export async function trainingInputArtifactUploadHash(
   upload: Omit<TrainingInputArtifactUpload, "contentHash"> | TrainingInputArtifactUpload,
@@ -83,16 +80,13 @@ export const TrainingJobStateSchema = z.enum([
   "cancelled",
 ]);
 
-export const TrainingCapabilityRequirementSchema = z
-  .object({
+export const TrainingCapabilityRequirementSchema = deferredStrictObject(() => ({
     id: IdSchema,
     version: z.string().trim().min(1).max(200).nullable().default(null),
     required: z.boolean().default(true),
-  })
-  .strict();
+  }));
 
-export const TrainingJobSourceSchema = z
-  .object({
+export const TrainingJobSourceSchema = deferredStrictObject(() => ({
     origin: TrainingHandoffOriginSchema.optional(),
     modelProject: z
       .object({
@@ -116,11 +110,9 @@ export const TrainingJobSourceSchema = z
       .optional(),
     dataset: ModelProjectImmutableRefSchema,
     evidenceSets: z.array(ModelProjectImmutableRefSchema).max(10_000),
-  })
-  .strict();
+  }));
 
-export const RewardModelTrainingRequestSchema = z
-  .object({
+export const RewardModelTrainingRequestSchema = deferredStrictObject(() => ({
     kind: z.literal("reward_model_train"),
     baseModel: ModelProjectBaseModelSchema,
     preferenceDatasetRelease: ModelProjectImmutableRefSchema,
@@ -132,19 +124,15 @@ export const RewardModelTrainingRequestSchema = z
         parameterization: z.literal("lora_with_scalar_head"),
       })
       .catchall(z.unknown()),
-  })
-  .strict();
+  }));
 
-const DeterministicRewardSourceSchema = z
-  .object({
+const DeterministicRewardSourceSchema = deferredStrictObject(() => ({
     kind: z.literal("deterministic"),
     grader: ModelProjectImmutableRefSchema,
     composer: ModelProjectImmutableRefSchema.nullable().default(null),
-  })
-  .strict();
+  }));
 
-const LearnedRewardSourceSchema = z
-  .object({
+const LearnedRewardSourceSchema = deferredStrictObject(() => ({
     kind: z.literal("learned_reward"),
     rewardModelVersion: ModelProjectImmutableRefSchema,
     qualificationReport: ModelProjectImmutableRefSchema.nullable().default(null),
@@ -158,8 +146,7 @@ const LearnedRewardSourceSchema = z
       .strict(),
     processorRelease: ModelProjectImmutableRefSchema,
     rewardComposerRelease: ModelProjectImmutableRefSchema,
-  })
-  .strict();
+  }));
 
 export const TrainingQualificationBaseModelSchema = ModelProjectBaseModelSchema.extend({
   revision: z.string().regex(/^[a-f0-9]{40,64}$/),
@@ -167,8 +154,7 @@ export const TrainingQualificationBaseModelSchema = ModelProjectBaseModelSchema.
   chatTemplateHash: HashSchema,
 }).strict();
 
-export const PolicyOptimizationRequestSchema = z
-  .object({
+export const PolicyOptimizationRequestSchema = deferredStrictObject(() => ({
     kind: z.literal("policy_optimize"),
     /** Collect and grade one original-learner group without optimizer work. */
     executionMode: z.literal("qualification").optional(),
@@ -179,8 +165,7 @@ export const PolicyOptimizationRequestSchema = z
       LearnedRewardSourceSchema,
     ]),
     resumeFrom: ModelProjectImmutableRefSchema.nullable().default(null),
-  })
-  .strict()
+  }))
   .superRefine((job, context) => {
     if (job.recipe.method !== "sft") return;
     const recipe = SftRecipeSchema.safeParse(job.recipe);
@@ -216,19 +201,16 @@ export const TrainingJobRequestSchema = z.discriminatedUnion("kind", [
   PolicyOptimizationRequestSchema,
 ]);
 
-export const TrainingJobApprovalSchema = z
-  .object({
+export const TrainingJobApprovalSchema = deferredStrictObject(() => ({
     approvalHash: HashSchema,
     approvedAt: TimestampSchema,
     exportApproved: z.boolean(),
     maximumSpendUsd: z.number().nonnegative(),
     retentionDays: z.number().int().nonnegative().nullable(),
     region: z.string().trim().min(1).max(200).nullable().default(null),
-  })
-  .strict();
+  }));
 
-export const TrainingJobSubmissionSchema = z
-  .object({
+export const TrainingJobSubmissionSchema = deferredStrictObject(() => ({
     schemaVersion: z.literal("openpond.trainingJobSubmission.v2"),
     idempotencyKey: z.string().trim().min(1).max(500),
     name: z.string().trim().min(1).max(200),
@@ -246,8 +228,7 @@ export const TrainingJobSubmissionSchema = z
       .strict(),
     approval: TrainingJobApprovalSchema,
     contentHash: HashSchema,
-  })
-  .strict()
+  }))
   .superRefine((submission, context) => {
     const distributed = (submission.gpuSelection?.gpuCount ?? 1) === 2;
     const distributedRequirement = submission.requestedCapabilities.some(requirement =>
@@ -312,7 +293,7 @@ export async function parseAndVerifyTrainingJobSubmission(
   return parsed;
 }
 
-export const TrainingJobRecoverySchema = z.object({
+export const TrainingJobRecoverySchema = deferredStrictObject(() => ({
   resourceApproval: TrainingCheckpointRecoveryResourceApprovalSchema.optional(),
   mode: z.literal("evaluation_only").optional(),
   trainingWorkloadComplete: z.boolean().optional(),
@@ -321,10 +302,9 @@ export const TrainingJobRecoverySchema = z.object({
   policyVersion: z.number().int().positive(),
   completedGroups: z.number().int().positive(),
   optimizerMode: z.literal("continue"),
-}).strict();
+}));
 
-export const TrainingJobSchema = z
-  .object({
+export const TrainingJobSchema = deferredStrictObject(() => ({
     schemaVersion: z.literal("openpond.trainingJob.v2"),
     id: IdSchema,
     teamId: IdSchema,
@@ -355,19 +335,15 @@ export const TrainingJobSchema = z
     createdAt: TimestampSchema,
     updatedAt: TimestampSchema,
     completedAt: TimestampSchema.nullable(),
-  })
-  .strict();
+  }));
 
-export const TrainingJobPageSchema = z
-  .object({
+export const TrainingJobPageSchema = deferredStrictObject(() => ({
     schemaVersion: z.literal("openpond.trainingJobPage.v2"),
     jobs: z.array(TrainingJobSchema).max(1_000),
     nextCursor: z.string().trim().min(1).max(2_000).nullable(),
-  })
-  .strict();
+  }));
 
-export const TrainingJobEventSchema = z
-  .object({
+export const TrainingJobEventSchema = deferredStrictObject(() => ({
     schemaVersion: z.literal("openpond.trainingJobEvent.v2"),
     id: IdSchema,
     jobId: IdSchema,
@@ -377,26 +353,20 @@ export const TrainingJobEventSchema = z
     message: z.string().trim().min(1).max(5_000).nullable(),
     data: z.record(z.string(), z.unknown()).default({}),
     createdAt: TimestampSchema,
-  })
-  .strict();
+  }));
 
-export const TrainingJobLogSchema = z
-  .object({
+export const TrainingJobLogSchema = deferredStrictObject(() => ({
     schemaVersion: z.literal("openpond.trainingJobLog.v2"),
     jobId: IdSchema,
     sequence: z.number().int().nonnegative(),
     level: z.enum(["debug", "info", "warning", "error"]),
     message: z.string().max(20_000),
     createdAt: TimestampSchema,
-  })
-  .strict();
+  }));
 
-export const TrainingJobControlRequestSchema = z
-  .object({ expectedVersion: z.number().int().nonnegative() })
-  .strict();
+export const TrainingJobControlRequestSchema = deferredStrictObject(() => ({ expectedVersion: z.number().int().nonnegative() }));
 
-export const TrainingJobOutputSchema = z
-  .object({
+export const TrainingJobOutputSchema = deferredStrictObject(() => ({
     schemaVersion: z.literal("openpond.trainingJobOutput.v2"),
     id: IdSchema,
     jobId: IdSchema,
@@ -406,11 +376,10 @@ export const TrainingJobOutputSchema = z
     sizeBytes: z.number().int().nonnegative(),
     metadata: z.record(z.string(), z.unknown()).default({}),
     createdAt: TimestampSchema,
-  })
-  .strict();
+  }));
 
 /** Evidence that collection used the pinned original learner and never updated it. */
-export const TrainingQualificationEvidenceSchema = z.object({
+export const TrainingQualificationEvidenceSchema = deferredStrictObject(() => ({
   schemaVersion: z.literal("openpond.trainingQualificationEvidence.v1"),
   baseModel: TrainingQualificationBaseModelSchema,
   group: ModelProjectImmutableRefSchema,
@@ -422,14 +391,13 @@ export const TrainingQualificationEvidenceSchema = z.object({
   trainingStepsCreated: z.literal(0),
   checkpointsCreated: z.literal(0),
   artifactsCreated: z.literal(0),
-}).strict().superRefine((evidence, context) => {
+})).superRefine((evidence, context) => {
   if (new Set(evidence.rolloutReceipts.map(receipt => receipt.id)).size !== evidence.rolloutReceipts.length) {
     context.addIssue({ code: "custom", path: ["rolloutReceipts"], message: "Qualification rollout receipt identities must be unique." });
   }
 });
 
-export const TrainingExecutionReceiptSchema = z
-  .object({
+export const TrainingExecutionReceiptSchema = deferredStrictObject(() => ({
     schemaVersion: z.literal("openpond.trainingExecutionReceipt.v2"),
     id: IdSchema,
     teamId: IdSchema,
@@ -448,8 +416,7 @@ export const TrainingExecutionReceiptSchema = z
     issuer: IdSchema,
     issuedAt: TimestampSchema,
     signature: z.string().trim().min(1).max(10_000).nullable(),
-  })
-  .strict();
+  }));
 
 export async function trainingExecutionReceiptHash(
   receipt: TrainingExecutionReceipt,
@@ -523,15 +490,13 @@ export async function assertTrainingQualificationReceipt(
   }
 }
 
-export const TrainingJobOutputsSchema = z
-  .object({
+export const TrainingJobOutputsSchema = deferredStrictObject(() => ({
     schemaVersion: z.literal("openpond.trainingJobOutputs.v2"),
     outputs: z.array(TrainingJobOutputSchema).max(10_000),
     receipt: TrainingExecutionReceiptSchema.nullable(),
-  })
-  .strict();
+  }));
 
-export const TrainingPolicyLoraCapabilitiesSchema = z.object({
+export const TrainingPolicyLoraCapabilitiesSchema = deferredStrictObject(() => ({
   workerImageDigest: z.string().regex(/^sha256:[a-f0-9]{64}$/),
   envelopeRank: z.number().int().positive().max(256),
   supportedRanks: z.array(z.number().int().positive().max(256)).max(256),
@@ -543,7 +508,7 @@ export const TrainingPolicyLoraCapabilitiesSchema = z.object({
     stageOptimizer: z.literal("reset"),
     interruptedRecoveryOptimizer: z.literal("restore"),
   }).strict(),
-}).strict().superRefine((value, context) => {
+})).superRefine((value, context) => {
   if (new Set(value.supportedRanks).size !== value.supportedRanks.length || value.supportedRanks.some(rank => rank > value.envelopeRank))
     context.addIssue({ code: "custom", path: ["supportedRanks"], message: "Supported ranks must be unique and fit the physical adapter envelope." });
   if (value.supportedRanks.length && !value.qualification)
@@ -560,8 +525,7 @@ export function supportsTrainingPolicyLoraRank(capabilities: TrainingPolicyLoraC
     : continuation.parentEnabledRank === rank;
 }
 
-export const TrainingCapabilitiesSchema = z
-  .object({
+export const TrainingCapabilitiesSchema = deferredStrictObject(() => ({
     schemaVersion: z.literal("openpond.trainingCapabilities.v2"),
     capabilityHash: HashSchema,
     jobKinds: z.array(TrainingJobKindSchema),
@@ -606,8 +570,7 @@ export const TrainingCapabilitiesSchema = z
       .strict(),
     checkedAt: TimestampSchema,
     expiresAt: TimestampSchema,
-  })
-  .strict();
+  }));
 
 export type TrainingJobSubmission = z.infer<typeof TrainingJobSubmissionSchema>;
 export type TrainingQualificationEvidence = z.infer<typeof TrainingQualificationEvidenceSchema>;

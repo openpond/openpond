@@ -24,11 +24,21 @@ export class SqliteLocalExperimentStore extends SqliteStoreDomain {
   private async localWrite<T>(apply:(db:OpenPondSqliteConnection)=>T):Promise<T> {
     await this.ready;
     const write=this.writeQueue.then(()=> {
-      const db=this.database;
-      if(!this.localTablesReady){db.exec(LOCAL_EXPERIMENT_SCHEMA_SQL);db.exec(EVALUATION_OPERATION_SCHEMA_SQL);this.localTablesReady=true;}
+      const db = this.database;
       db.exec("BEGIN IMMEDIATE");
-      try {const result=apply(db);db.exec("COMMIT");return result;}
-      catch(error){db.exec("ROLLBACK");throw error;}
+      try {
+        if (!this.localTablesReady) {
+          db.exec(LOCAL_EXPERIMENT_SCHEMA_SQL);
+          db.exec(EVALUATION_OPERATION_SCHEMA_SQL);
+        }
+        const result = apply(db);
+        db.exec("COMMIT");
+        this.localTablesReady = true;
+        return result;
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+      }
     });
     this.writeQueue=write.then(()=>{},()=>{});return write;
   }

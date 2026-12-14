@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { ClientChoices } from "@openpond/persistence/schemas/client-state";
 import { AccountStateSchema, CacheMetadataSchema, CodexStatusSchema } from "./account.js";
 import { AppPreferencesSchema, PERSONALIZATION_TEMPLATES, PersonalizationSettingsSchema, ProviderSettingsSchema, ServerStatusSchema } from "./settings.js";
 import { CloudProjectSchema, LocalProjectSchema, OpenPondAppSchema } from "./apps.js";
@@ -70,3 +71,8 @@ export const BootstrapPayloadSchema = z.object({
 });
 
 export type BootstrapPayload = z.infer<typeof BootstrapPayloadSchema>;
+
+// Only the desktop workspace projection can request account-scoped UI state.
+export type WorkspaceBootstrapPayload = BootstrapPayload & {
+  clientState?: { owner: string; revision: number | null; value: ClientChoices };
+};

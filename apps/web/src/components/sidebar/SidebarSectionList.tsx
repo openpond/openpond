@@ -3,10 +3,6 @@ import { SidebarInbox } from "./SidebarInbox";
 import { sidebarThreadGroups } from "./SidebarThreadGroupIndicator";
 import { nextSidebarChatVisibleCount, previousSidebarChatVisibleCount } from "../../lib/sidebar-pagination";
 export { nextSidebarChatVisibleCount, previousSidebarChatVisibleCount } from "../../lib/sidebar-pagination";
-import { SidebarModelResource } from "./SidebarModelResource";
-import { SidebarResourceRow } from "./SidebarResourceRow";
-import { sidebarResourceThreads } from "./sidebar-resource-threads";
-import { hostedModelScope } from "../../lib/hosted-model-scope";
 import { Layers, List } from "../icons";
 import { clientChoiceStorage } from "../../lib/client-choice-storage";
 import { orderSidebarInbox, sidebarInboxTime } from "../../lib/sidebar-inbox";
@@ -58,7 +54,7 @@ import {
   SidebarTaskProjectGroup,
   type SidebarTaskGroupKind,
 } from "./SidebarTaskProjectGroup";
-import { modelsLocation, navigateDesktopRoute, navigateModelsRoute, type ModelsRoute } from "../labs/lab-primary-tab-state";
+import { navigateDesktopRoute } from "../labs/lab-primary-tab-state";
 import { isDesktopShell } from "../navigation/WindowControls";
 
 const EMPTY_TERMINAL_SUMMARIES: Record<string, TerminalScopeSummary> = {};
@@ -100,19 +96,10 @@ export function groupSidebarTaskRows(
 
 export function SidebarSectionList({
   activeSessions,
-  allSessions,
-  account,
-  connection,
-  modelContextRequest,
-  modelProjects: availableModels,
-  resourceWorkspaceId,
-  onSelectModelContext,
-  modelTrainingActivityByProjectId,
   workflowSessions = [],
   trainingSessionIds = EMPTY_TRAINING_SESSION_IDS,
   activityTimes = {},
   onSelectSession,
-  onOpenBenchmarkSetup,
   archiveSession,
   archivedSessions,
   chatRowsVisibleCount,
@@ -171,12 +158,6 @@ export function SidebarSectionList({
   const [groupByProject, setGroupByProject] = useState(true);
   const [projectsCollapsed, setProjectsCollapsed] = useState(false);
   const [ordinaryCollapsed, setOrdinaryCollapsed] = useState(false);
-  const [libraryCollapsed, setLibraryCollapsed] = useState({ model: false, benchmark: false });
-  const [selectedModelGroup, setSelectedModelGroup] = useState<{
-    id: string;
-    sessionId: string | null;
-    contextRequestId: string | undefined;
-  } | null>(null);
   const [taskVisibility, setTaskVisibility] = useState(
     readSidebarTaskVisibilityPreferences,
   );
@@ -198,9 +179,6 @@ export function SidebarSectionList({
   }, [selectedProjectId]);
   const taskNoun = "threads";
   const learning = useProjectLearningScope();
-  const modelProjects = useMemo(() => availableModels.filter(model =>
-    learning.allows("model", "local", model.id) || learning.allows("model", "hosted", model.hostedProjectId)),
-    [availableModels, learning]);
   const projectsSectionRows = useMemo(() => {
     const rows = projectRows ?? [...localProjectRows, ...cloudProjectRows];
     return learning.projectKey ? rows.filter(item => item.id === learning.projectKey) : rows;
@@ -342,25 +320,6 @@ export function SidebarSectionList({
       ordinaryFilteredTaskRows.slice(0, Math.max(SIDEBAR_TASK_INITIAL_LIMIT, chatRowsVisibleCount)),
     [chatRowsVisibleCount, ordinaryFilteredTaskRows],
   );
-  const activeContextRequestId = modelContextRequest?.id;
-  const selectedModelGroupIsCurrent = selectedModelGroup !== null && selectedModelGroup.sessionId === selectedSessionId &&
-    selectedModelGroup.contextRequestId === activeContextRequestId;
-  if (selectedModelGroup && !selectedModelGroupIsCurrent) setSelectedModelGroup(null);
-  const requestedModelId = selectedModelGroupIsCurrent ? selectedModelGroup.id : undefined;
-  const selectedLibrarySession = useMemo(() => selectedSessionId
-    ? (allSessions ?? [...activeSessions, ...archivedSessions]).find(session => session.id === selectedSessionId)
-    : undefined, [activeSessions, allSessions, archivedSessions, selectedSessionId]);
-  const blankChatContext = selectedSessionId ? null : modelContextRequest?.target;
-  const { modelsById: modelChatsById, benchmarks, grouped: libraryChatIds, selectedModelId, sidebarModels } = useMemo(() =>
-    sidebarResourceThreads(activeSessions, ordinaryFilteredTaskRows, modelProjects, hostedModelScope(account, resourceWorkspaceId), {
-      session: selectedLibrarySession,
-      context: blankChatContext,
-      modelId: requestedModelId,
-    }), [account, activeSessions, blankChatContext, modelProjects, ordinaryFilteredTaskRows,
-    requestedModelId, resourceWorkspaceId, selectedLibrarySession]);
-  function openResourcePage(route: ModelsRoute) {
-    void navigateModelsRoute(route).then(opened => { if (opened) setView("labs"); });
-  }
   const groupedTaskRows = useMemo(
     () => {
       const groups = groupSidebarTaskRows(visibleTaskRows, (session) => {
@@ -837,8 +796,7 @@ export function SidebarSectionList({
     return orderSidebarInbox(sessions, activityTimes, inProgressSessionIds);
   }, [inboxView, childSessionRowsByParentId, taskFilter, inProgressSessionIds, onlyRunningTasks, selectedTasksetId, showCodexChats, filteredTaskRows, workflowTaskRows, activityTimes]);
   const hasProjects = groupedTaskRows.some(group => group.kind === "project");
-  const hasGroups = !inboxView && (hasProjects || sidebarModels.length > 0 || benchmarks.size > 0 ||
-    groupedTaskRows.some(group => group.key === "training"));
+  const hasGroups = !inboxView && hasProjects;
   return renderLayout(
     <div className="sidebar-toolbar-actions" role="group" aria-label="Thread controls">
       {listControls}
@@ -860,40 +818,7 @@ export function SidebarSectionList({
           {visiblePinnedRows.map(renderPinnedRow)}
         </div>
       ) : null}
-      {!inboxView && (["model", "benchmark"] as const).map(kind => {
-        const isModels = kind === "model";
-        if (isModels ? !sidebarModels.length : !benchmarks.size) return null;
-        const page = isModels ? modelsLocation("models") : modelsLocation("experiments", null, { area: "console" });
-        return <SidebarSection key={kind} label={isModels ? "Models" : "Benchmarks"}
-          className={isModels ? "sidebar-projects-section sidebar-models-section" : "sidebar-projects-section sidebar-benchmarks-section"}
-          collapsed={libraryCollapsed[kind]}
-          onTitleClick={() => openResourcePage(page)}
-          onToggleCollapsed={() => setLibraryCollapsed(current => ({ ...current, [kind]: !current[kind] }))}>
-          {isModels ? <>
-            {sidebarModels.map(model => {
-              const chats = modelChatsById.get(model.id);
-              return <SidebarModelResource key={model.id} model={model}
-                selected={selectedModelId === model.id}
-                onActivate={() => onSelectModelContext(model.id)}
-                onToggle={() => setSelectedModelGroup({ id: model.id, sessionId: selectedSessionId, contextRequestId: activeContextRequestId })}
-                activity={modelTrainingActivityByProjectId[model.id]} connection={connection}
-                actorId={account?.state === "signed_in" ? account.profile?.id ?? null : null}
-                apiBaseUrl={account?.apiBaseUrl ?? null} activeTeamId={resourceWorkspaceId}
-                onOpen={() => openResourcePage(modelsLocation("models", model.id))}
-                onOpenLearning={() => openResourcePage(modelsLocation("models", model.id, { detailTab: "learning" }))}
-                onOpenVersions={() => openResourcePage(modelsLocation("versions", model.id))}
-                onOpenRuns={resourceId => openResourcePage(modelsLocation("runs", model.id, { area: "console", resourceId }))}>
-                {chats?.slice(0, chatRowsVisibleCount).map(session => renderTaskSession(session))}
-              </SidebarModelResource>;
-            })}
-          </> : [...benchmarks.values()].slice(0, chatRowsVisibleCount).map(({ owner, name, chats }) => <SidebarResourceRow key={owner.id} name={name}
-            groupKey={`benchmark-${owner.id}`} selected={selectedSessionId === owner.id || chats.some(session => session.id === selectedSessionId)}
-            onOpen={() => selectSession(owner)} onOpenSetup={() => onOpenBenchmarkSetup(owner.id)}
-            onBrowse={() => openResourcePage(page)}>{chats.slice(0, chatRowsVisibleCount).map(session => renderTaskSession(session))}</SidebarResourceRow>)}
-        </SidebarSection>;
-      })}
       {!inboxView && <>
-      {groupedTaskRows.filter(group => group.key === "training").map(renderTaskGroup)}
       {hasProjects && <SidebarSection
         label="Projects"
         className="sidebar-projects-section development"
@@ -929,7 +854,7 @@ export function SidebarSectionList({
         {(!groupByProject
           ? visibleTaskRows
           : visibleTaskRows.filter((session) => !sidebarProjectIdBySessionId[session.id])
-        ).filter(session => !trainingSessionIds.has(session.id) && !libraryChatIds.has(session.id)).map((session) => renderTaskSession(session))}
+        ).map((session) => renderTaskSession(session, { projectLabel: trainingSessionIds.has(session.id) ? "Training" : null }))}
         {ordinaryFilteredTaskRows.length === 0 && visiblePinnedRows.length === 0 ? (
           <div className="empty-row">
             {sidebarTaskEmptyLabel(taskFilter, taskNoun)}

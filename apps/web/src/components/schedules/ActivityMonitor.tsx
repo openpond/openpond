@@ -1,4 +1,4 @@
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { LoaderCircle } from "../icons";
 import { skipToken, useInfiniteQuery, useQueries, useQuery } from "@tanstack/react-query";
@@ -9,8 +9,10 @@ import { useChatWorkflows } from "../../hooks/useChatWorkflows";
 import { useHostedSavedWork } from "../../hooks/useHostedSavedWork";
 import { localScheduleRunsKey, useLocalAgentSchedules } from "../../hooks/useLocalAgentSchedules";
 import { useProjectMemberships } from "../../hooks/useProjectMemberships";
-import { sessionInWorkProject, automationInWorkProject } from "../../lib/project-work-attribution";
+import { clientChoiceStorage, useHydratedClientChoice } from "../../lib/client-choice-storage";
 import { connectionQueryScope } from "../../lib/query-scope";
+import { profileStateForRef } from "../../lib/profile-selection";
+import { actionDefinitions, activitySelection, readActionProjects } from "./activity-views";
 import type { MainPaneProps } from "../app-shell/main-pane-types";
 import type { LocalPonderAgent } from "../ponder/ponder-local-types";
 import { useProjectAgents } from "../ponder/project-agents";
@@ -36,28 +38,60 @@ export function ActivityMonitor({ children, ...props }: MonitorProps & { childre
   const count = inventory.activity.filter(running).length;
   return <Inventory.Provider value={inventory}>
     {slot && count > 0 && createPortal(<button type="button" title="Open running activity" onClick={() => {
-      dock.setResume("agents", { section: "running", filter: "running" });
+      dock.setResume("agents", { section: "all", filter: "running" });
       dock.reveal("agents");
     }}><LoaderCircle size={13} aria-hidden />{count} running</button>, slot)}
     {children}
   </Inventory.Provider>;
 }
 
+const removedKey = "openpond.activity.removed.v1";
+function removedRows(): string[] {
+  return JSON.parse(clientChoiceStorage.getItem(removedKey) ?? "[]");
+}
+
 function useInventory({ pane, scopeKey, active, visible }: MonitorProps) {
+  const [removed, setRemoved] = useState(removedRows);
+  useHydratedClientChoice(() => setRemoved(removedRows()));
+  const { view } = activitySelection(useWorkspaceDock().resume);
   const { projectKey, scope, owner, available, inventoryBlock, authorityLost } = useProjectMemberships();
   const { connection, bootstrap, selectedSessionId: parent, trainingSessions } = pane;
   const enabled = Boolean(active && connection && bootstrap && !authorityLost && !inventoryBlock);
-  const localAvailable = !projectKey || projectKey.startsWith("local:");
-  const hostedAvailable = !projectKey && bootstrap?.account.state === "signed_in";
+  // Activity shares the Home inventory. The selected project still owns project-specific controls.
+  const hostedAvailable = bootstrap?.account.state === "signed_in";
   const projectAccess = Boolean(enabled && available && scope?.actorId && projectKey?.startsWith("local:"));
   const savedWork = useHostedSavedWork(hostedAvailable ? connection : null, enabled && hostedAvailable, scopeKey);
   const chatWorkflows = useChatWorkflows(connection, enabled, scopeKey);
-  const localSchedules = useLocalAgentSchedules(connection, enabled && localAvailable, scopeKey);
-  const local = localSchedules.schedules.filter(item => localAvailable && (!projectKey || projectKey === "local:" + item.localProjectId));
-  const chat = chatWorkflows.workflows.filter(item => !projectKey || automationInWorkProject(item, projectKey, scope));
+  const localSchedules = useLocalAgentSchedules(connection, enabled, scopeKey);
+  const local = localSchedules.schedules;
+  const chat = chatWorkflows.workflows;
   const hosted = hostedAvailable ? scheduledRows(savedWork.definitions) : [];
   const project = useProjectAgents(connection, owner, projectKey, projectAccess);
   const scopeId = [connectionQueryScope(connection), scopeKey];
+  const teamId = bootstrap?.account.state === "signed_in" ? pane.resourceWorkspaceId : null;
+  const showActions = visible && enabled && !!teamId && (view === "all" || view === "actions");
+  const cloudCatalog = useQuery({
+    queryKey: ["activity-actions", ...scopeId, teamId],
+    enabled: showActions,
+    queryFn: connection && teamId ? ({ signal }) => readActionProjects(connection, teamId, signal) : skipToken,
+    retry: false, staleTime: 30000, gcTime: 0,
+  });
+  const showProfile = enabled && visible && (view === "all" || view === "agents" || view === "actions");
+  const profileCatalog = useQuery({
+    queryKey: ["activity-profile-catalog", ...scopeId, bootstrap?.profileLibrary?.lastUsed],
+    enabled: showProfile, retry: false, gcTime: 0,
+    queryFn: connection ? () => api.profileCatalog(connection) : skipToken,
+  });
+  const library = profileCatalog.data ?? bootstrap?.profileLibrary;
+  const profile = library?.lastUsed ? profileStateForRef(library, library.lastUsed) : null;
+  // Loading a local project catalog can build and import code. Only reuse the already loaded chat catalog.
+  const localActions = pane.actionCatalog.filter(item => item.implementation?.type === "openpond-project-action" &&
+    typeof item.implementation.projectId === "string");
+  const definitions = actionDefinitions({
+    profile: showProfile && !profileCatalog.error ? profile : null,
+    projects: showActions && !cloudCatalog.error ? cloudCatalog.data?.items ?? [] : [],
+    local: enabled ? localActions : [],
+  });
   const interval = visible ? 5000 : 30000;
   const workers = useQuery<{ items: LocalPonderAgent[] }>({
     queryKey: ["activity-workers", ...scopeId], enabled, retry: false, gcTime: 0,
@@ -91,7 +125,7 @@ function useInventory({ pane, scopeKey, active, visible }: MonitorProps) {
   if (parent && !children.error) {
     const known = trainingSessions.filter(item => item.parentSessionId === parent);
     for (const session of [...known, ...(children.data?.pages.flatMap(page => page.items) ?? [])]) {
-      if (projectKey && !sessionInWorkProject(session, projectKey, scope)) continue;
+      if (session.archived) continue;
       const status = session.status === "active" ? "running" : session.status;
       agents.set(session.id, { source: "worker", key: "worker:" + session.id, name: session.title,
         target: session.workspaceKind === "sandbox" ? "Cloud" : "This computer", status, when: session.createdAt,
@@ -99,7 +133,7 @@ function useInventory({ pane, scopeKey, active, visible }: MonitorProps) {
     }
   }
   for (const agent of workers.error ? [] : workers.data?.items ?? []) {
-    if (projectKey && !sessionInWorkProject(agent.session, projectKey, scope)) continue;
+    if (agent.session.archived) { agents.delete(agent.session.id); continue; }
     agents.set(agent.session.id, { source: "worker", key: "worker:" + agent.session.id, name: agent.session.title || agent.assignment,
       target: "This computer", status: agent.status, when: agent.session.createdAt, agent });
   }
@@ -109,8 +143,8 @@ function useInventory({ pane, scopeKey, active, visible }: MonitorProps) {
       when: agent.createdAt, agent });
   }
   const history = useActivityHistory({
-    connection, scopeKey, enabled, visible, projectKey, scope, sessions: trainingSessions, attempts: schedule.attempts,
-    teamId: bootstrap?.account.state === "signed_in" ? pane.resourceWorkspaceId : null,
+    connection, scopeKey, enabled, visible,
+    teamId, teamChat: pane.teamChat,
   });
   const records = new Map<string, ActivityRow>();
   for (const row of [...agents.values(), ...schedule.attempts, ...schedule.timers, ...history.rows]) records.set(row.key, row);
@@ -119,19 +153,46 @@ function useInventory({ pane, scopeKey, active, visible }: MonitorProps) {
     records.set(key, { source: "coordinator", key, name: agent.title, target: "Cloud", status: agent.state, when: agent.createdAt, agent });
   }
   const historyError = histories.find(q => q.error)?.error;
-  const error = history.usage.error ?? history.profile.error ?? workers.error ?? (hostedAvailable ? jobs.error : null) ?? children.error ?? project.error ?? historyError;
-  const unavailable = [
-    history.usage.error && "Model usage", history.profile.error && "Profile runs",
-    workers.error && "Local agents", hostedAvailable && jobs.error && "Cloud agents", children.error && "Chat agents",
-    projectAccess && project.error && "Project agents", historyError && "Device history",
-    localAvailable && localSchedules.unavailable && "Device schedules", chatWorkflows.unavailable && "Chat workflows",
-    hostedAvailable && savedWork.unavailable && "Saved Work",
-  ].filter(Boolean);
+  const agentsVisible = view === "all" || view === "agents";
+  const schedulesVisible = view === "all" || view === "scheduled";
+  const issues: [string, unknown][] = [
+    ["Profile catalog", showProfile && profileCatalog.error],
+    ["Cloud actions", showActions && (cloudCatalog.error ?? cloudCatalog.data?.error)],
+    ["Hosted model runs", (view === "all" || view === "models") && history.inference.error],
+    ["Profile runs", (agentsVisible || view === "actions") && history.profile.error],
+    ["Local agents", agentsVisible && workers.error], ["Cloud agents", agentsVisible && hostedAvailable && jobs.error],
+    ["Chat agents", agentsVisible && children.error], ["Project agents", agentsVisible && projectAccess && project.error],
+    ["Device history", view !== "models" && historyError],
+  ];
+  const error = issues.find(([, cause]) => cause)?.[1];
+  const unavailable = issues.filter(([, cause]) => cause).map(([name]) => name);
+  if (view !== "models" && localSchedules.unavailable) unavailable.push("Device schedules");
+  if (schedulesVisible && chatWorkflows.unavailable) unavailable.push("Chat workflows");
+  if (schedulesVisible && hostedAvailable && savedWork.unavailable) unavailable.push("Saved Work");
   async function refresh() {
-    await Promise.all([history.usage.refetch(), history.profileEnabled && history.profile.refetch(), workers.refetch(), hostedAvailable && jobs.refetch(), parent && children.refetch(),
+    await Promise.all([showActions && cloudCatalog.refetch(), showProfile && profileCatalog.refetch(),
+      history.inference.refresh(), history.profileEnabled && history.profile.refetch(), workers.refetch(), hostedAvailable && jobs.refetch(), parent && children.refetch(),
       projectAccess && project.refetch(), ...histories.map(query => query.refetch())]);
   }
-  return { activity: enabled ? [...records.values()].sort(compareActivity) : [], scheduled: enabled ? schedule.scheduled : [],
+  const rowId = (key: string) => JSON.stringify([teamId, library?.lastUsed, key]);
+  const hidden = new Set(removed);
+  const shown = (row: ActivityRow) => running(row) || !hidden.has(rowId(row.key));
+  function updateRemoved(keys: string[]) {
+    clientChoiceStorage.setItem(removedKey, JSON.stringify(keys));
+    setRemoved(keys);
+  }
+  const allDefinitions = [...definitions, ...history.agents];
+  const deleted = enabled ? [...records.values(), ...allDefinitions].filter(row => !shown(row)) : [];
+  const restoreDeleted = () => {
+    const ids = new Set(deleted.map(row => rowId(row.key)));
+    updateRemoved(removedRows().filter(id => !ids.has(id)));
+  };
+  return { deleted, restoreDeleted, deleteFromActivity: (key: string) => updateRemoved([...new Set([...removedRows(), rowId(key)])]),
+    restoreActivity: (key: string) => updateRemoved(removedRows().filter(id => id !== rowId(key))),
+    teamId, profileRef: library?.lastUsed, showToast: pane.showToast,
+    activity: enabled ? [...records.values()].filter(shown).sort(compareActivity) : [], scheduled: enabled ? schedule.scheduled : [],
+    definitions: enabled ? allDefinitions.filter(shown) : [],
+    catalogLoading: (showActions && cloudCatalog.isLoading) || (showProfile && profileCatalog.isLoading),
     projectAccess, project, children, workers, savedWork, localSchedules, chatWorkflows, enabled,
-    error, unavailable, refresh, loading: history.usage.isLoading || history.profile.isLoading || workers.isLoading || jobs.isLoading || children.isLoading || project.isLoading };
+    inference: history.inference, error, unavailable, refresh, loading: history.inference.loading || history.profile.isLoading || workers.isLoading || jobs.isLoading || children.isLoading || project.isLoading };
 }

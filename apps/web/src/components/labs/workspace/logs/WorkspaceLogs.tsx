@@ -1,5 +1,5 @@
 import "../../../../styles/labs/logs/logs.css";
-import { createContext, useCallback, useContext, useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useWorkspaceDock } from "../../../workspace/dock/workspace-dock-context";
 import { ErrorToast } from "../../../common/ErrorToast";
@@ -11,10 +11,17 @@ import { isProjectEvaluation, isProjectExecution } from "../project-experiment-s
 import { createWorkspaceApi } from "../workspace-api";
 import { scopedAgentLogIdentities } from "./agent-log-sources";
 import { projectAgentLabel, useProjectAgents } from "../../../ponder/project-agents";
-import { WorkspaceAgentLogs, type AgentLogTailStore } from "./WorkspaceAgentLogs";
-import { WorkspaceLogCatalog, type WorkspaceLogScope } from "./WorkspaceLogCatalog";
+import type { AgentLogTailStore } from "./WorkspaceAgentLogs";
+import type { WorkspaceLogScope } from "./WorkspaceLogCatalog";
 import { evaluationEntry, trainingEntry, WorkspaceLogEntries, type LogPreferencesStore } from "./WorkspaceLogEntries";
 import { agentLogQueryKey, isDeviceLocalEvaluation, logViewKey, useEvaluationDiagnosticPages, useTrainingLogHistory, useTrainingLogSnapshot, type AgentLogSource, type EvaluationLogSource, type LogSource, type RunLogSource, type TrainingLogSource } from "./workspace-log-sources";
+
+const WorkspaceLogCatalog = lazy(() =>
+  import("./WorkspaceLogCatalog").then(module => ({ default: module.WorkspaceLogCatalog })),
+);
+const WorkspaceAgentLogs = lazy(() =>
+  import("./WorkspaceAgentLogs").then(module => ({ default: module.WorkspaceAgentLogs })),
+);
 
 export type { LogSource } from "./workspace-log-sources";
 type SourcePin = { source: LogSource; projectKey: string | null; projectLabel: string };
@@ -33,7 +40,7 @@ export const useRunLogs = () => useContext(ControlsContext);
 export const ResultsLogOwner = createContext(false);
 const View = createContext<ReactNode>(null);
 export function WorkspaceLogs() {
-  return <>{useContext(View)}</>;
+  return <Suspense fallback={<p role="status">Loading logs…</p>}>{useContext(View)}</Suspense>;
 }
 
 /** Connect verified detail routes without widening the selected run on unmount. */

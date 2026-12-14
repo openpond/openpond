@@ -1,8 +1,7 @@
 import { ScheduledAdmissionRejectedError } from "./evaluation-schedule-admission-guard.js";
-import path from "node:path";
 import { contentHash } from "@openpond/harness";
 import { randomUUID } from "node:crypto";
-import { openStorageDatabase } from "@openpond/persistence";
+import { createHarnessDatabase } from "../store/harness-database.js";
 import {
   verifyExperimentEvaluationSchedule,
   type ExperimentEvaluationSchedule,
@@ -10,15 +9,7 @@ import {
 /** The timer, occurrence intent and immutable history share cross-process CAS.
  * Provider calls run outside this transaction and retain a canonical run ID. */
 export function createExperimentEvaluationScheduleStore(storeDir: string) {
-  const db = openStorageDatabase(
-    path.join(
-      storeDir,
-      "library",
-      "harnesses",
-      "experiment-evaluation-schedules.sqlite",
-    ),
-  );
-  db.exec(`CREATE TABLE IF NOT EXISTS experiment_evaluation_schedules(id TEXT PRIMARY KEY,actor_id TEXT NOT NULL,team_id TEXT NOT NULL,revision INTEGER NOT NULL,payload TEXT NOT NULL,lease_token TEXT,lease_expires_at TEXT);
+  const db = createHarnessDatabase(storeDir, "experiment-evaluation-schedules.sqlite", `CREATE TABLE IF NOT EXISTS experiment_evaluation_schedules(id TEXT PRIMARY KEY,actor_id TEXT NOT NULL,team_id TEXT NOT NULL,revision INTEGER NOT NULL,payload TEXT NOT NULL,lease_token TEXT,lease_expires_at TEXT);
  CREATE TABLE IF NOT EXISTS experiment_evaluation_schedule_revisions(id TEXT NOT NULL,revision INTEGER NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(id,revision));
  CREATE TABLE IF NOT EXISTS experiment_evaluation_schedule_operations(actor_id TEXT NOT NULL,team_id TEXT NOT NULL,operation_id TEXT NOT NULL,request_hash TEXT NOT NULL,result TEXT NOT NULL,PRIMARY KEY(actor_id,team_id,operation_id));`);
   function read(id: string, actorId: string, teamId: string) {

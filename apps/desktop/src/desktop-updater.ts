@@ -1,5 +1,5 @@
 import { app, autoUpdater as nativeUpdater, dialog } from "electron";
-import electronUpdater, { type AppUpdater } from "electron-updater";
+import type { AppUpdater } from "electron-updater";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import {
@@ -53,24 +53,33 @@ async function detectInstallKind(): Promise<DesktopUpdateInstallKind> {
 }
 
 function createDriver(installKind: Exclude<DesktopUpdateInstallKind, "unsupported">, target: DesktopUpdateTarget): DesktopUpdateDriver {
-  const { MacUpdater, AppImageUpdater, DebUpdater } = electronUpdater;
-  const updater: AppUpdater = installKind === "mac" ? new MacUpdater()
-    : installKind === "deb" ? new DebUpdater() : new AppImageUpdater();
-  updater.autoDownload = false;
-  // Mac must stage and validate through Squirrel before the UI reports ready.
-  // Staging never forces a restart, but a subsequent ordinary quit can apply it.
-  updater.autoInstallOnAppQuit = installKind === "mac";
-  updater.autoRunAppAfterInstall = true;
-  updater.channel = desktopUpdateFeedChannel(target.channel, target.arch);
-  updater.allowPrerelease = target.channel === "nightly";
-  updater.allowDowngrade = false;
-  updater.logger = {
-    info: (...detail: unknown[]) => desktopLogger().info("desktop updater", { detail }),
-    warn: (...detail: unknown[]) => desktopLogger().warn("desktop updater", { detail }),
-    error: (...detail: unknown[]) => desktopLogger().error("desktop updater", { detail }),
-  };
   const logError = (error: Error) => desktopLogger().warn("native desktop updater error", { error });
-  updater.on("error", logError);
+  let updater: AppUpdater | undefined;
+  // Most launches find no newer release. Keep the native installers and
+  // download machinery off the launch path until a matching feed exists.
+  async function loadUpdater(signal: AbortSignal) {
+    const { default: electronUpdater } = await import("electron-updater");
+    signal.throwIfAborted();
+    const { MacUpdater, AppImageUpdater, DebUpdater } = electronUpdater;
+    const updater: AppUpdater = installKind === "mac" ? new MacUpdater()
+      : installKind === "deb" ? new DebUpdater() : new AppImageUpdater();
+    updater.autoDownload = false;
+    // Mac must stage and validate through Squirrel before the UI reports ready.
+    // Staging never forces a restart, but a subsequent ordinary quit can apply it.
+    updater.autoInstallOnAppQuit = installKind === "mac";
+    updater.autoRunAppAfterInstall = true;
+    updater.channel = desktopUpdateFeedChannel(target.channel, target.arch);
+    updater.allowPrerelease = target.channel === "nightly";
+    updater.allowDowngrade = false;
+    updater.logger = {
+      info: (...detail: unknown[]) => desktopLogger().info("desktop updater", { detail }),
+      warn: (...detail: unknown[]) => desktopLogger().warn("desktop updater", { detail }),
+      error: (...detail: unknown[]) => desktopLogger().error("desktop updater", { detail }),
+    };
+    updater.on("error", logError);
+    return updater;
+  }
+
   let downloadedFile: string | null = null;
   let downloadHash: string | null = null;
   let selectedVersion: string | null = null;
@@ -88,6 +97,7 @@ function createDriver(installKind: Exclude<DesktopUpdateInstallKind, "unsupporte
       try {
         const release = await findDesktopUpdateRelease(target, currentCheck.signal);
         if (!release) { selectedVersion = null; return null; }
+        updater ??= await loadUpdater(currentCheck.signal);
         updater.setFeedURL({ provider: "generic", url: release.feedUrl, useMultipleRangeRequest: false });
         const result = await updater.checkForUpdates();
         if (!result?.isUpdateAvailable) { selectedVersion = null; return null; }
@@ -102,6 +112,7 @@ function createDriver(installKind: Exclude<DesktopUpdateInstallKind, "unsupporte
       }
     },
     async download(onProgress) {
+      if (!updater) throw new Error("Check for an update before downloading.");
       downloadedFile = null;
       const onDownloaded = (event: { downloadedFile: string }) => { downloadedFile = event.downloadedFile; };
       const onDownloadProgress = (event: { percent: number }) => onProgress(event.percent);
@@ -145,6 +156,7 @@ function createDriver(installKind: Exclude<DesktopUpdateInstallKind, "unsupporte
     },
     install() {
       if (installKind === "mac") {
+        if (!updater) throw new Error("No staged update is ready.");
         updater.quitAndInstall();
       } else {
         if (installKind === "appimage") {
@@ -159,7 +171,7 @@ function createDriver(installKind: Exclude<DesktopUpdateInstallKind, "unsupporte
     dispose() {
       currentCheck?.abort();
       cancellationToken?.cancel();
-      updater.off("error", logError);
+      updater?.off("error", logError);
       if (stagedAppImage) void fs.rm(stagedAppImage, { force: true }).catch(() => undefined);
     },
   };

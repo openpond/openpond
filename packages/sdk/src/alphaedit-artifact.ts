@@ -1,17 +1,18 @@
+import { deferredStrictObject } from "@openpond/harness/common";
 import { z } from "zod";
 import { AlphaEditArtifactReferenceSchema, AlphaEditConfigSchema, AlphaEditDataSchema, AlphaEditHashSchema as Hash,
   AlphaEditModelSchema, AlphaEditTrainingRequestSchema,
   type AlphaEditConfig, type AlphaEditTrainingRequest } from "./alphaedit.js";
 import { canonicalJson, canonicalSha256, OpenPondProtocolError } from "./protocol.js";
 
-export const AlphaEditTensorSchema = z.object({
+export const AlphaEditTensorSchema = deferredStrictObject(() => ({
   name: z.string().regex(/^[A-Za-z0-9_.]{1,200}$/),
   shape: z.array(z.number().int().positive().max(1_000_000)).length(2), dtype: z.enum(["BF16", "F32"]),
-}).strict();
+}));
 export const ALPHAEDIT_MAX_FILE_BYTES = 2_147_483_648;
 export const AlphaEditStateFilePathSchema = z.string().regex(/^state-(?:[0-9]|[12][0-9]|3[0-5])\.safetensors$/);
-const Payload = z.object({sha256: Hash, sizeBytes: z.number().int().positive().max(ALPHAEDIT_MAX_FILE_BYTES),
-  tensors: z.array(AlphaEditTensorSchema).min(1).max(24)}).strict();
+const Payload = deferredStrictObject(() => ({sha256: Hash, sizeBytes: z.number().int().positive().max(ALPHAEDIT_MAX_FILE_BYTES),
+  tensors: z.array(AlphaEditTensorSchema).min(1).max(24)}));
 
 export function alphaEditTensorInventory(config: AlphaEditConfig) {
   const parsed = AlphaEditConfigSchema.parse(config);
@@ -28,7 +29,7 @@ export function alphaEditMinimumCheckpointBytes(config: AlphaEditConfig) {
   const layers = AlphaEditConfigSchema.parse(config).layers.length;
   return layers * (4096 * 12288 * 2 + 3 * 12288 * 12288 * 4) + (layers + 1) * (65_536 + 8) + 262_144;
 }
-export const AlphaEditArtifactContentSchema = z.object({
+export const AlphaEditArtifactContentSchema = deferredStrictObject(() => ({
   schemaVersion: z.literal("openpond.alphaEditArtifact.v1"), method: z.literal("alphaedit"),
   config: AlphaEditConfigSchema,
   pins: z.object({baseModel: AlphaEditModelSchema, configHash: Hash, recipeHash: Hash, dataHash: Hash,
@@ -38,7 +39,7 @@ export const AlphaEditArtifactContentSchema = z.object({
   representation: z.literal("exact_replacement_bf16_down_proj_matrices_v1"),
   payloads: z.object({patch: Payload.extend({path: z.literal("patch.safetensors")}),
     state: z.array(Payload.extend({path: AlphaEditStateFilePathSchema})).min(1).max(8)}).strict(),
-}).strict();
+}));
 export const AlphaEditArtifactSchema = AlphaEditArtifactContentSchema.extend({contentHash: Hash});
 export type AlphaEditArtifact = z.infer<typeof AlphaEditArtifactSchema>;
 const order = (items: z.infer<typeof AlphaEditTensorSchema>[]) => [...items].sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
@@ -69,11 +70,11 @@ export async function parseAndVerifyAlphaEditArtifact(raw: unknown, expected?: {
   return value;
 }
 
-export const AlphaEditModuleFileSchema = z.object({path: z.union([z.enum(["manifest.json", "patch.safetensors"]), AlphaEditStateFilePathSchema]),
-  artifactId: z.string().min(1).max(500), sha256: Hash, sizeBytes: z.number().int().positive().max(ALPHAEDIT_MAX_FILE_BYTES)}).strict();
+export const AlphaEditModuleFileSchema = deferredStrictObject(() => ({path: z.union([z.enum(["manifest.json", "patch.safetensors"]), AlphaEditStateFilePathSchema]),
+  artifactId: z.string().min(1).max(500), sha256: Hash, sizeBytes: z.number().int().positive().max(ALPHAEDIT_MAX_FILE_BYTES)}));
 /** Actual final-head teacher-forced outcomes on the same reviewed inputs.
  * These are separate from latent objectives and are not held-out quality. */
-export const AlphaEditComparisonsSchema = z.object({
+export const AlphaEditComparisonsSchema = deferredStrictObject(() => ({
   schemaVersion: z.literal("openpond.alphaEditComparisons.v1"),
   startingState: z.enum(["base", "parent"]), vocabularySize: z.number().int().min(1).max(262_144),
   edits: z.array(z.object({id: z.string().min(1).max(500), contextCount: z.number().int().min(1).max(32),
@@ -96,10 +97,10 @@ export const AlphaEditComparisonsSchema = z.object({
     absoluteTolerance: z.literal(1e-5), equivalent: z.boolean(),
     baseWeightsHash: Hash, editedWeightsHash: Hash, untouchedWeightsHash: Hash,
   }).strict(),
-}).strict();
+}));
 export type AlphaEditComparisons = z.infer<typeof AlphaEditComparisonsSchema>;
 
-export const AlphaEditTrainingResultContentSchema = z.object({
+export const AlphaEditTrainingResultContentSchema = deferredStrictObject(() => ({
   schemaVersion: z.literal("openpond.alphaEditTrainingResult.v1"), inputHash: Hash, modelHash: Hash, runtimeHash: Hash, dataHash: Hash,
   preparedRowsHash: Hash, editsProcessed: z.number().int().min(1).max(64),
   latentOptimizerSteps: z.number().int().min(0).max(8192),
@@ -117,7 +118,7 @@ export const AlphaEditTrainingResultContentSchema = z.object({
     sequentialKeyCount: z.number().int().min(1).max(64),
   }).strict()).min(1).max(8),
   artifact: AlphaEditArtifactReferenceSchema.extend({manifest: AlphaEditArtifactSchema, files: z.array(AlphaEditModuleFileSchema).min(3).max(10)}),
-}).strict();
+}));
 export const AlphaEditTrainingResultSchema = AlphaEditTrainingResultContentSchema.extend({contentHash: Hash});
 export type AlphaEditTrainingResult = z.infer<typeof AlphaEditTrainingResultSchema>;
 export async function parseAndVerifyAlphaEditTrainingResult(raw: unknown, expected: {request: AlphaEditTrainingRequest; runtimeHash: string}) {

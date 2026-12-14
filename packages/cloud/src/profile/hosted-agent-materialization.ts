@@ -15,22 +15,10 @@ type LoadedOpenPondProfileState = Awaited<
   ReturnType<typeof loadOpenPondProfileState>
 >;
 
-export async function materializeHostedProfileAgentSource(input: {
-  client: OpenPondSandboxClient;
-  teamId: string;
-  profileProjectId: string;
-  profileName: string;
+export async function prepareHostedProfileAgentSource(input: {
   state: LoadedOpenPondProfileState;
   agentId: string;
-  sourceRef: string;
-  localHead: string | null;
-  hostedHead: string | null;
-  projectId?: string | null;
-}): Promise<
-  NonNullable<
-    LocalOpenPondProfilePushStatus["hostedSourceMaterialization"]
-  >
-> {
+}) {
   if (!input.state.sourcePath) {
     throw new Error("Active OpenPond profile is missing a source path.");
   }
@@ -60,6 +48,29 @@ export async function materializeHostedProfileAgentSource(input: {
     agentSdk.entries,
   );
 
+  return { agent, sourceRoot, agentSdk, upload };
+}
+
+export async function materializeHostedProfileAgentSource(input: {
+  client: OpenPondSandboxClient;
+  teamId: string;
+  profileProjectId: string;
+  profileName: string;
+  state: LoadedOpenPondProfileState;
+  agentId: string;
+  sourceRef: string;
+  localHead: string | null;
+  hostedHead: string | null;
+  projectId?: string | null;
+  verifyUpload?: (source: Awaited<ReturnType<typeof prepareHostedProfileAgentSource>>) => void;
+}): Promise<
+  NonNullable<
+    LocalOpenPondProfilePushStatus["hostedSourceMaterialization"]
+  >
+> {
+  const source = await prepareHostedProfileAgentSource(input);
+  input.verifyUpload?.(source);
+  const { agent, sourceRoot, agentSdk, upload } = source;
   const materializationProject = await getOrCreateHostedSourceProject({
     client: input.client,
     teamId: input.teamId,
@@ -109,7 +120,7 @@ export async function materializeHostedProfileAgentSource(input: {
       ...(sourceCommitSha ? { sourceCommitSha } : {}),
     },
     metadata: {
-      ...(existingRuntimeAgent?.metadata ?? {}),
+      ...existingRuntimeAgent?.metadata,
       source: "openpond_profile_agent_materialization",
       profileProjectId: input.profileProjectId,
       profileName: input.profileName,

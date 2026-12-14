@@ -31,7 +31,7 @@ export function AppToast({ cards, onDismiss, onPause, onCapacity, isCurrent }: A
 
   useLayoutEffect(() => {
     const region = regionRef.current;
-    if (!region) return;
+    if (!region || !cardsRef.current.length) return;
     function measure() {
       let offset = 0;
       const next = new Map(cardsRef.current.map(card => [card.toast.id, positionsRef.current.get(card.toast.id) ?? 0]));

@@ -2,7 +2,7 @@ import { TechnicalTableHead } from "../common/TechnicalTableHead";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { assertLearningContentHash, learningRef, sameLearningRef } from "openpond-sdk/learning";
-import { canonicalJson } from "openpond-sdk/training";
+import { canonicalJson } from "openpond-sdk/chat-drafts";
 import { DatasetPopulationPageSchema, type DatasetPopulationPage } from "openpond-sdk/dataset-workspaces";
 import type { WorkspaceApi } from "../labs/workspace/workspace-api";
 import { ErrorToast } from "../common/ErrorToast";

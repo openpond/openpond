@@ -1,6 +1,5 @@
 import { useDockedBrowser } from "./useDockedBrowser";
 import { useDockedFilePanes } from "./useDockedFilePanes";
-import { WorkspaceProjects } from "./WorkspaceProjects";
 import { MainConversationPane } from "./MainConversationPane";
 import { DockedResearchPanes } from "./DockedResearchPanes";
 import { DockedWorkspacePages } from "./DockedWorkspacePages";
@@ -12,7 +11,6 @@ import { useWorkspaceDock } from "../workspace/dock/workspace-dock-context";
 import type { WorkspaceToolId } from "../workspace/dock/workspace-tools";
 import type { DesktopRoute, ModelsRoute } from "../labs/lab-primary-tab-state";
 import { useFilePreviewRequests } from "../../hooks/useFilePreviewRequests";
-import { PonderAgentsView } from "../ponder/PonderAgentsView";
 import { AGENTS_OVERVIEW_TAB_ID } from "../workspace-diff/workspace-diff-panel-model";
 import { useTrainingSidebarContext } from "../../hooks/useTrainingSidebarContext";
 import { ChatContextAccountScope } from "../../hooks/useChatContextSelection";
@@ -78,14 +76,16 @@ import {
     type ComposerAttachmentRequest,
 } from "../../lib/sidebar-files";
 import type { LabSkillSourceSelection } from "../labs/lab-skill-source";
-import { MainPanePonder } from "./MainPanePonder";
 import { mainPaneAccountScopeKey } from "./main-pane-account-scope";
-import { RightSidebarHomeActions } from "./RightSidebarHomePanel";
-import { RightSidebarOverview } from "./RightSidebarOverview";
 import { ChatExperimentWorkspaceContext } from "../chat/ChatExperimentWorkspaceContext";
 import type { MessageRowProps } from "../chat/Messages";
 
 import {
+    MainPanePonder,
+    PonderAgentsView,
+    WorkspaceProjects,
+    RightSidebarOverview,
+    RightSidebarHomeActions,
     ChatDatasetSidebar, TrainingDraftPanel,
     LabSkillSidebar,
     NativeSkillSidebar,
@@ -271,7 +271,11 @@ export function MainPane(pane: DockedMainPaneProps) {
     [bootstrap?.sessions, selectedSessionId]
   );
   const selectedNativeSession = trainingSessions.find(session => session.id === selectedSessionId) ?? selectedProfileSession;
-  const selectedResourceDraft = SessionResourceDraftSchema.safeParse(selectedNativeSession?.metadata?.resourceDraft).data;
+  const rawResourceDraft = selectedNativeSession?.metadata?.resourceDraft;
+  const selectedResourceDraft = useMemo(
+    () => rawResourceDraft == null ? undefined : SessionResourceDraftSchema.safeParse(rawResourceDraft).data,
+    [rawResourceDraft],
+  );
   const modelSourceChatId = selectedResourceDraft?.sourceSessionId;
   const selectedProfileRef =
     selectedProfileSession?.currentProfile ??
@@ -1047,7 +1051,7 @@ export function MainPane(pane: DockedMainPaneProps) {
       focusRequestId={mainComposerFocusRequestId}
       ponderMode={Boolean(ponderMode)}
       ponder={ponderMode && connection && bootstrap ? (
-        <MainPanePonder navigationVersion={ponderNavigationVersion} messageContext={{accountBaseUrl,activeWorkspaceAppId,
+        <Suspense fallback={null}><MainPanePonder navigationVersion={ponderNavigationVersion} messageContext={{accountBaseUrl,activeWorkspaceAppId,
           billingOrganizationSlug:billingTarget.organizationSlug,billingTeamId:billingTarget.teamId,
           onOpenBrowserLink:handleOpenBrowserLink,onOpenAttachmentInSidebar:handleOpenAttachmentInSidebar,
           onOpenFileInSidebar:handleOpenFileInSidebar,onOpenProfileSettings,workspaceRootPath}}
@@ -1063,7 +1067,7 @@ export function MainPane(pane: DockedMainPaneProps) {
           onCodexReasoningEffortChange: changeCodexReasoningEffort,
           onOpenPondCommandAccessModeChange: changeOpenPondCommandAccessMode,
           showToast,
-        }} accountBaseUrl={projectsAccountBaseUrl} onOpenBrowserLink={handleOpenBrowserLink} onOpenLocalWork={onOpenSession} />
+        }} accountBaseUrl={projectsAccountBaseUrl} onOpenBrowserLink={handleOpenBrowserLink} onOpenLocalWork={onOpenSession} /></Suspense>
       ) : null}
       conversation={{
         scroll: {
@@ -1157,10 +1161,17 @@ export function MainPane(pane: DockedMainPaneProps) {
       }}
     />
     <DockedWorkspacePages pane={pane} workspaceHidden={workspaceHidden}
+      onAuthor={kind => {
+        if (composerDraftStore.getSnapshot().trim() && !window.confirm("Replace the current chat draft?")) return;
+        openProfileSkillCommand(kind === "action"
+          ? "/agent create Build a reusable action in my selected Profile that "
+          : "/agent create ", "openpond");
+        dock.reveal("chat");
+      }}
       accountTeamScopeKey={accountTeamScopeKey}
       selectionRequest={ponderMode ? agentSelectionRequest : undefined} />
-    {pane.projectsDialogOpen && bootstrap ? <WorkspaceProjects pane={pane} projectId={pane.projectDetailId}
-      onClose={pane.onCloseProjectsDialog} projectFileActions={filePanes.projectFileActions} /> : null}
+    {pane.projectsDialogOpen && bootstrap ? <Suspense fallback={null}><WorkspaceProjects pane={pane} projectId={pane.projectDetailId}
+      onClose={pane.onCloseProjectsDialog} projectFileActions={filePanes.projectFileActions} /></Suspense> : null}
     <DockedResearchPanes pane={pane} dockedModelRoutes={dockedModelRoutes} activeDockRoute={activeDockRoute}
       workspaceHidden={workspaceHidden} forgetModelRoute={forgetModelRoute} onResearchSetup={onResearchSetup}
       liveSessionId={liveSessionId} selectedNativeSession={selectedNativeSession} activeTrainingTasksetId={activeTrainingTasksetId}

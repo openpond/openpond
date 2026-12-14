@@ -1,8 +1,8 @@
 import { useProjectMemberships } from "../../hooks/useProjectMemberships";
-import { lazy, Suspense, useContext, useRef, useState, type RefObject } from "react";
+import { lazy, Suspense, useContext, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
-import { canonicalJson } from "openpond-sdk/training";
+import { canonicalJson } from "openpond-sdk/chat-drafts";
 import type { useChatContextSelection } from "../../hooks/useChatContextSelection";
 import type { ChatResourceSummary } from "@openpond/contracts";
 import { LocalTrainingModelBaseSchema, LocalTrainingComputeSchema, ownsHostedBenchmarkVersion, type LocalTrainingCompute } from "@openpond/contracts/resource-setup";
@@ -10,7 +10,7 @@ import { apiFetch, type ClientConnection } from "../../api/api-client";
 import { chatResourceRequest } from "../../api/chat-resource-api";
 import { connectionQueryScope } from "../../lib/query-scope";
 import type { EvaluationModel } from "../../hooks/useChatResourceFocus";
-import { useManagedStartingModels } from "../../hooks/useManagedStartingModels";
+import { exactManagedBase, useManagedStartingModels } from "../../hooks/useManagedStartingModels";
 import { useErrorToast } from "../../app/AppToastContext";
 import {
   localSftReviewRequest,
@@ -40,24 +40,42 @@ import { BaseModelIcon } from "../labs/BaseModelIcon";
 import { DesktopNewContext } from "./DesktopNewMenu";
 import { resourceFormSections, ResourceSetupForm, SetupChoiceCards } from "./ResourceSetupForm";
 import { ResourcePromptInput } from "./ResourcePromptInput";
-import { DatasetSetupReview } from "./DatasetSetupReview";
-import { GraderSetupReview } from "./GraderSetupReview";
-import { ModelSetupTrainingFields } from "./ModelSetupTrainingFields";
-import { exactManagedBase, ModelSetupManagedReview } from "./ModelSetupManagedReview";
 import { ModelSetupLocalBase } from "./ModelSetupLocalBase";
-import { ModelSetupLocalSftReview } from "./ModelSetupLocalSftReview";
 import { SavedTrainingVersionPicker, type BenchmarkVersionChoiceValue } from "../labs/workspace/BenchmarkVersionChoice";
 import { LocalLearningCatalogSchema } from "../labs/workspace/local-learning-catalog";
 import { createWorkspaceApi } from "../labs/workspace/workspace-api";
 import { ManagedBenchmarkProtocolFields } from "./ManagedBenchmarkProtocolFields";
-import { ManagedBenchmarkDatasetFields } from "./ManagedBenchmarkDatasetFields";
-import { LocalAdapterBenchmarkReview } from "./LocalAdapterBenchmarkReview";
 import { ChatExperimentWorkspaceContext } from "./ChatExperimentWorkspaceContext";
-import { DecisionTrainingFields } from "../labs/workspace/DecisionFields";
 import { initialDecisionTraining } from "../labs/workspace/decision-form-defaults";
-import { WeightSpacePromptFields } from "./WeightSpacePromptFields";
 import "./resource-setup-editor.css";
 
+const DatasetSetupReview = lazy(() =>
+  import("./DatasetSetupReview").then(module => ({ default: module.DatasetSetupReview })),
+);
+const GraderSetupReview = lazy(() =>
+  import("./GraderSetupReview").then(module => ({ default: module.GraderSetupReview })),
+);
+const ModelSetupTrainingFields = lazy(() =>
+  import("./ModelSetupTrainingFields").then(module => ({ default: module.ModelSetupTrainingFields })),
+);
+const ModelSetupManagedReview = lazy(() =>
+  import("./ModelSetupManagedReview").then(module => ({ default: module.ModelSetupManagedReview })),
+);
+const ModelSetupLocalSftReview = lazy(() =>
+  import("./ModelSetupLocalSftReview").then(module => ({ default: module.ModelSetupLocalSftReview })),
+);
+const LocalAdapterBenchmarkReview = lazy(() =>
+  import("./LocalAdapterBenchmarkReview").then(module => ({ default: module.LocalAdapterBenchmarkReview })),
+);
+const WeightSpacePromptFields = lazy(() =>
+  import("./WeightSpacePromptFields").then(module => ({ default: module.WeightSpacePromptFields })),
+);
+const ManagedBenchmarkDatasetFields = lazy(() =>
+  import("./ManagedBenchmarkDatasetFields").then(module => ({ default: module.ManagedBenchmarkDatasetFields })),
+);
+const DecisionTrainingFields = lazy(() =>
+  import("../labs/workspace/DecisionFields").then(module => ({ default: module.DecisionTrainingFields })),
+);
 const GraderSetupWorkspaceReview = lazy(() => import("./GraderSetupWorkspaceReview"));
 
 type PromptField = Exclude<ResourceSetupPart, string>["field"];
@@ -100,10 +118,11 @@ const choices: Partial<Record<ResourceSetupField, readonly string[]>> = {
 const decimalFields = new Set<ResourceSetupField>(["budget", "learningRate"]);
 const integerFields = new Set<ResourceSetupField>(["datasetRevision", "epochs", "samples", "seed"]);
 
-export function ResourceSetupEditor({ draft, configureTarget, editorRef, instructions, onEditBody, onSubmit, onPasteFiles, busy: composerBusy, connection, datasets, evaluationModels, sessionId, context, onAttachDataset, onChange }: {
+export function ResourceSetupEditor({ draft, configureTarget, editorRef, onReadyChange, instructions, onEditBody, onSubmit, onPasteFiles, busy: composerBusy, connection, datasets, evaluationModels, sessionId, context, onAttachDataset, onChange }: {
   draft: ResourceSetupDraft;
   configureTarget: HTMLElement | null;
   editorRef: RefObject<HTMLDivElement | null>;
+  onReadyChange(ready: boolean): void;
   instructions: string;
   onEditBody(body: ResourcePromptBody): void;
   onSubmit(queue: boolean): void;
@@ -117,6 +136,11 @@ export function ResourceSetupEditor({ draft, configureTarget, editorRef, instruc
   onAttachDataset(reference: NonNullable<ResourceSetupDraft["datasetRef"]>): Promise<boolean>;
   onChange(current: ResourceSetupDraft, next: ResourceSetupDraft): void;
 }) {
+  // The composer may have requested keyboard focus before this chunk loaded.
+  useLayoutEffect(() => {
+    onReadyChange(true);
+    return () => onReadyChange(false);
+  }, [onReadyChange]);
   const { linkDraftResource } = useProjectMemberships();
   const desktopNew = useContext(DesktopNewContext);
   const saveName = (field: ResourceSetupField, value: string) => {
@@ -678,6 +702,7 @@ export function ResourceSetupEditor({ draft, configureTarget, editorRef, instruc
           onClick={() => setConfigureOpen(false)}><X size={16} /></button>
       </header>
       <div className="training-dialog-scroll-body resource-setup-dialog-body">
+      <Suspense fallback={<p role="status">Loading configuration…</p>}>
       <ResourceSetupForm sections={sections} field={shownField} busy={busy} onSection={setField} render={fields => <>
         {fields.includes("candidate") && benchmarkPresets}
         {fields.map(configurationFields)}
@@ -737,6 +762,7 @@ export function ResourceSetupEditor({ draft, configureTarget, editorRef, instruc
           onClick={() => { setConfigureOpen(false); setOpenGraderScope(graderScopeKey); }}>Open workspace Grader review</button>
         {!graderScope ? <p>Sign in and select a workspace to review and publish this Grader.</p> : null}
       </div> : null}
+      </Suspense>
       </div>
       <footer className="training-dialog-actions">
         <button type="button" className="training-button" disabled={configureBusy} onClick={() => setConfigureOpen(false)}>Done</button>

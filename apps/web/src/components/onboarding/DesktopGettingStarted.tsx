@@ -1,6 +1,6 @@
 import { ANTIGRAVITY_PROVIDER_ID } from "@openpond/contracts";
 import { lazy, Suspense, useEffect, useState } from "react";
-import type { BootstrapPayload } from "@openpond/contracts";
+import type { BootstrapPayload, ProviderSettings } from "@openpond/contracts";
 import type { ClientConnection } from "../../api";
 import { isDesktopShell } from "../navigation/WindowControls";
 import { ONBOARDING_STORAGE_KEY, OPEN_ONBOARDING_EVENT, scheduleGettingStarted } from "./onboarding-lifecycle";
@@ -8,8 +8,9 @@ import { clientChoiceStorage, useHydratedClientChoice } from "../../lib/client-c
 
 const GettingStartedDialog = lazy(() => import("./GettingStartedDialog").then(module => ({ default: module.GettingStartedDialog })));
 
-export function DesktopGettingStarted({ ready, connection, payload, onPayload }: {
+export function DesktopGettingStarted({ ready, connection, payload, onPayload, onProviders }: {
   ready: boolean;
+  onProviders: (providers: ProviderSettings) => void;
   connection: ClientConnection | null;
   payload: BootstrapPayload | null;
   onPayload: (payload: BootstrapPayload) => void;
@@ -47,6 +48,6 @@ export function DesktopGettingStarted({ ready, connection, payload, onPayload }:
 
   if (!open || !ready || !connection || !payload) return null;
   return <Suspense fallback={null}>
-    <GettingStartedDialog key={JSON.stringify([connection.serverUrl, connection.token])} connection={connection} payload={payload} onPayload={onPayload} onClose={close} />
+    <GettingStartedDialog key={JSON.stringify([connection.serverUrl, connection.token])} connection={connection} payload={payload} onPayload={onPayload} onProviders={onProviders} onClose={close} />
   </Suspense>;
 }

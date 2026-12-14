@@ -1,12 +1,12 @@
+import { createPortal } from "react-dom";
+import { TerminalToolbar } from "./TerminalToolbar";
 import { WorkspaceFrame } from "../workspace/ui/WorkspaceFrame";
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { lazy, Suspense, memo, useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import "../../styles/terminal/terminal-overlay.css";
 import type { TerminalScope } from "@openpond/contracts";
-import { ChevronDown, Plus, X } from "../icons";
-import { terminalWebSocketProtocols, terminalWebSocketUrl, type ClientConnection } from "../../api";
-import { TerminalActions } from "./TerminalActions";
+import { ChevronDown, Plus, Square, X } from "../icons";
+import { terminalWebSocketProtocols, terminalWebSocketUrl, type ClientConnection } from "../../api/api-client";
 import { TerminalPane } from "./TerminalPane";
-import { TerminalVariables } from "./TerminalVariables";
 import { usePythonWorkspace } from "./PythonWorkspace";
 import { WorkspaceDockBody } from "../workspace/dock/WorkspaceDock";
 import { terminalQueuedCommandAppliesToScope, terminalScopeKey, terminalScopesEqual, terminalTabsForScope } from "./terminal-state";
@@ -25,6 +25,11 @@ import {
   type TerminalSetupCommand,
 } from "./terminal-overlay-types";
 import { useErrorToast } from "../../app/AppToastContext";
+
+const TerminalActions = lazy(() => import("./TerminalActions"));
+const TerminalVariables = lazy(() => import("./TerminalVariables"));
+const PythonRun = lazy(() => import("./PythonRun"));
+const PythonReview = lazy(() => import("./PythonReview"));
 
 const SUCCESS_STATUS_VISIBLE_MS = 6000;
 
@@ -99,7 +104,19 @@ export const TerminalOverlay = memo(function TerminalOverlay({
     () => scopedTabs.find((tab) => tab.id === activeTabId) ?? scopedTabs[0] ?? null,
     [activeTabId, scopedTabs]
   );
-  const variableTab = scopedTabs.find(tab => tab.pythonVariables?.selected);
+  const variableTab = activeTab?.interpreter
+    ? activeTab
+    : scopedTabs.find((tab) => tab.pythonVariables?.selected);
+  const reviewTab = scopedTabs.find((tab) => tab.review && tab.cwd === cwd && tab.appId === appId);
+  function decide(approve: boolean) {
+    if (reviewTab?.review)
+      sendMessage({
+        type: "python_decide",
+        terminalId: reviewTab.id,
+        requestId: reviewTab.review.requestId,
+        approve,
+      });
+  }
 
   const setActiveScopeTabId = useCallback((tabId: string | null) => {
     setActiveTabIdsByScope((current) =>
@@ -163,28 +180,32 @@ export const TerminalOverlay = memo(function TerminalOverlay({
     [clearSuccessReset, onTabsChange]
   );
 
-  const addTab = useCallback((interpreter?: string, restartOf?: TerminalTab) => {
-    const index = nextTabIndexRef.current++;
-    const id = createTerminalId();
-    const now = Date.now();
-    const nextTab: TerminalTab = {
-      id,
-      scope: restartOf?.scope ?? scope,
-      interpreter,
-      title: interpreter ? `Python ${index}` : `Shell ${index}`,
-      cwd: restartOf ? restartOf.cwd : cwd,
-      appId: restartOf ? restartOf.appId : appId,
-      status: "connecting",
-      commandStatus: "unknown",
-      lastExitCode: null,
-      lastCommand: null,
-      shell: null,
-      detail: labelForCwd(cwd ?? workspaceName),
-      updatedAt: now,
-    };
-    onTabsChange((current) => [...current, nextTab]);
-    setActiveScopeTabId(id);
-  }, [appId, cwd, onTabsChange, scope, setActiveScopeTabId, workspaceName]);
+  const addTab = useCallback(
+    (interpreter?: string, restartOf?: TerminalTab) => {
+      const index = nextTabIndexRef.current++;
+      const id = createTerminalId();
+      const now = Date.now();
+      const nextTab: TerminalTab = {
+        id,
+        scope: restartOf?.scope ?? scope,
+        interpreter,
+        title: interpreter ? `Python ${index}` : `Shell ${index}`,
+        cwd: restartOf ? restartOf.cwd : cwd,
+        appId: restartOf ? restartOf.appId : appId,
+        status: "connecting",
+        commandStatus: "unknown",
+        lastExitCode: null,
+        lastCommand: null,
+        shell: null,
+        detail: labelForCwd(cwd ?? workspaceName),
+        updatedAt: now,
+      };
+      onTabsChange((current) => [...current, nextTab]);
+      setActiveScopeTabId(id);
+      return id;
+    },
+    [appId, cwd, onTabsChange, scope, setActiveScopeTabId, workspaceName],
+  );
 
   const closeTab = useCallback(
     (terminalId: string) => {
@@ -273,6 +294,22 @@ export const TerminalOverlay = memo(function TerminalOverlay({
   );
 
   const handleServerMessage = useCallback((message: TerminalServerMessage) => {
+    if (
+      message.type === "python_image" ||
+      message.type === "python_shared" ||
+      message.type === "python_review"
+    ) {
+      onTabsChange((current) =>
+        current.map((tab) => {
+          if (tab.id !== message.terminalId) return tab;
+          if (message.type === "python_image")
+            return { ...tab, images: [...(tab.images ?? []).slice(-3), message.png] };
+          if (message.type === "python_review") return { ...tab, review: message.request };
+          return { ...tab, shared: message.enabled };
+        }),
+      );
+      return;
+    }
     if (message.type === "output") {
       if (message.data) outputRef.current?.(message.data);
       const terminal = terminalsRef.current.get(message.terminalId);
@@ -311,6 +348,8 @@ export const TerminalOverlay = memo(function TerminalOverlay({
             ? {
                 ...tab,
                 status: "exited",
+                shared: false,
+                review: undefined,
                 commandStatus: message.code === 0 ? tab.commandStatus : "failed",
                 lastExitCode: message.code,
                 pythonVariables: tab.pythonVariables && { ...tab.pythonVariables, stale: true, requestId: undefined },
@@ -475,6 +514,8 @@ export const TerminalOverlay = memo(function TerminalOverlay({
                 ...tab,
                 status: "connecting",
                 detail: "Reconnecting",
+                shared: false,
+                review: undefined,
                 pythonVariables: tab.pythonVariables && { ...tab.pythonVariables, requestId: undefined, stale: true },
                 updatedAt: Date.now(),
               }
@@ -571,6 +612,7 @@ export const TerminalOverlay = memo(function TerminalOverlay({
   return <>
     <div className={`guake-terminal-overlay ${open ? "open" : ""}`} aria-hidden={!open} inert={open ? undefined : true}>
       <WorkspaceFrame panel="terminal" className="guake-terminal-panel" aria-label="Terminal">
+        {!setupCommand && <TerminalToolbar key={pythonWorkspace?.owner ?? activeScopeKey} available={!!connection} visible={open} start={addTab} />}
         <div className="guake-terminal-tabs">
           <div className="guake-terminal-tab-list" role="tablist" aria-label="Terminal tabs">
             {scopedTabs.map((tab) => (
@@ -601,14 +643,22 @@ export const TerminalOverlay = memo(function TerminalOverlay({
               </div>
             ))}
           </div>
-          {!setupCommand && <TerminalActions key={JSON.stringify([activeScopeKey,activeTabId])}
+          {!setupCommand && activeTab && <button type="button" className="guake-terminal-icon-button"
+            title="Interrupt (Ctrl+C)" aria-label="Interrupt" disabled={!socketOpen || activeTab.status !== "running"}
+            onClick={() => sendMessage({ type: "input", terminalId: activeTab.id, data: "\x03" })}>
+            <Square size={14}/>
+          </button>}
+          {!setupCommand && (activeTab?.interpreter || pythonWorkspace?.selection) && <Suspense fallback={null}><TerminalActions key={JSON.stringify([activeScopeKey,activeTabId])}
             active={activeTab} visible={open} available={Boolean(connection)} connected={socketOpen}
-            start={addTab} close={closeTab} input={(terminalId,data)=>sendMessage({type:"input",terminalId,data})}
+            start={addTab} close={closeTab}
             run={(terminalId, code, source) => {
               setPythonError(null);
               return sendMessage({ type: "python_run", terminalId, requestId: crypto.randomUUID(), code, source });
             }}
-            inspect={inspectVariables} />}
+            share={tab => sendMessage({
+              type: "python_share", terminalId: tab.id, sessionId: tab.scope.id, enabled: !tab.shared,
+            })}
+            inspect={inspectVariables} /></Suspense>}
           <div className="guake-terminal-spacer" />
           {activeTab?.detail && <div className="guake-terminal-cwd"
             title={[activeTab.cwd, activeTab.python?.executable].filter(Boolean).join("\n")}>
@@ -641,11 +691,30 @@ export const TerminalOverlay = memo(function TerminalOverlay({
               <span>New terminal tab</span>
             </button>
           ) : null}
+          {!!activeTab?.images?.length && (
+            <aside className="python-images" onPointerDown={event => event.stopPropagation()}>
+              <button className="terminal-python" onClick={() => onTabsChange(tabs =>
+                tabs.map(t => t.id === activeTab.id ? { ...t, images: undefined } : t)
+              )}>Clear images</button>
+              {activeTab.images.slice().reverse().map((png, i) => (
+                <a key={i} href={"data:image/png;base64," + png} title="Download PNG" download={"preview-" + i + ".png"}>
+                  <img alt={"Python output " + (activeTab.images!.length - i)} src={"data:image/png;base64," + png}/>
+                </a>
+              ))}
+            </aside>
+          )}
         </div>
       </WorkspaceFrame>
     </div>
-    {pythonWorkspace && <WorkspaceDockBody tool="variables">
-      <TerminalVariables tab={variableTab} connected={socketOpen} refresh={() => { if (variableTab) inspectVariables(variableTab); }} />
+    {!setupCommand && pythonWorkspace?.selection?.mode && <Suspense fallback={null}>
+      <PythonRun tabs={scopedTabs} activeId={activeTabId} open={open} start={addTab}
+        activate={setActiveScopeTabId} send={sendMessage} report={setPythonError}/>
+    </Suspense>}
+    {reviewTab?.review && createPortal(
+      <Suspense fallback={null}><PythonReview reviewTab={reviewTab} decide={decide}/></Suspense>, document.body,
+    )}
+    {pythonWorkspace && !setupCommand && <WorkspaceDockBody tool="variables">
+      <Suspense fallback={null}><TerminalVariables tab={variableTab} connected={socketOpen} refresh={() => { if (variableTab) inspectVariables(variableTab); }} /></Suspense>
     </WorkspaceDockBody>}
   </>;
 });

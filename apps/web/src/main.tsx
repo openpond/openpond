@@ -4,7 +4,7 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 import { AppStartupBoundary } from "./components/splash/AppStartupBoundary";
 import { isBenchmarkCollectionRoute, modelsRouteFromLocation } from "./components/labs/models-route";
 import { preloadDesktopBootstrap } from "./startup/desktop-bootstrap";
-import "./styles.css";
+import "./styles/base.css";
 
 const App = lazy(() => import("./App").then((module) => ({ default: module.App })));
 

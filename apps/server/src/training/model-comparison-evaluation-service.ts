@@ -698,7 +698,7 @@ export function createModelComparisonEvaluationService(deps: {
   }
 
   async function reconcileInterrupted(): Promise<void> {
-    const runs = (await deps.store.listModelRuns()).filter((run) => run.kind === "evaluation" && run.evaluation?.benchmarkId === "model-comparison" && (run.status === "prepared" || run.status === "running"));
+    const runs = (await deps.store.listModelRuns({ recoveryBenchmark: "model-comparison" })).filter((run) => run.kind === "evaluation" && run.evaluation?.benchmarkId === "model-comparison" && (run.status === "prepared" || run.status === "running"));
     for (const run of runs) {
       const timestamp = new Date().toISOString();
       await deps.store.saveModelRun(ModelRunSchema.parse({ ...run, status: "failed", failure: "The local evaluation process restarted before it wrote a terminal receipt.", completedAt: timestamp, updatedAt: timestamp }));

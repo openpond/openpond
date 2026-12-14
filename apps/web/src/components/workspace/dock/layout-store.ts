@@ -1,5 +1,33 @@
+import type { BootstrapPayload } from "@openpond/contracts";
 import { browserLayoutStorage } from "./browser-layout-storage";
 import { initialRecord, layoutName, layoutRecord, snapshot as parseLayout, type LayoutRecord, type WorkspaceLayout } from "./layout-record";
+
+export function workspaceLayoutScope({ account, profile, preferences }: BootstrapPayload, project: string | null) {
+  if (!(account.state === "signed_out" || account.state === "auth_error" ||
+      (account.state === "signed_in" && account.profile?.id))) return "";
+  const api = account.apiBaseUrl;
+  const url = api && URL.canParse(api) ? api : account.baseUrl;
+  return JSON.stringify([
+    url && URL.canParse(url) ? new URL(url).origin : null,
+    account.state, account.profile?.id ?? null, account.activeProfile?.handle ?? null,
+    preferences.defaultTeamId?.trim() || null, profile.activeProfile, project,
+  ]);
+}
+
+// Read the home layout alongside saved project selection. A restored project
+// has a different key and will read its own arrangement as usual.
+let initial: { scope: string; store: ReturnType<typeof createLayoutStore> } | undefined;
+export function preloadHomeLayout(payload: BootstrapPayload) {
+  const scope = workspaceLayoutScope(payload, null);
+  if (!scope || !window.openpond?.workspaceLayouts) return;
+  const store = createLayoutStore(scope);
+  initial = { scope, store };
+  void store.reload();
+}
+
+export function workspaceLayoutStore(scope: string) {
+  return initial?.scope === scope ? initial.store : createLayoutStore(scope);
+}
 
 function read(raw: string | null) {
   if (raw === null) return { record: initialRecord(), invalid: false, newer: false };
@@ -70,6 +98,8 @@ export function createLayoutStore(scope: string) {
     publish();
   }
   function subscribe(listener: () => void) {
+    const preloaded = initial?.scope === scope && initial.store.subscribe === subscribe;
+    initial = undefined;
     listeners.add(listener);
     const focused = () => { void reload(); };
     if (!native && !channel && typeof BroadcastChannel !== "undefined") {
@@ -77,7 +107,7 @@ export function createLayoutStore(scope: string) {
       channel.onmessage = event => { if (event.data === scope) void reload(); };
     }
     window.addEventListener("focus", focused);
-    void reload();
+    if (!preloaded) void reload();
     return () => {
       listeners.delete(listener);
       window.removeEventListener("focus", focused);
@@ -150,7 +180,7 @@ export function createLayoutStore(scope: string) {
     return update({ current, undo }) ? record.current : undefined;
   }
   return {
-    subscribe, getSnapshot: () => state,
+    reload, subscribe, getSnapshot: () => state,
     save(layout: WorkspaceLayout) {
       if (live && JSON.stringify(live) === JSON.stringify(layout)) return live;
       return update({ current: layout, shortcuts: shortcutPreferences(layout) }, layout) ? live : undefined;

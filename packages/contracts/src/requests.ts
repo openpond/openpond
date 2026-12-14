@@ -1,3 +1,4 @@
+import { deferredObject, deferredStrictObject } from "./deferred-object.js";
 import { ProjectMembershipOriginSchema } from "./project-memberships.js";
 import { z } from "zod";
 import { BenchmarkModelVersionSchema } from "./resource-setup.js";
@@ -90,23 +91,23 @@ export const CHAT_ATTACHMENT_LIMITS = {
 
 export const ChatAttachmentKindSchema = z.enum(["image", "text", "file"]);
 
-export const ChatAttachmentImagePreviewSchema = z.object({
+export const ChatAttachmentImagePreviewSchema = deferredObject(() => ({
   sessionId: z.string().trim().min(1).max(200),
   turnId: z.string().trim().min(1).max(200),
   attachmentId: z.string().trim().min(1).max(200),
   storageName: z.string().trim().min(1).max(240),
   contentType: z.string().trim().min(1).max(160),
-});
+}));
 
-export const ChatAttachmentFilePreviewSchema = z.object({
+export const ChatAttachmentFilePreviewSchema = deferredObject(() => ({
   sessionId: z.string().trim().min(1).max(200),
   turnId: z.string().trim().min(1).max(200),
   attachmentId: z.string().trim().min(1).max(200),
   storageName: z.string().trim().min(1).max(1_024),
   contentType: z.string().trim().min(1).max(160),
-});
+}));
 
-export const ChatAttachmentSchema = z.object({
+export const ChatAttachmentSchema = deferredObject(() => ({
   id: z.string().trim().min(1),
   name: z.string().trim().min(1).max(240),
   mediaType: z.string().trim().min(1).max(160),
@@ -128,7 +129,7 @@ export const ChatAttachmentSchema = z.object({
     .string()
     .max(CHAT_ATTACHMENT_LIMITS.maxAttachmentBase64Chars)
     .optional(),
-});
+}));
 
 export type ChatAttachment = z.infer<typeof ChatAttachmentSchema>;
 
@@ -142,7 +143,7 @@ export const ChatAttachmentSummarySchema = ChatAttachmentSchema.omit({
 
 export type ChatAttachmentSummary = z.infer<typeof ChatAttachmentSummarySchema>;
 
-export const CreateSessionRequestSchema = z.object({
+export const CreateSessionRequestSchema = deferredObject(() => ({
   experience: ExperienceSchema.optional(),
   provider: ChatProviderSchema.default(DEFAULT_CHAT_PROVIDER),
   modelRef: ChatModelRefSchema.optional(),
@@ -169,14 +170,14 @@ export const CreateSessionRequestSchema = z.object({
   cwd: z.string().nullable().optional(),
   title: z.string().optional(),
   autoTitlePrompt: z.string().trim().min(1).max(20_000).optional(),
-});
+}));
 
 export type CreateSessionRequest = z.infer<typeof CreateSessionRequestSchema>;
 
 export const SessionResourceDraftKindSchema = z.enum(["model", "benchmark", "dataset", "grader"]);
 export type SessionResourceDraftKind = z.infer<typeof SessionResourceDraftKindSchema>;
 
-export const CreateSessionResourceDraftRequestSchema = z.object({
+export const CreateSessionResourceDraftRequestSchema = deferredStrictObject(() => ({
   operationId: z.string().uuid(),
   kind: SessionResourceDraftKindSchema,
   provider: ChatProviderSchema,
@@ -188,12 +189,12 @@ export const CreateSessionResourceDraftRequestSchema = z.object({
     objective: z.string().trim().min(1).max(2_000).optional(),
     sourceSessionId: z.string().trim().min(1).max(200).optional(),
   }).strict().optional(),
-}).strict().refine(value => !value.modelRef || value.modelRef.providerId === value.provider, "The chat model must belong to the selected provider.")
+})).refine(value => !value.modelRef || value.modelRef.providerId === value.provider, "The chat model must belong to the selected provider.")
   .refine(value => !value.benchmarkVersion || value.kind === "benchmark", "A Model version belongs to a Benchmark draft.")
   .refine(value => !value.modelSetup || value.kind === "model", "A training source or objective belongs to a Model draft.");
 export type CreateSessionResourceDraftRequest = z.infer<typeof CreateSessionResourceDraftRequestSchema>;
 
-export const SessionResourceDraftSchema = z.object({
+export const SessionResourceDraftSchema = deferredStrictObject(() => ({
   kind: SessionResourceDraftKindSchema,
   id: z.string().uuid(),
   profileId: z.string().min(1).max(200),
@@ -202,7 +203,7 @@ export const SessionResourceDraftSchema = z.object({
   // Older drafts can retain a hosted destination. Discard it when reading.
   projectHostedDestination: z.unknown().optional(),
   sourceSessionId: z.string().min(1).max(200).optional(),
-}).strict().transform(({ projectHostedDestination: _legacyDestination, ...draft }) => draft);
+})).transform(({ projectHostedDestination: _legacyDestination, ...draft }) => draft);
 export type SessionResourceDraft = z.infer<typeof SessionResourceDraftSchema>;
 
 export function readSessionProjectOrigin(session: Pick<Session, "metadata"> | null | undefined) {
@@ -211,7 +212,7 @@ export function readSessionProjectOrigin(session: Pick<Session, "metadata"> | nu
     ProjectMembershipOriginSchema.safeParse(metadata?.desktopProjectOrigin).data;
 }
 
-export const UploadLocalProjectCloudSourceRequestSchema = z.object({
+export const UploadLocalProjectCloudSourceRequestSchema = deferredObject(() => ({
   teamId: z.string().trim().min(1),
   projectName: z.string().trim().min(1).max(120).optional(),
   branch: z.string().trim().min(1).max(120).optional(),
@@ -219,22 +220,22 @@ export const UploadLocalProjectCloudSourceRequestSchema = z.object({
   displayPrompt: z.string().trim().min(1).max(2_000).optional(),
   expectedTargetProjectId: z.string().trim().min(1).nullable().optional(),
   expectedReviewHash: z.string().regex(/^[a-f0-9]{64}$/).optional(),
-});
+}));
 
 export type UploadLocalProjectCloudSourceRequest = z.infer<
   typeof UploadLocalProjectCloudSourceRequestSchema
 >;
 
-export const PreviewLocalProjectCloudSourceRequestSchema = z.object({
+export const PreviewLocalProjectCloudSourceRequestSchema = deferredObject(() => ({
   teamId: z.string().trim().min(1).optional(),
   branch: z.string().trim().min(1).max(120).optional(),
-});
+}));
 
 export type PreviewLocalProjectCloudSourceRequest = z.infer<
   typeof PreviewLocalProjectCloudSourceRequestSchema
 >;
 
-export const SendTurnRequestSchema = z.object({
+export const SendTurnRequestSchema = deferredObject(() => ({
   prompt: z.string().min(1),
   workflowInput: z.unknown().optional(),
   metadata: z.record(z.string(), z.unknown()).optional(),
@@ -264,15 +265,15 @@ export const SendTurnRequestSchema = z.object({
     .default("workspace-write"),
   codexPermissionMode: CodexPermissionModeSchema.default("default"),
   codexReasoningEffort: CodexReasoningEffortSchema.optional(),
-});
+}));
 
 export type SendTurnRequest = z.infer<typeof SendTurnRequestSchema>;
 
-export const RecordPreflightTurnFailureRequestSchema = z.object({
+export const RecordPreflightTurnFailureRequestSchema = deferredObject(() => ({
   prompt: z.string().min(1),
   error: z.string().min(1),
   target: z.enum(["cloud_workspace", "hybrid_sandbox"]),
-});
+}));
 
 export type RecordPreflightTurnFailureRequest = z.infer<
   typeof RecordPreflightTurnFailureRequestSchema
@@ -285,15 +286,15 @@ export type ApplyCreateImproveRunActionRequest = z.infer<
   typeof ApplyCreateImproveRunActionRequestSchema
 >;
 
-export const CompactSessionRequestSchema = z.object({
+export const CompactSessionRequestSchema = deferredObject(() => ({
   reason: z.enum(["manual"]).default("manual"),
   model: z.string().nullable().optional(),
   modelRef: ChatModelRefSchema.optional(),
-});
+}));
 
 export type CompactSessionRequest = z.infer<typeof CompactSessionRequestSchema>;
 
-export const PatchSessionRequestSchema = z.object({
+export const PatchSessionRequestSchema = deferredObject(() => ({
   hiddenFromDefaultSidebar: z.boolean().optional(),
   experience: ExperienceSchema.optional(),
   provider: ChatProviderSchema.optional(),
@@ -320,15 +321,15 @@ export const PatchSessionRequestSchema = z.object({
   currentProfile: OpenPondProfileRefSchema.nullable().optional(),
   metadata: z.record(z.string(), z.unknown()).optional(),
   cwd: z.string().nullable().optional(),
-});
+}));
 
 export type PatchSessionRequest = z.infer<typeof PatchSessionRequestSchema>;
 
-export const RunSessionCommandRequestSchema = z.object({
+export const RunSessionCommandRequestSchema = deferredObject(() => ({
   command: z.string().trim().min(1),
   cwd: z.string().trim().min(1).max(4096).nullable().optional(),
   timeoutSeconds: z.number().int().min(1).max(3600).optional(),
-});
+}));
 
 export type RunSessionCommandRequest = z.infer<
   typeof RunSessionCommandRequestSchema
@@ -341,15 +342,15 @@ export type PatchSidebarAppPreferenceRequest = z.infer<
   typeof PatchSidebarAppPreferenceRequestSchema
 >;
 
-export const ReorderSidebarAppsRequestSchema = z.object({
+export const ReorderSidebarAppsRequestSchema = deferredObject(() => ({
   appIds: z.array(z.string()).min(1),
-});
+}));
 
 export type ReorderSidebarAppsRequest = z.infer<
   typeof ReorderSidebarAppsRequestSchema
 >;
 
-export const UpdateAppPreferencesRequestSchema = z.object({
+export const UpdateAppPreferencesRequestSchema = deferredObject(() => ({
   expectedRevision: z.string().optional(),
   defaultChatProvider: ChatProviderSchema.optional(),
   defaultChatModel: z.string().min(1).optional(),
@@ -369,7 +370,7 @@ export const UpdateAppPreferencesRequestSchema = z.object({
   diffPanelWidth: z.number().int().min(320).max(2400).optional(),
   sidebarSectionsCollapsed: SidebarSectionsCollapsedSchema.optional(),
   editor: WorkspaceEditorPreferencesSchema.optional(),
-});
+}));
 
 export type UpdateAppPreferencesRequest = z.infer<
   typeof UpdateAppPreferencesRequestSchema
@@ -427,30 +428,30 @@ export type RefreshProviderModelsRequest = z.infer<
   typeof RefreshProviderModelsRequestSchema
 >;
 
-export const UpdatePersonalizationRequestSchema = z.object({
+export const UpdatePersonalizationRequestSchema = deferredObject(() => ({
   activeTemplateId: PersonalizationTemplateIdSchema,
   templateName: z.string().trim().min(1).max(80),
   soul: z.string().trim().min(1).max(8000),
   saveAsNew: z.boolean().optional().default(false),
-});
+}));
 
 export type UpdatePersonalizationRequest = z.infer<
   typeof UpdatePersonalizationRequestSchema
 >;
 
-export const ResolveApprovalRequestSchema = z.object({
+export const ResolveApprovalRequestSchema = deferredObject(() => ({
   decision: z.enum(["accept", "acceptForSession", "decline", "cancel"]),
   answers: z.record(z.string().min(1).max(2000), z.string().trim().min(1).max(8000)).optional(),
-});
+}));
 
 export type ResolveApprovalRequest = z.infer<
   typeof ResolveApprovalRequestSchema
 >;
 
-export const EnsureCloudWorkspaceReadyRequestSchema = z.object({
+export const EnsureCloudWorkspaceReadyRequestSchema = deferredObject(() => ({
   branch: z.string().trim().min(1).max(240).nullable().optional(),
   surface: z.enum(["desktop", "terminal"]),
-});
+}));
 
 export type EnsureCloudWorkspaceReadyRequest = z.infer<
   typeof EnsureCloudWorkspaceReadyRequestSchema
@@ -470,25 +471,25 @@ export type EnsureCloudWorkspaceReadyResponse = {
   status: CloudWorkspaceReadyStatus;
 };
 
-export const SwitchOpenPondAccountRequestSchema = z.object({
+export const SwitchOpenPondAccountRequestSchema = deferredObject(() => ({
   handle: z.string().min(1),
   baseUrl: z.string().nullable().optional(),
-});
+}));
 
 export type SwitchOpenPondAccountRequest = z.infer<
   typeof SwitchOpenPondAccountRequestSchema
 >;
 
-export const RemoveOpenPondAccountRequestSchema = z.object({
+export const RemoveOpenPondAccountRequestSchema = deferredObject(() => ({
   handle: z.string().min(1),
   baseUrl: z.string().nullable().optional(),
-});
+}));
 
 export type RemoveOpenPondAccountRequest = z.infer<
   typeof RemoveOpenPondAccountRequestSchema
 >;
 
-export const SaveOpenPondAccountRequestSchema = z.object({
+export const SaveOpenPondAccountRequestSchema = deferredObject(() => ({
   handle: z.string().min(1).optional(),
   apiKey: z.string().min(1),
   baseUrl: z.string().nullable().optional(),
@@ -496,13 +497,13 @@ export const SaveOpenPondAccountRequestSchema = z.object({
   chatApiBaseUrl: z.string().nullable().optional(),
   environment: z.string().nullable().optional(),
   setActive: z.boolean().optional(),
-});
+}));
 
 export type SaveOpenPondAccountRequest = z.infer<
   typeof SaveOpenPondAccountRequestSchema
 >;
 
-export const UpdateOpenPondAccountConfigRequestSchema = z.object({
+export const UpdateOpenPondAccountConfigRequestSchema = deferredObject(() => ({
   handle: z.string().min(1),
   currentBaseUrl: z.string().nullable().optional(),
   apiKey: z.string().min(1).optional(),
@@ -511,7 +512,7 @@ export const UpdateOpenPondAccountConfigRequestSchema = z.object({
   chatApiBaseUrl: z.string().nullable().optional(),
   environment: z.string().nullable().optional(),
   setActive: z.boolean().optional(),
-});
+}));
 
 export type UpdateOpenPondAccountConfigRequest = z.infer<
   typeof UpdateOpenPondAccountConfigRequestSchema

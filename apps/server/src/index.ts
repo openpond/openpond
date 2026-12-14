@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { createOnDemandServices, onDemand } from "./training/on-demand-services.js";
 import { loadAuthenticatedOpenPondAccountContext } from "@openpond/runtime";
 import { createPonderHostedService } from "./openpond/ponder-hosted-service.js";
 import { createCapturedOpenPondPublicApiClient } from "./openpond/account-public-api-client.js";
@@ -29,8 +30,8 @@ import { loadChatProfilePackage } from "./evaluations/chat-profile-package.js";
 import { createChatProfileExperiments } from "./evaluations/chat-profile-experiments.js";
 import { createProfileEvaluationRuntime } from "./harness/profile-evaluation-runtime.js";
 import { createConfigurationPayloads } from "./api/configuration-payloads.js";
-import { reconcileInterruptedScheduledWork } from "./runtime/scheduled-work-recovery.js";
-import { createRefinerProfileRoutePayloads, initializeRefinerProfile } from "./refiner/refiner-profile-service.js";
+import { openStartupWorkspace } from "./startup-workspace.js";
+import { createRefinerProfileRoutePayloads } from "./refiner/refiner-profile-service.js";
 import { initializeHome, readConfig, resolveEffectiveConfig, captureConfigRun, assertConfigRunCurrent } from "@openpond/persistence";
 import { onStartupFailure, ownHomeRuntime, publishRuntimeEndpoint } from "./runtime/home-runtime-owner.js";
 import path from "node:path"; import { randomUUID } from "node:crypto";
@@ -45,6 +46,7 @@ import {
 } from "@openpond/contracts";
 import { detectCodexStatus } from "@openpond/codex-provider"; import { runAgentCompaction } from "@openpond/agent-runtime"; import { createAppServer } from "@openpond/app-server";
 import {
+  loadProfileAgentSources,
   installAgentPackageIntoActiveProfile,
   loadOpenPondProfileLibrary,
   loadOpenPondProfileState,
@@ -61,7 +63,6 @@ import {
   VERSION,
 } from "./constants.js";
 import { runOpenPondServerCliEntrypoint } from "./server-cli-entrypoint.js";
-import { createOpenPondAppServer } from "./app-server-runtime.js";
 import { loadLocalHarnessRuntimeForSession } from "./harness/local-profile-workflow-runtime.js";
 import { createProfileEvaluationComparisonService } from "./harness/profile-evaluation-comparison-service.js";
 import { profileTrainingSource } from "./harness/profile-training-source.js";
@@ -80,9 +81,7 @@ import {
 } from "./paths.js";
 import { loadPersonalizationSettings } from "./openpond/personalization.js";
 import { createRuntimeEventBus } from "./runtime/runtime-event-bus.js";
-import { SqliteStore } from "./store/store.js";
 import {
-  ensureSelectedLocalHarnessWorkspace,
   resolveSelectedLocalHarnessRelease,
 } from "./harness/local-harness-selection.js";
 import {
@@ -150,6 +149,7 @@ import { createAgentRuntimePorts } from "./runtime/agent-runtime-host.js";
 import { reviewSelectedLocalHarnessEvaluation } from "./harness/local-harness-evaluation-review.js";
 import { createLocalHarnessEvaluationReviewModelStream } from "./harness/local-harness-evaluation-review-model.js";
 import { createLocalHarnessEvaluationReviewScheduler } from "./harness/local-harness-evaluation-review-scheduler.js";
+import type { PythonAgentSessions } from "./runtime/python-agent.js";
 import { createWorkspaceToolExecutor } from "./workspace-tools/workspace-tool-executor.js";
 import { createWorkOutputService } from "./work/work-output-service.js";
 import { workOutputCatalog } from "./work/output-references.js";
@@ -204,18 +204,12 @@ import {
   resolveMaxHostedWorkspaceToolRounds,
 } from "./server-entry-helpers.js";
 import { requireReleasedTaskset } from "./training/local-taskset-release.js";
-import { createModelStarterRuntime } from "./training/model-starter-runtime.js";
 import { createTrainingApi } from "./training/training-api.js";
 import { runLocalHarnessEvaluationBaseline } from "./harness/local-harness-taskset-review.js";
-import { createTrainingChatSearchService } from "./training/training-chat-search.js";
-import { createDatasetArtifactService } from "./training/dataset-artifact-service.js";
 import { createDatasetImportService } from "./training/dataset-imports/import-service.js";
 import { createChatResourceRuntime } from "./training/chat-resource-runtime.js";
 import { createHarnessRefinerBenchmarkService } from "./training/harness-refiner-benchmark-service.js";
-import { createTaskAttemptModelJudge } from "./training/task-attempt-grader-evidence.js";
 import { createPreferenceComparisonService } from "./training/preference-comparison-service.js";
-import { createPreferenceComparisonModelJudge } from "./training/preference-comparison-model-judge.js";
-import { createPreferenceComparisonVisualLoader } from "./training/preference-comparison-visuals.js";
 import { createHarnessRefinerBenchmarkModelStream } from "./training/harness-refiner-benchmark-model.js";
 import { createTrainingModelRuntime, resolveBenchmarkUpstreamModel } from "./training/training-model-runtime.js";
 import { createBenchmarkRuntimeComposition } from "./training/benchmark-runtime-composition.js";
@@ -234,12 +228,12 @@ export async function createOpenPondServer(options: OpenPondServerOptions = {}):
   return ownHomeRuntime(storeDir, () => createOwnedOpenPondServer({ ...options, storeDir }));
 }
 async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promise<OpenPondServerInstance> {
+  const initializationStart = performance.now();
   const host = options.host ?? DEFAULT_HOST;
   const port = options.port ?? DEFAULT_PORT;
   const storeDir = path.resolve(options.storeDir ?? appDataDir());
-  await initializeHome(storeDir, { sourceBrowserState: options.sourceBrowserState });
+  const layout = await initializeHome(storeDir, { sourceBrowserState: options.sourceBrowserState });
   await resolveEffectiveConfig(storeDir);
-  await initializeRefinerProfile(storeDir);
   const version = options.version ?? VERSION;
   const runtimeVersion = getBundledRuntimeVersion();
   const maxHostedWorkspaceToolRounds = resolveMaxHostedWorkspaceToolRounds(
@@ -269,31 +263,11 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
     keyFilePath: providerSecretsKeyPath(storeDir),
   };
   const { token, tokenFile } = await ensureCapabilityToken(storeDir);
-  const store = new SqliteStore(storeDir, { logger, onMigrationProgress: options.onStorageProgress });
-  onStartupFailure(() => store.close());
-  await store.recentTurns(1);
-  // A previous process's lease cannot authorize admission in this process.
-  await store.clearPonderDesktopAuthority();
+  const { store, preparingProfile } = await openStartupWorkspace(storeDir, layout.status === "new", options, logger);
   let changeAccountAuthority: AccountAuthorityChange = async mutation => {
     await store.clearPonderDesktopAuthority();
     return mutation();
   };
-  // A native permission request belongs to the process that issued it. Restart never approves it.
-  for (const approval of await store.pendingApprovals()) {
-    if (typeof approval.providerRequestId === "string" && approval.providerRequestId.startsWith("native-agent:")) await store.upsertApproval({ ...approval, status: "cancelled" });
-  }
-  const scheduleRecovery = reconcileInterruptedScheduledWork(storeDir);
-  if (scheduleRecovery.recovered || scheduleRecovery.needsReview) logger.warn("Scheduled work requires review after restart", scheduleRecovery);
-  await ensureSelectedLocalHarnessWorkspace({
-    store,
-    storeDir,
-    loadProfileState: loadOpenPondProfileState,
-    now,
-  }).catch((error) => {
-    logger.warn("local Harness workspace initialization failed; temporary Profile adapter remains active", {
-      error,
-    });
-  });
   const workEvidenceApi = createDesktopWorkEvidenceApi({ store, storeDir });
   const startedAt = now();
   const serverId = randomUUID();
@@ -332,14 +306,17 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
   let actualPort = port;
   let closing = false;
   const codexStatusService = createCodexStatusService({
-    detect: () => detectCodexStatus(process.env.CODEX_BINARY || "codex"),
+    detect: signal => detectCodexStatus(process.env.CODEX_BINARY || "codex", signal),
   });
+  onStartupFailure(codexStatusService.close);
 
   logger.info("server starting", { host, port, storeDir, serverId });
 
   const refreshCodexStatus = (force = false) => codexStatusService.refresh(force);
 
-  void refreshCodexStatus();
+  // The packaged workspace requests a provider snapshot after bootstrap.
+  // Keep CLI discovery off the database and profile initialization path.
+  if (!(options.webRoot && process.versions.electron)) void refreshCodexStatus();
 
   async function upsertApproval(approval: Approval): Promise<void> {
     await store.upsertApproval(approval);
@@ -371,6 +348,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
     recordClientDiagnosticPayload,
     updatePersonalizationPayload,
     bootstrapPayload,
+    desktopHistoryPayload,
     skillSourceFilePayload,
     subscribeCodexHistoryChanges,
     codexHistoryThreadPayload,
@@ -538,12 +516,18 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
     defaultTeam: readDefaultTeam,
     readHostedModels: () => modelProjectHosting.listProjects({ latest: true }),
   });
+  let pythonSessions: PythonAgentSessions | undefined;
+  async function loadPythonSessions() {
+    const { PythonAgentSessions } = await import("./runtime/python-agent.js");
+    return pythonSessions ??= new PythonAgentSessions();
+  }
   let candidateWorkspaceTool: ReturnType<typeof createCoordinatedEvaluationRuntime>["executeCandidateWorkspaceTool"] | undefined;
   const {
     closeCloudWorkspaceReadiness,
     executeWorkspaceTool,
     ensureCloudWorkspaceReady,
   } = createWorkspaceToolExecutor({
+    loadPythonSessions,
     executeCandidateWorkspaceTool: input => candidateWorkspaceTool?.(input) ?? Promise.resolve(null),
     logger,
     truncateLogValue,
@@ -627,22 +611,25 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
       streamOpenPondHostedChatTurn,
     });
 
-  const tasksetAuthoringSkillArtifact = await loadTasksetAuthoringSkillArtifact();
-  const tasksetAuthoringSkillText = tasksetAuthoringSkillArtifact.bundle;
+  // Pin the verified bundle and its provenance together on first use.
+  const authoringSkill = onDemand(async () => {
+    const { bundle } = await loadTasksetAuthoringSkillArtifact();
+    return { text: bundle, hash: contentHash(bundle) };
+  });
   const taskCreatorService = createTaskCreatorService({
     store,
     tasksetRootDir: path.join(storeDir, "training", "tasksets"),
-    authoringSkillHash: contentHash(tasksetAuthoringSkillText),
+    authoringSkillHash: async () => (await authoringSkill()).hash,
     loadCodexHistoryThread: (sessionId) =>
       readCodexHistoryThreadPayload(sessionId, {
         attachmentRootDir,
         storageHome: store.home,
         maxEvents: 100_000,
       }),
-    authorProposal: (input) =>
+    authorProposal: async (input) =>
       authorTaskDesignWithModel({
         ...input,
-        skillText: tasksetAuthoringSkillText,
+        skillText: (await authoringSkill()).text,
         stream: async function* ({ model, reasoningEffort, messages, signal }) {
           yield {
             text: await trainingModelText({
@@ -662,10 +649,14 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
     addSessionSource: (input) => taskCreatorService.addSessionSource(input),
   });
   onStartupFailure(() => taskMinerService.close());
-  const datasetArtifactService = createDatasetArtifactService({
-    store,
-    workerProjectDir: path.resolve(process.cwd(), "python", "openpond-datasets"),
-  });
+  const {
+    datasetArtifacts: datasetArtifactService, chatSearch, modelStarters,
+    taskEvaluationModelJudge, preferenceComparisonModelJudge,
+  } = createOnDemandServices(
+    { store, home: storeDir, resolveAccess: reviewIdentity.access },
+    trainingModelText,
+    path.resolve(process.cwd(), "python", "openpond-datasets"),
+  );
   const {
     benchmarkTasksets,
     localTasksetWorkRuntime,
@@ -678,14 +669,6 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
     createSession,
     getSession,
     executeWorkspaceTool,
-  });
-  const taskEvaluationModelJudge = createTaskAttemptModelJudge({
-    store,
-    modelText: trainingModelText,
-  });
-  const preferenceComparisonModelJudge = createPreferenceComparisonModelJudge({
-    modelText: trainingModelText,
-    loadVisualCandidates: createPreferenceComparisonVisualLoader({ store }).loadVisualCandidates,
   });
   const preferenceComparisonService = createPreferenceComparisonService({
     store,
@@ -750,7 +733,6 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
         action: `desktop.catalog.${kind}`, status: "completed", data: snapshotId ? { snapshotId } : undefined })).catch(() => logger.warn("Desktop catalog notification failed")); },
       warnCatalogStorage: () => logger.warn("Desktop catalog storage is unavailable"),
     });
-  const trainingChatSearchService = createTrainingChatSearchService({ store });
   const datasetImportService = createDatasetImportService({
     store,
     workerProjectDir: path.resolve(
@@ -800,7 +782,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
     evaluation: taskEvaluationService,
     training: trainingService,
     conversationServingOwner,
-    chatSearch: trainingChatSearchService,
+    chatSearch,
     datasetArtifacts: datasetArtifactService,
     datasetImports: datasetImportService,
     benchmarkTasksets,
@@ -808,7 +790,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
     preferenceComparisons: preferenceComparisonService,
     modelProjectHosting,
     localAdapterPublication,
-    modelStarters: createModelStarterRuntime({ store, home: storeDir, resolveAccess: reviewIdentity.access }),
+    modelStarters,
     modelStream: trainingModelStream,
     judgeProvider: createLearningHostedJudgeProvider({ stream: streamOpenPondHostedChatTurn }),
   });
@@ -1216,7 +1198,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
     queue: workQueues.localAgentSchedule,
     isClosing: () => closing,
     loadProfileState: loadOpenPondProfileState,
-    loadProfileLibrary: loadOpenPondProfileLibrary,
+    loadProfileLibrary: loadProfileAgentSources,
     appendRuntimeEvent,
     logger,
   });
@@ -1697,6 +1679,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
       openEventSubscriber,
       refreshCodexStatus,
       bootstrapPayload,
+      desktopHistoryPayload,
       projectMemberships,
       createSessionResourceDraft: createSessionResourceDraft({ storeDir, store, createReservedSession, access: reviewIdentity.access,
         prepareProjectLink: projectMemberships.prepareLink,
@@ -1885,6 +1868,8 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
       resolveApproval,
     },
     terminalOptions: {
+      loadPythonSessions,
+      home: storeDir,
       host,
       getActualPort: () => actualPort,
       token,
@@ -1916,6 +1901,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
     closeEventSubscribers,
     terminalWebSockets,
     runtimeClosers: [
+      codexStatusService.close,
       closeAntigravity,
       sessionTitleService.close,
       chatResources.close,
@@ -1934,6 +1920,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
       workSandboxLifecycle.close,
     ],
   });
+  await preparingProfile;
   onStartupFailure(closeServer, true);
   if (options.httpEnabled !== false) {
     actualPort = await listenOpenPondHttpServer({
@@ -1960,6 +1947,10 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
     harnessEvaluationReviewScheduler.start(); chatTrainingWatcher.start();
   }
 
+  logger.info("server startup timings", {
+    initializationMs: Math.round(performance.now() - initializationStart),
+    processMs: Math.round(process.uptime() * 1000),
+  });
   return {
     agentRuntime,
     url: `http://${host}:${actualPort}`,
@@ -1983,5 +1974,11 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
   };
 }
 if (isCliEntrypoint(import.meta.url)) {
-  runOpenPondServerCliEntrypoint({ createOpenPondServer, createOpenPondAppServer });
+  runOpenPondServerCliEntrypoint({
+    createOpenPondServer,
+    async createOpenPondAppServer(options) {
+      const { createOpenPondAppServer } = await import("./app-server-runtime.js");
+      return createOpenPondAppServer(options);
+    },
+  });
 }
