@@ -30,6 +30,7 @@ export async function handleEventRoutes({ deps, request, requestUrl, response }:
       "Cache-Control": "no-cache, no-transform",
       Connection: "keep-alive",
       "X-Accel-Buffering": "no",
+      "Access-Control-Expose-Headers": "X-Accel-Buffering",
     });
     response.flushHeaders();
     response.write("retry: 1500\n\n");

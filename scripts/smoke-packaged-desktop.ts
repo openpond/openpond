@@ -138,12 +138,23 @@ async function main(): Promise<void> {
       }))`,
     );
     if (!connection.hasToken) throw new Error("Packaged renderer connection did not include a capability token.");
-    if (new URL(renderer.href).origin !== new URL(connection.serverUrl).origin) {
-      throw new Error(
-        `Packaged renderer must share the bundled server origin (renderer=${renderer.href}, server=${connection.serverUrl}).`,
-      );
+    // The asset listener starts before the API so Electron can load the UI
+    // while the workspace opens. Only the API listener should answer health.
+    const assets = new URL(renderer.href);
+    const api = new URL(connection.serverUrl);
+    for (const url of [assets, api]) {
+      if (url.protocol !== "http:" || url.hostname !== "127.0.0.1" || !url.port || url.username || url.password) {
+        throw new Error("Expected a packaged desktop listener on IPv4 loopback with an explicit port.");
+      }
     }
-    const rendererDocument = await fetch(renderer.href);
+    if (assets.origin === api.origin) throw new Error("Packaged assets and API must have separate origins.");
+    const [rendererDocument, assetHealth] = await Promise.all([
+      fetch(assets, { redirect: "error" }),
+      fetch(new URL("/health", assets), { redirect: "error" }),
+    ]);
+    if (!rendererDocument.ok || assetHealth.status !== 404) {
+      throw new Error("Expected packaged HTML and a missing API route on the asset listener.");
+    }
     const contentSecurityPolicy = rendererDocument.headers.get("content-security-policy") ?? "";
     if (!contentSecurityPolicy) {
       throw new Error("Packaged renderer response is missing Content-Security-Policy.");

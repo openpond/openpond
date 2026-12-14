@@ -866,6 +866,7 @@ export async function handleTrainingRoutes({
     response.writeHead(200, {
       "Content-Type": "application/octet-stream",
       "Content-Length": String(info.size),
+      "Access-Control-Expose-Headers": "Content-Disposition",
       "Content-Disposition": `attachment; filename="${path.basename(result.path).replaceAll('"', "")}"`,
       "Cache-Control": "no-store",
       "X-Content-Type-Options": "nosniff",
@@ -873,9 +874,7 @@ export async function handleTrainingRoutes({
     createReadStream(result.path).pipe(response);
     return true;
   }
-  const modelDownloadMatch = /^\/v1\/training\/models\/([^/]+)\/download$/.exec(
-    requestUrl.pathname,
-  );
+  const modelDownloadMatch = /^\/v1\/training\/models\/([^/]+)\/download$/.exec(requestUrl.pathname);
   if (request.method === "GET" && modelDownloadMatch) {
     const result = (await deps.trainingPayload(
       "model_package_download",
@@ -885,6 +884,7 @@ export async function handleTrainingRoutes({
     response.writeHead(200, {
       "Content-Type": "application/x-tar",
       "Content-Length": String(trainingArtifactPackageSize(result)),
+      "Access-Control-Expose-Headers": "Content-Disposition",
       "Content-Disposition": `attachment; filename="${result.filename.replaceAll('"', "")}"`,
       "Cache-Control": "no-store",
       "X-Content-Type-Options": "nosniff",
@@ -892,15 +892,14 @@ export async function handleTrainingRoutes({
     await streamTrainingArtifactPackage(response, result);
     return true;
   }
-  const bundleDownloadMatch = /^\/v1\/training\/bundles\/([^/]+)\/download$/.exec(
-    requestUrl.pathname,
-  );
+  const bundleDownloadMatch = /^\/v1\/training\/bundles\/([^/]+)\/download$/.exec(requestUrl.pathname);
   if (request.method === "GET" && bundleDownloadMatch) {
     const result = (await deps.trainingPayload(
       "export_bundle",
       { bundleId: decodeURIComponent(bundleDownloadMatch[1]!) },
       requestUrl,
     )) as { filename: string; content: string };
+    response.setHeader("Access-Control-Expose-Headers", "Content-Disposition");
     response.setHeader(
       "Content-Disposition",
       `attachment; filename="${result.filename.replaceAll('"', "")}"`,
