@@ -3,12 +3,15 @@ import type {
   HostedSavedWorkRun,
   LocalAgentScheduleRun,
 } from "@openpond/contracts";
-import type {
-  PointerEvent as ReactPointerEvent,
-  ReactNode,
+import {
+  useId,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
 } from "react";
 import {
   CalendarClock,
+  History,
   ExternalLink,
   Loader2,
   Maximize2,
@@ -65,12 +68,18 @@ export function ScheduleDetailPanel({
   children,
   detailExpanded,
   kind = "schedule",
+  runs,
   label,
   onClose,
   onDetailResizeStart,
   onToggleDetailExpanded,
 }: {
   children: ReactNode;
+  runs?: {
+    count: number;
+    hasMore: boolean;
+    render: (showDetails: () => void) => ReactNode;
+  };
   detailExpanded: boolean;
   kind?: "schedule" | "workflow" | "activity";
   label: string;
@@ -78,6 +87,14 @@ export function ScheduleDetailPanel({
   onDetailResizeStart: (event: ReactPointerEvent<HTMLDivElement>) => void;
   onToggleDetailExpanded: () => void;
 }) {
+  const id = useId();
+  const [showRuns, setShowRuns] = useState(false);
+  const active = runs && showRuns ? "runs" : "details";
+  const tabs = [
+    { key: "details", label: capitalize(kind), Icon: CalendarClock },
+    ...(runs ? [{ key: "runs", label: `Runs (${runs.count}${runs.hasMore ? "+" : ""})`, Icon: History }] : []),
+  ];
+
   return (
     <WorkspaceFrame as="aside" panel="automation-detail"
       aria-label={label}
@@ -85,7 +102,7 @@ export function ScheduleDetailPanel({
     >
       {!detailExpanded ? (
         <div
-          aria-label="Resize schedule details"
+          aria-label={`Resize ${kind} details`}
           aria-orientation="vertical"
           className="workspace-diff-resize-handle"
           onPointerDown={onDetailResizeStart}
@@ -94,15 +111,30 @@ export function ScheduleDetailPanel({
       ) : null}
       <div className="workspace-diff-topbar">
         <div className="workspace-diff-tabs" role="tablist" aria-label={`${capitalize(kind)} details`}>
-          <button
-            aria-selected="true"
-            className="workspace-diff-tab active"
-            role="tab"
-            type="button"
-          >
-            <CalendarClock size={14} />
-            <span>{capitalize(kind)}</span>
-          </button>
+          {tabs.map(({ key, label: title, Icon }) => (
+            <button
+              key={key}
+              id={id + "-" + key}
+              aria-controls={id + "-panel"}
+              aria-selected={active === key}
+              className={`workspace-diff-tab${active === key ? " active" : ""}`}
+              role="tab"
+              tabIndex={active === key ? 0 : -1}
+              type="button"
+              onClick={() => setShowRuns(key === "runs")}
+              onKeyDown={event => {
+                if (!runs || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+                event.preventDefault();
+                const next = event.key === "Home" ? "details" : event.key === "End" ? "runs"
+                  : key === "details" ? "runs" : "details";
+                setShowRuns(next === "runs");
+                document.getElementById(id + "-" + next)?.focus();
+              }}
+            >
+              <Icon size={14} aria-hidden />
+              <span>{title}</span>
+            </button>
+          ))}
         </div>
         <div className="workspace-diff-toolbar-actions">
           <button
@@ -125,7 +157,10 @@ export function ScheduleDetailPanel({
           </button>
         </div>
       </div>
-      <div className="scheduled-detail-body">{children}</div>
+      <div key={active} id={id + "-panel"} role="tabpanel" aria-labelledby={id + "-" + active} tabIndex={0}
+        className={`scheduled-detail-body${active === "runs" ? " activity-history" : ""}`}>
+        {active === "runs" && runs ? runs.render(() => setShowRuns(false)) : children}
+      </div>
     </WorkspaceFrame>
   );
 }

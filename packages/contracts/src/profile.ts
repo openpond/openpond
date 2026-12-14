@@ -1,23 +1,24 @@
+import { deferredObject } from "./deferred-object.js";
 import { z } from "zod";
 import { OpenPondActionCatalogEntrySchema } from "./action-catalog.js";
 import { OpenPondProfileRefSchema } from "./profile-ref.js";
 
-export const LocalOpenPondProfileCheckStatusSchema = z.object({
+export const LocalOpenPondProfileCheckStatusSchema = deferredObject(() => ({
   command: z.enum(["inspect", "build", "validate", "eval", "traces", "run"]),
   status: z.enum(["passed", "failed"]),
   checkedAt: z.string(),
   exitCode: z.number().nullable().optional(),
   sourceHead: z.string().nullable().optional(),
-});
+}));
 
-export const OpenPondProfileAgentSchema = z.object({
+export const OpenPondProfileAgentSchema = deferredObject(() => ({
   id: z.string(),
   name: z.string(),
   path: z.string(),
   enabled: z.boolean(),
-});
+}));
 
-export const OpenPondProfileSkillSchema = z.object({
+export const OpenPondProfileSkillSchema = deferredObject(() => ({
   name: z.string(),
   description: z.string(),
   path: z.string(),
@@ -29,26 +30,26 @@ export const OpenPondProfileSkillSchema = z.object({
   validationStatus: z.enum(["valid", "warning", "error"]),
   validationMessages: z.array(z.string()),
   resourceFiles: z.array(z.string()).optional().default([]),
-});
+}));
 
-export const OpenPondProfileEvalSchema = z.object({
+export const OpenPondProfileEvalSchema = deferredObject(() => ({
   id: z.string(),
   name: z.string(),
   path: z.string(),
   agentId: z.string().nullable(),
   sourcePath: z.string(),
-});
+}));
 
-export const OpenPondProfileGitFileChangeSchema = z.object({
+export const OpenPondProfileGitFileChangeSchema = deferredObject(() => ({
   path: z.string(),
   originalPath: z.string().nullable().optional(),
   indexStatus: z.string().nullable(),
   worktreeStatus: z.string().nullable(),
   status: z.string(),
   category: z.enum(["added", "modified", "deleted", "renamed", "untracked", "changed"]),
-});
+}));
 
-export const OpenPondProfileGitStateSchema = z.object({
+export const OpenPondProfileGitStateSchema = deferredObject(() => ({
   isRepo: z.boolean(),
   branch: z.string().nullable(),
   head: z.string().nullable(),
@@ -61,25 +62,25 @@ export const OpenPondProfileGitStateSchema = z.object({
   files: z.array(OpenPondProfileGitFileChangeSchema),
   fileCount: z.number().int().nonnegative().optional(),
   error: z.string().nullable(),
-});
+}));
 
-export const OpenPondProfileCatalogStateSchema = z.object({
+export const OpenPondProfileCatalogStateSchema = deferredObject(() => ({
   actionCount: z.number(),
   generatedAt: z.string().nullable(),
   manifestPath: z.string().nullable(),
   registryPath: z.string().nullable(),
   stale: z.boolean(),
   error: z.string().nullable(),
-});
+}));
 
-export const OpenPondProfileSkillCatalogStateSchema = z.object({
+export const OpenPondProfileSkillCatalogStateSchema = deferredObject(() => ({
   skillCount: z.number(),
   generatedAt: z.string().nullable(),
   stale: z.boolean(),
   error: z.string().nullable(),
-});
+}));
 
-export const OpenPondProfileSetupRequirementSchema = z.object({
+export const OpenPondProfileSetupRequirementSchema = deferredObject(() => ({
   ref: z.string(),
   source: z.enum(["action_catalog", "source_upload_metadata"]),
   actionId: z.string().nullable(),
@@ -88,9 +89,9 @@ export const OpenPondProfileSetupRequirementSchema = z.object({
   status: z.string(),
   required: z.boolean(),
   blocking: z.boolean(),
-});
+}));
 
-export const OpenPondProfileSetupGateSchema = z.object({
+export const OpenPondProfileSetupGateSchema = deferredObject(() => ({
   status: z.enum(["ready", "setup_required", "blocked"]),
   requirementCount: z.number(),
   blockingCount: z.number(),
@@ -98,9 +99,9 @@ export const OpenPondProfileSetupGateSchema = z.object({
   readyCount: z.number(),
   requirements: z.array(OpenPondProfileSetupRequirementSchema),
   blockingRequirements: z.array(OpenPondProfileSetupRequirementSchema),
-});
+}));
 
-export const OpenPondProfileDiffSummarySchema = z.object({
+export const OpenPondProfileDiffSummarySchema = deferredObject(() => ({
   changedAgents: z.array(z.string()),
   newAgents: z.array(z.string()),
   deletedAgents: z.array(z.string()),
@@ -111,9 +112,9 @@ export const OpenPondProfileDiffSummarySchema = z.object({
   envRequirementChanges: z.array(z.string()),
   files: z.array(OpenPondProfileGitFileChangeSchema),
   fileCount: z.number().int().nonnegative().optional(),
-});
+}));
 
-export const OpenPondProfileHostedSourceCheckStatusSchema = z.object({
+export const OpenPondProfileHostedSourceCheckStatusSchema = deferredObject(() => ({
   status: z.string(),
   agentId: z.string().nullable().optional(),
   deployPlanStatus: z.string().nullable().optional(),
@@ -136,9 +137,9 @@ export const OpenPondProfileHostedSourceCheckStatusSchema = z.object({
   validatorArtifactRefs: z.array(z.string()).optional(),
   checkedAt: z.string().nullable().optional(),
   error: z.string().nullable().optional(),
-});
+}));
 
-export const OpenPondProfileHostedMaterializationStatusSchema = z.object({
+export const OpenPondProfileHostedMaterializationStatusSchema = deferredObject(() => ({
   status: z.string(),
   agentId: z.string().nullable().optional(),
   runtimeAgentId: z.string().nullable().optional(),
@@ -158,9 +159,9 @@ export const OpenPondProfileHostedMaterializationStatusSchema = z.object({
   validationCommands: z.array(z.string()).optional(),
   materializedAt: z.string().nullable().optional(),
   error: z.string().nullable().optional(),
-});
+}));
 
-export const OpenPondProfileHostedPublishStatusSchema = z.object({
+export const OpenPondProfileHostedPublishStatusSchema = deferredObject(() => ({
   status: z.string(),
   agentId: z.string().nullable().optional(),
   snapshotId: z.string().nullable().optional(),
@@ -173,9 +174,9 @@ export const OpenPondProfileHostedPublishStatusSchema = z.object({
   evalStatus: z.string().nullable().optional(),
   publishedAt: z.string().nullable().optional(),
   error: z.string().nullable().optional(),
-});
+}));
 
-export const OpenPondProfileHostedRunSummarySchema = z.object({
+export const OpenPondProfileHostedRunSummarySchema = deferredObject(() => ({
   status: z.string(),
   agentId: z.string().nullable().optional(),
   runId: z.string().nullable().optional(),
@@ -192,9 +193,9 @@ export const OpenPondProfileHostedRunSummarySchema = z.object({
   startedAt: z.string().nullable().optional(),
   completedAt: z.string().nullable().optional(),
   error: z.string().nullable().optional(),
-});
+}));
 
-export const OpenPondProfileHostedBindingSchema = z.object({
+export const OpenPondProfileHostedBindingSchema = deferredObject(() => ({
   teamId: z.string().nullable(),
   projectId: z.string().nullable(),
   sourceRef: z.string().nullable(),
@@ -211,9 +212,9 @@ export const OpenPondProfileHostedBindingSchema = z.object({
   hostedSourceCheck: OpenPondProfileHostedSourceCheckStatusSchema.nullable().optional().default(null),
   hostedPublish: OpenPondProfileHostedPublishStatusSchema.nullable().optional().default(null),
   hostedRun: OpenPondProfileHostedRunSummarySchema.nullable().optional().default(null),
-});
+}));
 
-export const OpenPondProfileSummarySchema = z.object({
+export const OpenPondProfileSummarySchema = deferredObject(() => ({
   state: z.enum(["none", "ready", "dirty", "pending_commit", "error"]),
   message: z.string(),
   agentCount: z.number(),
@@ -223,9 +224,9 @@ export const OpenPondProfileSummarySchema = z.object({
   checkStaleReason: z.string().nullable(),
   localHead: z.string().nullable(),
   hostedHead: z.string().nullable(),
-});
+}));
 
-export const OpenPondProfileStateSchema = z.object({
+export const OpenPondProfileStateSchema = deferredObject(() => ({
   mode: z.enum(["none", "local"]),
   repoPath: z.string().nullable(),
   activeProfile: z.string().nullable(),
@@ -250,20 +251,20 @@ export const OpenPondProfileStateSchema = z.object({
   summary: OpenPondProfileSummarySchema,
   lastCheck: LocalOpenPondProfileCheckStatusSchema.nullable(),
   error: z.string().nullable(),
-});
+}));
 
-export const OpenPondProfileCatalogEntrySchema = z.object({
+export const OpenPondProfileCatalogEntrySchema = deferredObject(() => ({
   ref: OpenPondProfileRefSchema,
   name: z.string(),
   repoPath: z.string(),
   sourcePath: z.string().nullable(),
   state: OpenPondProfileStateSchema,
-});
+}));
 
-export const OpenPondProfileLibrarySchema = z.object({
+export const OpenPondProfileLibrarySchema = deferredObject(() => ({
   lastUsed: OpenPondProfileRefSchema.nullable(),
   profiles: z.array(OpenPondProfileCatalogEntrySchema),
-});
+}));
 
 export type LocalOpenPondProfileCheckStatus = z.infer<typeof LocalOpenPondProfileCheckStatusSchema>;
 export type OpenPondProfileAgent = z.infer<typeof OpenPondProfileAgentSchema>;

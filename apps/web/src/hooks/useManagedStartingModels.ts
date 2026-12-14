@@ -10,6 +10,15 @@ const CatalogSchema = z.object({
   models: ModelProjectBaseModelCandidateSchema.array().max(1000),
 });
 
+export function exactManagedBase(candidate: z.infer<typeof ModelProjectBaseModelCandidateSchema>) {
+  const { source, revision, tokenizerRevision, chatTemplateHash } = candidate.preference;
+  return (
+    candidate.available &&
+    source === "managed" &&
+    Boolean(revision && tokenizerRevision && chatTemplateHash)
+  );
+}
+
 type CatalogScope = { teamId: string | null; actorId: string | null; apiOrigin?: string | null };
 
 export function useManagedStartingModels(connection: ClientConnection | null, scope: CatalogScope | null) {

@@ -1,9 +1,12 @@
 .scheduled-work-scroll { container-type: inline-size; }
 .scheduled-work-header .activity-heading { display: flex; align-items: center; gap: 8px; margin-right: auto; }
+.activity-filters { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; max-width: 100%; }
+.activity-empty { padding: 12px 16px; text-align: center; }
+.activity-table td:has(.activity-mcp) { color: var(--text-muted); }
 .activity-heading strong { font-size: 15px; }
 .activity-heading small, .activity-note { color: var(--text-muted); font-size: 12px; }
 .activity-note { margin-block: 10px; }
-.activity-frame { max-width: 100%; overflow-x: auto; }
+.activity-frame { container: activity / inline-size; max-width: 100%; overflow-x: auto; }
 .activity-frame .activity-table { width: 100%; table-layout: auto; min-width: 0; }
 .activity-table tbody tr { cursor: pointer; }
 .activity-table tbody tr:is(:hover,[data-selected]) { background: var(--state-hover); }
@@ -17,11 +20,18 @@
 .activity-table [data-state="failed"] { color: var(--status-danger); }
 .activity-table [data-state="running"], .activity-table [data-state="working"] { font-weight: 600; }
 .activity-table button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
-@container (max-width: 620px) {
+/* Constrain long labels only in table layout. Flex rows need the full line for the name. */
+@container activity (width > 620px) {
+  .activity-table td:first-child { max-width: 0; overflow: hidden; }
+}
+@container activity (max-width: 620px) {
+  .activity-filters { flex-basis: 100%; }
+  .activity-table .activity-placeholder { display: none; }
+  .activity-mcp::before { content: "MCP "; }
   .activity-frame .activity-table :is(thead,tbody,table) { display: block; }
   .activity-frame .activity-table tr { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 10px; padding: 8px 4px; border-bottom: 1px solid var(--border-subtle); }
   .activity-frame .activity-table :is(th,td) { width: auto; padding: 0; border: none; height: auto; font-size: 11px; }
-  .activity-frame .activity-table :is(th,td):first-child { flex: 1 0 100%; font-size: 13px; }
+  .activity-frame .activity-table :is(th,td):first-child { flex: 1 0 100%; min-width: 0; max-width: 100%; font-size: 13px; }
   .activity-frame .activity-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .activity-frame .activity-table td:last-child { margin-left: auto; }
   .activity-name { min-width: 0; }
@@ -32,7 +42,82 @@
 .activity-name[data-nested] { padding-left: 20px; }
 .activity-name .activity-children { display: inline-flex; align-items: center; font-size: 11px; color: var(--text-muted); }
 .activity-table:not(:has(.activity-apps img)) .activity-apps { display: none; }
-@container (max-width: 620px) {
+@container activity (max-width: 620px) {
   .activity-frame .activity-table { display: block; }
   .activity-frame .activity-table td:not(:first-child) { color: var(--text-muted); }
+}
+
+.scheduled-detail-body.activity-history { padding: 0 0 12px; }
+.activity-history h2 {
+  margin: 0; padding: 12px 16px; font-size: var(--ui-label); font-weight: 600;
+  color: var(--text-primary); overflow-wrap: anywhere;
+}
+.activity-history ol { list-style: none; padding: 0; margin: 0; }
+.activity-history-run {
+  display: flex; width: 100%; align-items: center; gap: 6px;
+  padding: 10px 12px; border: 0; border-top: 1px solid var(--border-subtle);
+  background: transparent; color: var(--text-primary); text-align: left;
+  font: inherit; font-size: var(--ui-label); cursor: pointer;
+}
+.activity-history-run:hover { background: var(--state-hover); }
+.activity-history-run[aria-current] { background: var(--state-row-selected); }
+.activity-history-run:focus-visible { outline: 2px solid var(--accent-info); outline-offset: -2px; }
+.activity-history-main, .activity-history-result { display: grid; gap: 3px; }
+.activity-history-main { min-width: 0; flex: 1; }
+.activity-history-main strong {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500;
+}
+.activity-history-result { justify-items: end; font-size: var(--ui-caption); }
+.activity-history-result > span { display: inline-flex; align-items: center; gap: 5px; }
+.activity-history-run :is(time, small) { font-size: 11px; color: var(--text-muted); }
+.activity-history-run > svg { flex: none; color: var(--text-muted); }
+.activity-history > button { margin: 12px 16px 0; }
+.activity-detail-title h2 {
+  margin: 0; color: var(--text-primary); font-size: 15px; line-height: 1.3;
+  font-weight: 600; overflow-wrap: anywhere;
+}
+.activity-run-status {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 6px;
+  color: var(--text-secondary); font-size: var(--ui-caption); font-variant-numeric: tabular-nums;
+}
+.activity-run-status > span { display: inline-flex; align-items: center; gap: 5px; }
+.scheduled-detail-body:has(.activity-run-status) { padding: 12px 16px 18px; }
+.activity-detail-title + .scheduled-detail-section { margin-top: 14px; gap: 6px; }
+.activity-detail-title ~ .scheduled-detail-fields { margin-top: 16px; }
+.activity-output-text {
+  max-height: 260px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+  color: var(--text-primary); font-size: var(--ui-label); line-height: 1.5; user-select: text;
+}
+.activity-output-json { min-width: 0; }
+.activity-output-json summary { cursor: pointer; color: var(--text-secondary); font-size: var(--ui-caption); }
+.activity-output-json .scheduled-prompt { margin-top: 8px; max-height: 340px; user-select: text; }
+.activity-controls { display: grid; gap: 8px; overflow-wrap: anywhere; }
+.activity-controls p, .activity-controls ul { margin: 0; color: var(--text-muted); font-size: var(--ui-caption); }
+.activity-controls ul { padding-left: 16px; max-height: 155px; overflow-y: auto; }
+.activity-controls summary { cursor: pointer; font-size: var(--ui-caption); }
+.activity-controls .scheduled-detail-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
+.activity-controls .activity-delete { color: var(--status-danger); }
+
+.automation-action-picker {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.automation-action-picker .scheduled-detail-actions {
+  align-items: center;
+  justify-content: space-between;
+  margin: 0;
+  font-size: 12px;
+}
+
+.automation-action-picker code {
+  overflow-wrap: anywhere;
+}
+
+.automation-action-picker p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
 }

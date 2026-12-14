@@ -6,17 +6,24 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
 import { withBuildLock } from "../../../scripts/build/build-lock.ts";
-import { incrementalEmit } from "../../../scripts/build/incremental-emit.ts";
+import { emitDevModules } from "../../../scripts/build/dev-runtime.ts";
 import { publishBuild, stageEmit } from "../../../scripts/build/publish.ts";
 
+const dev = process.argv.includes("--dev-runtime");
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const dist = path.join(root, "dist");
+const dist = path.join(root, dev ? "dist-dev" : "dist");
 const staging = path.join(root, "node_modules", ".cache", `harness-dist-${randomUUID()}`);
 
-await withBuildLock(path.join(root, "node_modules/.cache/build.lock"), async () => {
+const lock = path.join(root, "node_modules/.cache", dev ? "dev-runtime.lock" : "build.lock");
+await withBuildLock(lock, async () => {
   await mkdir(staging, { recursive: true });
   try {
-    await stageEmit(await incrementalEmit(root), staging, dist);
+    if (dev) {
+      await emitDevModules(root, staging);
+    } else {
+      const { incrementalEmit } = await import("../../../scripts/build/incremental-emit.ts");
+      await stageEmit(await incrementalEmit(root), staging, dist);
+    }
     const runtime = await build({
       stdin: {
         contents:
@@ -40,10 +47,11 @@ await withBuildLock(path.join(root, "node_modules/.cache/build.lock"), async () 
       path.join(staging, "runtime-source.js"),
       `export const harnessRuntimeModuleSource = ${JSON.stringify(source)};\nexport const harnessRuntimeModuleSha256 = ${JSON.stringify(hash)};\n`,
     );
-    await writeFile(
-      path.join(staging, "types/runtime-source.d.ts"),
-      "export declare const harnessRuntimeModuleSource: string;\nexport declare const harnessRuntimeModuleSha256: string;\n",
-    );
+    if (!dev)
+      await writeFile(
+        path.join(staging, "types/runtime-source.d.ts"),
+        "export declare const harnessRuntimeModuleSource: string;\nexport declare const harnessRuntimeModuleSha256: string;\n",
+      );
     await publishBuild(staging, dist);
   } finally {
     await rm(staging, { force: true, recursive: true });

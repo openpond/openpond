@@ -1,5 +1,7 @@
 import { useImperativeHandle, useState, type Ref } from "react";
-import type { AutomationDraft } from "@openpond/contracts";
+import type { AutomationActionPin, AutomationDraft } from "@openpond/contracts";
+import { AutomationActionPicker, useAutomationActions } from "./AutomationActionPicker";
+import { draftActions } from "./useCloudAutomationDraft";
 import { api, type AutomationOwner, type ClientConnection } from "../../api";
 import { useErrorToast } from "../../app/AppToastContext";
 import { DetailSection } from "./ScheduledWorkDetailParts";
@@ -18,11 +20,14 @@ export function HostedPromptRevision({ connection, owner, row, refresh, discardG
   const [draft, setDraft] = useState<AutomationDraft>();
   const [name, setName] = useState("");
   const [prompt, setPrompt] = useState("");
+  const [pins, setPins] = useState<AutomationActionPin[]>([]);
+  const catalog = useAutomationActions(connection, !!draft, owner, "", pins);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
   useErrorToast(error, { prefix: "Cloud automation" });
-  const dirty = !!draft && (draft.source.name !== name.trim() || draft.source.markdown !== prompt);
-  const valid = Boolean(name.trim() && prompt.trim());
+  const dirty = !!draft && (draft.source.name !== name.trim() || draft.source.markdown !== prompt ||
+    JSON.stringify(pins) !== JSON.stringify(draftActions(draft.source)));
+  const valid = Boolean(name.trim() && prompt.trim()) && !catalog.stale;
   useImperativeHandle(discardGuard, () => () => !busy && (!dirty || window.confirm("Discard unsaved prompt changes?")), [busy, dirty]);
 
   async function perform(action: "open" | "save" | "publish") {
@@ -36,9 +41,10 @@ export function HostedPromptRevision({ connection, owner, row, refresh, discardG
         if (current.activeVersionChanged || current.activeVersion !== row.definition.version) {
           throw new Error("The published version changed. Refresh Scheduled before editing.");
         }
-        if (Object.values(current.source.options ?? {}).some(Boolean)) {
+        if (Object.entries(current.source.options ?? {}).some(([key, value]) => !["actions", "model"].includes(key) && Boolean(value))) {
           throw new Error("This draft has additional steps. Edit it in the original automation editor.");
         }
+        setPins(draftActions(current.source));
         setDraft(current);
         setName(current.source.name);
         setPrompt(current.source.markdown);
@@ -46,7 +52,8 @@ export function HostedPromptRevision({ connection, owner, row, refresh, discardG
         const revision = { baseRevision: draft.revision, activeVersion: draft.activeVersion };
         if (action === "save" && dirty) {
           const result = await api.saveAutomationDraft(connection, owner, taskId, {
-            ...revision, source: { ...draft.source, name: name.trim(), markdown: prompt, initialRecurrence: null },
+            ...revision, source: { ...draft.source, name: name.trim(), markdown: prompt, initialRecurrence: null,
+              options: { ...draft.source.options, actions: pins } },
           });
           setDraft(result.draft);
         } else if (action === "publish" && draft.hasUnpublishedChanges && !dirty) {
@@ -63,20 +70,22 @@ export function HostedPromptRevision({ connection, owner, row, refresh, discardG
     disabled={busy} onClick={() => void perform("open")}>Edit cloud prompt</button>;
 
   return <DetailSection title="Cloud draft">
-    <p>Publishing replaces the prompt for all schedules using this automation. Timing stays unchanged.</p>
+    <p>Publishing updates the prompt and actions for all schedules using this automation. Timing stays unchanged.</p>
     <label className="scheduled-field"><span>Draft name</span>
       <input disabled={busy} value={name} maxLength={180} onChange={event => setName(event.target.value)} />
     </label>
     <label className="scheduled-field"><span>Draft instructions</span>
       <textarea disabled={busy} value={prompt} maxLength={200_000} onChange={event => setPrompt(event.target.value)} />
     </label>
+    <AutomationActionPicker catalog={catalog} change={setPins} disabled={busy} />
+    {catalog.stale && !catalog.loading && <p>Remove or reattach unavailable actions before publishing.</p>}
     {!dirty && draft.hasUnpublishedChanges && <p role="status">Draft saved. The previous prompt is still active.</p>}
     <div className="scheduled-detail-actions">
       <button type="button" disabled={busy} onClick={() => {
         if (!dirty || window.confirm("Discard unsaved prompt changes?")) setDraft(undefined);
       }}>Close draft</button>
       <button type="button" disabled={busy || !valid || !dirty} onClick={() => void perform("save")}>Save draft</button>
-      <button type="button" disabled={busy || dirty || !draft.hasUnpublishedChanges} onClick={() => void perform("publish")}>Publish changes</button>
+      <button type="button" disabled={busy || !valid || dirty || !draft.hasUnpublishedChanges} onClick={() => void perform("publish")}>Publish changes</button>
     </div>
   </DetailSection>;
 }

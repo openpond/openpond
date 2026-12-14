@@ -15,6 +15,10 @@ export function connectionQueryScope(connection: ConnectionBase | null): string 
   return entry.id;
 }
 
+export function learningConnectionScope(connection: ConnectionBase | null, scope: string) {
+  return connection ? ["learning", connectionQueryScope(connection), scope] : ["learning", "disconnected"];
+}
+
 export function scopeLearningClient<T extends object>(client: T, scope: readonly string[]): T {
   clients.set(client, scope);
   return client;

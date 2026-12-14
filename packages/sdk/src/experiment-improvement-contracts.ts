@@ -1,15 +1,16 @@
+import { deferredStrictObject } from "@openpond/harness/common";
 import { z } from "zod";
 import {HumanComparisonSelectionsSchema,HumanComparisonProjectionSchema,verifyHumanComparisonProjection} from "@openpond/evals/human-review";
 import { contentHash, ImmutableReleaseRefSchema } from "@openpond/harness";
 import { ExperimentManifestSchema, ExperimentResultSchema, verifyExperimentEvidence, compareExperiments } from "@openpond/evals/experiments";
 import {ExperimentScoringRequestSchema} from "./experiment-scoring-contracts.js";
 import {ProfileExternalDatasetBindingSchema,verifyProfileExternalDatasetBinding} from "@openpond/evals";
-export const ExperimentImprovementScoringSchema=z.object({sourcePass:ImmutableReleaseRefSchema,graders:ExperimentScoringRequestSchema.shape.graders,mappings:ExperimentScoringRequestSchema.shape.mappings,maximumCostUsd:z.number().finite().positive().max(10000)}).strict();
-export const ExperimentImprovementTestRecipeSchema=z.object({externalDatasetBinding:ProfileExternalDatasetBindingSchema,scoring:ExperimentImprovementScoringSchema.optional(),modelId:z.string().min(1).max(300),maximumCostUsd:z.number().finite().positive().max(10000)}).strict();
+export const ExperimentImprovementScoringSchema=deferredStrictObject(() => ({sourcePass:ImmutableReleaseRefSchema,graders:ExperimentScoringRequestSchema.shape.graders,mappings:ExperimentScoringRequestSchema.shape.mappings,maximumCostUsd:z.number().finite().positive().max(10000)}));
+export const ExperimentImprovementTestRecipeSchema=deferredStrictObject(() => ({externalDatasetBinding:ProfileExternalDatasetBindingSchema,scoring:ExperimentImprovementScoringSchema.optional(),modelId:z.string().min(1).max(300),maximumCostUsd:z.number().finite().positive().max(10000)}));
 export type ExperimentImprovementTestRecipe=z.infer<typeof ExperimentImprovementTestRecipeSchema>;
-const OpenPondProfileRefSchema=z.object({source:z.enum(["local","github","openpond_git"]),repositoryId:z.string().trim().min(1),profileId:z.string().trim().min(1)}).strict();
+const OpenPondProfileRefSchema=deferredStrictObject(() => ({source:z.enum(["local","github","openpond_git"]),repositoryId:z.string().trim().min(1),profileId:z.string().trim().min(1)}));
 const Id=z.string().min(1).max(240),Hash=z.string().regex(/^[a-f0-9]{64}$/);
-export const ExperimentImprovementStateSchema=z.object({schemaVersion:z.literal("openpond.experimentImprovement.v1"),id:Id,operationId:Id,requestHash:Hash,
+export const ExperimentImprovementStateSchema=deferredStrictObject(() => ({schemaVersion:z.literal("openpond.experimentImprovement.v1"),id:Id,operationId:Id,requestHash:Hash,
   actorId:Id,teamId:Id,projectId:Id.nullable(),ownerWorkspaceId:Id,ownerRevision:z.number().int().nonnegative(),ownerSourceRevision:z.string().min(1).max(500),baseRelease:ImmutableReleaseRefSchema,
   profileRef:OpenPondProfileRefSchema,baseProfileSourceRevision:z.string().min(1).max(500),
   evidence:z.object({manifest:ExperimentManifestSchema,result:ExperimentResultSchema}).strict(),
@@ -23,7 +24,7 @@ export const ExperimentImprovementStateSchema=z.object({schemaVersion:z.literal(
   test:z.object({recipe:ExperimentImprovementTestRecipeSchema,recipeHash:z.string().regex(/^[a-f0-9]{64}$/),baselineOperationId:z.string(),candidateOperationId:z.string(),cancelRequestedAt:z.string().datetime().nullable(),dispatching:z.object({kind:z.enum(["baseline","candidate"]),token:Id,pid:z.number().int().positive(),processStart:z.string().nullable(),startedAt:z.string().datetime()}).strict().nullable()}).strict().nullable(),
   comparison:z.object({baseline:z.object({manifest:ExperimentManifestSchema,result:ExperimentResultSchema}).strict(),candidate:z.object({manifest:ExperimentManifestSchema,result:ExperimentResultSchema}).strict(),frozenHash:Hash,humanProjection:HumanComparisonProjectionSchema.optional()}).strict().nullable(),
   adoptionIntent:z.object({operationId:Id,expectedOwnerRevision:z.number().int().nonnegative(),frozenHash:Hash,humanProjection:HumanComparisonProjectionSchema.optional()}).strict().nullable(),
-  acceptance:ImmutableReleaseRefSchema.nullable(),rollback:ImmutableReleaseRefSchema.nullable(),error:z.string().max(2000).nullable(),createdAt:z.string().datetime(),updatedAt:z.string().datetime(),contentHash:Hash}).strict();
+  acceptance:ImmutableReleaseRefSchema.nullable(),rollback:ImmutableReleaseRefSchema.nullable(),error:z.string().max(2000).nullable(),createdAt:z.string().datetime(),updatedAt:z.string().datetime(),contentHash:Hash}));
 export type ExperimentImprovementState=z.infer<typeof ExperimentImprovementStateSchema>;
 export function verifyExperimentImprovementState(raw:unknown) {
   const value=ExperimentImprovementStateSchema.parse(raw),{contentHash:hash,...body}=value;
@@ -42,28 +43,28 @@ export function verifyExperimentImprovementState(raw:unknown) {
 }
 export function sealExperimentImprovementState(input:Omit<ExperimentImprovementState,"contentHash">){return verifyExperimentImprovementState({...input,contentHash:contentHash(input)});}
 
-export const ExperimentImprovementListSchema=z.object({states:z.array(ExperimentImprovementStateSchema).max(50),nextCursor:Id.nullable()}).strict();
-export const StartExperimentImprovementSchema=z.object({operationId:Id,ownerWorkspaceId:Id,expectedOwnerRevision:z.number().int().nonnegative(),baseRelease:ImmutableReleaseRefSchema,
+export const ExperimentImprovementListSchema=deferredStrictObject(() => ({states:z.array(ExperimentImprovementStateSchema).max(50),nextCursor:Id.nullable()}));
+export const StartExperimentImprovementSchema=deferredStrictObject(() => ({operationId:Id,ownerWorkspaceId:Id,expectedOwnerRevision:z.number().int().nonnegative(),baseRelease:ImmutableReleaseRefSchema,
   profileRef:OpenPondProfileRefSchema,profileSourceRevision:z.string().min(1).max(500),projectId:Id.nullable(),evidence:ImmutableReleaseRefSchema,
-  component:ExperimentImprovementStateSchema.shape.component,mode:ExperimentImprovementStateSchema.shape.mode,limits:ExperimentImprovementStateSchema.shape.limits}).strict();
+  component:ExperimentImprovementStateSchema.shape.component,mode:ExperimentImprovementStateSchema.shape.mode,limits:ExperimentImprovementStateSchema.shape.limits}));
 export const ExperimentImprovementCommandSchema=z.discriminatedUnion("operation",[
-  z.object({operation:z.literal("list"),limit:z.number().int().min(1).max(50).default(30),cursor:Id.optional()}).strict(),
-  z.object({operation:z.literal("options"),evidence:ImmutableReleaseRefSchema}).strict(),
-  z.object({operation:z.literal("start"),request:StartExperimentImprovementSchema}).strict(),
-  z.object({operation:z.enum(["read","humanComparisonOptions"]),id:Id}).strict(),
-  z.object({operation:z.literal("instructions"),id:Id}).strict(),
-  z.object({operation:z.literal("edit"),id:Id,revision:z.number().int().positive(),expectedFileHash:Hash,text:z.string().max(250000)}).strict(),
-  z.object({operation:z.literal("mode"),id:Id,revision:z.number().int().positive(),mode:z.enum(["manual","llm_assisted"])}).strict(),
-  z.object({operation:z.literal("author"),id:Id,revision:z.number().int().positive(),modelId:Id,prompt:z.string().min(1).max(20000)}).strict(),
-  z.object({operation:z.enum(["freeze","finishAuthoring","useCandidate","discard","cancel","rollback"]),id:Id,revision:z.number().int().positive()}).strict(),
-  z.object({operation:z.literal("test"),id:Id,revision:z.number().int().positive(),recipe:ExperimentImprovementTestRecipeSchema}).strict(),
-  z.object({operation:z.literal("compare"),id:Id,revision:z.number().int().positive(),baseline:ImmutableReleaseRefSchema,candidate:ImmutableReleaseRefSchema,humanSelections:HumanComparisonSelectionsSchema.optional()}).strict(),
+  deferredStrictObject(() => ({operation:z.literal("list"),limit:z.number().int().min(1).max(50).default(30),cursor:Id.optional()})),
+  deferredStrictObject(() => ({operation:z.literal("options"),evidence:ImmutableReleaseRefSchema})),
+  deferredStrictObject(() => ({operation:z.literal("start"),request:StartExperimentImprovementSchema})),
+  deferredStrictObject(() => ({operation:z.enum(["read","humanComparisonOptions"]),id:Id})),
+  deferredStrictObject(() => ({operation:z.literal("instructions"),id:Id})),
+  deferredStrictObject(() => ({operation:z.literal("edit"),id:Id,revision:z.number().int().positive(),expectedFileHash:Hash,text:z.string().max(250000)})),
+  deferredStrictObject(() => ({operation:z.literal("mode"),id:Id,revision:z.number().int().positive(),mode:z.enum(["manual","llm_assisted"])})),
+  deferredStrictObject(() => ({operation:z.literal("author"),id:Id,revision:z.number().int().positive(),modelId:Id,prompt:z.string().min(1).max(20000)})),
+  deferredStrictObject(() => ({operation:z.enum(["freeze","finishAuthoring","useCandidate","discard","cancel","rollback"]),id:Id,revision:z.number().int().positive()})),
+  deferredStrictObject(() => ({operation:z.literal("test"),id:Id,revision:z.number().int().positive(),recipe:ExperimentImprovementTestRecipeSchema})),
+  deferredStrictObject(() => ({operation:z.literal("compare"),id:Id,revision:z.number().int().positive(),baseline:ImmutableReleaseRefSchema,candidate:ImmutableReleaseRefSchema,humanSelections:HumanComparisonSelectionsSchema.optional()})),
 ]);
 export type ExperimentImprovementCommand=z.input<typeof ExperimentImprovementCommandSchema>;
 
-export const ExperimentImprovementOptionsSchema=z.object({teamId:Id,evidence:ImmutableReleaseRefSchema,scoring:ExperimentImprovementScoringSchema.optional(),profiles:z.array(z.object({id:Hash,name:z.string(),profileRef:OpenPondProfileRefSchema,ownerWorkspaceId:Id,ownerRevision:z.number().int().nonnegative(),baseRelease:ImmutableReleaseRefSchema,profileSourceRevision:z.string(),components:z.array(z.object({kind:z.enum(["skill","instruction","agent","workflow"]),path:z.string(),agentId:z.string().optional(),workflowId:z.string().optional(),label:z.string(),binding:ProfileExternalDatasetBindingSchema}).strict()).max(500)}).strict()).max(100)}).strict();
+export const ExperimentImprovementOptionsSchema=deferredStrictObject(() => ({teamId:Id,evidence:ImmutableReleaseRefSchema,scoring:ExperimentImprovementScoringSchema.optional(),profiles:z.array(z.object({id:Hash,name:z.string(),profileRef:OpenPondProfileRefSchema,ownerWorkspaceId:Id,ownerRevision:z.number().int().nonnegative(),baseRelease:ImmutableReleaseRefSchema,profileSourceRevision:z.string(),components:z.array(z.object({kind:z.enum(["skill","instruction","agent","workflow"]),path:z.string(),agentId:z.string().optional(),workflowId:z.string().optional(),label:z.string(),binding:ProfileExternalDatasetBindingSchema}).strict()).max(500)}).strict()).max(100)}));
 
-export const ExperimentImprovementHumanOptionsSchema=z.object({candidateId:Id,actorId:Id,teamId:Id,projectId:Id.nullable(),candidateRevision:z.number().int().positive(),recipeHash:Hash,baseline:z.object({manifest:ExperimentManifestSchema,result:ExperimentResultSchema}).strict(),candidate:z.object({manifest:ExperimentManifestSchema,result:ExperimentResultSchema}).strict(),contentHash:Hash}).strict();
+export const ExperimentImprovementHumanOptionsSchema=deferredStrictObject(() => ({candidateId:Id,actorId:Id,teamId:Id,projectId:Id.nullable(),candidateRevision:z.number().int().positive(),recipeHash:Hash,baseline:z.object({manifest:ExperimentManifestSchema,result:ExperimentResultSchema}).strict(),candidate:z.object({manifest:ExperimentManifestSchema,result:ExperimentResultSchema}).strict(),contentHash:Hash}));
 export type ExperimentImprovementHumanOptions=z.infer<typeof ExperimentImprovementHumanOptionsSchema>;
 export function verifyExperimentImprovementHumanOptions(raw:unknown){const value=ExperimentImprovementHumanOptionsSchema.parse(raw),{contentHash:hash,...body}=value;if(contentHash(body)!==hash)throw new Error("Accepted Human discovery integrity failed.");for(const lane of [value.baseline,value.candidate]){verifyExperimentEvidence(lane);if(lane.manifest.teamId!==value.teamId||lane.manifest.lineage?.humanProjection)throw new Error("Discovery must retain original owner evidence.");}return value;}
 export function sealExperimentImprovementHumanOptions(state:ExperimentImprovementState,pair:{baseline:{manifest:z.infer<typeof ExperimentManifestSchema>;result:z.infer<typeof ExperimentResultSchema>};candidate:{manifest:z.infer<typeof ExperimentManifestSchema>;result:z.infer<typeof ExperimentResultSchema>}}){if(!state.test||state.test.cancelRequestedAt)throw new Error("The paired test is unavailable.");const body={candidateId:state.id,actorId:state.actorId,teamId:state.teamId,projectId:state.projectId,candidateRevision:state.revision,recipeHash:state.test.recipeHash,...pair};return verifyExperimentImprovementHumanOptions({...body,contentHash:contentHash(body)});}

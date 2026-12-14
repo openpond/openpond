@@ -1,3 +1,4 @@
+import { deferredObject } from "@openpond/harness/common";
 import { z } from "zod";
 
 const IdSchema = z.string().trim().min(1).max(240);
@@ -23,7 +24,7 @@ export const DatasetSplitSchema = z.enum([
   "frozen_eval",
 ]);
 
-export const DatasetSemanticFieldSchema = z.object({
+export const DatasetSemanticFieldSchema = deferredObject(() => ({
   name: z.string().trim().min(1).max(500),
   semanticRole: z.enum([
     "row_id",
@@ -50,15 +51,15 @@ export const DatasetSemanticFieldSchema = z.object({
   ]),
   nullable: z.boolean(),
   policy: z.enum(["visible", "privileged", "metadata"]),
-});
+}));
 
-export const DatasetSemanticSchemaSchema = z.object({
+export const DatasetSemanticSchemaSchema = deferredObject(() => ({
   schemaVersion: z.literal("openpond.datasetSemanticSchema.v1"),
   fields: z.array(DatasetSemanticFieldSchema).min(1).max(10_000),
   schemaHash: HashSchema,
-});
+}));
 
-export const DatasetShardRefSchema = z.object({
+export const DatasetShardRefSchema = deferredObject(() => ({
   id: IdSchema,
   split: DatasetSplitSchema,
   path: RelativePathSchema,
@@ -67,9 +68,9 @@ export const DatasetShardRefSchema = z.object({
   sizeBytes: z.number().int().nonnegative(),
   rowCount: z.number().int().positive(),
   rowGroupCount: z.number().int().positive(),
-});
+}));
 
-export const DatasetArtifactManifestSchema = z.object({
+export const DatasetArtifactManifestSchema = deferredObject(() => ({
   schemaVersion: z.literal("openpond.datasetArtifact.v1"),
   id: IdSchema,
   tasksetId: IdSchema,
@@ -84,9 +85,9 @@ export const DatasetArtifactManifestSchema = z.object({
   mappingHash: HashSchema,
   qualityReportHash: HashSchema,
   createdAt: TimestampSchema,
-});
+}));
 
-export const DatasetArtifactSummarySchema = z.object({
+export const DatasetArtifactSummarySchema = deferredObject(() => ({
   schemaVersion: z.literal("openpond.datasetArtifactSummary.v1"),
   artifactId: IdSchema,
   tasksetId: IdSchema,
@@ -99,9 +100,9 @@ export const DatasetArtifactSummarySchema = z.object({
   available: z.boolean(),
   unavailableReason: z.string().trim().min(1).max(2_000).nullable(),
   createdAt: TimestampSchema,
-});
+}));
 
-export const DatasetCatalogItemSchema = z.object({
+export const DatasetCatalogItemSchema = deferredObject(() => ({
   schemaVersion: z.literal("openpond.datasetCatalogItem.v1"),
   tasksetId: IdSchema,
   tasksetRevision: z.number().int().positive(),
@@ -128,16 +129,16 @@ export const DatasetCatalogItemSchema = z.object({
   unavailableReason: z.string().trim().min(1).max(2_000).nullable(),
   createdAt: TimestampSchema,
   updatedAt: TimestampSchema,
-});
+}));
 
-export const DatasetCatalogResponseSchema = z.object({
+export const DatasetCatalogResponseSchema = deferredObject(() => ({
   schemaVersion: z.literal("openpond.datasetCatalog.v1"),
   profileId: IdSchema,
   datasets: z.array(DatasetCatalogItemSchema),
   generatedAt: TimestampSchema,
-});
+}));
 
-export const DatasetArtifactRegistryEntrySchema = z.object({
+export const DatasetArtifactRegistryEntrySchema = deferredObject(() => ({
   schemaVersion: z.literal("openpond.datasetArtifactRegistry.v1"),
   manifest: DatasetArtifactManifestSchema,
   profileId: IdSchema,
@@ -148,16 +149,16 @@ export const DatasetArtifactRegistryEntrySchema = z.object({
   verifiedAt: TimestampSchema.nullable(),
   createdAt: TimestampSchema,
   updatedAt: TimestampSchema,
-});
+}));
 
-export const DatasetRowPageRequestSchema = z.object({
+export const DatasetRowPageRequestSchema = deferredObject(() => ({
   split: DatasetSplitSchema.nullable().default(null),
   cursor: z.string().trim().min(1).max(2_000).nullable().default(null),
   limit: z.number().int().min(1).max(100).default(25),
   columns: z.array(z.string().trim().min(1).max(500)).max(100).default([]),
-});
+}));
 
-export const DatasetRowPageSchema = z.object({
+export const DatasetRowPageSchema = deferredObject(() => ({
   schemaVersion: z.literal("openpond.datasetRowPage.v1"),
   tasksetId: IdSchema,
   tasksetRevision: z.number().int().positive(),
@@ -167,15 +168,15 @@ export const DatasetRowPageSchema = z.object({
   nextCursor: z.string().max(2_000).nullable(),
   totalRows: z.number().int().nonnegative(),
   returnedRows: z.number().int().nonnegative(),
-});
+}));
 
-export const DatasetStorageSettingsSchema = z.object({
+export const DatasetStorageSettingsSchema = deferredObject(() => ({
   schemaVersion: z.literal("openpond.datasetStorageSettings.v1"),
   datasetStorePath: z.string().trim().min(1).max(4_000),
   updatedAt: TimestampSchema,
-});
+}));
 
-export const DatasetStorageRootSchema = z.object({
+export const DatasetStorageRootSchema = deferredObject(() => ({
   id: IdSchema,
   label: z.string().trim().min(1).max(500),
   path: z.string().trim().min(1).max(4_000),
@@ -186,17 +187,17 @@ export const DatasetStorageRootSchema = z.object({
   writable: z.boolean(),
   totalBytes: z.number().int().nonnegative().nullable(),
   freeBytes: z.number().int().nonnegative().nullable(),
-});
+}));
 
-export const DatasetStorageStateSchema = z.object({
+export const DatasetStorageStateSchema = deferredObject(() => ({
   schemaVersion: z.literal("openpond.datasetStorageState.v1"),
   settings: DatasetStorageSettingsSchema,
   storageRoots: z.array(DatasetStorageRootSchema),
-});
+}));
 
-export const UpdateDatasetStorageSettingsRequestSchema = z.object({
+export const UpdateDatasetStorageSettingsRequestSchema = deferredObject(() => ({
   datasetStorePath: z.string().trim().min(1).max(4_000),
-});
+}));
 
 export type DatasetSplit = z.infer<typeof DatasetSplitSchema>;
 export type DatasetSemanticField = z.infer<typeof DatasetSemanticFieldSchema>;

@@ -1,3 +1,4 @@
+import { deferredStrictObject } from "./deferred-object.js";
 import { AdvancedRefinerEvaluationPinSchema,AdvancedRefinerEvaluationAccountingSchema, AdvancedRefinerReviewReceiptSchema } from "openpond-sdk/advanced-refiner-evaluations";
 import { z } from "zod";
 
@@ -22,7 +23,7 @@ export const ModelVersionKindSchema = z.enum([
 ]);
 
 /** Exact tokenizer/model runtime used to train and later serve a Reward Model. */
-export const RewardModelRuntimeSchema = z.object({
+export const RewardModelRuntimeSchema = deferredStrictObject(() => ({
   baseModel: z.object({
     source: z.literal("huggingface"),
     repoId: ReleaseIdSchema,
@@ -37,7 +38,7 @@ export const RewardModelRuntimeSchema = z.object({
     revision: z.string().regex(/^[a-f0-9]{40}$/),
     configHash: ReleaseHashSchema,
   }).strict(),
-}).strict().superRefine((runtime, context) => {
+})).superRefine((runtime, context) => {
   if (
     runtime.baseModel.repoId !== runtime.processor.repository
     || runtime.baseModel.revision !== runtime.processor.revision
@@ -50,19 +51,19 @@ export const RewardModelRuntimeSchema = z.object({
   }
 });
 
-export const PortableModelVersionReleaseGraphSchema = z.object({
+export const PortableModelVersionReleaseGraphSchema = deferredStrictObject(() => ({
   resolvedBundleHash: ReleaseHashSchema,
   profileRelease: VersionedReleaseRefSchema,
   harnessRelease: ImmutableReleaseRefSchema,
   agentRelease: ImmutableReleaseRefSchema.nullable(),
   grader: ImmutableReleaseRefSchema,
-}).strict();
+}));
 
-const LocalSftRunReferenceSchema = z.object({
+const LocalSftRunReferenceSchema = deferredStrictObject(() => ({
   sessionId: ReleaseIdSchema,
   attemptId: z.uuid(),
   planHash: ReleaseHashSchema,
-}).strict();
+}));
 
 export const ModelVersionSchema = z
   .object({
@@ -121,7 +122,7 @@ export const ModelVersionSchema = z
     }
   });
 
-export const RewardModelVersionSchema = z.object({
+export const RewardModelVersionSchema = deferredStrictObject(() => ({
   schemaVersion: z.literal("openpond.rewardModelVersion.v1"),
   id: ReleaseIdSchema,
   modelId: ReleaseIdSchema,
@@ -162,9 +163,9 @@ export const RewardModelVersionSchema = z.object({
   qualificationReport: ImmutableReleaseRefSchema.nullable(),
   createdAt: ReleaseTimestampSchema,
   contentHash: ReleaseHashSchema,
-}).strict();
+}));
 
-export const RewardModelRunReceiptSchema = z.object({
+export const RewardModelRunReceiptSchema = deferredStrictObject(() => ({
   schemaVersion: z.literal("openpond.rewardModelRunReceipt.v1"),
   provider: ReleaseIdSchema,
   providerRunId: ReleaseIdSchema,
@@ -184,7 +185,7 @@ export const RewardModelRunReceiptSchema = z.object({
     providerTerminalObserved: z.boolean(),
   }).strict(),
   contentHash: ReleaseHashSchema,
-}).strict();
+}));
 
 export const RewardModelRunSchema = z.preprocess((value) => {
   if (!value || typeof value !== "object" || Array.isArray(value)) return value;
@@ -275,7 +276,7 @@ export const ModelRunReceiptSchema = z
   })
   .strict();
 
-const LocalSftModelRunReceiptSchema = z.object({
+const LocalSftModelRunReceiptSchema = deferredStrictObject(() => ({
   schemaVersion: z.literal("openpond.localSftModelRunReceipt.v1"),
   planHash: ReleaseHashSchema,
   datasetPackageHash: ReleaseHashSchema,
@@ -285,16 +286,16 @@ const LocalSftModelRunReceiptSchema = z.object({
   adapterHash: ReleaseHashSchema,
   adapterConfigHash: ReleaseHashSchema,
   contentHash: ReleaseHashSchema,
-}).strict();
+}));
 
-const EvaluationUsageCategorySchema = z.object({
+const EvaluationUsageCategorySchema = deferredStrictObject(() => ({
   inputTokens: z.number().int().nonnegative(),
   outputTokens: z.number().int().nonnegative(),
   totalTokens: z.number().int().nonnegative(),
   costUsd: z.number().nonnegative().nullable(),
-}).strict();
+}));
 const GitObjectIdSchema = z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/);
-export const ModelEvaluationAttemptSchema = z.object({
+export const ModelEvaluationAttemptSchema = deferredStrictObject(() => ({
   phase: z.enum([
     "baseline",
     "adaptation",
@@ -314,9 +315,9 @@ export const ModelEvaluationAttemptSchema = z.object({
   latencyMs: z.number().int().nonnegative(),
   costUsd: z.number().nonnegative().nullable(),
   startedAt: ReleaseTimestampSchema,
-}).strict();
+}));
 
-const ModelEvaluationTaskEfficiencyCohortSchema = z.object({
+const ModelEvaluationTaskEfficiencyCohortSchema = deferredStrictObject(() => ({
   targetTaskCount: z.number().int().nonnegative(),
   comparedTaskCount: z.number().int().nonnegative(),
   passedTaskCount: z.number().int().nonnegative(),
@@ -324,9 +325,9 @@ const ModelEvaluationTaskEfficiencyCohortSchema = z.object({
   lowerTaskCount: z.number().int().nonnegative(),
   higherTaskCount: z.number().int().nonnegative(),
   unchangedTaskCount: z.number().int().nonnegative(),
-}).strict();
+}));
 
-export const ModelEvaluationTaskEfficiencySchema = z.object({
+export const ModelEvaluationTaskEfficiencySchema = deferredStrictObject(() => ({
   target: z.literal("all_tasks_lower"),
   targetTaskCount: z.number().int().nonnegative(),
   comparedTaskCount: z.number().int().nonnegative(),
@@ -345,30 +346,30 @@ export const ModelEvaluationTaskEfficiencySchema = z.object({
     adaptation: ModelEvaluationTaskEfficiencyCohortSchema,
     heldOut: ModelEvaluationTaskEfficiencyCohortSchema,
   }).strict(),
-}).strict();
+}));
 
-const ModelEvaluationUsageSchema = z.object({
+const ModelEvaluationUsageSchema = deferredStrictObject(() => ({
   baseline: EvaluationUsageCategorySchema,
   adaptation: EvaluationUsageCategorySchema,
   candidateAdaptation: EvaluationUsageCategorySchema,
   candidate: EvaluationUsageCategorySchema,
   refiner: EvaluationUsageCategorySchema,
   grader: EvaluationUsageCategorySchema,
-}).strict();
+}));
 
-const ModelEvaluationAccountingSchema = z.object({
+const ModelEvaluationAccountingSchema = deferredStrictObject(() => ({
   usage: ModelEvaluationUsageSchema,
   observedSpendUsd: z.number().nonnegative(),
   attempts: z.array(ModelEvaluationAttemptSchema).max(10_000),
-}).strict();
+}));
 
-const ModelEvaluationEvidenceSnapshotSchema = z.object({
+const ModelEvaluationEvidenceSnapshotSchema = deferredStrictObject(() => ({
   id: ReleaseIdSchema,
   contentHash: ReleaseHashSchema,
   artifactPath: z.string().trim().min(1).max(2_000),
-}).strict();
+}));
 
-export const ModelEvaluationReceiptSchema = z.object({
+export const ModelEvaluationReceiptSchema = deferredStrictObject(() => ({
   schemaVersion: z.literal("openpond.modelEvaluationReceipt.v1"),
   benchmarkId: ReleaseIdSchema,
   resultManifest: z.object({
@@ -436,9 +437,9 @@ export const ModelEvaluationReceiptSchema = z.object({
     baseCommit: GitObjectIdSchema,
   }).strict().nullable(),
   contentHash: ReleaseHashSchema,
-}).strict();
+}));
 
-export const ModelEvaluationStopReceiptSchema = z.object({
+export const ModelEvaluationStopReceiptSchema = deferredStrictObject(() => ({
   schemaVersion: z.literal("openpond.modelEvaluationStopReceipt.v1"),
   benchmarkId: ReleaseIdSchema,
   terminalClassification: z.literal("inconclusive"),
@@ -464,19 +465,19 @@ export const ModelEvaluationStopReceiptSchema = z.object({
   evidenceSnapshot: ImmutableReleaseRefSchema,
   attempts: z.array(ModelEvaluationAttemptSchema).max(10_000),
   contentHash: ReleaseHashSchema,
-}).strict();
+}));
 
-const ConfidenceIntervalSchema = z.object({
+const ConfidenceIntervalSchema = deferredStrictObject(() => ({
   level: z.literal(0.95),
   lower: z.number().finite(),
   upper: z.number().finite(),
-}).strict().superRefine((interval, context) => {
+})).superRefine((interval, context) => {
   if (interval.lower > interval.upper) {
     context.addIssue({ code: "custom", message: "A confidence interval's lower bound cannot exceed its upper bound." });
   }
 });
 
-export const ModelComparisonBenchmarkReceiptSchema = z.object({
+export const ModelComparisonBenchmarkReceiptSchema = deferredStrictObject(() => ({
   schemaVersion: z.literal("openpond.modelComparisonBenchmarkReceipt.v1"),
   benchmarkId: z.literal("model-comparison"),
   target: z.object({
@@ -565,7 +566,7 @@ export const ModelComparisonBenchmarkReceiptSchema = z.object({
   }).strict(),
   completedAt: ReleaseTimestampSchema,
   contentHash: ReleaseHashSchema,
-}).strict().superRefine((receipt, context) => {
+})).superRefine((receipt, context) => {
   const deterministic = receipt.deterministic;
   if (deterministic.completedTaskCount > deterministic.attemptedTaskCount) {
     context.addIssue({ code: "custom", message: "Completed task count cannot exceed attempted task count." });
@@ -581,7 +582,7 @@ export const ModelComparisonBenchmarkReceiptSchema = z.object({
   }
 });
 
-const HarnessRefinerEvaluationConfigurationSchema = z.object({
+const HarnessRefinerEvaluationConfigurationSchema = deferredStrictObject(() => ({
   advancedEvaluation: AdvancedRefinerEvaluationPinSchema.optional(),
   benchmarkId: z.literal("harness-refiner"),
   model: ChatModelRefSchema,
@@ -608,9 +609,9 @@ const HarnessRefinerEvaluationConfigurationSchema = z.object({
     taskIds: z.array(ReleaseIdSchema).min(1).max(100_000),
     attemptCount: z.number().int().positive(),
   }).strict()).length(4),
-}).strict();
+}));
 
-const ModelComparisonEvaluationConfigurationSchema = z.object({
+const ModelComparisonEvaluationConfigurationSchema = deferredStrictObject(() => ({
   benchmarkId: z.literal("model-comparison"),
   target: z.object({
     kind: z.enum(["base_model", "model_version", "external_reference"]),
@@ -649,7 +650,7 @@ const ModelComparisonEvaluationConfigurationSchema = z.object({
     taskIds: z.array(ReleaseIdSchema).min(1).max(100_000),
     attemptCount: z.number().int().positive(),
   }).strict()).length(1),
-}).strict();
+}));
 
 export const ModelEvaluationConfigurationSchema = z.union([
   HarnessRefinerEvaluationConfigurationSchema,

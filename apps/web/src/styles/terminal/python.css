@@ -1,0 +1,187 @@
+.python-editor-tools,
+.python-row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 6px;
+}
+.python-editor-tools button,
+.python-debug button {
+  font-size: 12px;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  padding: 4px 6px;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+.python-editor-tools button:first-child {
+  max-width: 180px;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.python-editor-tools button:hover,
+.python-debug button:not(:disabled):hover,
+.python-debug [aria-pressed="true"],
+.terminal-python[aria-pressed="true"] {
+  background: var(--state-hover);
+  color: var(--accent-primary);
+}
+.monaco-editor .python-breakpoint::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  background: var(--accent-warm);
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+}
+.monaco-editor .python-stopped {
+  background: color-mix(in srgb, var(--accent-warm) 18%, transparent);
+}
+.python-environment {
+  display: grid;
+  gap: 12px;
+  width: min(540px, calc(100vw - 32px));
+  max-height: calc(100dvh - 48px);
+  overflow-y: auto;
+  font-size: 13px;
+}
+.python-environment > * {
+  min-width: 0;
+}
+.python-environment :is(h2, p, footer) {
+  margin: 0;
+}
+.python-project,
+.python-environment p,
+.python-environment [role="status"] {
+  color: var(--text-muted);
+  line-height: 1.5;
+  font-size: 12px;
+}
+.python-project {
+  font-family: var(--font-mono);
+}
+.python-environment section {
+  border-top: 1px solid var(--border-default);
+  padding-top: 10px;
+  display: grid;
+  gap: 6px;
+}
+.python-row {
+  justify-content: space-between;
+}
+.python-row > input {
+  min-width: 0;
+  flex: 1;
+}
+.python-row > button {
+  flex: none;
+}
+.python-packages {
+  max-height: 170px;
+  overflow: auto;
+}
+.python-packages table {
+  width: 100%;
+}
+.python-packages td:last-child {
+  text-align: right;
+}
+.python-controls {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 3px;
+}
+.python-debug {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.python-debug h4 {
+  margin: 12px 0 6px;
+  color: var(--text-muted);
+  font-weight: 500;
+}
+.python-debug button:disabled,
+.python-environment button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.python-debug .python-frame {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+}
+.python-debug .python-row {
+  margin: 5px 0;
+}
+.python-debug .python-row input {
+  border: 1px solid var(--border-default);
+  color: var(--text-primary);
+  background: var(--surface-input);
+  padding: 6px;
+  border-radius: 5px;
+}
+.terminal-variables-panel {
+  overflow: auto;
+}
+.terminal-variables-panel > * {
+  flex-shrink: 0;
+}
+.terminal-variables-panel :is(pre, code),
+.python-output {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 12px/1.5 var(--font-mono);
+}
+.terminal-variables-panel pre,
+.python-output {
+  background: var(--surface-input);
+  margin: 4px 0;
+  padding: 6px;
+  border-radius: 5px;
+  max-height: 32vh;
+  overflow: auto;
+}
+.terminal-variables-panel td {
+  vertical-align: top;
+}
+.guake-terminal-body:has(.python-images) .guake-terminal-pane.active {
+  right: 40%;
+}
+.python-images {
+  position: absolute;
+  inset: 0 0 0 60%;
+  padding: 6px;
+  overflow: auto;
+  border-left: 1px solid var(--border-default);
+  background: var(--surface-raised);
+}
+.python-images img {
+  display: block;
+  width: 100%;
+  margin-bottom: 6px;
+  border-radius: 4px;
+}
+.python-images img {
+  max-height: calc(100% - 30px);
+  object-fit: contain;
+}
+.python-images a {
+  display: contents;
+}
+.python-images a img {
+  cursor: pointer;
+}
+.python-debug {
+  border-bottom: 1px solid var(--border-default);
+  padding-bottom: 10px;
+}
+.python-debug .training-data-table td {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

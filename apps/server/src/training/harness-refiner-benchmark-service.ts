@@ -270,7 +270,7 @@ export function createHarnessRefinerBenchmarkService(deps: {
   }
 
   async function reconcileInterrupted(): Promise<number> {
-    const interrupted = (await deps.store.listModelRuns()).filter(
+    const interrupted = (await deps.store.listModelRuns({ recoveryBenchmark: "harness-refiner" })).filter(
       (run) =>
         run.kind === "evaluation" &&
         run.evaluation?.benchmarkId === "harness-refiner" &&

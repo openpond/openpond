@@ -1,4 +1,5 @@
 import { useMemo, useRef } from "react";
+import { hasDeferredHistory } from "../startup/desktop-bootstrap";
 import type { BootstrapPayload, CloudProject, Session } from "@openpond/contracts";
 import { sandboxMentionApps } from "../lib/chat-app-mentions";
 import { currentOpenPondAppIds, currentOpenPondProjectLink } from "../lib/project-links";
@@ -78,9 +79,11 @@ export function useAppSelectionState({
     [bootstrap?.localProjects],
   );
   const sidebarSessionOrderKeysRef = useRef<string[]>([]);
+  // Establish the initial sort order only once both sources are available.
+  const awaitingHistory = hasDeferredHistory(bootstrap);
   const sidebarSessions = useMemo(
-    () => mergedSidebarSessions(sessions, codexHistorySessions, sidebarSessionOrderKeysRef.current),
-    [codexHistorySessions, sessions],
+    () => mergedSidebarSessions(sessions, codexHistorySessions, awaitingHistory ? undefined : sidebarSessionOrderKeysRef.current),
+    [awaitingHistory, codexHistorySessions, sessions],
   );
   const selectedSession = useMemo(
     () => sidebarSessions.find((session) => session.id === selectedSessionId) ?? null,
@@ -203,8 +206,8 @@ function mergedSessionMetadata(
   historyMetadata: Session["metadata"] | undefined,
 ): Session["metadata"] | undefined {
   const merged = {
-    ...(liveMetadata ?? {}),
-    ...(historyMetadata ?? {}),
+    ...liveMetadata,
+    ...historyMetadata,
   };
   return Object.keys(merged).length > 0 ? merged : undefined;
 }

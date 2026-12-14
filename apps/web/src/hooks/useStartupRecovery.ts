@@ -7,10 +7,11 @@ export function useStartupRecovery(run: (signal: AbortSignal) => Promise<void>) 
   const [retrying, setRetrying] = useState(false);
   const [generation, setGeneration] = useState(0);
   const active = useRef<{ controller: AbortController; promise: Promise<void> } | null>(null);
-  const load = useCallback(() => {
+  const load = useCallback((retrying = true) => {
     if (active.current) return active.current.promise;
     const controller = new AbortController();
-    setRetrying(true);
+    // Only retries expose a busy button. Avoid toggling state on normal launch.
+    setRetrying(retrying);
     const promise = startupRequest(run, controller.signal)
       .then(() => {
         if (!controller.signal.aborted) setError(null);
@@ -34,7 +35,7 @@ export function useStartupRecovery(run: (signal: AbortSignal) => Promise<void>) 
     let timer: ReturnType<typeof setTimeout> | undefined;
     const attempt = async (number: number) => {
       try {
-        await load();
+        await load(number > 0 || generation > 0);
       } catch {
         if (!cancelled && number < 2)
           timer = setTimeout(() => void attempt(number + 1), 1500 * (number + 1));

@@ -11,6 +11,8 @@ Create durable Profile skills through a normal model turn. The skill package is 
 
 Inside OpenPond, resolve the selected source with `get_profile`. External coding agents use `openpond profile current --json` and its `sourcePath`; inspect `openpond profile catalog --json` for nearby skills. If no editable Profile is selected, resolve the user's intended source before writing. Use ordinary file tools and the packaged Node validator in either environment. There is no dependency on an app-only authoring executor. Clarify through the client's normal question mechanism.
 
+Instructions and supporting scripts belong in the Skill package. If the user also wants a callable operation, reuse the script through an action with a defined input and output contract. Consult `openpond-agent-authoring` for a Profile Agent action. A Skill by itself does not create a timer or publish an MCP tool. In Desktop, inspect the action in Activity → Actions and its schedules in Activity → Scheduled.
+
 ## Workflow
 
 1. Resolve the Profile through the execution interface above before reading or writing source. Use only its selected, editable Profile root.

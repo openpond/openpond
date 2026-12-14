@@ -1,0 +1,50 @@
+@import "./styles/common/image-lightbox.css";
+@import "./styles/common/project-kind-icon.css";
+@import "./styles/common/tabs.css";
+@import "./styles/shell.css";
+@import "./styles/ponder/ponder.css";
+@import "./styles/app-shell/main-pane.css";
+@import "./styles/sidebar/sidebar.css";
+@import "./styles/sidebar/sidebar-titles.css";
+@import "./styles/navigation/user-auth-menu.css";
+@import "./styles/sidebar/task-project-group.css";
+@import "./styles/workspace-diff/workspace-diff-panel.css";
+@import "./styles/workspace-diff/workspace-diff-summary.css";
+@import "./styles/workspace-diff/workspace-diff-preview.css";
+@import "./styles/goal/goal-details.css";
+@import "./styles/chat/chat.css";
+@import "./styles/chat/conversation-surface.css";
+@import "./styles/chat/training-model-chat-handoff.css";
+@import "./styles/schedules/scheduled-work.css";
+@import "./styles/outputs/outputs.css";
+@import "./styles/chat/activity.css";
+@import "./styles/chat/work-history.css";
+@import "./styles/chat/harness-refiner-receipt.css";
+@import "./styles/chat/right-chat-panel.css";
+@import "./styles/chat/composer.css";
+@import "./styles/chat/approval-request.css";
+@import "./styles/chat/native-questions.css";
+@import "./styles/chat/composer-workspace.css";
+@import "./styles/chat/composer-footer.css";
+@import "./styles/chat/composer-model-menu.css";
+@import "./styles/chat/voice-input.css";
+@import "./styles/chat/command-results.css";
+@import "./styles/dropdown-select.css";
+@import "./styles/chat/context-status.css";
+@import "./styles/chat/composer-actions.css";
+@import "./styles/workspace/git-dialogs.css";
+@import "./styles/responsive.css";
+@import "./styles/labs/learning.css";
+@import "./styles/controls.css";
+
+/* Workspace actions use menu semantics inside the card. Only floating menus get an edge. */
+:root body :is(
+  dialog, [role="dialog"], [role="alertdialog"], [role="menu"]:not(.right-sidebar-home-actions),
+  .dropdown-menu, .git-dialog, .section-menu-popover, .plan-usage-popover, .workspace-command-menu,
+  .composer-command-menu, .agent-more-menu, .markdown-link-menu, .activity-artifact-context-menu,
+  .team-chat-message-context-menu, .sidebar-task-menu, .workspace-file-search-popover,
+  .workspace-file-path-popover, .sidebar-project-locations-popover, .sidebar-task-detail-popover,
+  .community-membership-popover, .labs-evals-model-menu, .training-event-filter-menu
+) {
+  border: 1px solid var(--border-strong);
+}

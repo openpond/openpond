@@ -23,7 +23,8 @@ const PROFILE_REPO_GITIGNORE = [
 ].join("\n");
 
 export async function ensureProfileGitRepo(repoPath: string): Promise<void> {
-  if (!existsSync(path.join(repoPath, ".git"))) {
+  const existing = existsSync(path.join(repoPath, ".git"));
+  if (!existing) {
     const init = await runGitCommand(repoPath, ["init", "-b", "main"]);
     if (init.code !== 0) {
       throw new Error(gitFailureMessage("git init", init));
@@ -37,9 +38,13 @@ export async function ensureProfileGitRepo(repoPath: string): Promise<void> {
     await ensureProfileGitignoreRules(gitignorePath);
   }
 
-  if (await hasGitHead(repoPath)) return;
-  const state = await loadProfileGitState(repoPath);
-  if (!state.dirty && state.files.length === 0) return;
+  if (existing && await hasGitHead(repoPath)) return;
+  // Check for an unborn branch and changes together, including when another
+  // process initialized the repository just before git init.
+  const status = await runGitCommand(repoPath, ["status", "--porcelain=v2", "--branch", "-z", "-unormal"]);
+  if (status.code !== 0) throw new Error(gitFailureMessage("git status", status));
+  const { head, files } = parseProfileStatus(status.stdout);
+  if (head || !files.length || !status.stdout.split("\0").includes("# branch.oid (initial)")) return;
 
   const add = await runGitCommand(repoPath, ["add", "-A"]);
   if (add.code !== 0) {
@@ -87,45 +92,19 @@ export async function loadProfileGitState(repoPath: string): Promise<OpenPondPro
     };
   }
 
-  const inside = await runGitCommand(repoPath, ["rev-parse", "--is-inside-work-tree"]);
-  if (inside.code !== 0 || inside.stdout.trim() !== "true") {
-    return {
-      isRepo: false,
-      branch: null,
-      head: null,
-      shortHead: null,
-      dirty: false,
-      upstream: null,
-      ahead: null,
-      behind: null,
-      remoteUrl: null,
-      files: [],
-      error: inside.stderr.trim() || inside.stdout.trim() || "not a Git work tree",
-    };
-  }
-
-  const [branch, head, status, upstream, remoteUrl] = await Promise.all([
-    gitText(repoPath, ["branch", "--show-current"]),
-    gitText(repoPath, ["rev-parse", "HEAD"]),
-    runGitCommand(repoPath, ["status", "--porcelain=v1", "-uall"]),
-    gitText(repoPath, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]),
+  // Porcelain v2 reports HEAD, tracking counts and file changes in one
+  // consistent read. NUL delimiters preserve whitespace and rename paths.
+  const [status, remoteUrl] = await Promise.all([
+    runGitCommand(repoPath, ["status", "--porcelain=v2", "--branch", "--ahead-behind", "-uall", "-z"]),
     gitText(repoPath, ["remote", "get-url", "origin"]),
   ]);
-  const files = status.code === 0 ? parsePorcelainStatus(status.stdout) : [];
-  const aheadBehind = upstream ? await loadAheadBehind(repoPath) : { ahead: null, behind: null };
-  const resolvedHead = head || null;
-
+  const state = parseProfileStatus(status.stdout);
   return {
-    isRepo: true,
-    branch: branch || null,
-    head: resolvedHead,
-    shortHead: resolvedHead ? resolvedHead.slice(0, 12) : null,
-    dirty: files.length > 0,
-    upstream,
-    ahead: aheadBehind.ahead,
-    behind: aheadBehind.behind,
+    ...state,
     remoteUrl,
-    files,
+    isRepo: status.code === 0,
+    shortHead: state.head?.slice(0, 12) ?? null,
+    dirty: state.files.length > 0,
     error: status.code === 0 ? null : gitFailureMessage("git status", status),
   };
 }
@@ -310,18 +289,6 @@ async function hasGitHead(repoPath: string): Promise<boolean> {
   return result.code === 0;
 }
 
-async function loadAheadBehind(repoPath: string): Promise<{ ahead: number | null; behind: number | null }> {
-  const result = await runGitCommand(repoPath, ["rev-list", "--left-right", "--count", "@{u}...HEAD"]);
-  if (result.code !== 0) return { ahead: null, behind: null };
-  const [behindRaw, aheadRaw] = result.stdout.trim().split(/\s+/);
-  const behind = behindRaw ? Number.parseInt(behindRaw, 10) : Number.NaN;
-  const ahead = aheadRaw ? Number.parseInt(aheadRaw, 10) : Number.NaN;
-  return {
-    ahead: Number.isFinite(ahead) ? ahead : null,
-    behind: Number.isFinite(behind) ? behind : null,
-  };
-}
-
 async function gitText(repoPath: string, args: string[]): Promise<string | null> {
   const result = await runGitCommand(repoPath, args);
   if (result.code !== 0) return null;
@@ -329,30 +296,50 @@ async function gitText(repoPath: string, args: string[]): Promise<string | null>
   return text || null;
 }
 
-function parsePorcelainStatus(output: string): OpenPondProfileGitFileChange[] {
-  return output
-    .split(/\r?\n/)
-    .map((line) => line.trimEnd())
-    .filter(Boolean)
-    .map((line) => {
-      const rawIndex = line[0] ?? " ";
-      const rawWorktree = line[1] ?? " ";
-      const status = `${rawIndex}${rawWorktree}`.trim() || "changed";
-      const rawPath = line.slice(3);
-      const renameParts = rawPath.split(" -> ");
-      const indexStatus = rawIndex === " " ? null : rawIndex;
-      const worktreeStatus = rawWorktree === " " ? null : rawWorktree;
-      const pathValue = renameParts.length === 2 ? renameParts[1]! : rawPath;
-      const originalPath = renameParts.length === 2 ? renameParts[0]! : null;
-      return {
-        path: unquoteGitPath(pathValue),
-        originalPath: originalPath ? unquoteGitPath(originalPath) : null,
-        indexStatus,
-        worktreeStatus,
-        status,
-        category: gitChangeCategory(indexStatus, worktreeStatus),
-      };
+function parseProfileStatus(output: string) {
+  let branch: string | null = null;
+  let head: string | null = null;
+  let upstream: string | null = null;
+  let ahead: number | null = null;
+  let behind: number | null = null;
+  const files: OpenPondProfileGitFileChange[] = [];
+  const records = output.split("\0");
+  for (let i = 0; i < records.length; i++) {
+    const record = records[i]!;
+    if (record.startsWith("# ")) {
+      const [, key, value, other] = record.split(" ");
+      if (key === "branch.oid" && value !== "(initial)") head = value ?? null;
+      if (key === "branch.head" && value !== "(detached)") branch = value ?? null;
+      if (key === "branch.upstream") upstream = value ?? null;
+      if (key === "branch.ab" && value && other) {
+        ahead = Number(value);
+        behind = Number(other.slice(1));
+      }
+      continue;
+    }
+    if (record.startsWith("? ")) {
+      files.push({ path: record.slice(2), originalPath: null, indexStatus: "?",
+        worktreeStatus: "?", status: "??", category: "untracked" });
+      continue;
+    }
+    // Ordinary, renamed/copied and unmerged entries have 8, 9 and 10
+    // metadata fields respectively. The path itself may contain spaces.
+    const kind = record[0];
+    if (kind !== "1" && kind !== "2" && kind !== "u") continue;
+    const fields = kind === "1" ? 8 : kind === "2" ? 9 : 10;
+    let offset = 0;
+    for (let j = 0; j < fields; j++) offset = record.indexOf(" ", offset) + 1;
+    const indexStatus = record[2] === "." ? null : record[2]!;
+    const worktreeStatus = record[3] === "." ? null : record[3]!;
+    files.push({
+      path: record.slice(offset),
+      originalPath: kind === "2" ? records[++i] : null,
+      indexStatus, worktreeStatus,
+      status: (indexStatus ?? "") + (worktreeStatus ?? ""),
+      category: gitChangeCategory(indexStatus, worktreeStatus),
     });
+  }
+  return { branch, head, upstream, ahead, behind, files };
 }
 
 function gitChangeCategory(
@@ -365,16 +352,6 @@ function gitChangeCategory(
   if (indexStatus === "D" || worktreeStatus === "D") return "deleted";
   if (indexStatus === "M" || worktreeStatus === "M") return "modified";
   return "changed";
-}
-
-function unquoteGitPath(value: string): string {
-  const trimmed = value.trim();
-  if (!trimmed.startsWith('"') || !trimmed.endsWith('"')) return trimmed;
-  try {
-    return JSON.parse(trimmed) as string;
-  } catch {
-    return trimmed.slice(1, -1);
-  }
 }
 
 function gitFailureMessage(
@@ -398,6 +375,7 @@ export async function runGitCommand(
     });
     let stdout = "";
     let stderr = "";
+    proc.stdout?.setEncoding("utf8");
     proc.stdout?.on("data", (chunk) => {
       stdout += String(chunk);
     });

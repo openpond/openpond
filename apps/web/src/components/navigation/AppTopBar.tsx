@@ -1,4 +1,4 @@
-import { WorkspaceCreditsControl, type WorkspaceCreditsScope } from "./WorkspaceCreditsControl";
+import type { WorkspaceCreditsScope } from "./WorkspaceCreditsControl";
 import type {
   BootstrapPayload,
   LocalProject,
@@ -41,7 +41,6 @@ export function AppTopBar({
   managedWorkspace,
   workspaceBusy,
   defaultTeamId,
-  creditsScope,
   trainingActivity,
   hasRunningWork = false,
   showDiffControls,
@@ -124,7 +123,6 @@ export function AppTopBar({
       </div>
       <div className="titlebar-right">
           {trainingActivity}
-          {connection && creditsScope ? <WorkspaceCreditsControl connection={connection} scope={creditsScope} /> : null}
           {showWorkspaceControls && (
             <div className="titlebar-actions">
               <Suspense fallback={null}>

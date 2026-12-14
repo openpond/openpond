@@ -101,6 +101,7 @@ contextBridge.exposeInMainWorld("openpond", {
     saveAs: (payload: unknown) => ipcRenderer.invoke("openpond:file:saveAs", payload),
     saveImage: (payload: unknown) => ipcRenderer.invoke("openpond:file:saveImage", payload),
   },
+  beginStartupExit: () => ipcRenderer.invoke("openpond:startup:begin-exit"),
   presentStartup: (ready: boolean) => ipcRenderer.invoke("openpond:startup:present", ready),
   retryStartup: () => ipcRenderer.invoke("openpond:startup:retry"),
   openLogsFolder: () => ipcRenderer.invoke("openpond:logs:open"),

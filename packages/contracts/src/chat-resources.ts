@@ -1,3 +1,4 @@
+import { deferredStrictObject } from "./deferred-object.js";
 import {
   ExperimentDraftSchema,
   StoredExperimentDraftReferenceSchema,
@@ -32,8 +33,7 @@ import { TasksetDraftWorkspaceSchema } from "openpond-sdk/taskset-drafts";
 
 const Id = z.string().trim().min(1).max(240);
 const Hash = z.string().regex(/^[a-f0-9]{64}$/);
-export const LocalDatasetCheckSchema = z
-  .object({
+export const LocalDatasetCheckSchema = deferredStrictObject(() => ({
     kind: z.enum(["structure", "graders"]),
     revision: z.number().int().positive(),
     workspaceHash: Hash,
@@ -64,10 +64,8 @@ export const LocalDatasetCheckSchema = z
       )
       .max(1000)
       .optional(),
-  })
-  .strict();
-export const DatasetSyncLinkSchema = z
-  .object({
+  }));
+export const DatasetSyncLinkSchema = deferredStrictObject(() => ({
     apiOrigin: z.url(),
     actorId: Id,
     teamId: Id,
@@ -93,10 +91,8 @@ export const DatasetSyncLinkSchema = z
       .strict()
       .nullable()
       .optional(),
-  })
-  .strict();
-export const LocalDatasetRecordSchema = z
-  .object({
+  }));
+export const LocalDatasetRecordSchema = deferredStrictObject(() => ({
     schemaVersion: z.literal("openpond.localDataset.v1"),
     ownerId: Id,
     projectId: Id.nullable(),
@@ -105,13 +101,11 @@ export const LocalDatasetRecordSchema = z
     checks: z.array(LocalDatasetCheckSchema).max(2),
     packageHash: Hash.nullable(),
     sync: DatasetSyncLinkSchema.nullable(),
-  })
-  .strict();
+  }));
 export type LocalDatasetRecord = z.infer<typeof LocalDatasetRecordSchema>;
 export type LocalDatasetCheck = z.infer<typeof LocalDatasetCheckSchema>;
 
-export const ChatResourceSummarySchema = z
-  .object({
+export const ChatResourceSummarySchema = deferredStrictObject(() => ({
     kind: z.enum(["dataset", "grader", "experiment"]),
     id: Id,
     revision: z.number().int().positive(),
@@ -151,14 +145,12 @@ export const ChatResourceSummarySchema = z
         }),
       )
       .max(10),
-  })
-  .strict();
+  }));
 export type ChatResourceSummary = z.infer<typeof ChatResourceSummarySchema>;
 
 // A conversational experiment is a configuration scope, not an execution.
 // Runs retain their own immutable dataset/grader pins.
-export const ChatExperimentScopeSchema = z
-  .object({
+export const ChatExperimentScopeSchema = deferredStrictObject(() => ({
     id: Id,
     ordinal: z.number().int().positive(),
     name: z.string().trim().min(1).max(500),
@@ -193,14 +185,12 @@ export const ChatExperimentScopeSchema = z
     operationId: Id,
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),
-  })
-  .strict();
+  }));
 export type ChatExperimentScope = z.infer<typeof ChatExperimentScopeSchema>;
 // Dataset browsing retains exact references without allocating an experiment.
 export const ChatDatasetFocusSchema = ChatExperimentScopeSchema.extend({ ordinal: z.null() });
 export type ChatDatasetFocus = z.infer<typeof ChatDatasetFocusSchema>;
-export const ChatExperimentContextSchema = z
-  .object({
+export const ChatExperimentContextSchema = deferredStrictObject(() => ({
     datasetFocus: ChatDatasetFocusSchema.optional(),
     scopes: z.array(ChatExperimentScopeSchema),
     activeScopeId: Id.nullable(),
@@ -219,15 +209,13 @@ export const ChatExperimentContextSchema = z
           .strict(),
       )
       .default({}),
-  })
-  .strict();
+  }));
 export type ChatExperimentContext = z.infer<typeof ChatExperimentContextSchema>;
 export function chatResourceWorkspaces(context: ChatExperimentContext) {
   return [...context.scopes, ...(context.datasetFocus ? [context.datasetFocus] : [])];
 }
 
-export const LocalDatasetRequestSchema = z
-  .object({
+export const LocalDatasetRequestSchema = deferredStrictObject(() => ({
     action: z.enum([
       "schema",
       "list",
@@ -258,11 +246,9 @@ export const LocalDatasetRequestSchema = z
     operationId: Id.optional(),
     expectedRevision: z.number().int().nonnegative().optional(),
     payload: z.record(z.string(), z.unknown()).default({}),
-  })
-  .strict();
+  }));
 
-export const ChatExperimentViewSchema = z
-  .object({
+export const ChatExperimentViewSchema = deferredStrictObject(() => ({
     contentHash: Hash,
     scope: z.string(),
     graders: z.unknown(),
@@ -281,6 +267,5 @@ export const ChatExperimentViewSchema = z
           .strict(),
       )
       .max(10_000),
-  })
-  .strict();
+  }));
 export type ChatExperimentView = z.infer<typeof ChatExperimentViewSchema>;

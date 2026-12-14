@@ -3,6 +3,11 @@ import path from "node:path";
 import { HarnessSourceManifestSchema, type HarnessSourceManifest } from "@openpond/contracts/harness-sources";
 import { type OpenPondProfileState } from "@openpond/contracts/profile";
 import {canonicalJson,contentHash,compileProfileWorkflowPackages,validateProfileWorkflowCatalog} from "@openpond/harness";
+import {
+  ProfileEvaluationDefinitionSchema,
+  ProfileEvaluationSuiteSchema,
+  validateProfileEvaluationCatalog,
+} from "@openpond/evals";
 import {validateTaskSchema} from "@openpond/evals/task-schema";
 import {createProfileSourceBindings,isProfilePrivateEvaluationPath} from "./profile-source-bindings.js";
 import {listRegularFiles,mediaTypeForPath,resolveContainedRegularFile,safeSegment,selectAgentPrimaryFile,sourceFilesForImport} from "./local-harness-workspace-files.js";
@@ -192,9 +197,7 @@ export async function writeImportedProfileSource(
     throw new Error("Authored evaluation definitions and legacy evals/catalog.json cannot coexist; migrate the catalog first.");
   }
   if (evaluationCatalogStat || evaluationSourcePaths.length) {
-    const [{ ProfileEvaluationDefinitionSchema, ProfileEvaluationSuiteSchema, validateProfileEvaluationCatalog }, { validateTasksetPackage }] = await Promise.all([
-      import("@openpond/evals"), import("openpond-sdk/taskset-packages"),
-    ]);
+    const { validateTasksetPackage } = await import("openpond-sdk/taskset-packages");
     if (evaluationCatalogStat && (!evaluationCatalogStat.isFile() || evaluationCatalogStat.isSymbolicLink())) {
       throw new Error("Profile evaluation catalog must be a regular file.");
     }

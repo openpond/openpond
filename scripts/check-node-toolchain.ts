@@ -10,6 +10,7 @@ const skippedDirectories = new Set([
   ".stage",
   "coverage",
   "dist",
+  "dist-dev",
   "dist-types",
   "node_modules",
   "output",

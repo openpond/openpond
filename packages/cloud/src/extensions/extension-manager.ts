@@ -45,11 +45,13 @@ export function createGithubExtensionManager(options: GithubExtensionManagerOpti
   });
   const now = options.now ?? (() => new Date());
 
-  async function list(): Promise<OpenPondExtensionCatalog> {
+  async function list(reserved = options.reservedSkillNames): Promise<OpenPondExtensionCatalog> {
     try {
       const registry = await readRegistry(home);
       const extensions = await Promise.all(registry.extensions.map((extension) => hydrateExtension(rootPath, extension)));
-      markInstalledSkillConflicts(extensions, await reservedSkillNames(options.reservedSkillNames));
+      if (extensions.some(extension => extension.skills.length)) {
+        markInstalledSkillConflicts(extensions, await reservedSkillNames(reserved));
+      }
       return {
         rootPath,
         registryPath,

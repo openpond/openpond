@@ -1,3 +1,4 @@
+import { deferredObject } from "./deferred-object.js";
 import { z } from "zod";
 
 export const CROSS_SYSTEM_OPERATIONS_SCHEMA_VERSION = "openpond.crossSystemOperations.v1" as const;
@@ -32,12 +33,12 @@ export const CrossSystemTaskFamilySchema = z.enum([
   "sla_escalation",
   "contract_billing_mismatch",
 ]);
-export const CrossSystemWorldSpecSchema = z.object({
+export const CrossSystemWorldSpecSchema = deferredObject(() => ({
   seed: z.number().int().nonnegative(),
   split: CrossSystemSplitSchema,
   difficulty: CrossSystemDifficultySchema,
   scenarioProfile: CrossSystemScenarioProfileSchema.optional(),
-});
+}));
 export const DEFAULT_CROSS_SYSTEM_WORLD_SPECS = [
   { seed: 301, split: "train", difficulty: "easy" },
   { seed: 302, split: "train", difficulty: "medium" },
@@ -244,19 +245,19 @@ function stringValues(value: unknown): string[] {
 const CrossSystemToolNameSchema = z.enum(CROSS_SYSTEM_TOOL_NAMES);
 
 export const CrossSystemTrajectoryStepSchema = z.discriminatedUnion("kind", [
-  z.object({
+  deferredObject(() => ({
     kind: z.literal("model"),
     turn: z.number().int().nonnegative(),
     content: z.string().max(100_000),
-  }),
-  z.object({
+  })),
+  deferredObject(() => ({
     kind: z.literal("tool_call"),
     turn: z.number().int().nonnegative(),
     callId: z.string().trim().min(1).max(240),
     name: CrossSystemToolNameSchema,
     arguments: z.record(z.string(), z.unknown()),
-  }),
-  z.object({
+  })),
+  deferredObject(() => ({
     kind: z.literal("tool_result"),
     turn: z.number().int().nonnegative(),
     callId: z.string().trim().min(1).max(240),
@@ -267,15 +268,15 @@ export const CrossSystemTrajectoryStepSchema = z.discriminatedUnion("kind", [
     bytes: z.number().int().nonnegative(),
     durationMs: z.number().int().nonnegative(),
     error: z.string().trim().min(1).max(20_000).nullable(),
-  }),
-  z.object({
+  })),
+  deferredObject(() => ({
     kind: z.literal("final"),
     turn: z.number().int().nonnegative(),
     content: z.string().max(100_000),
-  }),
+  })),
 ]);
 
-export const CrossSystemTrajectorySchema = z.object({
+export const CrossSystemTrajectorySchema = deferredObject(() => ({
   schemaVersion: z.literal(CROSS_SYSTEM_OPERATIONS_SCHEMA_VERSION),
   id: z.string().trim().min(1).max(240),
   worldId: z.string().trim().min(1).max(240),
@@ -288,9 +289,9 @@ export const CrossSystemTrajectorySchema = z.object({
   completedAt: z.string().trim().min(1),
   infrastructureError: z.string().trim().min(1).max(20_000).nullable(),
   metadata: z.record(z.string(), z.unknown()).default({}),
-});
+}));
 
-export const CrossSystemVerifierResultSchema = z.object({
+export const CrossSystemVerifierResultSchema = deferredObject(() => ({
   schemaVersion: z.literal(CROSS_SYSTEM_OPERATIONS_SCHEMA_VERSION),
   trajectoryId: z.string().trim().min(1).max(240),
   outcome: z.enum([
@@ -321,25 +322,25 @@ export const CrossSystemVerifierResultSchema = z.object({
   }),
   parsedAnswer: z.unknown().nullable(),
   feedback: z.array(z.string().trim().min(1).max(5_000)).max(100),
-});
+}));
 
-const StructuredToolCallSchema = z.object({
+const StructuredToolCallSchema = deferredObject(() => ({
   id: z.string().trim().min(1).max(240),
   type: z.literal("function"),
   function: z.object({
     name: CrossSystemToolNameSchema,
     arguments: z.string().max(20_000),
   }),
-});
+}));
 
-export const CrossSystemBootstrapMessageSchema = z.object({
+export const CrossSystemBootstrapMessageSchema = deferredObject(() => ({
   role: z.enum(["system", "user", "assistant", "tool"]),
   content: z.string().max(200_000).nullable(),
   tool_call_id: z.string().trim().min(1).max(240).optional(),
   tool_calls: z.array(StructuredToolCallSchema).max(4).optional(),
-});
+}));
 
-export const CrossSystemBootstrapRecordSchema = z.object({
+export const CrossSystemBootstrapRecordSchema = deferredObject(() => ({
   schemaVersion: z.literal(CROSS_SYSTEM_OPERATIONS_SCHEMA_VERSION),
   id: z.string().trim().min(1).max(240),
   taskId: z.string().trim().min(1).max(240),
@@ -352,9 +353,9 @@ export const CrossSystemBootstrapRecordSchema = z.object({
     approvedAt: z.string().trim().min(1),
   }),
   messages: z.array(CrossSystemBootstrapMessageSchema).min(3).max(1_000),
-});
+}));
 
-export const CrossSystemExpertBootstrapTaskPreviewSchema = z.object({
+export const CrossSystemExpertBootstrapTaskPreviewSchema = deferredObject(() => ({
   tasksetTaskId: z.string().trim().min(1).max(240),
   environmentTaskId: z.string().trim().min(1).max(240),
   family: z.enum([
@@ -373,17 +374,17 @@ export const CrossSystemExpertBootstrapTaskPreviewSchema = z.object({
   messageCount: z.number().int().min(3),
   reward: z.number().min(0).max(1.15),
   messages: z.array(CrossSystemBootstrapMessageSchema).min(3).max(1_000),
-});
+}));
 
-export const CrossSystemExpertBootstrapApprovalSchema = z.object({
+export const CrossSystemExpertBootstrapApprovalSchema = deferredObject(() => ({
   status: z.literal("approved"),
   approvedBy: z.string().trim().min(1).max(240),
   approvedAt: z.string().trim().min(1),
   previewHash: z.string().trim().min(8).max(256),
   trajectoryCount: z.number().int().positive(),
-});
+}));
 
-export const CrossSystemExpertBootstrapPreviewSchema = z.object({
+export const CrossSystemExpertBootstrapPreviewSchema = deferredObject(() => ({
   schemaVersion: z.literal("openpond.crossSystemExpertBootstrapPreview.v1"),
   tasksetId: z.string().trim().min(1).max(240),
   tasksetHash: z.string().trim().min(8).max(256),
@@ -393,7 +394,7 @@ export const CrossSystemExpertBootstrapPreviewSchema = z.object({
   status: z.enum(["ready_for_review", "approved"]),
   approval: CrossSystemExpertBootstrapApprovalSchema.nullable(),
   tasks: z.array(CrossSystemExpertBootstrapTaskPreviewSchema).min(1).max(100),
-});
+}));
 
 export type CrossSystemTrajectoryStep = z.infer<typeof CrossSystemTrajectoryStepSchema>;
 export type CrossSystemTrajectory = z.infer<typeof CrossSystemTrajectorySchema>;

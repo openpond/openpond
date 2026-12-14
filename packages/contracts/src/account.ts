@@ -94,6 +94,9 @@ export const WorkspaceCreditsSchema = z.object({
   teamId: z.string().min(1),
   actorId: z.string().min(1),
   balanceUsd: z.string().regex(/^-?\d+(?:\.\d+)?$/).nullable(),
+  prepaidBalanceUsd: z.string().regex(/^\d+(?:\.\d+)?$/).nullish(),
+  prepaidFundedUsd: z.string().regex(/^\d+(?:\.\d+)?$/).nullish(),
+  canPurchase: z.boolean().optional(),
 });
 
 export type WorkspaceCredits = z.infer<typeof WorkspaceCreditsSchema>;

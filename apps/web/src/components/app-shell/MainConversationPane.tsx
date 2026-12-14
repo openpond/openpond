@@ -1,12 +1,10 @@
-import { Suspense, useContext, useState, type ComponentProps, type ReactNode } from "react";
+import { lazy, Suspense, useContext, useState, type ComponentProps, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Plus } from "../icons";
 import type { Session } from "@openpond/contracts";
 import { ChatContextAccountScope } from "../../hooks/useChatContextSelection";
 import { useChatCompletionActivity } from "../../hooks/useChatCompletionActivity";
-import { ApprovalRequestCard } from "../chat/ApprovalRequestCard";
-import { ChatFileResolutionDialog } from "../chat/ChatFileResolutionDialog";
-import { LiveConversationSurface, type ConversationStream } from "../chat/LiveConversationSurface";
+import type { ConversationStream } from "../chat/LiveConversationSurface";
 import { DraftBoundComposer, type DraftBoundComposerProps } from "../chat/DraftBoundComposer";
 import { ModelTrainingStarterCards } from "../chat/ModelTrainingStarterCards";
 import { WorkspaceDockBody } from "../workspace/dock/WorkspaceDock";
@@ -19,6 +17,16 @@ import type { useChatTabs } from "./useChatTabs";
 import { ChatHistoryPicker } from "./ChatHistoryPicker";
 import { TrainingCreationPanel } from "./MainPaneLazyViews";
 import type { MainPaneProps } from "./main-pane-types";
+
+const ApprovalRequestCard = lazy(() =>
+  import("../chat/ApprovalRequestCard").then(module => ({ default: module.ApprovalRequestCard })),
+);
+const ChatFileResolutionDialog = lazy(() =>
+  import("../chat/ChatFileResolutionDialog").then(module => ({ default: module.ChatFileResolutionDialog })),
+);
+const LiveConversationSurface = lazy(() =>
+  import("../chat/LiveConversationSurface").then(module => ({ default: module.LiveConversationSurface })),
+);
 
 type Props = {
   stream: ConversationStream;
@@ -69,7 +77,7 @@ export function MainConversationPane({
   const approvalControls = (
     <>
       {trainingHandoff}
-      <ApprovalRequestCard {...approval} />
+      {approval.approval && <Suspense fallback={null}><ApprovalRequestCard {...approval} /></Suspense>}
     </>
   );
   const { showChatThread } = conversation.scroll;
@@ -90,10 +98,10 @@ export function MainConversationPane({
         data-thread-session={ponderMode ? undefined : (sessionId ?? undefined)}
         className={`main-pane workspace-main-pane ${mainPaneViewClass("chat", showChatThread)}`}
       >
-        {fileResolution && <ChatFileResolutionDialog {...fileResolution} />}
+        {fileResolution && <Suspense fallback={null}><ChatFileResolutionDialog {...fileResolution} /></Suspense>}
         {ponder ??
           (showChatThread ? (
-            <LiveConversationSurface stream={stream}
+            <Suspense fallback={null}><LiveConversationSurface stream={stream}
               {...conversation}
               hasApproval={Boolean(approval.approval)}
               composerPrefix={
@@ -120,7 +128,7 @@ export function MainConversationPane({
                   onOpenNativeParent={onOpenSession}
                 />
               }
-            />
+            /></Suspense>
           ) : (
             <section className="start-panel">
               <div className="start-panel-content">

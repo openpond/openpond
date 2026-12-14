@@ -1,3 +1,4 @@
+import { deferredObject, deferredStrictObject } from "./deferred-object.js";
 import { z } from "zod";
 import { ExperimentGraderSelectionSchema } from "openpond-sdk/experiments";
 import { TasksetCatalogReleaseRefSchema } from "openpond-sdk/taskset-catalog";
@@ -10,15 +11,15 @@ const positiveInteger = z.number().int().positive().optional();
 const nonnegativeNumber = z.number().nonnegative().optional();
 const artifactHash = z.string().regex(/^[a-f0-9]{64}$/);
 const resourceId = z.string().min(1).max(240);
-const LocalBenchmarkModelVersionSchema = z.object({
+const LocalBenchmarkModelVersionSchema = deferredStrictObject(() => ({
   location: z.literal("local"), projectId: resourceId, versionId: resourceId, artifactId: resourceId, bundleHash: artifactHash,
-}).strict();
+}));
 const HostedBenchmarkOwnerSchema = z.object({ actorId: resourceId, apiOrigin: z.url() }).strict();
-const SavedTrainingStartSchema = z.object({
+const SavedTrainingStartSchema = deferredStrictObject(() => ({
   modelProjectId: resourceId, versionHash: artifactHash, label: z.string().min(1).max(500),
   base: ModelProjectBaseModelSchema,
-}).strict();
-const WeightSpaceSetupDraftSchema = z.object({
+}));
+const WeightSpaceSetupDraftSchema = deferredStrictObject(() => ({
   panels: z.array(z.object({ id: WeightSpacePanelSchema.shape.id, role: WeightSpacePanelSchema.shape.role,
     prompts: z.array(WeightSpacePromptSchema.extend({ text: z.string().max(32_768) })).max(64),
   }).strict()).max(4).optional(),
@@ -32,18 +33,18 @@ const WeightSpaceSetupDraftSchema = z.object({
       tokenizerRevision: resourceId, chatTemplateHash: artifactHash }).strict().optional(),
     frozenEvaluation: TasksetCatalogReleaseRefSchema.optional(),
   }).strict().optional(),
-}).strict();
-const HostedBenchmarkVersionSchema = z.object({
+}));
+const HostedBenchmarkVersionSchema = deferredStrictObject(() => ({
   location: z.literal("cloud"), modelProjectId: resourceId, jobId: resourceId,
   teamId: resourceId, versionHash: artifactHash, owner: HostedBenchmarkOwnerSchema.optional(),
-}).strict();
+}));
 export const BenchmarkModelVersionSchema = z.discriminatedUnion("location", [
   LocalBenchmarkModelVersionSchema, HostedBenchmarkVersionSchema,
 ]);
 const OwnedBenchmarkVersionSchema = HostedBenchmarkVersionSchema.extend({ owner: HostedBenchmarkOwnerSchema });
-export const ManagedBenchmarkVersionsSchema = z.object({
+export const ManagedBenchmarkVersionsSchema = deferredStrictObject(() => ({
   candidate: OwnedBenchmarkVersionSchema, baseline: OwnedBenchmarkVersionSchema.optional(),
-}).strict().refine(({ candidate, baseline }) => !baseline || (
+})).refine(({ candidate, baseline }) => !baseline || (
   candidate.teamId === baseline.teamId && candidate.owner.actorId === baseline.owner.actorId &&
   candidate.owner.apiOrigin === baseline.owner.apiOrigin && candidate.jobId !== baseline.jobId &&
   candidate.versionHash !== baseline.versionHash
@@ -58,29 +59,29 @@ export function managedBenchmarkVersionsFromDraft(draft: ExperimentDraft, owner:
     baseline: { ...scope, ...draft.benchmarkBaseline },
   });
 }
-export const ManagedBenchmarkDatasetSchema = z.object({
+export const ManagedBenchmarkDatasetSchema = deferredStrictObject(() => ({
   teamId: resourceId,
   owner: HostedBenchmarkOwnerSchema,
   release: TasksetCatalogReleaseRefSchema,
   label: z.string().trim().min(1).max(500),
   graders: ExperimentGraderSelectionSchema.array().max(100).optional(),
-}).strict();
+}));
 export type ManagedBenchmarkDataset = z.infer<typeof ManagedBenchmarkDatasetSchema>;
-export const ManagedBenchmarkDatasetEditsSchema = z.object({
+export const ManagedBenchmarkDatasetEditsSchema = deferredStrictObject(() => ({
   release: z.uuid().optional(),
   tasks: z.uuid().optional(),
   graders: z.uuid().optional(),
-}).strict();
+}));
 export type ManagedBenchmarkDatasetEdits = z.infer<typeof ManagedBenchmarkDatasetEditsSchema>;
-const BenchmarkSamplingSchema = z.object({
+const BenchmarkSamplingSchema = deferredStrictObject(() => ({
   temperature: z.number().min(0).max(2).nullable(),
   topP: z.number().gt(0).max(1).nullable(),
-}).strict();
-const ManagedBenchmarkProtocolSchema = z.object({
+}));
+const ManagedBenchmarkProtocolSchema = deferredStrictObject(() => ({
   environmentSeeds: z.string().max(10_000).optional(),
   systemInstructions: z.string().max(100_000).optional(),
   sampling: BenchmarkSamplingSchema.nullable().optional(),
-}).strict();
+}));
 export type ManagedBenchmarkProtocol = z.infer<typeof ManagedBenchmarkProtocolSchema>;
 export function parseEvaluationEnvironmentSeeds(text: string) {
   const seeds = [...new Set(text.split(/[\s,]+/).filter(Boolean))];
@@ -89,7 +90,7 @@ export function parseEvaluationEnvironmentSeeds(text: string) {
   return seeds;
 }
 
-export const ManagedBenchmarkReviewSchema = z.object({
+export const ManagedBenchmarkReviewSchema = deferredStrictObject(() => ({
   expectedRevision: z.number().int().positive(),
   versions: ManagedBenchmarkVersionsSchema,
   name: z.string().trim().min(1).max(191).optional(),
@@ -101,7 +102,7 @@ export const ManagedBenchmarkReviewSchema = z.object({
   samples: z.number().int().min(1).max(100).optional(),
   outputTokens: z.number().int().min(1).max(4096).optional(),
   protocol: ManagedBenchmarkProtocolSchema.optional(),
-}).strict();
+}));
 export type ManagedBenchmarkReview = z.infer<typeof ManagedBenchmarkReviewSchema>;
 export type BenchmarkModelVersion = z.infer<typeof BenchmarkModelVersionSchema>;
 type HostedBenchmarkVersion = Extract<BenchmarkModelVersion, { location: "cloud" }>;
@@ -133,7 +134,7 @@ const datasetExample = z.object({
   prompt: z.string().max(2_000),
   expected: z.string().max(2_000),
 }).strict();
-export const LocalTrainingModelBaseSchema = z.object({
+export const LocalTrainingModelBaseSchema = deferredStrictObject(() => ({
   label: z.string().trim().min(1).max(240),
   sizeBytes: z.number().int().positive().safe(),
   preference: ModelProjectBaseModelSchema.extend({
@@ -143,7 +144,7 @@ export const LocalTrainingModelBaseSchema = z.object({
     tokenizerRevision: artifactHash,
     chatTemplateHash: artifactHash,
   }),
-}).strict();
+}));
 export type LocalTrainingModelBase = z.infer<typeof LocalTrainingModelBaseSchema>;
 
 export const LocalSftReviewRequestSchema = z.object({
@@ -153,7 +154,7 @@ export const LocalSftReviewRequestSchema = z.object({
   recipe: SftRecipeSchema.strict(),
 }).strict();
 export type LocalSftReviewRequest = z.infer<typeof LocalSftReviewRequestSchema>;
-export const LocalSftReviewPlanSchema = z.object({
+export const LocalSftReviewPlanSchema = deferredStrictObject(() => ({
   request: LocalSftReviewRequestSchema,
   datasetName: z.string().min(1).max(500),
   datasetPackageHash: artifactHash,
@@ -163,29 +164,29 @@ export const LocalSftReviewPlanSchema = z.object({
   eligibleRows: z.number().int().positive(),
   excludedRows: z.number().int().nonnegative(),
   planHash: artifactHash,
-}).strict();
-export const LocalSftReviewSchema = z.object({
+}));
+export const LocalSftReviewSchema = deferredStrictObject(() => ({
   plan: LocalSftReviewPlanSchema,
   rows: z.array(z.object({ id: resourceId, prompt: z.string(), target: z.string() }).strict()),
-}).strict();
+}));
 export const LocalSftApprovalSchema = LocalSftReviewPlanSchema.extend({
   approvedAt: z.string().datetime({ offset: true }),
 });
 
-const LocalSftTokenizerReportSchema = z.object({
+const LocalSftTokenizerReportSchema = deferredStrictObject(() => ({
   rowCount: z.number().int().positive(),
   maximumTokens: z.number().int().positive(),
   completionTokens: z.number().int().positive(),
   tokenizationHash: artifactHash,
-}).strict();
-const LocalSftDeviceReportSchema = z.object({
+}));
+const LocalSftDeviceReportSchema = deferredStrictObject(() => ({
   ordinal: z.number().int().nonnegative(),
   name: z.string().min(1).max(500),
   capacityBytes: z.number().int().positive().safe(),
   freeBytes: z.number().int().positive().safe(),
   usedBytes: z.number().int().positive().safe(),
   budgetBytes: z.number().int().positive().safe(),
-}).strict();
+}));
 export const LocalSftPreflightReportSchema = z.discriminatedUnion("status", [
   z.object({
     status: z.enum([
@@ -239,13 +240,13 @@ export const LocalSftRunStateSchema = z.discriminatedUnion("status", [
     ]),
   }),
 ]);
-export const LocalSftRunSchema = z.object({
+export const LocalSftRunSchema = deferredStrictObject(() => ({
   planHash: artifactHash,
   run: z.object({ id: localSftRunId, state: LocalSftRunStateSchema }).strict().nullable(),
-}).strict();
+}));
 export type LocalSftRun = z.infer<typeof LocalSftRunSchema>;
 
-const valuesSchema = z.object({
+const valuesSchema = deferredObject(() => ({
   name: fieldText,
   objective: fieldText,
   baseModel: fieldText,
@@ -271,9 +272,9 @@ const valuesSchema = z.object({
   criterion: fieldText,
   cases: fieldText,
   project: fieldText,
-});
+}));
 
-export const ResourceSetupDraftSchema = z.object({
+export const ResourceSetupDraftSchema = deferredObject(() => ({
   kind: z.enum(["chat", "model", "benchmark", "dataset", "grader"]),
   revision: z.number().int().positive(),
   comparison: z.boolean().optional(),
@@ -358,10 +359,10 @@ export const ResourceSetupDraftSchema = z.object({
     contentHash: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   }).optional(),
   values: valuesSchema,
-});
+}));
 export type ResourceSetupDraft = z.infer<typeof ResourceSetupDraftSchema>;
 
-export const BenchmarkRunPinSchema = z.object({
+export const BenchmarkRunPinSchema = deferredStrictObject(() => ({
   id: z.string().min(1).max(240),
   revision: z.number().int().positive(),
   draftHash: z.string().regex(/^[a-f0-9]{64}$/),
@@ -370,14 +371,14 @@ export const BenchmarkRunPinSchema = z.object({
     projectId: resourceId, jobId: resourceId, versionHash: artifactHash,
     artifact: z.object({ id: resourceId, contentHash: artifactHash }).strict(),
   }).strict().optional(),
-}).strict();
+}));
 export type BenchmarkRunPin = z.infer<typeof BenchmarkRunPinSchema>;
 
-const LocalTrainingDeviceSchema = z.object({
+const LocalTrainingDeviceSchema = deferredStrictObject(() => ({
   name: z.string().min(1).max(500),
   memoryMiB: z.number().int().positive(),
   freeMiB: z.number().int().nonnegative(),
-}).strict().refine(device => device.freeMiB <= device.memoryMiB, "Free memory exceeds total device memory.");
+})).refine(device => device.freeMiB <= device.memoryMiB, "Free memory exceeds total device memory.");
 
 export const LocalTrainingRuntimeSchema = z.discriminatedUnion("status", [
   z.object({
@@ -402,9 +403,9 @@ export const LocalTrainingRuntimeSchema = z.discriminatedUnion("status", [
   }).strict(),
 ]);
 
-export const LocalTrainingComputeSchema = z.object({
+export const LocalTrainingComputeSchema = deferredStrictObject(() => ({
   status: z.enum(["cuda_detected", "cuda_tools_unavailable", "devices_unavailable"]),
   devices: z.array(LocalTrainingDeviceSchema).max(256),
   runtime: LocalTrainingRuntimeSchema.optional(),
-}).strict();
+}));
 export type LocalTrainingCompute = z.infer<typeof LocalTrainingComputeSchema>;

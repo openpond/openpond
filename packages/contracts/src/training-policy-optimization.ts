@@ -1,3 +1,4 @@
+import { deferredObject, deferredStrictObject } from "./deferred-object.js";
 import { z } from "zod";
 import { AdamwOptimizerConfigSchema } from "openpond-sdk/training-bundle";
 export { AdamwOptimizerConfigSchema } from "openpond-sdk/training-bundle";
@@ -8,14 +9,14 @@ const HashSchema = z.string().trim().min(8).max(256);
 
 export const RftLossMethodSchema = z.enum(["grpo", "dapo", "gspo-token"]);
 
-export const TrainingModelRefSchema = z.object({
+export const TrainingModelRefSchema = deferredObject(() => ({
   id: IdSchema,
   revision: z.string().trim().min(1).max(256),
   tokenizerRevision: z.string().trim().min(1).max(256),
   chatTemplateHash: HashSchema,
-});
+}));
 
-export const PolicyOptimizationBudgetSchema = z.object({
+export const PolicyOptimizationBudgetSchema = deferredObject(() => ({
   maxRollouts: z.number().int().positive().max(1_000_000),
   maxEnvironmentExecutions: z.number().int().positive().max(1_000_000),
   maxInputTokens: z.number().int().positive(),
@@ -23,9 +24,9 @@ export const PolicyOptimizationBudgetSchema = z.object({
   maxOptimizerSteps: z.number().int().positive().max(1_000_000),
   wallTimeMs: z.number().int().positive(),
   maximumCostUsd: z.number().nonnegative().nullable(),
-});
+}));
 
-export const GrpoOptimizerSchema = z.object({
+export const GrpoOptimizerSchema = deferredObject(() => ({
   method: z.literal("grpo"),
   groupSize: z.number().int().min(2).max(128),
   normalization: z.literal("group_standardized"),
@@ -36,9 +37,9 @@ export const GrpoOptimizerSchema = z.object({
   microbatchSize: z.number().int().positive().max(128).default(1),
   gradientAccumulationSteps: z.number().int().positive().max(128).default(1),
   adamw: AdamwOptimizerConfigSchema,
-});
+}));
 
-export const PpoOptimizerSchema = z.object({
+export const PpoOptimizerSchema = deferredObject(() => ({
   method: z.literal("ppo"),
   valueModel: TrainingModelRefSchema,
   gamma: z.number().min(0).max(1),
@@ -48,14 +49,14 @@ export const PpoOptimizerSchema = z.object({
   valueLossCoefficient: z.number().nonnegative().max(10),
   ppoEpochs: z.number().int().positive().max(100),
   minibatchSize: z.number().int().positive().max(100_000),
-});
+}));
 
 export const PolicyOptimizerSchema = z.discriminatedUnion("method", [
   GrpoOptimizerSchema,
   PpoOptimizerSchema,
 ]);
 
-export const LearnedPreferenceRewardBindingSchema = z.object({
+export const LearnedPreferenceRewardBindingSchema = deferredStrictObject(() => ({
   rewardModelVersion: z.object({ id: IdSchema, contentHash: HashSchema }).strict(),
   qualificationReport: z
     .object({ id: IdSchema, contentHash: HashSchema })
@@ -80,9 +81,9 @@ export const LearnedPreferenceRewardBindingSchema = z.object({
   processorRelease: z.object({ id: IdSchema, contentHash: HashSchema }).strict(),
   rewardComposerRelease: z.object({ id: IdSchema, contentHash: HashSchema }).strict(),
   executionReceipt: z.object({ id: IdSchema, contentHash: HashSchema }).strict(),
-}).strict();
+}));
 
-export const PolicyOptimizationContractSchema = z.object({
+export const PolicyOptimizationContractSchema = deferredObject(() => ({
   schemaVersion: z.literal("openpond.policyOptimization.v1"),
   policyModel: TrainingModelRefSchema,
   referenceModel: TrainingModelRefSchema,
@@ -120,4 +121,4 @@ export const PolicyOptimizationContractSchema = z.object({
   seed: z.number().int(),
   evaluationSplit: z.literal("frozen_eval"),
   optimizer: PolicyOptimizerSchema,
-});
+}));

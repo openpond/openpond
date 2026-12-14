@@ -1,3 +1,4 @@
+import { deferredObject, deferredStrictObject } from "./deferred-object.js";
 import { ChatTrainingReferenceSchema } from "./chat-training-reference.js";
 import { StoredExperimentResultReferenceSchema } from "openpond-sdk/training";
 import { z } from "zod";
@@ -12,7 +13,7 @@ export const TaskInputKindSchema = z.enum(["steer", "message", "followup", "queu
 export const TaskInputStateSchema = z.enum(["pending", "included", "resolved", "cancelled", "rejected"]);
 
 /** A receipt describes transport/context inclusion, never understanding or agreement. */
-export const TaskInputSchema = z.object({
+export const TaskInputSchema = deferredStrictObject(() => ({
   id: z.string().min(1),
   sequence: z.number().int().nonnegative(),
   sessionId: z.string().min(1),
@@ -31,7 +32,7 @@ export const TaskInputSchema = z.object({
   createdAt: z.string(),
   updatedAt: z.string(),
   error: z.string().nullable(),
-}).strict();
+}));
 export type TaskInput = z.infer<typeof TaskInputSchema>;
 export type TaskInputAdmission = Pick<TaskInput,
   "id" | "sessionId" | "senderSessionId" | "senderKind" | "kind" | "body" |
@@ -40,7 +41,7 @@ export type TaskInputAdmission = Pick<TaskInput,
 
 // References only: resource contents, commands and execution permissions do not
 // belong in an attachment. Owners still authorize every resource operation.
-export const TaskResourceContextSchema = z.object({
+export const TaskResourceContextSchema = deferredStrictObject(() => ({
   scopeId: z.string().trim().min(1).max(240),
   selectionVersion: z.number().int().nonnegative(),
   evaluationModel: z.string().min(1).max(500).optional(),
@@ -56,30 +57,30 @@ export const TaskResourceContextSchema = z.object({
     owner: z.object({teamId:z.string().min(1).max(240),actorId:z.string().min(1).max(240)}).strict().optional(),
     profileRef: OpenPondProfileRefSchema.optional(),
   }).strict()).max(32),
-}).strict();
+}));
 export const TaskResourceContextsSchema = z.array(TaskResourceContextSchema).max(16);
 export type TaskResourceContext = z.infer<typeof TaskResourceContextSchema>;
 
-export const SteerTurnRequestSchema = z.object({
+export const SteerTurnRequestSchema = deferredStrictObject(() => ({
   expectedTurnId: z.string().trim().min(1),
   idempotencyKey: z.string().trim().min(1).max(200),
   prompt: z.string().trim().min(1).max(TASK_INPUT_MAX_CHARS),
   resourceContexts: TaskResourceContextsSchema.optional(),
   attachments: z.array(ChatAttachmentSchema).max(CHAT_ATTACHMENT_LIMITS.maxAttachments).optional(),
-}).strict();
+}));
 export type SteerTurnRequest = z.infer<typeof SteerTurnRequestSchema>;
 
 export const TaskInputMutationSchema = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("resume"), expectedRevision: z.number().int().positive() }).strict(),
-  z.object({ action: z.literal("cancel"), expectedRevision: z.number().int().positive() }).strict(),
-  z.object({ action: z.literal("edit"), expectedRevision: z.number().int().positive(),
-    body: z.string().trim().min(1).max(TASK_INPUT_MAX_CHARS) }).strict(),
-  z.object({ action: z.literal("steer"), expectedRevision: z.number().int().positive(),
-    expectedTurnId: z.string().trim().min(1) }).strict(),
+  deferredStrictObject(() => ({ action: z.literal("resume"), expectedRevision: z.number().int().positive() })),
+  deferredStrictObject(() => ({ action: z.literal("cancel"), expectedRevision: z.number().int().positive() })),
+  deferredStrictObject(() => ({ action: z.literal("edit"), expectedRevision: z.number().int().positive(),
+    body: z.string().trim().min(1).max(TASK_INPUT_MAX_CHARS) })),
+  deferredStrictObject(() => ({ action: z.literal("steer"), expectedRevision: z.number().int().positive(),
+    expectedTurnId: z.string().trim().min(1) })),
 ]);
 export type TaskInputMutation = z.infer<typeof TaskInputMutationSchema>;
 
-export const TaskWaitSchema = z.object({
+export const TaskWaitSchema = deferredStrictObject(() => ({
   id: z.string().min(1),
   sessionId: z.string().min(1),
   turnId: z.string().min(1),
@@ -91,13 +92,13 @@ export const TaskWaitSchema = z.object({
   state: z.enum(["waiting", "message", "completed", "failed", "interrupted", "unavailable", "timeout", "cancelled"]),
   createdAt: z.string(),
   updatedAt: z.string(),
-}).strict();
+}));
 export type TaskWait = z.infer<typeof TaskWaitSchema>;
 
-export const TaskInboxSnapshotSchema = z.object({
+export const TaskInboxSnapshotSchema = deferredObject(() => ({
   sessionId: z.string(), activeTurnId: z.string().nullable(), acceptingInput: z.boolean(), paused: z.boolean(),
   inputs: z.array(TaskInputSchema), waits: z.array(TaskWaitSchema),
-});
+}));
 export type TaskInboxSnapshot = z.infer<typeof TaskInboxSnapshotSchema>;
 
 export type TaskPeer = {

@@ -391,11 +391,16 @@ export class SqliteTrainingStore extends SqliteStoreDomain {
     await write;
   }
 
-  async listTaskCreationSnapshots(profileId: string, sessionId?: string): Promise<TaskCreationSnapshot[]> {
+  async listTaskCreationSnapshots(
+    profileId: string, scope?: string | { interruptedOnly: true },
+  ): Promise<TaskCreationSnapshot[]> {
+    const sessionId = typeof scope === "string" ? scope : undefined;
     await this.ready;
     await this.writeQueue;
     const rows = await this.all<PayloadRow>(
-      sessionId === undefined
+      typeof scope === "object"
+        ? "SELECT payload FROM task_creation_snapshots WHERE profile_id = ? AND state IN ('planning', 'materializing', 'validating') ORDER BY updated_at DESC"
+        : sessionId === undefined
         ? "SELECT payload FROM task_creation_snapshots WHERE profile_id = ? ORDER BY updated_at DESC"
         : `SELECT c.payload FROM task_creation_snapshots c
            WHERE c.profile_id = ? AND EXISTS (

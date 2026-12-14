@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
+import { workspacePresented } from "../../startup/after-workspace-paint";
 import { appStartupState, type AppStartupState } from "../../startup/app-startup";
 import { AppSplash } from "./AppSplash";
 
@@ -33,7 +34,12 @@ export function useAppStartupProgress(startup: AppStartupState) {
   const reportStartup = useContext(StartupContext);
   const { stage, label, ready, error, retrying, retry } = startup;
   useLayoutEffect(() => {
-    if (ready || error) void window.openpond?.presentStartup?.(ready);
+    if (ready) {
+      performance.mark("openpond.startup.workspace");
+      void window.openpond?.presentStartup?.(true).then(workspacePresented, workspacePresented);
+    } else if (error) {
+      void window.openpond?.presentStartup?.(false);
+    }
   }, [ready, error]);
   // Commit readiness and recovery controls before paint, alongside the app view.
   useLayoutEffect(() => {

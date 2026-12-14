@@ -1,11 +1,9 @@
-import path from "node:path";
-import { openStorageDatabase } from "@openpond/persistence";
+import { createHarnessDatabase } from "../store/harness-database.js";
 import { verifyExperimentImprovementState, type ExperimentImprovementState } from "./experiment-improvement-state.js";
 
 /** Private local authority with cross-process transactional CAS and immutable revision history. */
 export function createExperimentImprovementStore(storeDir:string) {
-  const db=openStorageDatabase(path.join(storeDir,"library","harnesses","experiment-improvements.sqlite"));
-  db.exec(`CREATE TABLE IF NOT EXISTS experiment_improvements(id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, team_id TEXT NOT NULL, operation_id TEXT NOT NULL, request_hash TEXT NOT NULL, revision INTEGER NOT NULL, payload TEXT NOT NULL, UNIQUE(actor_id,team_id,operation_id));
+  const db = createHarnessDatabase(storeDir, "experiment-improvements.sqlite", `CREATE TABLE IF NOT EXISTS experiment_improvements(id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, team_id TEXT NOT NULL, operation_id TEXT NOT NULL, request_hash TEXT NOT NULL, revision INTEGER NOT NULL, payload TEXT NOT NULL, UNIQUE(actor_id,team_id,operation_id));
     CREATE TABLE IF NOT EXISTS experiment_improvement_revisions(id TEXT NOT NULL, revision INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(id,revision));`);
   let queue:Promise<unknown>=Promise.resolve();
   const serialize=<T>(fn:()=>Promise<T>):Promise<T>=>{const next=queue.then(fn);queue=next.catch(()=>undefined);return next;};

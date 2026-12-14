@@ -1,3 +1,5 @@
+import { listModelRuns, type ModelRunFilters, type ModelRunsPage } from "./model-runs.js";
+export * from "./model-runs.js";
 import { DEFAULT_API_BASE_URL } from "./endpoints.js";
 import {
   createProductModels,
@@ -35,6 +37,7 @@ import type { DatasetCreateInput, DatasetWorkspaceReceipt } from "./dataset-work
 export class OpenPondClient<
   Models extends Record<string, string | ProductModelBinding> = Record<string, never>,
 > {
+  readonly listModelRuns: (filters?: ModelRunFilters, signal?: AbortSignal) => Promise<ModelRunsPage>;
   readonly models: ProductModels<Models>;
   readonly model: (binding: string | ProductModelBinding) => ProductModel & {
     recordAttempt: (attempt: ExternalModelAttempt) => Promise<import("./hosted-model-attempts.js").ModelAttemptReceipt>;
@@ -95,6 +98,8 @@ export class OpenPondClient<
     this.training = createHostedModelSetupClient({ apiKey, baseUrl: apiBaseUrl, teamId: options.teamId, fetch: options.fetch });
     this.createModel = this.training.createModel;
     const connection = { apiKey, baseUrl: apiBaseUrl, fetch: options.fetch };
+    this.listModelRuns = async (filters, signal) =>
+      listModelRuns({ ...connection, teamId: await this.training.resolveTeam() }, filters, signal);
     this.createDataset = async (input) => {
       const { OpenPondDatasetWorkspaceClient } = await import("./dataset-workspace-client.js");
       return new OpenPondDatasetWorkspaceClient({

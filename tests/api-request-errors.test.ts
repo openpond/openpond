@@ -44,7 +44,6 @@ test("owns concurrent transport failures until recovery without hiding server er
 
     const controller = new AbortController();
     controller.abort();
-    fetch.mockRejectedValueOnce(new DOMException("Cancelled", "AbortError"));
     await expect(apiFetch(connection, "/cancelled", { signal: controller.signal })).rejects.toMatchObject({ name: "AbortError" });
     expect(connectionStatus(connection).error).toBeNull();
 

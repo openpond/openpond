@@ -8,7 +8,6 @@ import {
 type SubmitIssueDialogProps = {
   busy: boolean;
   initialDescription: string;
-  open: boolean;
   onClose: () => void;
   onSubmit: (input: SubmitIssueFormInput) => Promise<boolean>;
 };
@@ -16,7 +15,6 @@ type SubmitIssueDialogProps = {
 export function SubmitIssueDialog({
   busy,
   initialDescription,
-  open,
   onClose,
   onSubmit,
 }: SubmitIssueDialogProps) {
@@ -27,21 +25,13 @@ export function SubmitIssueDialog({
   const submitDisabled = busy || !trimmedTitle || !trimmedDescription;
 
   useEffect(() => {
-    if (!open) return;
-    setTitle("");
-    setDescription(initialDescription.trim());
-  }, [initialDescription, open]);
-
-  useEffect(() => {
-    if (!open || busy) return undefined;
+    if (busy) return undefined;
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") onClose();
     }
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [busy, onClose, open]);
-
-  if (!open) return null;
+  }, [busy, onClose]);
 
   async function submitIssue() {
     if (submitDisabled) return;

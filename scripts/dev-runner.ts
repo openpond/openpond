@@ -1,7 +1,10 @@
+import { waitForDevRenderer } from "../apps/desktop/src/dev-renderer.ts";
 import { createServerStartupDeadline, isStorageStartupProgress, STORAGE_STARTUP_PROGRESS_PREFIX } from "../packages/runtime/src/ready-line-parser.ts";
+import { devConfigPath } from "./build/dev-runtime.ts";
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createHash } from "node:crypto";
-import { promises as fs } from "node:fs";
+import { existsSync, promises as fs } from "node:fs";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -200,13 +203,29 @@ export function buildDevRunnerPlan(
     OPENPOND_WEB_URL: webUrl,
     OPENPOND_REMOTE_ACCESS_TARGET: webUrl,
   };
-  const serverEnv = { ...baseEnv, OPENPOND_REMOTE_ACCESS_TARGET: webUrl, OPENPOND_COLLECTOR_CLI: path.join(root, "apps", "cli", "dist", "cli.js"), OPENPOND_COLLECTOR_EXECUTABLE: process.execPath };
+  const serverEnv = {
+    ...baseEnv,
+    ...(!stableDesktop && {
+      TSX_TSCONFIG_PATH: devConfigPath(root),
+      NODE_COMPILE_CACHE: path.join(root, "node_modules/.cache/openpond-server-v8"),
+    }),
+    OPENPOND_COLLECTOR_CLI: path.join(root, "apps", "cli", "dist", "cli.js"),
+    OPENPOND_COLLECTOR_EXECUTABLE: process.execPath,
+  };
   const rendererEnv = {
     ...baseEnv,
+    NODE_COMPILE_CACHE: path.join(root, "node_modules/.cache/openpond-vite-v8"),
     // Limit concurrent Rolldown transforms while the desktop and API start up.
     RAYON_NUM_THREADS: env.RAYON_NUM_THREADS ?? "2",
     VITE_OPENPOND_SERVER_URL: serverUrl,
   };
+  const renderer = command(
+    "renderer",
+    process.execPath,
+    ["node_modules/vite/bin/vite.js", "--config", "vite.workspace.config.ts"],
+    path.join(root, "apps/web"),
+    rendererEnv,
+  );
   const desktopEnv = {
     ...baseEnv,
     OPENPOND_WEB_URL: webUrl,
@@ -220,22 +239,23 @@ export function buildDevRunnerPlan(
   if (
     options.mode === "desktop" ||
     options.mode === "web" ||
-    options.mode === "server"
+    options.mode === "server" ||
+    options.mode === "renderer"
   ) {
     setupCommands.push(
       command(
         "build-dev-server",
-        pnpmBinary(env),
-        ["run", "build:dev-server"],
+        process.execPath,
+        ["scripts/build/dev-sdk.ts", ...(options.watch || options.mode === "renderer" ? ["--packages-only"] : [])],
         root,
       ),
     );
   }
 
   if (options.mode === "desktop") {
-    setupCommands.push(command("build-desktop", pnpmBinary(env), ["exec", "tsx", "scripts/build/bundle-desktop.ts"], root));
-    processes.push(watchedServerCommand(root, env, serverPort, serverEnv, options.watch));
-    processes.push(command("renderer", pnpmBinary(env), ["--dir", "apps/web", "run", "dev"], root, rendererEnv));
+    setupCommands.push(command("build-desktop", process.execPath, ["scripts/build/bundle-desktop.ts", "--dev-runtime"], root));
+    processes.push(devServerCommand(root, serverPort, serverEnv, options.watch, true));
+    processes.push(renderer);
     processes.push(command(
       "desktop",
       electronBinary(root),
@@ -300,16 +320,16 @@ export function buildDevRunnerPlan(
   }
 
   if (options.mode === "web") {
-    processes.push(watchedServerCommand(root, env, serverPort, serverEnv, options.watch));
-    processes.push(command("renderer", pnpmBinary(env), ["--dir", "apps/web", "run", "dev"], root, rendererEnv));
+    processes.push(devServerCommand(root, serverPort, serverEnv, options.watch));
+    processes.push(renderer);
   }
 
   if (options.mode === "server") {
-    processes.push(watchedServerCommand(root, env, serverPort, serverEnv, options.watch));
+    processes.push(devServerCommand(root, serverPort, serverEnv, options.watch));
   }
 
   if (options.mode === "renderer") {
-    processes.push(command("renderer", pnpmBinary(env), ["--dir", "apps/web", "run", "dev"], root, rendererEnv));
+    processes.push(renderer);
   }
 
   return {
@@ -337,6 +357,25 @@ export async function runDevPlan(plan: DevRunnerPlan): Promise<void> {
   const desktopProcess = plan.processes.find((processPlan) => processPlan.id === "desktop");
   let serverLock: DevServerLock | null = null;
   let reusedServer = false;
+  let renderer: ReturnType<typeof startProcess> | undefined;
+  let earlyDesktop: ChildProcessWithoutNullStreams | undefined;
+  let firstExit: Promise<ProcessExit> | undefined;
+  function startUI() {
+    if (rendererProcess) {
+      // A standalone renderer or a server started outside this checkout may
+      // have no local runtime yet. Never rebuild an active server's packages.
+      if ((!serverProcess || reusedServer) && !existsSync(devConfigPath(plan.root))) {
+        const setup = plan.setupCommands.find(command => command.id === "build-dev-server");
+        if (setup) runSetupCommand(setup);
+      }
+      renderer = startProcess(rendererProcess);
+      running.push({ id: rendererProcess.id, child: renderer.child });
+    }
+    if (desktopProcess) {
+      for (const setup of plan.setupCommands.filter(command => command.id === "build-desktop"))
+        runSetupCommand(setup);
+    }
+  }
 
   try {
     if (serverProcess) {
@@ -360,14 +399,36 @@ export async function runDevPlan(plan: DevRunnerPlan): Promise<void> {
           for (const setup of plan.setupCommands.filter((command) => command.id !== "build-desktop")) runSetupCommand(setup);
           const server = startProcess(serverProcess, { captureReady: true });
           running.push({ id: serverProcess.id, child: server.child });
-          serverReady = await server.ready;
+          // Only a freshly built desktop understands the private startup pipe.
+          if (desktopProcess && rendererProcess && plan.setupCommands.some(setup => setup.id === "build-desktop")) {
+            // Electron can open the splash while Vite optimizes dependencies.
+            // It waits for a transformed module before navigating.
+            try {
+              startUI();
+              earlyDesktop = startProcess({
+                ...desktopProcess,
+                env: { ...desktopProcess.env, OPENPOND_DEV_WAIT_FOR_SERVER: "1" },
+              }).child;
+            } catch (error) {
+              // Cleanup will also stop the pending server readiness probe.
+              void server.ready.catch(() => {});
+              throw error;
+            }
+            running.push({ id: desktopProcess.id, child: earlyDesktop });
+            firstExit = waitForExitOrSignal(running);
+            const result = await Promise.race([server.ready, firstExit]);
+            if ("id" in result) return finishDevRun(result);
+            serverReady = result;
+          } else {
+            serverReady = await server.ready;
+          }
         }
       }
       const tokenFile = serverReady.tokenFile ?? plannedTokenFile;
       const token = await readToken(tokenFile);
       if (!token) throw new Error(`OpenPond App server did not write a capability token at ${tokenFile}`);
       const serverUrl = serverReady.url ?? plan.urls.server;
-      if (rendererProcess) {
+      if (rendererProcess && !desktopProcess) {
         rendererProcess.env.VITE_OPENPOND_SERVER_URL = serverUrl;
         rendererProcess.env.VITE_OPENPOND_TOKEN = token;
       }
@@ -375,20 +436,27 @@ export async function runDevPlan(plan: DevRunnerPlan): Promise<void> {
         desktopProcess.env.OPENPOND_SERVER_URL = serverUrl;
         desktopProcess.env.OPENPOND_APP_TOKEN = token;
         desktopProcess.env.OPENPOND_REUSE_SERVER = "1";
+        if (earlyDesktop) {
+          // The capability stays on the private child pipe, never in Vite or argv.
+          const pipe = earlyDesktop.stdin;
+          await new Promise<void>((resolve, reject) => {
+            pipe.once("error", reject);
+            pipe.end(JSON.stringify({ serverUrl, token }), resolve);
+          });
+        }
       }
       console.log(`${reusedServer ? "Reusing" : "OpenPond"} server ready at ${serverUrl}`);
     }
 
-    if (rendererProcess) {
-      const renderer = startProcess(rendererProcess);
-      running.push({ id: rendererProcess.id, child: renderer.child });
-      // The HTML shell can be served while Vite is still optimizing dependencies.
-      await waitForUrl(new URL("/src/main.tsx", plan.urls.web).href, renderer.child);
-      console.log(`OpenPond renderer ready at ${plan.urls.web}`);
+    if (!earlyDesktop) {
+      startUI();
+      if (renderer) {
+        await waitForDevRenderer(plan.urls.web, renderer.child);
+        console.log("OpenPond renderer ready at " + plan.urls.web);
+      }
     }
 
-    if (desktopProcess) {
-      for (const setup of plan.setupCommands.filter((command) => command.id === "build-desktop")) runSetupCommand(setup);
+    if (desktopProcess && !earlyDesktop) {
       const desktop = startProcess(desktopProcess);
       running.push({ id: desktopProcess.id, child: desktop.child });
     }
@@ -396,22 +464,27 @@ export async function runDevPlan(plan: DevRunnerPlan): Promise<void> {
     if (running.length === 0 && !reusedServer) throw new Error(`No dev processes were configured for mode ${plan.mode}`);
     let exit: ProcessExit;
     while (true) {
-      exit = await waitForExitOrSignal(running);
+      exit = await (firstExit ?? waitForExitOrSignal(running));
+      firstExit = undefined;
       if (exit.id !== "desktop" || exit.code !== 75 || !desktopProcess) break;
       const index = running.findIndex((item) => item.id === "desktop");
       console.log("Restarting Electron; keeping server and renderer running.");
       running[index] = { id: "desktop", child: startProcess(desktopProcess).child };
     }
-    if (exit.id === "supervisor") {
-      process.exitCode = exit.code ?? 0;
-      return;
-    }
-    if (exit.code && exit.code !== 0) throw new Error(`${exit.id} exited with code ${exit.code}`);
-    if (exit.signal) throw new Error(`${exit.id} exited with signal ${exit.signal}`);
+    finishDevRun(exit);
   } finally {
     await stopRunningProcesses(running);
     await serverLock?.release();
   }
+}
+
+function finishDevRun(exit: ProcessExit) {
+  if (exit.id === "supervisor") {
+    process.exitCode = exit.code ?? 0;
+    return;
+  }
+  if (exit.code && exit.code !== 0) throw new Error(`${exit.id} exited with code ${exit.code}`);
+  if (exit.signal) throw new Error(`${exit.id} exited with signal ${exit.signal}`);
 }
 
 async function acquireDevServerLock(plan: DevRunnerPlan): Promise<DevServerLock | null> {
@@ -598,22 +671,6 @@ function waitForReady(
   });
 }
 
-async function waitForUrl(url: string, child: ChildProcessWithoutNullStreams, timeoutMs = 60000): Promise<void> {
-  const startedAt = Date.now();
-  while (Date.now() - startedAt < timeoutMs) {
-    try {
-      const response = await fetch(url, { signal: AbortSignal.timeout(Math.max(1, timeoutMs - (Date.now() - startedAt))) });
-      await response.text();
-      if (response.ok && response.headers.get("content-type")?.includes("javascript")) return;
-    } catch {
-      // Keep polling until the renderer is ready or the timeout expires.
-    }
-    if (child.exitCode !== null || child.signalCode !== null) throw new Error("Vite exited before the renderer was ready.");
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
-  throw new Error(`Timed out waiting for ${url}`);
-}
-
 export function waitForExitOrSignal(processes: RunningProcess[]): Promise<ProcessExit> {
   return new Promise((resolve) => {
     let settled = false;
@@ -757,23 +814,21 @@ function pnpmBinary(env: NodeJS.ProcessEnv): string {
   return env.PNPM_BINARY || (process.platform === "win32" ? "pnpm.cmd" : "pnpm");
 }
 
-function watchedServerCommand(
+function devServerCommand(
   root: string,
-  env: NodeJS.ProcessEnv,
   serverPort: number,
   serverEnv: Record<string, string>,
   watch?: boolean,
+  desktop = false,
 ): DevRunnerCommand {
-  const args = watch
-    ? ["watch", "apps/server/src/index.ts", "--port", String(serverPort)]
-    : ["apps/server/src/index.ts", "--port", String(serverPort)];
-  return command(
-    "server",
-    tsxBinary(root),
-    args,
-    root,
-    serverEnv,
-  );
+  const args = ["--port", String(serverPort)];
+  // Watch needs the individual source modules for file change detection.
+  if (watch) return command("server", tsxBinary(root), ["watch", "apps/server/src/index.ts", ...args], root, serverEnv);
+  // Match the packaged server's pointer-compressed V8 heap in desktop dev.
+  // Resolve the executable directly so the supervisor owns the server PID.
+  const runtime = desktop ? createRequire(import.meta.url)("electron") as string : process.execPath;
+  return command("server", runtime, ["--enable-source-maps", "apps/server/dist-dev/index.js", ...args], root,
+    desktop ? { ...serverEnv, ELECTRON_RUN_AS_NODE: "1" } : serverEnv);
 }
 
 function tsxBinary(root: string): string {

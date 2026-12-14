@@ -12,7 +12,8 @@ import { navigateModelsRoute } from "../labs/lab-primary-tab-state";
 import { ResearchCardClear } from "../labs/ResearchCardBack";
 import { ReportWorkspaceInspection, type WorkspaceInspection } from "../labs/workspace/workspace-relations";
 import { useProjectMemberships } from "../../hooks/useProjectMemberships";
-import { useLearningClient, useLearningResource } from "../labs/learning/useLearningResources";
+import { useQuery } from "@tanstack/react-query";
+import { learningConnectionScope } from "../../lib/query-scope";
 import { CatalogVisibility } from "../labs/workspace/catalog-visibility";
 import { ResultChatTarget } from "../labs/workspace/ResultTaskHandoff";
 import { DismissProjectWorkspaceSelection, ProjectWorkspaceChatTarget, ProjectWorkspaceSelection } from "../labs/ProjectWorkspaceReference";
@@ -182,9 +183,20 @@ export function DockedResearchPanes({
   const modelSetup = modelFocus && model?.trainingSetup;
   const modelDatasets = modelSetup ? [modelSetup.tasksetRef, modelSetup.evaluationTasksetRef].flatMap(pin => pin ? [pin] : []) : [];
   const bindingRef = modelSetup ? modelSetup.rewardBindingRef : null;
-  const learningClient = useLearningClient(!workspaceHidden && dock.isVisible("graders") && project.projectKey ? connection : null,
-    bootstrap?.profile.activeProfile ?? "default");
-  const { resource: binding } = useLearningResource(learningClient, "binding", bindingRef?.id ?? null, bindingRef?.revision);
+  // This shell also owns chat-to-research navigation. Keep it mounted, but
+  // load the learning SDK only when a visible grader needs its binding.
+  const graderConnection = !workspaceHidden && dock.isVisible("graders") && project.projectKey ? connection : null;
+  const scope = bootstrap?.profile.activeProfile ?? "default";
+  const { data: binding } = useQuery({
+    queryKey: [...learningConnectionScope(graderConnection, scope), "resource", "binding", bindingRef?.id ?? null, bindingRef?.revision ?? "latest"],
+    enabled: Boolean(graderConnection && bindingRef?.id),
+    queryFn: async ({ signal }) => {
+      if (!graderConnection || !bindingRef) return null;
+      const { createLearningClient } = await import("../labs/learning/useLearningResources");
+      signal.throwIfAborted();
+      return createLearningClient(graderConnection, scope).get("binding", bindingRef.id, bindingRef.revision, { signal });
+    },
+  });
   const modelGraders = binding && bindingRef && binding.id === bindingRef.id &&
     binding.revision === bindingRef.revision && binding.contentHash === bindingRef.contentHash
     ? binding.sources.map(source => source.reward) : [];

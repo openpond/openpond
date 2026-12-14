@@ -193,6 +193,14 @@ export async function handleSandboxRoutes({ deps, request, requestUrl, response 
       return true;
     }
   }
+  const catalog = /^\/v1\/sandbox-projects\/([^/]+)\/action-catalog$/.exec(requestUrl.pathname);
+  if (request.method === "GET" && catalog) {
+    sendJson(response, 200, await sandboxPayload({
+      type: "project_action_catalog", projectId: decodeURIComponent(catalog[1]!),
+      teamId: requestUrl.searchParams.get("teamId") ?? "",
+    }));
+    return true;
+  }
   if (requestUrl.pathname === "/v1/sandbox-projects") {
     if (request.method === "GET") {
       sendJson(
@@ -286,6 +294,24 @@ export async function handleSandboxRoutes({ deps, request, requestUrl, response 
       return true;
     }
   }
+  if (request.method === "GET" && requestUrl.pathname === "/v1/model-runs") {
+    const query = requestUrl.searchParams;
+    const { teamId, limit, ...filters } = Object.fromEntries(query);
+    if (!teamId || query.size !== new Set(query.keys()).size ||
+        (limit !== undefined && !/^(?:[1-9][0-9]?|100)$/.test(limit))) {
+      sendJson(response, 400, { error: "Invalid model history query." });
+      return true;
+    }
+    sendJson(response, 200, await sandboxPayload({
+      type: "model_runs", teamId, filters: { ...filters, limit: limit ? Number(limit) : undefined },
+    }));
+    return true;
+  }
+  if (requestUrl.pathname === "/v1/profile/agent-publications" && request.method === "POST") {
+    const { activityPublication } = await import("../../openpond/activity-publication.js");
+    sendJson(response, 200, await activityPublication(await readJson(request)));
+    return true;
+  }
   if (requestUrl.pathname === "/v1/sandbox-agents") {
     if (request.method === "GET") {
       sendJson(
@@ -306,6 +332,21 @@ export async function handleSandboxRoutes({ deps, request, requestUrl, response 
       );
       return true;
     }
+  }
+  const output = /^\/v1\/sandbox-agents\/([^/]+)\/runs\/([^/]+)\/output$/.exec(requestUrl.pathname);
+  if (request.method === "GET" && output) {
+    const teamId = requestUrl.searchParams.get("teamId");
+    const projectId = requestUrl.searchParams.get("projectId");
+    if (!teamId || !projectId) {
+      sendJson(response, 400, { error: "A workspace and project are required." });
+      return true;
+    }
+    response.setHeader("Cache-Control", "no-store");
+    sendJson(response, 200, await sandboxPayload({
+      type: "agent_run_output", agentId: decodeURIComponent(output[1]!),
+      runId: decodeURIComponent(output[2]!), projectId, payload: { teamId },
+    }));
+    return true;
   }
   const history = /^\/v1\/sandbox-agents\/([^/]+)\/runs$/.exec(requestUrl.pathname);
   if (request.method === "GET" && history) {

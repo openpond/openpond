@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { sha256Hex } from "./sha256.js";
+export { deferredObject, deferredStrictObject } from "./deferred-object.js";
 
 export const MAX_PORTABLE_PATH_BYTES = 2_000;
 export const MAX_PORTABLE_ASSET_BYTES = 250_000_000;

@@ -1,3 +1,4 @@
+import { deferredStrictObject } from "@openpond/harness/common";
 import { z } from "zod";
 import { ConnectedCaseRefSchema } from "./connected-evidence-contracts.js";
 import { TasksetCatalogReleaseRefSchema } from "./taskset-catalog.js";
@@ -8,17 +9,14 @@ const Timestamp = z.iso.datetime();
 const Count = z.number().int().nonnegative();
 const MicroUsd = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 
-export const DatasetPreparationGrantCreateSchema = z
-  .object({
+export const DatasetPreparationGrantCreateSchema = deferredStrictObject(() => ({
     id: Id,
     projectId: Id,
     maximumMicroUsd: MicroUsd.positive(),
     maximumSandboxSeconds: Count.max(10_800),
-  })
-  .strict();
+  }));
 
-export const DatasetPreparationGrantSchema = z
-  .object({
+export const DatasetPreparationGrantSchema = deferredStrictObject(() => ({
     schemaVersion: z.literal("openpond.datasetPreparationGrant.v1"),
     id: Id,
     teamId: Id,
@@ -34,8 +32,7 @@ export const DatasetPreparationGrantSchema = z
     cleanupPending: Count,
     createdAt: Timestamp,
     updatedAt: Timestamp,
-  })
-  .strict();
+  }));
 
 export const DatasetPreparationTaskClassSchema = z.enum([
   "coding_change",
@@ -69,8 +66,7 @@ export const DatasetPreparationStatusSchema = z.enum([
   "failed",
 ]);
 
-export const DatasetPreparationSourceSchema = z
-  .object({
+export const DatasetPreparationSourceSchema = deferredStrictObject(() => ({
     projectId: Id,
     from: Timestamp,
     to: Timestamp,
@@ -83,8 +79,7 @@ export const DatasetPreparationSourceSchema = z
       reason: z.enum(["source_read_failed", "native_session_not_ready"]),
       explanation: z.string().trim().min(1).max(2_000),
     }).strict()).max(10_000).default([]),
-  })
-  .strict()
+  }))
   .superRefine((value, ctx) => {
     if (Date.parse(value.from) >= Date.parse(value.to))
       ctx.addIssue({
@@ -102,8 +97,7 @@ export const DatasetPreparationSourceSchema = z
       ctx.addIssue({ code: "custom", message: "Source session exclusions must be unique." });
   });
 
-export const DatasetPreparationPolicySchema = z
-  .object({
+export const DatasetPreparationPolicySchema = deferredStrictObject(() => ({
     source: DatasetPreparationSourceSchema,
     taskClasses: z.array(DatasetPreparationTaskClassSchema).min(1).max(5),
     limits: z
@@ -151,8 +145,7 @@ export const DatasetPreparationPolicySchema = z
     // Pilot-inspected material is development data. Protected study preparation
     // uses a separate authorization and cannot inherit this inspection policy.
     population: z.literal("development"),
-  })
-  .strict()
+  }))
   .superRefine((value, ctx) => {
     if (value.limits.acceptedTarget > value.limits.maximumCandidates)
       ctx.addIssue({
@@ -168,36 +161,29 @@ export const DatasetPreparationPolicySchema = z
       ctx.addIssue({ code: "custom", message: "Task classes must be unique." });
   });
 
-export const DatasetPreparationCreateSchema = z
-  .object({
+export const DatasetPreparationCreateSchema = deferredStrictObject(() => ({
     operationId: Id,
     expectedDatasetRevision: z.number().int().positive(),
     policy: DatasetPreparationPolicySchema,
-  })
-  .strict();
+  }));
 
 export const DatasetPreparationCommandSchema = z.discriminatedUnion("action", [
-  z
-    .object({
+  deferredStrictObject(() => ({
       action: z.enum(["start", "pause", "resume", "cancel", "release"]),
       operationId: Id,
       expectedRevision: z.number().int().positive(),
-    })
-    .strict(),
-  z
-    .object({
+    })),
+  deferredStrictObject(() => ({
       action: z.literal("resolve"),
       operationId: Id,
       expectedRevision: z.number().int().positive(),
       candidateId: Id,
       decision: z.enum(["retry", "exclude"]),
       reason: z.string().trim().min(1).max(5_000),
-    })
-    .strict(),
+    })),
 ]);
 
-export const DatasetPreparationCoverageSchema = z
-  .object({
+export const DatasetPreparationCoverageSchema = deferredStrictObject(() => ({
     conversations: Count,
     importedTurns: Count,
     selectedTurns: Count,
@@ -216,11 +202,9 @@ export const DatasetPreparationCoverageSchema = z
       )
       .max(100),
     sourceInventoryHash: Hash,
-  })
-  .strict();
+  }));
 
-export const DatasetPreparationAccountingSchema = z
-  .object({
+export const DatasetPreparationAccountingSchema = deferredStrictObject(() => ({
     maximumMicroUsd: MicroUsd,
     settledMicroUsd: MicroUsd,
     heldMicroUsd: MicroUsd,
@@ -228,11 +212,9 @@ export const DatasetPreparationAccountingSchema = z
     sandboxSeconds: Count,
     cleanupPending: Count,
     complete: z.boolean(),
-  })
-  .strict();
+  }));
 
-export const DatasetPreparationPreviewSchema = z
-  .object({
+export const DatasetPreparationPreviewSchema = deferredStrictObject(() => ({
     sampleConversations: Count,
     sampleTurns: Count,
     candidateCount: Count,
@@ -288,11 +270,9 @@ export const DatasetPreparationPreviewSchema = z
       )
       .max(6),
     createdAt: Timestamp,
-  })
-  .strict();
+  }));
 
-export const DatasetPreparationRunSchema = z
-  .object({
+export const DatasetPreparationRunSchema = deferredStrictObject(() => ({
     schemaVersion: z.literal("openpond.datasetPreparationRun.v1"),
     id: Id,
     operationId: Id,
@@ -334,8 +314,7 @@ export const DatasetPreparationRunSchema = z
       .nullable(),
     createdAt: Timestamp,
     updatedAt: Timestamp,
-  })
-  .strict()
+  }))
   .superRefine((value, ctx) => {
     if (
       value.accounting.maximumMicroUsd !== value.policy.budget.maximumMicroUsd
@@ -391,19 +370,16 @@ export const DatasetPreparationRunSchema = z
       });
   });
 
-export const DatasetPreparationListSchema = z
-  .object({
+export const DatasetPreparationListSchema = deferredStrictObject(() => ({
     teamId: Id,
     datasetId: Id,
     runs: z.array(DatasetPreparationRunSchema).max(50),
     nextCursor: Id.nullable(),
-  })
-  .strict();
+  }));
 
 /** References only. Evidence bytes are read by authorized owners, never from
  * caller-supplied spans or a policy-visible task package. */
-export const PreparedTaskEvidenceSpanSchema = z
-  .object({
+export const PreparedTaskEvidenceSpanSchema = deferredStrictObject(() => ({
     source: ConnectedCaseRefSchema,
     startSequence: Count,
     endSequence: Count,
@@ -414,8 +390,7 @@ export const PreparedTaskEvidenceSpanSchema = z
       "correction",
       "verification",
     ]),
-  })
-  .strict()
+  }))
   .superRefine((value, ctx) => {
     if (value.endSequence < value.startSequence)
       ctx.addIssue({
@@ -424,8 +399,7 @@ export const PreparedTaskEvidenceSpanSchema = z
       });
   });
 
-export const PreparedTaskProvenanceSchema = z
-  .object({
+export const PreparedTaskProvenanceSchema = deferredStrictObject(() => ({
     schemaVersion: z.literal("openpond.preparedTaskProvenance.v1"),
     candidateId: Id,
     preparationId: Id,
@@ -436,8 +410,7 @@ export const PreparedTaskProvenanceSchema = z
     initialEnvironmentHash: Hash,
     initialAssetsHash: Hash.nullable(),
     sourceScopeHash: Hash,
-  })
-  .strict()
+  }))
   .superRefine((value, ctx) => {
     if (!value.sourceSpans.some((span) => span.role === "requirement"))
       ctx.addIssue({
@@ -465,8 +438,7 @@ export const PreparedTaskProvenanceSchema = z
     }
   });
 
-export const PreparedTaskQualificationSchema = z
-  .object({
+export const PreparedTaskQualificationSchema = deferredStrictObject(() => ({
     schemaVersion: z.literal("openpond.preparedTaskQualification.v1"),
     id: Id,
     candidateId: Id,
@@ -513,8 +485,7 @@ export const PreparedTaskQualificationSchema = z
     cleanup: z.enum(["completed", "pending"]),
     passed: z.boolean(),
     createdAt: Timestamp,
-  })
-  .strict()
+  }))
   .superRefine((value, ctx) => {
     if (!value.passed) return;
     const labels = new Set(value.checks.map((check) => check.label));
@@ -562,8 +533,7 @@ export const PreparedTaskQualificationSchema = z
       });
   });
 
-export const DatasetPreparationCandidateSchema = z
-  .object({
+export const DatasetPreparationCandidateSchema = deferredStrictObject(() => ({
     id: Id,
     runId: Id,
     revision: z.number().int().positive(),
@@ -585,8 +555,7 @@ export const DatasetPreparationCandidateSchema = z
       .strict()
       .nullable(),
     attempts: Count.max(6),
-  })
-  .strict()
+  }))
   .superRefine((value, ctx) => {
     if (
       value.status === "qualified" &&

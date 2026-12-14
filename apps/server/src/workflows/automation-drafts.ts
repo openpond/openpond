@@ -12,6 +12,7 @@ import { event, now } from "../utils.js";
 import { listAutomationMcpConnections, listAutomationMcpTools, resolveLocalAutomationMcp } from "./automation-local-mcp.js";
 import { checkMatches, type createAutomationStepExecutor } from "./automation-steps.js";
 import { automationWorkConversationSeed } from "./automation-work-conversation.js";
+import { localAutomationActions, runActionPrompt, type ActionContext } from "./automation-actions.js";
 
 const ProposalRequest = z.object({ sessionId: z.string().min(1).max(191), instruction: z.string().trim().min(1).max(20_000) }).strict();
 const ToolRequest = z.object({ sessionId: z.string().min(1).max(191), connection: z.string().regex(/^[\w.-]{1,100}$/) }).strict();
@@ -29,7 +30,8 @@ export function createAutomationDraftRuntime(input: {
   appendRuntimeEvent(event: RuntimeEvent): Promise<unknown>;
   steps: ReturnType<typeof createAutomationStepExecutor>;
 }) {
-  async function completeText(session: Session, messages: HostedChatMessage[]) {
+  async function completeText(session: Session, messages: HostedChatMessage[], actions?: ActionContext) {
+    if (actions?.pins.length) return boundedText(await runActionPrompt(input.stream, session, messages, actions));
     const signal = AbortSignal.timeout(75_000);
     const id = randomUUID();
     const model = session.modelRef?.modelId;
@@ -68,6 +70,12 @@ export function createAutomationDraftRuntime(input: {
       const reply = await completeText(source, [{ role: "system", content: proposalInstructions }, { role: "user", content: instruction }]);
       return LocalAutomationProposalSchema.parse(JSON.parse(reply.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "")));
     },
+    async localAutomationActionsPayload(payload: unknown) {
+      const { sessionId } = ToolRequest.pick({ sessionId: true }).parse(payload);
+      const source = await input.getSession(sessionId);
+      automationWorkConversationSeed(source, "Automation tools");
+      return { actions: await localAutomationActions(source) };
+    },
     async localAutomationPreviewPayload(payload: unknown) {
       const request = LocalAutomationPreviewRequestSchema.parse(payload);
       if (request.condition && !request.check && request.fixture === undefined) throw new Error("Select a check or enter sample evidence for this condition.");
@@ -86,7 +94,10 @@ export function createAutomationDraftRuntime(input: {
       }
       const sample = request.fixture !== undefined;
       if (request.condition && !checkMatches(evidence, request.condition)) return { outcome: "skipped" as const, sample };
-      return { outcome: "completed" as const, sample, output: await completeText(source, reportMessages(request.prompt, evidence)) };
+      if (request.actions?.length) await input.steps.verifyConnectionOwner({ id, sessionId: source.id,
+        definitionSnapshot: { prompt: request.prompt, executionConversation: { ...seed, mcpPins: {} } } });
+      return { outcome: "completed" as const, sample, output: await completeText(source, reportMessages(request.prompt, evidence),
+        { pins: request.actions ?? [], teamId: seed.owner?.teamId, results: {}, async save() {} }) };
     },
     async localAutomationConnectionsPayload() {
       return { connections: await listAutomationMcpConnections() };
@@ -98,13 +109,13 @@ export function createAutomationDraftRuntime(input: {
       if (!source.cwd) throw new Error("Choose a Work conversation with a local folder.");
       return { tools: await listAutomationMcpTools(connection, source.cwd) };
     },
-    async compose(session: Session, turnId: string, prompt: string, evidence?: unknown) {
+    async compose(session: Session, turnId: string, prompt: string, evidence?: unknown, actions?: ActionContext) {
       const turn = TurnSchema.parse({ id: turnId, sessionId: session.id, prompt, startedAt: now(), completedAt: null,
         providerTurnId: null, status: "in_progress", error: null, modelRef: session.modelRef });
       await input.store.insertTurn(turn);
       await input.appendRuntimeEvent(event({ name: "turn.started", source: "server", sessionId: session.id, turnId, status: "started", args: { prompt } }));
       try {
-        const output = await completeText(session, reportMessages(prompt, evidence));
+        const output = await completeText(session, reportMessages(prompt, evidence), actions);
         await input.appendRuntimeEvent(event({ name: "assistant.delta", source: "server", sessionId: session.id, turnId, output }));
         await input.store.updateTurn(turnId, (current) => ({ ...current, status: "completed", completedAt: now() }));
         await input.appendRuntimeEvent(event({ name: "turn.completed", source: "server", sessionId: session.id, turnId, status: "completed" }));

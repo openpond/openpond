@@ -1,8 +1,9 @@
 import type { BenchmarkModelVersion, ResourceSetupDraft } from "@openpond/contracts/resource-setup";
 import { LocalSftReviewRequestSchema, ownsHostedBenchmarkVersion } from "@openpond/contracts/resource-setup";
 import type { ChatContextSelection, ModelProject } from "@openpond/contracts";
-import { createModelTrainingRecipeDefaults } from "openpond-sdk/model-starters";
-import { canonicalJson, DECISION_BACKBONE_REPOSITORY, decisionSourcePreference, WEIGHT_SPACE_CHECKPOINT } from "openpond-sdk/training";
+import {
+  canonicalJson, createModelTrainingRecipeDefaults, DECISION_BACKBONE_REPOSITORY, decisionSourcePreference, WEIGHT_SPACE_CHECKPOINT,
+} from "openpond-sdk/chat-drafts";
 export { ResourceSetupDraftSchema, type ResourceSetupDraft } from "@openpond/contracts/resource-setup";
 
 export type ResourceSetupField = keyof ResourceSetupDraft["values"];

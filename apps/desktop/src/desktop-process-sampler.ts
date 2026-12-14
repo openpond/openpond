@@ -61,7 +61,8 @@ export class DesktopProcessTreeSampler {
     if (this.activePid === pid && this.timer) return;
     this.stop();
     this.activePid = pid;
-    void this.sampleNow();
+    // A sample at spawn measures an empty process and scans the whole OS.
+    // Diagnostics can still request a sample before the first interval.
     this.timer = setInterval(() => {
       void this.sampleNow();
     }, this.sampleIntervalMs);

@@ -1,7 +1,6 @@
 import { useQueries } from "@tanstack/react-query";
 import { LocalExperimentRecordSchema, projectResourceIdentity, type ChatContextTarget, type Session } from "@openpond/contracts";
-import { verifyExperimentRunDetails, type ExperimentGraderPin } from "openpond-sdk/experiments";
-import { HostedTasksetSummarySchema } from "openpond-sdk/taskset-catalog";
+import type { ExperimentGraderPin } from "openpond-sdk/experiments";
 import { useMemo, type ReactNode } from "react";
 import type { ClientConnection } from "../api";
 import { readProjectEvidence } from "../components/labs/workspace/result-reads";
@@ -85,7 +84,11 @@ export function ProjectLearningEvidenceProvider({
         return run.id === resource.id
           ? experimentInputs("local", run.configuration.request.taskset, run.graders) : [];
       }
-      const run = await verifyExperimentRunDetails(await api.request("experiment", { id: resource.id }, signal));
+      const [{ verifyExperimentRunDetails }, data] = await Promise.all([
+        import("openpond-sdk/experiments"),
+        api.request("experiment", { id: resource.id }, signal),
+      ]);
+      const run = await verifyExperimentRunDetails(data);
       return run.summary.id === resource.id
         ? experimentInputs("hosted", run.request.taskset, run.configuration.graders) : [];
     }, signal),
@@ -138,7 +141,11 @@ export function ProjectLearningEvidenceProvider({
     staleTime: 30_000,
     retry: false,
     queryFn: ({ signal }: { signal: AbortSignal }) => readProjectEvidence(async () => {
-      const row = HostedTasksetSummarySchema.parse(await api.request("resolveDataset", { release }, signal));
+      const [{ HostedTasksetSummarySchema }, data] = await Promise.all([
+        import("openpond-sdk/taskset-catalog"),
+        api.request("resolveDataset", { release }, signal),
+      ]);
+      const row = HostedTasksetSummarySchema.parse(data);
       if (row.teamId !== api.teamId || row.release.id !== release.id ||
           row.release.revision !== release.revision || row.release.contentHash !== release.contentHash) {
         throw new Error("Dataset catalog entry differs from the saved project input.");

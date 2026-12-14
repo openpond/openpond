@@ -49,6 +49,10 @@ export function createRemoteRelayManager(deps: RemoteRelayDependencies) {
   let activeClient: ReturnType<typeof createRemoteDeviceClient> | null = null;
   let epoch: string | null = null;
   let closed = false;
+  // Loading preferences can outlast a short-lived server. Initialize the store
+  // once, even if shutdown or an account change is the first operation.
+  let storeReady: Promise<void> | undefined;
+  const initializeStore = () => storeReady ??= deps.store.initializeRemoteDeviceStore();
   let generation = 0;
   // Account writes invalidate settings; routine transport reconnects do not.
   let accountGeneration = 0;
@@ -145,6 +149,7 @@ export function createRemoteRelayManager(deps: RemoteRelayDependencies) {
     const previous = socket;
     socket = null;
     previous?.close(1000, "authority_changed");
+    await initializeStore();
     await deps.store.setRemoteDeviceAuthority(null);
     state =
       selected && preference && !preference.enabled(selected.owner)
@@ -727,8 +732,9 @@ export function createRemoteRelayManager(deps: RemoteRelayDependencies) {
   }
   return {
     async start() {
-      preference = await loadRemoteAccessPreference(deps.storeDir);
-      await deps.store.initializeRemoteDeviceStore();
+      if (closed) return;
+      [preference] = await Promise.all([loadRemoteAccessPreference(deps.storeDir), initializeStore()]);
+      if (closed) return;
       unlisten = listenRemoteRelayEvents({ deps, current: () => ({ selected, authority }),
         subscriptions, scheduleCatalog, catalog, send, serial, disconnect, schedule });
       await serial(connect).catch((error) =>

@@ -1,4 +1,5 @@
 import {
+  lazy,
   Suspense,
   useEffect,
   useRef,
@@ -29,7 +30,6 @@ import { WorkspaceDockBody } from "../workspace/dock/WorkspaceDock";
 import { useWorkspaceDock } from "../workspace/dock/workspace-dock-context";
 import { toolForRoute } from "../workspace/dock/workspace-tools";
 import { WorkspaceFrame } from "../workspace/ui/WorkspaceFrame";
-import { ProjectFolderAddButton } from "../projects/ProjectFolders";
 import type { ProjectFileActions } from "./WorkspaceProjects";
 import { skillPackageSourceOwner } from "./skill-package-source";
 import { useProjectMemberships } from "../../hooks/useProjectMemberships";
@@ -57,6 +57,10 @@ type FilePaneState = {
   onOpenBrowserUrl: DiffPanelProps["onOpenBrowserUrl"];
   browserTabs: DiffPanelProps["additionalTabs"];
 };
+
+const ProjectFolderAddButton = lazy(() =>
+  import("../projects/ProjectFolders").then(module => ({ default: module.ProjectFolderAddButton })),
+);
 
 export function useDockedFilePanes({
   pane,

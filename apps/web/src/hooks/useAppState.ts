@@ -161,9 +161,12 @@ export function useAppState() {
     currentComposerDraftStore.current.applyAppAction(action);
     rawDispatch(action);
   }, []);
+  // Switching draft owners changes only setPrompt. Recreating the selection
+  // setters here also restarts bootstrap and reconnects the runtime stream.
+  const appSetters = useMemo(() => createAppSetters(dispatch), [dispatch]);
   const setters = useMemo(
-    () => ({ ...createAppSetters(dispatch), setPrompt: composerDraftStore.set }),
-    [composerDraftStore, dispatch],
+    () => ({ ...appSetters, setPrompt: composerDraftStore.set }),
+    [composerDraftStore, appSetters],
   );
   return { composerDraftStore, dispatch, selectComposerDraftOwner, setters, state };
 }

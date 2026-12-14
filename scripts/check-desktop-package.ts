@@ -5,7 +5,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { listPackage } from "@electron/asar";
-import type { RuntimeInventory, RuntimeInventoryEntry } from "./desktop-runtime-inventory";
+import { runtimeInventoryVerification, type RuntimeInventory, type RuntimeInventoryEntry } from "./desktop-runtime-inventory";
 
 const execFileAsync = promisify(execFile);
 
@@ -90,7 +90,7 @@ async function verifyRuntimeInventory(
 }
 
 async function verifyDarwinCodeSignature(filePath: string, entry: RuntimeInventoryEntry): Promise<void> {
-  if (!filePath.endsWith(".node") && !filePath.endsWith("/spawn-helper")) {
+  if (runtimeInventoryVerification("darwin", entry.path) !== "darwin-code-signature") {
     throw new Error(`Unsupported Darwin signed runtime entry: ${entry.path}`);
   }
   try {

@@ -41,6 +41,7 @@ export type WorkflowResult = {
 };
 
 export type WorkspaceToolExecutorDeps = {
+  loadPythonSessions?: () => Promise<import("../runtime/python-agent.js").PythonAgentSessions>;
   /** This trusted router reads durable turn admission. Candidate commands never reach live handlers. */
   executeCandidateWorkspaceTool?: (input: { session: Session; turnId?: string; request: WorkspaceToolRequest }) => Promise<WorkspaceToolResult | null>;
   logger: WorkspaceToolLogger;

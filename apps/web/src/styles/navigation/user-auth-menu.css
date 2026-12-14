@@ -60,14 +60,23 @@
   bottom: calc(100% + 8px);
   z-index: 55;
   width: min(
-    calc((var(--sidebar-width, 332px) - 12px) * 0.625),
-    calc(100vw - 12px)
+    max(232px, calc((var(--sidebar-width, 332px) - 12px) * 0.625)),
+    calc(100vw - 16px)
   );
   border: 1px solid var(--border-floating);
   border-radius: var(--radius-card);
   background: var(--surface-floating);
   box-shadow: 0 10px 28px var(--shadow-color);
   padding: 4px;
+}
+
+@media (max-width: 420px) {
+  .desktop-panel-shell .workspace-title-account .user-auth-menu {
+    position: fixed;
+    inset: 44px 8px auto auto;
+    max-height: calc(100vh - 52px);
+    overflow-y: auto;
+  }
 }
 
 .user-auth-menu-header {
@@ -102,11 +111,15 @@
   min-width: 0;
 }
 
+.user-auth-menu-identity small,
 .user-auth-menu-identity strong {
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.user-auth-menu-identity strong {
   color: var(--text-primary);
   font-size: var(--ui-label);
   font-weight: 600;
@@ -128,6 +141,35 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.user-auth-credits {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 8px;
+  color: var(--text-secondary);
+  font-size: var(--ui-row);
+}
+.user-auth-credits > svg { flex: none; }
+.user-auth-credit-balance {
+  margin-left: auto;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.user-auth-add-credits {
+  display: grid;
+  place-items: center;
+  flex: 0 0 26px;
+  height: 26px;
+  border-radius: var(--radius-control);
+  color: var(--text-secondary);
+}
+.user-auth-add-credits:hover, .user-auth-add-credits:focus-visible {
+  color: var(--text-primary);
+  background: var(--state-hover);
 }
 
 .user-auth-menu-divider {

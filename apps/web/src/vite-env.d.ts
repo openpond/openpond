@@ -325,6 +325,7 @@ interface Window {
         error?: string;
       }>;
     };
+    beginStartupExit?: () => Promise<void>;
     presentStartup?: (ready: boolean) => Promise<void>;
     retryStartup?: () => Promise<{ ok: boolean; error?: string }>;
     openLogsFolder?: () => Promise<{ ok: boolean; error?: string }>;

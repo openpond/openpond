@@ -1,7 +1,6 @@
-import { useState } from "react";
+import { MemberAvatar, orderTeamMembers } from "./MemberAvatar";
 import type { TeamChatMember } from "@openpond/contracts";
 import { DropdownSelect } from "../DropdownSelect";
-import "../../styles/navigation/team-avatars.css";
 
 export function TeamAvatars({
   members,
@@ -15,11 +14,7 @@ export function TeamAvatars({
   onOpenDm: (userId: string) => void;
 }) {
   if (!members.length) return null;
-  const orderedMembers = [...members].sort((left, right) =>
-    Number(left.userId === currentUserId) - Number(right.userId === currentUserId)
-      || left.name.localeCompare(right.name)
-      || left.userId.localeCompare(right.userId),
-  );
+  const orderedMembers = orderTeamMembers(members, currentUserId);
   const remaining = Math.max(0, members.length - 3);
   return (
     <DropdownSelect
@@ -33,8 +28,8 @@ export function TeamAvatars({
       value=""
       triggerContent={
         <span className="sidebar-team-avatar-stack" aria-hidden="true">
-          {orderedMembers.slice(0, 3).map((member) => (
-            <MemberAvatar key={member.userId} member={member} />
+          {orderedMembers.slice(0, 3).map((member, index) => (
+            <MemberAvatar key={member.userId} member={member} index={index} />
           ))}
           {remaining > 0 ? <span className="sidebar-team-avatar-more">+{remaining}</span> : null}
         </span>
@@ -53,18 +48,5 @@ export function TeamAvatars({
         }
       }}
     />
-  );
-}
-
-function MemberAvatar({ member }: { member: TeamChatMember }) {
-  const [failedImage, setFailedImage] = useState<string | null>(null);
-  const initials = (member.name.trim() || member.handle || "?")
-    .split(/\s+/).slice(0, 2).map((part) => Array.from(part)[0]?.toUpperCase() ?? "").join("");
-  return (
-    <span className="sidebar-team-avatar">
-      {member.image && member.image !== failedImage
-        ? <img src={member.image} alt="" onError={() => setFailedImage(member.image)} />
-        : initials}
-    </span>
   );
 }

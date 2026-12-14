@@ -106,6 +106,7 @@ export function calendarItemForRow(item: CombinedScheduleRow): ScheduledCalendar
 export function scheduleCadence(schedule: HostedSavedWorkSchedule): string {
   const recurrence = schedule.recurrence;
   if (!recurrence) return schedule.expression ?? "Manual";
+  if (recurrence.kind === "custom") return `${recurrence.expression}, ${recurrence.timeZone}`;
   return recurrenceCadence(recurrence);
 }
 

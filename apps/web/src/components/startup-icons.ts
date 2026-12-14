@@ -3,6 +3,7 @@ export type { LucideIcon } from "lucide-react";
 export { default as ArrowLeft } from "lucide-react/dist/esm/icons/arrow-left.js";
 export { default as Boxes } from "lucide-react/dist/esm/icons/boxes.js";
 export { default as CalendarClock } from "lucide-react/dist/esm/icons/calendar-clock.js";
+export { default as Activity } from "lucide-react/dist/esm/icons/activity.js";
 export { default as ChartColumnIncreasing } from "lucide-react/dist/esm/icons/chart-column-increasing.js";
 export { default as Check } from "lucide-react/dist/esm/icons/check.js";
 export { default as ChevronDown } from "lucide-react/dist/esm/icons/chevron-down.js";

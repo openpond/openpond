@@ -1,3 +1,4 @@
+import { deferredObject } from "./deferred-object.js";
 import { z } from "zod";
 import { TaskDesignFixtureTemplateSchema, CapabilityDiagnosisSchema, TaskExampleProposalSchema, TaskDesignProposalSchema } from "openpond-sdk/taskset-drafts";
 export { TaskDesignFixtureTemplateSchema, CapabilityDiagnosisSchema, TaskExampleProposalSchema, TaskDesignProposalSchema };
@@ -126,15 +127,15 @@ export const TaskCreationSurfaceSchema = z.enum([
 export const TaskCreationModeSchema = z.enum(["defaults", "customize"]);
 export const NewModelModeSchema = z.enum(["automated", "manual"]);
 
-export const TrainingSourceEstimateSchema = z.object({
+export const TrainingSourceEstimateSchema = deferredObject(() => ({
   schemaVersion: z.literal("openpond.trainingSourceEstimate.v1"),
   sessionId: IdSchema,
   messageCount: z.number().int().nonnegative(),
   estimatedTokens: z.number().int().nonnegative(),
   textBytes: z.number().int().nonnegative(),
-});
+}));
 
-export const TrainingChatSearchRequestSchema = z.object({
+export const TrainingChatSearchRequestSchema = deferredObject(() => ({
   query: z.string().max(500).default(""),
   offset: z.number().int().nonnegative().default(0),
   limit: z.number().int().min(1).max(100).default(20),
@@ -143,16 +144,16 @@ export const TrainingChatSearchRequestSchema = z.object({
     title: z.string().trim().min(1).max(500),
     updatedAt: TimestampSchema,
   })).max(500).default([]),
-});
+}));
 
-export const TrainingChatSearchEntrySchema = z.object({
+export const TrainingChatSearchEntrySchema = deferredObject(() => ({
   sessionId: IdSchema,
   title: z.string().trim().min(1).max(500),
   updatedAt: TimestampSchema,
   snippet: z.string().max(2_000).nullable(),
-});
+}));
 
-export const TrainingChatSearchResultSchema = z.object({
+export const TrainingChatSearchResultSchema = deferredObject(() => ({
   schemaVersion: z.literal("openpond.trainingChatSearchResult.v1"),
   query: z.string(),
   offset: z.number().int().nonnegative(),
@@ -163,7 +164,7 @@ export const TrainingChatSearchResultSchema = z.object({
   totalChats: z.number().int().nonnegative(),
   indexing: z.boolean(),
   entries: z.array(TrainingChatSearchEntrySchema),
-});
+}));
 
 export const TaskFailureClassSchema = z.enum([
   "policy_failure",
@@ -174,7 +175,7 @@ export const TaskFailureClassSchema = z.enum([
   "cancelled",
 ]);
 
-export const TasksetGraderSourceSchema = z.object({
+export const TasksetGraderSourceSchema = deferredObject(() => ({
   graderId: IdSchema.nullable(),
   path: z.string().trim().min(1).max(1_000),
   language: z.enum(["javascript", "typescript", "python", "json", "text"]),
@@ -182,18 +183,18 @@ export const TasksetGraderSourceSchema = z.object({
   sha256: HashSchema,
   declaredSha256: HashSchema.nullable(),
   integrity: z.enum(["verified", "unverified", "mismatch"]),
-});
+}));
 
-export const TasksetGraderRuntimeSchema = z.object({
+export const TasksetGraderRuntimeSchema = deferredObject(() => ({
   protocolVersion: z.string().trim().min(1).max(200),
   module: z.string().trim().min(1).max(1_000),
   moduleSha256: HashSchema,
   command: z.array(z.string().max(2_000)).max(100),
   cwd: z.string().trim().min(1).max(4_000),
   maxTurns: z.number().int().positive().max(100),
-});
+}));
 
-export const TasksetGraderDetailsResponseSchema = z.object({
+export const TasksetGraderDetailsResponseSchema = deferredObject(() => ({
   schemaVersion: z.literal("openpond.tasksetGraderDetails.v1"),
   taskset: VersionedReleaseRefSchema,
   sourceTasksetId: IdSchema,
@@ -201,9 +202,9 @@ export const TasksetGraderDetailsResponseSchema = z.object({
   runtime: TasksetGraderRuntimeSchema.nullable(),
   sources: z.array(TasksetGraderSourceSchema).max(1_000),
   unavailableReason: z.string().max(2_000).nullable(),
-});
+}));
 
-export const TaskAttemptResultSchema = z.object({
+export const TaskAttemptResultSchema = deferredObject(() => ({
   schemaVersion: z.literal("openpond.taskAttempt.v1"),
   id: IdSchema,
   tasksetId: IdSchema,
@@ -223,9 +224,9 @@ export const TaskAttemptResultSchema = z.object({
   latencyMs: z.number().int().nonnegative(),
   userInterventions: z.number().int().nonnegative().default(0),
   metadata: MetadataSchema,
-});
+}));
 
-export const TaskAttemptArtifactSchema = z.object({
+export const TaskAttemptArtifactSchema = deferredObject(() => ({
   schemaVersion: z.literal("openpond.taskAttemptArtifact.v1"),
   id: IdSchema,
   tasksetId: IdSchema,
@@ -244,9 +245,9 @@ export const TaskAttemptArtifactSchema = z.object({
   sizeBytes: z.number().int().nonnegative(),
   createdAt: TimestampSchema,
   metadata: MetadataSchema,
-});
+}));
 
-export const GradeComponentSchema = z.object({
+export const GradeComponentSchema = deferredObject(() => ({
   graderId: IdSchema,
   graderVersion: z.string().trim().min(1).max(100),
   score: z.number().min(0).max(1).nullable(),
@@ -257,9 +258,9 @@ export const GradeComponentSchema = z.object({
   evidenceRefs: z.array(IdSchema).max(10_000).default([]),
   judge: ChatModelRefSchema.nullable().optional().default(null),
   calibrationStatus: z.enum(["not_applicable", "pending", "passed", "failed"]),
-});
+}));
 
-export const GradeResultSchema = z.object({
+export const GradeResultSchema = deferredObject(() => ({
   schemaVersion: z.literal("openpond.gradeResult.v1"),
   id: IdSchema,
   attemptId: IdSchema,
@@ -272,14 +273,14 @@ export const GradeResultSchema = z.object({
   rewardEligible: z.boolean(),
   rewardComposition: RewardCompositionSchema.optional(),
   createdAt: TimestampSchema,
-});
+}));
 
 export const DatasetSelectionStrategySchema = z.enum([
   "stable_hash_top_n",
   "rft_easy_curriculum_v1",
 ]);
 
-export const GraderAuditReportSchema = z.object({
+export const GraderAuditReportSchema = deferredObject(() => ({
   schemaVersion: z.literal("openpond.graderAuditReport.v1"),
   id: IdSchema,
   tasksetId: IdSchema,
@@ -292,7 +293,7 @@ export const GraderAuditReportSchema = z.object({
   infrastructureSafetyPassed: z.boolean(),
   failures: z.array(z.object({ fixtureId: IdSchema, label: GraderFixtureLabelSchema, gradeId: IdSchema, reason: z.string().trim().min(1).max(5_000) })).max(100_000),
   createdAt: TimestampSchema,
-});
+}));
 
 /**
  * Hosted Taskset authoring includes the authoring skill and the proposal JSON
@@ -312,7 +313,7 @@ export function conciseWorkproductName(
   return words.slice(0, WORKPRODUCT_NAME_MAX_WORDS).join(" ");
 }
 
-export const BaseModelPreferenceSchema = z.object({
+export const BaseModelPreferenceSchema = deferredObject(() => ({
   schemaVersion: z.literal("openpond.baseModelPreference.v1"),
   modelId: IdSchema,
   revision: z.string().trim().min(1).max(256).nullable(),
@@ -320,9 +321,9 @@ export const BaseModelPreferenceSchema = z.object({
   chatTemplateHash: z.string().trim().min(8).max(256).nullable(),
   modelAssetId: NullableIdSchema,
   source: z.enum(["managed", "local", "builtin"]),
-});
+}));
 
-export const TaskCreationRequestSchema = z.object({
+export const TaskCreationRequestSchema = deferredObject(() => ({
   schemaVersion: z.literal("openpond.taskCreationRequest.v1"),
   id: IdSchema,
   profileId: IdSchema,
@@ -356,9 +357,9 @@ export const TaskCreationRequestSchema = z.object({
     approvedAt: TimestampSchema.nullable(),
   }).default({ status: "not_required", content: "raw_excerpts", sourceIds: [], providerModel: null, approvalId: null, approvedAt: null }),
   createdAt: TimestampSchema,
-});
+}));
 
-export const TaskCreationSnapshotSchema = z.object({
+export const TaskCreationSnapshotSchema = deferredObject(() => ({
   schemaVersion: z.literal("openpond.taskCreationSnapshot.v1"),
   id: IdSchema,
   request: TaskCreationRequestSchema,
@@ -373,15 +374,15 @@ export const TaskCreationSnapshotSchema = z.object({
   blockedReason: z.string().trim().min(1).max(10_000).nullable(),
   createdAt: TimestampSchema,
   updatedAt: TimestampSchema,
-});
+}));
 
-export const TaskCreationTranscriptSchema = z.object({
+export const TaskCreationTranscriptSchema = deferredObject(() => ({
   schemaVersion: z.literal("openpond.taskCreationTranscript.v1"),
   creationId: IdSchema,
   profileId: IdSchema,
   messages: TaskCreationSnapshotSchema.shape.transcript,
   updatedAt: TimestampSchema,
-});
+}));
 export type TrainingSourceEstimate = z.infer<typeof TrainingSourceEstimateSchema>;
 export type TrainingChatSearchRequest = z.infer<typeof TrainingChatSearchRequestSchema>;
 export type TrainingChatSearchEntry = z.infer<typeof TrainingChatSearchEntrySchema>;

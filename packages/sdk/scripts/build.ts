@@ -7,22 +7,25 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
 import { withBuildLock } from "../../../scripts/build/build-lock.ts";
-import { incrementalEmit } from "../../../scripts/build/incremental-emit.ts";
+import { devConfig } from "../../../scripts/build/dev-runtime.ts";
 import { publishBuild, stageEmit } from "../../../scripts/build/publish.ts";
 
+const dev = process.argv.includes("--dev-runtime");
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const compilerArg = process.argv.find((arg) => arg.startsWith("--compiler="));
 const compiler = compilerArg?.slice("--compiler=".length) ?? "tsgo";
 if (compiler !== "tsc" && compiler !== "tsgo")
   throw new Error("Use --compiler=tsc or --compiler=tsgo");
-const target = path.join(root, "dist");
+const target = path.join(root, dev ? "dist-dev" : "dist");
 const dist = path.join(root, "node_modules/.cache", `sdk-dist-${randomUUID()}`);
 
-await withBuildLock(path.join(root, "node_modules/.cache/build.lock"), async () => {
+const lock = path.join(root, "node_modules/.cache", dev ? "dev-runtime.lock" : "build.lock");
+await withBuildLock(lock, async () => {
   try {
     await mkdir(dist, { recursive: true });
 
     await build({
+      tsconfig: dev ? devConfig : undefined,
       entryPoints: {
         "ai-sdk": path.join(root, "src/ai-sdk.ts"),
         opentelemetry: path.join(root, "src/opentelemetry.ts"),
@@ -54,6 +57,7 @@ await withBuildLock(path.join(root, "node_modules/.cache/build.lock"), async () 
         "model-batch-review": path.join(root, "src/model-batch-review-contracts.ts"),
         "model-taskset-authoring": path.join(root, "src/model-taskset-authoring-contracts.ts"),
         errors: path.join(root, "src/errors.ts"),
+        "chat-drafts": path.join(root, "src/chat-drafts.ts"),
         training: path.join(root, "src/training.ts"),
         "training-hardware": path.join(root, "src/training-hardware.ts"),
         "training-bundle": path.join(root, "src/training-bundle.ts"),
@@ -85,7 +89,7 @@ await withBuildLock(path.join(root, "node_modules/.cache/build.lock"), async () 
         "@openpond/evals/*",
       ],
       sourcemap: true,
-      logLevel: "info",
+      logLevel: dev ? "warning" : "info",
     });
 
     // Splitting moves a repeated external wildcard barrel into a shared chunk.
@@ -99,38 +103,41 @@ await withBuildLock(path.join(root, "node_modules/.cache/build.lock"), async () 
       );
     }
 
-    await stageEmit(
-      await incrementalEmit(root, true, "tsconfig.build.json", compiler),
-      path.join(dist, "types"),
-      path.join(target, "types"),
-    );
+    if (!dev) {
+      const { incrementalEmit } = await import("../../../scripts/build/incremental-emit.ts");
+      await stageEmit(
+        await incrementalEmit(root, true, "tsconfig.build.json", compiler),
+        path.join(dist, "types"),
+        path.join(target, "types"),
+      );
 
-    // The cloud implementation is bundled, not an installable runtime dependency.
-    // Resolve its declarations within the emitted package so independent consumers
-    // retain real sandbox types instead of unresolved imports becoming `any`.
-    const declarations = path.join(dist, "types");
-    for (const entry of await readdir(declarations, { recursive: true })) {
-      if (!entry.endsWith(".d.ts")) continue;
-      const file = path.join(declarations, entry);
-      let source = await readFile(file, "utf8");
-      for (const match of source.matchAll(/(["'])@openpond\/cloud\/([^"']+)\1/g)) {
-        const target = path.join(declarations, "packages/cloud/src", match[2]);
-        let resolved = `${target}.d.ts`;
-        try {
-          await access(resolved);
-        } catch {
-          resolved = path.join(target, "index.d.ts");
-          await access(resolved);
+      // The cloud implementation is bundled, not an installable runtime dependency.
+      // Resolve its declarations within the emitted package so independent consumers
+      // retain real sandbox types instead of unresolved imports becoming `any`.
+      const declarations = path.join(dist, "types");
+      for (const entry of await readdir(declarations, { recursive: true })) {
+        if (!entry.endsWith(".d.ts")) continue;
+        const file = path.join(declarations, entry);
+        let source = await readFile(file, "utf8");
+        for (const match of source.matchAll(/(["'])@openpond\/cloud\/([^"']+)\1/g)) {
+          const target = path.join(declarations, "packages/cloud/src", match[2]);
+          let resolved = `${target}.d.ts`;
+          try {
+            await access(resolved);
+          } catch {
+            resolved = path.join(target, "index.d.ts");
+            await access(resolved);
+          }
+          let relative = path
+            .relative(path.dirname(file), resolved)
+            .split(path.sep)
+            .join("/")
+            .replace(/\.d\.ts$/, ".js");
+          if (!relative.startsWith(".")) relative = `./${relative}`;
+          source = source.replaceAll(match[0], JSON.stringify(relative));
         }
-        let relative = path
-          .relative(path.dirname(file), resolved)
-          .split(path.sep)
-          .join("/")
-          .replace(/\.d\.ts$/, ".js");
-        if (!relative.startsWith(".")) relative = `./${relative}`;
-        source = source.replaceAll(match[0], JSON.stringify(relative));
+        await writeFile(file, source);
       }
-      await writeFile(file, source);
     }
 
     for (const entry of await readdir(dist)) {

@@ -894,3 +894,91 @@ fieldset.scheduled-field-grid {
 
 [data-dock-tool="automations"] .scheduled-work-view .scheduled-work-content { padding: 4px 0 12px; }
 [data-dock-tool="automations"] .scheduled-list { margin-top: 8px; }
+
+.scheduled-work-scroll > .activity-heading {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px 8px;
+  background: var(--surface-page);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.activity-clear-filter {
+  margin-inline-start: auto;
+  font-size: var(--ui-caption);
+  color: var(--text-muted);
+  border: 0;
+  border-radius: var(--radius-control);
+  padding: 4px 6px;
+  background: var(--state-hover);
+  cursor: pointer;
+}
+.workspace-dock-host .scheduled-work-view .scheduled-work-content { width: 100%; margin: 0; padding: 0; gap: 0; }
+.workspace-dock-host .scheduled-work-view .scheduled-list { margin-top: 0; }
+.workspace-dock-host .scheduled-work-view .activity-note { margin: 0; padding: 8px 12px; }
+.workspace-dock-host .scheduled-list > .training-button { margin: 8px 12px; }
+
+/* Kind, target and status are icons and a dot; names and times carry the row. */
+.activity-table :is(td, th).activity-icon-col { width: 40px; min-width: 40px; padding-inline: 6px; text-align: center; }
+.activity-table th.activity-icon-col span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.activity-kind { flex: none; margin-inline-end: 2px; color: var(--text-muted); }
+.activity-target { color: var(--text-muted); vertical-align: middle; }
+.activity-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--text-muted); vertical-align: middle; }
+.activity-dot[data-tone="success"] { background: var(--status-success); }
+.activity-dot[data-tone="danger"] { background: var(--status-danger); }
+.activity-dot[data-tone="warning"] { background: var(--status-warning); }
+.activity-dot[data-tone="running"] { background: var(--accent-primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-primary) 25%, transparent); }
+.activity-dot[data-tone="idle"] { background: color-mix(in srgb, var(--text-muted) 60%, transparent); }
+.activity-table tr:has(.activity-name[data-nested]) { color: var(--text-secondary); }
+
+/* Activity is a two-line list: status dot, name with its target icon over a quiet detail line, time on the right. */
+.activity-list { display: block; }
+.activity-row {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  cursor: pointer;
+}
+.activity-row:hover { background: var(--state-hover); }
+.activity-row[data-selected] { background: var(--state-row-selected); }
+.activity-row[data-nested] { padding-inline-start: 36px; color: var(--text-secondary); }
+.activity-main { min-width: 0; display: grid; gap: 2px; }
+.activity-line, .activity-sub { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.activity-line .activity-select {
+  min-width: 0; max-width: 100%; padding: 0; border: 0; background: transparent; color: var(--text-primary);
+  font: inherit; font-size: var(--ui-label); font-weight: 500; text-align: left; cursor: pointer;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.activity-row:is([data-inference], [data-profile-run]) .activity-select {
+  white-space: normal; overflow-wrap: anywhere; display: -webkit-box;
+  -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+}
+.activity-row[data-nested] .activity-select { font-weight: 400; color: var(--text-secondary); }
+.activity-main .activity-target { flex: none; color: var(--text-muted); }
+.activity-main .activity-children {
+  display: inline-flex; align-items: center; flex: none; gap: 1px; padding: 0 5px 0 2px; border: 0; border-radius: 999px;
+  background: var(--state-hover); color: var(--text-muted); font: inherit; font-size: var(--ui-caption); cursor: pointer;
+}
+.activity-sub { color: var(--text-muted); font-size: var(--ui-caption); }
+.activity-sub > svg { flex: none; }
+.activity-sub > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.activity-sub .activity-apps { display: inline-flex; align-items: center; gap: 2px; padding: 0; border: 0; background: transparent; color: inherit; }
+.activity-when { color: var(--text-muted); font-size: var(--ui-caption); font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+.activity-row .activity-dot { justify-self: center; }
+.activity-caller { position: relative; justify-self: center; line-height: 0; }
+.activity-caller .activity-dot {
+  position: absolute; bottom: 0; right: -1px;
+  box-shadow: 0 0 0 1.5px var(--surface-panel);
+}
+.activity-sub { gap: 10px; }
+.activity-when { display: grid; justify-items: end; gap: 2px; }
+.activity-when > small { color: var(--text-muted); font-size: 11px; opacity: 0.8; }
+.activity-when > span { color: var(--text-secondary); }

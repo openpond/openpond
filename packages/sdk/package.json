@@ -100,6 +100,10 @@
       "types": "./dist/types/packages/sdk/src/model-taskset-authoring-contracts.d.ts",
       "import": "./dist/model-taskset-authoring.js"
     },
+    "./chat-drafts": {
+      "types": "./dist/types/packages/sdk/src/chat-drafts.d.ts",
+      "import": "./dist/chat-drafts.js"
+    },
     "./training": {
       "types": "./dist/types/packages/sdk/src/training.d.ts",
       "import": "./dist/training.js"

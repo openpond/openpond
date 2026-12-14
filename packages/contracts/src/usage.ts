@@ -1,3 +1,4 @@
+import { deferredObject, deferredStrictObject } from "./deferred-object.js";
 import { z } from "zod";
 import { WorkspaceKindSchema } from "./settings.js";
 
@@ -84,7 +85,7 @@ export const UsageWorkflowKindSchema = z.enum([
   "other",
 ]);
 
-export const ModelUsageAttributionSchema = z.object({
+export const ModelUsageAttributionSchema = deferredObject(() => ({
   surface: UsageSurfaceSchema,
   workflowKind: UsageWorkflowKindSchema,
   sessionId: z.string().trim().min(1).nullable().default(null),
@@ -101,9 +102,9 @@ export const ModelUsageAttributionSchema = z.object({
   localProjectId: z.string().trim().min(1).nullable().default(null),
   cloudProjectId: z.string().trim().min(1).nullable().default(null),
   sourceEventSequence: z.number().int().nonnegative().nullable().default(null),
-});
+}));
 
-export const UsageRequestAttributionSchema = z.object({
+export const UsageRequestAttributionSchema = deferredStrictObject(() => ({
   surface: UsageSurfaceSchema.optional(),
   workflowKind: UsageWorkflowKindSchema.optional(),
   goalId: z.string().trim().min(1).nullable().optional(),
@@ -112,14 +113,14 @@ export const UsageRequestAttributionSchema = z.object({
   createImproveRunId: z.string().trim().min(1).nullable().optional(),
   commandName: z.string().trim().min(1).max(160).nullable().optional(),
   commandSource: UsageCommandSourceSchema.nullable().optional(),
-}).strict();
+}));
 
 // Usage records preserve the actual provider lineage. Hosted and compatible
 // routes can therefore report infrastructure providers that are intentionally
 // not exposed as selectable chat providers in the client.
 export const UsageProviderSchema = z.string().trim().min(1).max(160);
 
-export const ModelUsageRecordSchema = z.object({
+export const ModelUsageRecordSchema = deferredObject(() => ({
   id: z.string().trim().min(1),
   requestId: z.string().trim().min(1),
   requestOrdinal: z.number().int().nonnegative(),
@@ -146,13 +147,13 @@ export const ModelUsageRecordSchema = z.object({
   errorType: z.string().trim().min(1).max(160).nullable(),
   errorMessage: z.string().trim().min(1).max(2000).nullable(),
   attribution: ModelUsageAttributionSchema,
-});
+}));
 
-export const UsageRangeSchema = z.object({
+export const UsageRangeSchema = deferredObject(() => ({
   from: z.string().trim().min(1),
   to: z.string().trim().min(1),
   bucket: z.enum(["day", "all_time"]),
-});
+}));
 
 export const UsageVisibilityFilterSchema = z.union([
   z.literal("all"),
@@ -168,13 +169,13 @@ export const UsageStatusFilterSchema = z.enum([
   "missing",
 ]);
 
-export const UsageSummaryQuerySchema = z.object({
+export const UsageSummaryQuerySchema = deferredObject(() => ({
   range: z.enum(["7d", "30d", "90d", "all"]).default("30d"),
   visibility: UsageVisibilityFilterSchema.default("all"),
   status: UsageStatusFilterSchema.default("all"),
   provider: UsageProviderSchema.optional(),
   model: z.string().trim().min(1).optional(),
-});
+}));
 
 export const UsageRecordsQuerySchema = UsageSummaryQuerySchema.extend({
   sessionId: z.string().trim().min(1).optional(),
@@ -182,11 +183,11 @@ export const UsageRecordsQuerySchema = UsageSummaryQuerySchema.extend({
   limit: z.number().int().positive().max(500).default(100),
 });
 
-export const UsageTurnCacheQuerySchema = z.object({
+export const UsageTurnCacheQuerySchema = deferredObject(() => ({
   sessionId: z.string().trim().min(1),
-});
+}));
 
-const UsageBreakdownBaseSchema = z.object({
+const UsageBreakdownBaseSchema = deferredObject(() => ({
   requests: z.number().int().nonnegative(),
   promptTokens: z.number().int().nonnegative().nullable(),
   cacheTelemetryRequests: z.number().int().nonnegative(),
@@ -207,7 +208,7 @@ const UsageBreakdownBaseSchema = z.object({
   failureRate: z.number().nonnegative(),
   firstSeenAt: z.string().trim().min(1),
   lastSeenAt: z.string().trim().min(1),
-});
+}));
 
 export const UsageModelBreakdownSchema = UsageBreakdownBaseSchema.extend({
   provider: UsageProviderSchema,
@@ -243,7 +244,7 @@ export const UsageCacheCohortBreakdownSchema = UsageBreakdownBaseSchema.extend({
   cohort: UsageCacheCohortSchema,
 });
 
-export const UsageDailyBucketSchema = z.object({
+export const UsageDailyBucketSchema = deferredObject(() => ({
   date: z.string().trim().min(1),
   totalTokens: z.number().int().nonnegative(),
   requests: z.number().int().nonnegative(),
@@ -253,9 +254,9 @@ export const UsageDailyBucketSchema = z.object({
     totalTokens: z.number().int().nonnegative(),
     requests: z.number().int().nonnegative(),
   })),
-});
+}));
 
-export const UsageTotalsSchema = z.object({
+export const UsageTotalsSchema = deferredObject(() => ({
   requests: z.number().int().nonnegative(),
   completedRequests: z.number().int().nonnegative(),
   failedRequests: z.number().int().nonnegative(),
@@ -282,9 +283,9 @@ export const UsageTotalsSchema = z.object({
   activeDays: z.number().int().nonnegative(),
   currentStreakDays: z.number().int().nonnegative(),
   longestStreakDays: z.number().int().nonnegative(),
-});
+}));
 
-export const UsageSummaryResponseSchema = z.object({
+export const UsageSummaryResponseSchema = deferredObject(() => ({
   generatedAt: z.string().trim().min(1),
   range: UsageRangeSchema,
   filters: z.object({
@@ -302,9 +303,9 @@ export const UsageSummaryResponseSchema = z.object({
   statuses: z.array(UsageStatusBreakdownSchema),
   sources: z.array(UsageSourceBreakdownSchema),
   cohorts: z.array(UsageCacheCohortBreakdownSchema),
-});
+}));
 
-export const UsageRecordsResponseSchema = z.object({
+export const UsageRecordsResponseSchema = deferredObject(() => ({
   generatedAt: z.string().trim().min(1),
   range: UsageRangeSchema,
   filters: z.object({
@@ -318,9 +319,9 @@ export const UsageRecordsResponseSchema = z.object({
   limit: z.number().int().positive(),
   hasMore: z.boolean(),
   records: z.array(ModelUsageRecordSchema),
-});
+}));
 
-export const UsageTurnCacheSummarySchema = z.object({
+export const UsageTurnCacheSummarySchema = deferredObject(() => ({
   turnId: z.string().trim().min(1),
   requests: z.number().int().nonnegative(),
   cacheTelemetryRequests: z.number().int().nonnegative(),
@@ -330,13 +331,13 @@ export const UsageTurnCacheSummarySchema = z.object({
   cacheHitRate: z.number().min(0).max(1).nullable(),
   cacheTelemetryCoverage: z.number().min(0).max(1),
   providers: z.array(UsageProviderSchema),
-});
+}));
 
-export const UsageTurnCacheResponseSchema = z.object({
+export const UsageTurnCacheResponseSchema = deferredObject(() => ({
   generatedAt: z.string().trim().min(1),
   sessionId: z.string().trim().min(1),
   turns: z.array(UsageTurnCacheSummarySchema),
-});
+}));
 
 export const UsageSignalTypeSchema = z.enum([
   "usage_spike",
@@ -346,13 +347,13 @@ export const UsageSignalTypeSchema = z.enum([
   "missing_usage_frames",
 ]);
 
-export const UsageSignalSchema = z.object({
+export const UsageSignalSchema = deferredObject(() => ({
   type: UsageSignalTypeSchema,
   title: z.string().trim().min(1),
   summary: z.string().trim().min(1),
   severity: z.enum(["nit", "concern", "blocker"]),
   payload: z.record(z.string(), z.unknown()).default({}),
-});
+}));
 
 export type ModelUsageRoute = z.infer<typeof ModelUsageRouteSchema>;
 export type ModelUsageSource = z.infer<typeof ModelUsageSourceSchema>;

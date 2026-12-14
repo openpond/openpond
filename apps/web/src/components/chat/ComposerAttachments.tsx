@@ -1,13 +1,16 @@
 import type { ChatAttachment } from "@openpond/contracts";
 import { CHAT_ATTACHMENT_LIMITS, countTextLines } from "@openpond/contracts";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { ImageLightbox } from "../common/ImageLightbox";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { X } from "../icons";
 import {
   AttachmentTypeIcon,
   attachmentTypeLabel,
   formatAttachmentLineCount,
 } from "./AttachmentTypeIcon";
+
+const ImageLightbox = lazy(() =>
+  import("../common/ImageLightbox").then(module => ({ default: module.ImageLightbox })),
+);
 
 const TEXT_ATTACHMENT_EXTENSIONS = new Set([
   "csv",
@@ -117,12 +120,12 @@ export function ComposerAttachmentPreview({
           <AttachmentTypeIcon attachment={attachment} size={22} />
         </div>
       )}
-      <ImageLightbox
-        open={previewOpen}
+      {previewOpen && <Suspense fallback={null}><ImageLightbox
+        open
         src={previewUrl ?? null}
         title={attachment.name}
         onClose={closePreview}
-      />
+      /></Suspense>}
       {showMeta ? (
         <div className="composer-attachment-meta">
           <strong>{attachment.name}</strong>

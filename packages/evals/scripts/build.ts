@@ -8,21 +8,34 @@ import { fileURLToPath } from "node:url";
 import { brotliCompressSync, constants } from "node:zlib";
 
 import { withBuildLock } from "../../../scripts/build/build-lock.ts";
-import { incrementalEmit } from "../../../scripts/build/incremental-emit.ts";
+import { devConfig, emitDevModules } from "../../../scripts/build/dev-runtime.ts";
 import { publishBuild, stageEmit } from "../../../scripts/build/publish.ts";
 
+const dev = process.argv.includes("--dev-runtime");
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const compilerArg = process.argv.find((arg) => arg.startsWith("--compiler="));
 const compiler = compilerArg?.slice("--compiler=".length) ?? "tsgo";
-if (compiler !== "tsc" && compiler !== "tsgo") throw new Error("Use --compiler=tsc or --compiler=tsgo");
-const dist = path.join(root, "dist");
+if (compiler !== "tsc" && compiler !== "tsgo")
+  throw new Error("Use --compiler=tsc or --compiler=tsgo");
+const dist = path.join(root, dev ? "dist-dev" : "dist");
 const staging = path.join(root, "node_modules", ".cache", `evals-dist-${randomUUID()}`);
 
-await withBuildLock(path.join(root, "node_modules/.cache/build.lock"), async () => {
+const lock = path.join(root, "node_modules/.cache", dev ? "dev-runtime.lock" : "build.lock");
+await withBuildLock(lock, async () => {
   await mkdir(staging, { recursive: true });
   try {
-    await stageEmit(await incrementalEmit(root, false, "tsconfig.build.json", compiler), staging, dist);
+    if (dev) {
+      await emitDevModules(root, staging);
+    } else {
+      const { incrementalEmit } = await import("../../../scripts/build/incremental-emit.ts");
+      await stageEmit(
+        await incrementalEmit(root, false, "tsconfig.build.json", compiler),
+        staging,
+        dist,
+      );
+    }
     const worker = await build({
+      tsconfig: dev ? devConfig : undefined,
       entryPoints: [path.join(root, "src/javascript-verifier-worker.ts")],
       bundle: true,
       platform: "node",
@@ -37,11 +50,8 @@ await withBuildLock(path.join(root, "node_modules/.cache/build.lock"), async () 
       "javascriptVerifierWorkerSource",
       worker.outputFiles[0]!.text,
     );
-    await copyFile(
-      path.join(root, "src/javascript-verifier-worker-source.d.ts"),
-      path.join(staging, "types/javascript-verifier-worker-source.d.ts"),
-    );
     const processHost = await build({
+      tsconfig: dev ? devConfig : undefined,
       entryPoints: [path.join(root, "src/javascript-isolate-process-entry.ts")],
       bundle: true,
       platform: "node",
@@ -56,18 +66,15 @@ await withBuildLock(path.join(root, "node_modules/.cache/build.lock"), async () 
       "javascriptIsolateProcessSource",
       processHost.outputFiles[0]!.text,
     );
-    await copyFile(
-      path.join(root, "src/javascript-isolate-process-source.d.ts"),
-      path.join(staging, "types/javascript-isolate-process-source.d.ts"),
-    );
     const sqliteBinary = await readFile(
       createRequire(import.meta.url).resolve("@sqlite.org/sqlite-wasm/sqlite3.wasm"),
     );
     const compressedSqlite = brotliCompressSync(sqliteBinary, {
-      params: { [constants.BROTLI_PARAM_QUALITY]: 11 },
+      params: { [constants.BROTLI_PARAM_QUALITY]: dev ? 4 : 11 },
     });
     const binarySource = `import { brotliDecompressSync } from "node:zlib"; export const sqlWasmBinary = new Uint8Array(brotliDecompressSync(Buffer.from(${JSON.stringify(compressedSqlite.toString("base64"))}, "base64")));\n`;
     const sqlProcess = await build({
+      tsconfig: dev ? devConfig : undefined,
       entryPoints: [path.join(root, "src/sql-execution-process-entry.ts")],
       bundle: true,
       platform: "node",
@@ -98,15 +105,23 @@ await withBuildLock(path.join(root, "node_modules/.cache/build.lock"), async () 
       sqlProcess.outputFiles[0]!.text,
     );
     await writeFile(path.join(staging, "sql-wasm-binary.js"), binarySource);
-    for (const name of ["sql-execution-process-source", "sql-wasm-binary"])
-      await copyFile(path.join(root, `src/${name}.d.ts`), path.join(staging, `types/${name}.d.ts`));
+    if (!dev) {
+      for (const name of [
+        "javascript-verifier-worker-source",
+        "javascript-isolate-process-source",
+        "sql-execution-process-source",
+        "sql-wasm-binary",
+        "task-schema-meta-validator",
+      ]) {
+        await copyFile(
+          path.join(root, `src/${name}.d.ts`),
+          path.join(staging, `types/${name}.d.ts`),
+        );
+      }
+    }
     await copyFile(
       path.join(root, "src/task-schema-meta-validator.js"),
       path.join(staging, "task-schema-meta-validator.js"),
-    );
-    await copyFile(
-      path.join(root, "src/task-schema-meta-validator.d.ts"),
-      path.join(staging, "types/task-schema-meta-validator.d.ts"),
     );
     await publishBuild(staging, dist);
   } finally {
@@ -116,7 +131,7 @@ await withBuildLock(path.join(root, "node_modules/.cache/build.lock"), async () 
 
 async function writeProcessSource(file: string, exportName: string, source: string): Promise<void> {
   const compressed = brotliCompressSync(Buffer.from(source), {
-    params: { [constants.BROTLI_PARAM_QUALITY]: 11 },
+    params: { [constants.BROTLI_PARAM_QUALITY]: dev ? 4 : 11 },
   });
   await writeFile(
     path.join(staging, `${file}.js`),

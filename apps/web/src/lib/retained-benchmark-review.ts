@@ -4,7 +4,7 @@ import {
   parseEvaluationEnvironmentSeeds,
   type ManagedBenchmarkReview,
 } from "@openpond/contracts/resource-setup";
-import { canonicalJson } from "openpond-sdk/training";
+import { canonicalJson } from "openpond-sdk/chat-drafts";
 import type { ModelSetupScope } from "./resource-setup-prompt";
 
 export function matchesRetainedBenchmarkReview(

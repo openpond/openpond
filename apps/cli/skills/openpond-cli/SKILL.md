@@ -68,6 +68,12 @@ External coding agents use their ordinary command/file tools and the installed `
 
 The canonical [setup guide](https://openpond.ai/agent-setup.md) covers client installation, updates, removal, and separate verification of skills, CLI, account, and workspace. Do not start inference, evaluations, training, publishing, or deployments as a setup check.
 
+## Desktop activity
+
+To automate a reusable script, follow the direct action recipe in `openpond-agent-authoring`. Check the selected Profile's catalog before adding a new Agent. Verify the operation locally before connecting a requested timer. Activity → All activity combines definitions, schedules and runs across projects. Choose Actions in the dropdown to narrow the list. Clear any status filter when looking for a new definition.
+
+Open Activity for All activity, Scheduled, Actions, Agents or Models. Scheduled lists timers. Actions and Agents include definitions and run history. Models lists recorded requests. Use the separate Models workspace for configuration and Benchmarks for evaluation. For a script in an existing project, inspect its Project Actions before creating anything. For a reusable sandbox action in a Profile, consult `openpond-agent-authoring`. Keep local checks, hosted publication, MCP export and recurring execution distinct in reports.
+
 ## Common workflows
 
 - Create OpenPond repo and attach remote:

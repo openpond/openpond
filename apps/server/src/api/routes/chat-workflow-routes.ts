@@ -21,6 +21,7 @@ export async function handleChatWorkflowRoutes({
       "/v1/chat-workflows/drafts/propose": deps.localAutomationProposalPayload,
       "/v1/chat-workflows/drafts/preview": deps.localAutomationPreviewPayload,
       "/v1/chat-workflows/drafts/tools": deps.localAutomationToolsPayload,
+      "/v1/chat-workflows/drafts/actions": deps.localAutomationActionsPayload,
     }[path];
     if (handler) {
       sendJson(response, 200, await handler(await readJson(request)));

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { CodexAppServerClient } from "@openpond/codex-provider";
 import type { PlanUsageProvider, ProviderConfig, ProviderPlanUsage } from "@openpond/contracts";
 import { PLAN_USAGE_REFRESH_MS, ProviderPlanUsageSchema } from "@openpond/contracts";
-import { readCache, writeCache } from "@openpond/persistence";
+import { hasCacheEntries, readCache, writeCache } from "@openpond/persistence";
 import { codexHomePath } from "../codex-history-utils.js";
 import { nativeAgentLaunch } from "../runtime/native-agents/config.js";
 import { readClaudePlanCredentials } from "./claude-plan-credentials.js";
@@ -64,7 +64,15 @@ export function createPlanUsageService(options: {
     pending.set(key, operation);
     return operation;
   };
-  return Object.assign(readUsage, { cached: async (provider: PlanUsageProvider, config?: Partial<ProviderConfig>) => {
+  // Identifying a native login can involve the OS keychain. A fresh home
+  // has no retained usage to match, so avoid touching it during bootstrap.
+  function hasCachedUsage() {
+    if (cache.size) return true;
+    if (!options.home) return false;
+    try { return hasCacheEntries(options.home, "provider-plan-usage"); }
+    catch { return true; } // Let readCache handle a damaged cache normally.
+  }
+  return Object.assign(readUsage, { hasCachedUsage, cached: async (provider: PlanUsageProvider, config?: Partial<ProviderConfig>) => {
     const prepared = await prepare(provider, config).catch(() => null);
     return prepared ? retained(provider, prepared) : undefined;
   } });

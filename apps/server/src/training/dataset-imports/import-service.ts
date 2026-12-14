@@ -210,7 +210,7 @@ export function createDatasetImportService(deps: {
   }
 
   async function reconcile(): Promise<void> {
-    const active = (await allImportJobs()).filter((job) =>
+    const active = (await deps.store.listAllDatasetImportJobs({ interruptedOnly: true })).filter((job) =>
       ["inspecting", "materializing", "validating", "cancelling"].includes(job.status),
     );
     for (const job of active) {
@@ -610,10 +610,6 @@ export function createDatasetImportService(deps: {
     const job = await deps.store.getDatasetImportJob(id);
     if (!job) throw new Error("Dataset import not found.");
     return job;
-  }
-
-  async function allImportJobs(): Promise<DatasetImportJob[]> {
-    return deps.store.listAllDatasetImportJobs();
   }
 
   return { cancel, inspectHuggingFace, materialize, reconcile };

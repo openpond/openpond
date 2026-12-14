@@ -1,10 +1,11 @@
+import { deferredStrictObject } from "@openpond/harness/common";
 import { DEFAULT_API_BASE_URL } from "./endpoints.js";
 import { z } from "zod";
 
 export const CatalogId = z.string().trim().min(1).max(240);
 export const CatalogSlug = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(100);
-export const CatalogReleaseRef = z.object({ id: CatalogId, revision: z.number().int().positive(), contentHash: z.string().regex(/^[a-f0-9]{64}$/) }).strict();
-export const CatalogMetadata = z.object({
+export const CatalogReleaseRef = deferredStrictObject(() => ({ id: CatalogId, revision: z.number().int().positive(), contentHash: z.string().regex(/^[a-f0-9]{64}$/) }));
+export const CatalogMetadata = deferredStrictObject(() => ({
   slug: CatalogSlug,
   title: z.string().trim().min(1).max(200),
   description: z.string().trim().min(1).max(5_000),
@@ -12,46 +13,46 @@ export const CatalogMetadata = z.object({
   sourceUrl: z.string().url().max(2000).refine(value => /^https?:\/\//i.test(value), "Use an HTTP or HTTPS source URL.").nullable(),
   attribution: z.string().max(5000),
   category: z.string().trim().min(1).max(100),
-}).strict();
-export const PublishCatalogDataset = z.object({
+}));
+export const PublishCatalogDataset = deferredStrictObject(() => ({
   operationId: CatalogId, tasksetId: CatalogId, release: CatalogReleaseRef,
   packageHash: z.string().regex(/^[a-f0-9]{64}$/),
   expectedVisibilityRevision: z.number().int().nonnegative(),
   metadata: CatalogMetadata, distributionConsent: z.literal(true),
-}).strict();
-export const CatalogVisibilityChange = z.object({
+}));
+export const CatalogVisibilityChange = deferredStrictObject(() => ({
   operationId: CatalogId, releaseId: CatalogId, expectedVisibilityRevision: z.number().int().positive(),
   visibility: z.enum(["private", "public"]),
-}).strict();
-export const AdoptCatalogDataset = z.object({
+}));
+export const AdoptCatalogDataset = deferredStrictObject(() => ({
   operationId: CatalogId, releaseId: CatalogId, release: CatalogReleaseRef,
   packageHash: z.string().regex(/^[a-f0-9]{64}$/), projectId: CatalogId.optional(),
-}).strict();
-export const CatalogBrowse = z.object({
+}));
+export const CatalogBrowse = deferredStrictObject(() => ({
   search: z.string().max(300).default(""), category: z.string().max(100).default(""),
   publisher: CatalogSlug.optional(), after: z.string().max(3000).optional(), limit: z.coerce.number().int().min(1).max(100).default(30),
-}).strict();
+}));
 
 const CatalogHash = z.string().regex(/^[a-f0-9]{64}$/);
-export const CatalogGraderSchema = z.object({ id: CatalogId, version: z.string().min(1), kind: z.string().min(1), reward: CatalogReleaseRef, readiness: z.string().min(1), runtime: z.string().min(1), assetCount: z.number().int().nonnegative() }).strict();
-export const CatalogSummarySchema = z.object({
+export const CatalogGraderSchema = deferredStrictObject(() => ({ id: CatalogId, version: z.string().min(1), kind: z.string().min(1), reward: CatalogReleaseRef, readiness: z.string().min(1), runtime: z.string().min(1), assetCount: z.number().int().nonnegative() }));
+export const CatalogSummarySchema = deferredStrictObject(() => ({
   id: CatalogId, namespace: CatalogSlug, publisherName: z.string().min(1), metadata: CatalogMetadata,
   release: CatalogReleaseRef, packageHash: CatalogHash, snapshotHash: CatalogHash,
   taskCount: z.number().int().nonnegative(), sizeBytes: z.number().int().nonnegative(), publishedAt: z.string().datetime({ offset: true }),
   buildIntent: z.string().min(1), methodHint: z.string().nullable(), graders: z.array(CatalogGraderSchema),
-}).strict();
-export const CatalogBrowsePageSchema = z.object({ items: z.array(CatalogSummarySchema).max(100), nextCursor: z.string().max(3000).nullable() }).strict();
-export const CatalogCategoriesQuerySchema = z.object({ publisher: CatalogSlug.optional() }).strict();
-export const CatalogCategoriesSchema = z.object({ categories: z.array(z.string().trim().min(1).max(100)).max(100) }).strict();
-export const CatalogDetailSchema = z.object({ summary: CatalogSummarySchema, versions: z.array(CatalogSummarySchema).max(100) }).strict();
-export const CatalogVisibilityReceiptSchema = z.object({ operationId: CatalogId, releaseId: CatalogId, visibility: z.enum(["private", "public"]), visibilityRevision: z.number().int().positive(), summary: CatalogSummarySchema }).strict();
-export const CatalogAdoptionReceiptSchema = z.object({ operationId: CatalogId, releaseId: CatalogId, teamId: CatalogId, tasksetId: CatalogId, release: CatalogReleaseRef, packageHash: CatalogHash, snapshotHash: CatalogHash, graders: z.array(CatalogGraderSchema), projectId: CatalogId.nullable() }).strict();
-export const CatalogPreviewQuerySchema = z.object({ after: z.number().int().nonnegative().default(0), limit: z.number().int().min(1).max(30).default(20) }).strict();
-export const CatalogPreviewSchema = z.object({ items: z.array(z.object({ id: CatalogId, split: z.string(), input: z.record(z.string(), z.unknown()), policyVisibleContext: z.record(z.string(), z.unknown()), artifacts: z.array(z.object({ id: CatalogId, path: z.string(), mediaType: z.string(), sizeBytes: z.number().int().nonnegative() }).strict()) }).strict()).max(30), nextCursor: z.number().int().nonnegative().nullable(), total: z.number().int().nonnegative() }).strict();
+}));
+export const CatalogBrowsePageSchema = deferredStrictObject(() => ({ items: z.array(CatalogSummarySchema).max(100), nextCursor: z.string().max(3000).nullable() }));
+export const CatalogCategoriesQuerySchema = deferredStrictObject(() => ({ publisher: CatalogSlug.optional() }));
+export const CatalogCategoriesSchema = deferredStrictObject(() => ({ categories: z.array(z.string().trim().min(1).max(100)).max(100) }));
+export const CatalogDetailSchema = deferredStrictObject(() => ({ summary: CatalogSummarySchema, versions: z.array(CatalogSummarySchema).max(100) }));
+export const CatalogVisibilityReceiptSchema = deferredStrictObject(() => ({ operationId: CatalogId, releaseId: CatalogId, visibility: z.enum(["private", "public"]), visibilityRevision: z.number().int().positive(), summary: CatalogSummarySchema }));
+export const CatalogAdoptionReceiptSchema = deferredStrictObject(() => ({ operationId: CatalogId, releaseId: CatalogId, teamId: CatalogId, tasksetId: CatalogId, release: CatalogReleaseRef, packageHash: CatalogHash, snapshotHash: CatalogHash, graders: z.array(CatalogGraderSchema), projectId: CatalogId.nullable() }));
+export const CatalogPreviewQuerySchema = deferredStrictObject(() => ({ after: z.number().int().nonnegative().default(0), limit: z.number().int().min(1).max(30).default(20) }));
+export const CatalogPreviewSchema = deferredStrictObject(() => ({ items: z.array(z.object({ id: CatalogId, split: z.string(), input: z.record(z.string(), z.unknown()), policyVisibleContext: z.record(z.string(), z.unknown()), artifacts: z.array(z.object({ id: CatalogId, path: z.string(), mediaType: z.string(), sizeBytes: z.number().int().nonnegative() }).strict()) }).strict()).max(30), nextCursor: z.number().int().nonnegative().nullable(), total: z.number().int().nonnegative() }));
 export const CatalogCheckRequestSchema = z.object({ operationId: CatalogId, tasksetId: CatalogId }).strict();
-export const CatalogCheckResultSchema = z.object({ operationId: CatalogId, tasksetId: CatalogId, snapshotHash: CatalogHash, status: z.enum(["passed", "failed", "unavailable"]), fixtures: z.array(z.object({ id: CatalogId, taskId: CatalogId, score: z.number().finite().nullable(), passed: z.boolean(), expectationMatched: z.boolean(), evidenceHash: CatalogHash }).strict()).max(50), providerCalls: z.literal(0), runtime: z.string() }).strict();
-export const CatalogRetainedAdoptionSchema = z.object({ receipt: CatalogAdoptionReceiptSchema, check: CatalogCheckResultSchema.nullable() }).strict().nullable();
-export const CatalogVisibilityStateSchema = z.object({ publisher: z.object({ namespace: CatalogSlug, teamId: CatalogId, displayName: z.string().min(1) }).strict(), summary: CatalogSummarySchema.nullable(), visibility: z.enum(["private", "public"]), visibilityRevision: z.number().int().nonnegative(), release: CatalogReleaseRef, packageHash: CatalogHash, taskCount: z.number().int().nonnegative(), fileCount: z.number().int().nonnegative(), sizeBytes: z.number().int().nonnegative() }).strict();
+export const CatalogCheckResultSchema = deferredStrictObject(() => ({ operationId: CatalogId, tasksetId: CatalogId, snapshotHash: CatalogHash, status: z.enum(["passed", "failed", "unavailable"]), fixtures: z.array(z.object({ id: CatalogId, taskId: CatalogId, score: z.number().finite().nullable(), passed: z.boolean(), expectationMatched: z.boolean(), evidenceHash: CatalogHash }).strict()).max(50), providerCalls: z.literal(0), runtime: z.string() }));
+export const CatalogRetainedAdoptionSchema = deferredStrictObject(() => ({ receipt: CatalogAdoptionReceiptSchema, check: CatalogCheckResultSchema.nullable() })).nullable();
+export const CatalogVisibilityStateSchema = deferredStrictObject(() => ({ publisher: z.object({ namespace: CatalogSlug, teamId: CatalogId, displayName: z.string().min(1) }).strict(), summary: CatalogSummarySchema.nullable(), visibility: z.enum(["private", "public"]), visibilityRevision: z.number().int().nonnegative(), release: CatalogReleaseRef, packageHash: CatalogHash, taskCount: z.number().int().nonnegative(), fileCount: z.number().int().nonnegative(), sizeBytes: z.number().int().nonnegative() }));
 export type CatalogSummary = z.infer<typeof CatalogSummarySchema>;
 export type CatalogVisibilityReceipt = z.infer<typeof CatalogVisibilityReceiptSchema>;
 export type CatalogAdoptionReceipt = z.infer<typeof CatalogAdoptionReceiptSchema>;

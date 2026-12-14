@@ -1,8 +1,9 @@
 import { useEffect, useRef } from "react";
+import type { WorkspaceBootstrapPayload } from "@openpond/contracts";
 import { ClientChoicesSchema, CLIENT_CHOICE_KEYS, type ClientChoices } from "@openpond/persistence/schemas/client-state";
 import { apiFetch, type ClientConnection } from "../api/api-client";
 
-type State = { owner: string; value: ClientChoices; revision: number | null };
+type State = NonNullable<WorkspaceBootstrapPayload["clientState"]>;
 const listeners = new Set<() => void>();
 let connection: ClientConnection | null = null, state: State | null = null;
 let pending: ClientChoices = {}, inFlight: ClientChoices = {}, sending = false, generation = 0;
@@ -21,20 +22,25 @@ export function useHydratedClientChoice(refresh: () => void): void {
   latest.current = refresh;
   useEffect(() => subscribeClientChoices(() => latest.current()), []);
 }
-export function connectClientChoices(next: ClientConnection, options: { force?: boolean; signal?: AbortSignal } = {}): Promise<void> {
+type ConnectOptions = { force?: boolean; signal?: AbortSignal; workspace?: Promise<WorkspaceBootstrapPayload> };
+export function connectClientChoices(next: ClientConnection, options: ConnectOptions = {}): Promise<void> {
   if (!options.force && !connecting?.signal?.aborted && connecting?.serverUrl === next.serverUrl && connecting.token === next.token) {
     return connecting.promise;
   }
-  const promise = hydrateClientChoices(next, options.signal).finally(() => {
+  const promise = hydrateClientChoices(next, options).finally(() => {
     if (connecting?.promise === promise) connecting = null;
   });
   connecting = { serverUrl: next.serverUrl, token: next.token, signal: options.signal, promise };
   return promise;
 }
 
-async function hydrateClientChoices(next: ClientConnection, signal?: AbortSignal): Promise<void> {
+async function hydrateClientChoices(next: ClientConnection, { signal, workspace }: ConnectOptions): Promise<void> {
   const requestId = ++connectionRequest;
-  const result = await apiFetch<{ clientState: State | null }>(next, "/v1/configuration?view=client-state", { signal });
+  const initial = workspace && (await workspace).clientState;
+  signal?.throwIfAborted();
+  if (requestId !== connectionRequest) return;
+  const result = initial ? { clientState: initial }
+    : await apiFetch<{ clientState: State | null }>(next, "/v1/configuration?view=client-state", { signal });
   if (result.clientState?.revision === null) {
     const legacy = legacyViewChoices();
     if (Object.keys(legacy.patch).length) {

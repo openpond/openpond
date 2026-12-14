@@ -6,7 +6,6 @@ import "@xterm/xterm/css/xterm.css";
 import { terminalTheme } from "../../theme/terminal-theme";
 import { subscribeToTheme } from "../../theme/appearance";
 import { MOVE_CURSOR_TO_LAST_ROW, type TerminalHandle, type TerminalTab } from "./terminal-overlay-types";
-import { terminalTraceLink } from "./terminal-trace-links";
 
 export const TerminalPane = memo(function TerminalPane({
   tab,
@@ -53,18 +52,22 @@ export const TerminalPane = memo(function TerminalPane({
       provideLinks(y, callback) {
         const { workspace, tab, active } = source.current;
         if (!active || !workspace?.root || !tab.appId || tab.appId !== workspace.appId) return callback(undefined);
-        const link = terminalTraceLink(terminal.buffer.active, terminal.cols, y, workspace.root);
-        if (!link) return callback(undefined);
-        callback([{
-          text: link.text,
-          range: link.range,
-          activate: () => {
-            const current = source.current;
-            if (current.active && current.tab.appId === tab.appId &&
-                current.workspace?.owner === workspace.owner && current.workspace.appId === workspace.appId &&
-                current.workspace.root === workspace.root) current.workspace.reveal(link.frame);
-          },
-        }]);
+        const root = workspace.root;
+        void import("./terminal-trace-links").then(({ terminalTraceLink }) => {
+          if (terminalRef.current !== terminal) return callback(undefined);
+          const link = terminalTraceLink(terminal.buffer.active, terminal.cols, y, root);
+          if (!link) return callback(undefined);
+          callback([{
+            text: link.text,
+            range: link.range,
+            activate: () => {
+              const current = source.current;
+              if (current.active && current.tab.appId === tab.appId &&
+                  current.workspace?.owner === workspace.owner && current.workspace.appId === workspace.appId &&
+                  current.workspace.root === workspace.root) current.workspace.reveal(link.frame);
+            },
+          }]);
+        }, () => callback(undefined));
       },
     });
     terminalRef.current = terminal;

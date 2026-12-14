@@ -1,6 +1,6 @@
 import type { Taskset, TasksetDraft } from "@openpond/contracts";
 import { TaskDataRecordSchema } from "@openpond/contracts";
-import { TaskInventoryQuerySchema, TaskInventoryPageSchema, TaskInventoryItemSchema, type TaskInventoryQuery } from "openpond-sdk/taskset-drafts";
+import type { TaskInventoryQuery } from "openpond-sdk/taskset-drafts";
 import type { ModelTasksetDraftRequest, TasksetDraftFile, TasksetDraftFileInfo, TasksetDraftFileMutation } from "openpond-sdk/model-taskset-authoring";
 import { api, type ClientConnection } from "../api";
 
@@ -9,16 +9,22 @@ type DraftMutation = <T>(key: string, path: string, body: unknown, method?: "POS
 export function tasksetDraftActions(connection: ClientConnection | null, profileId: string, mutate: DraftMutation, onError: (error: unknown) => void) {
   async function inventory(path: string, input: Partial<TaskInventoryQuery>) {
     if (!connection) throw new Error("Connect to OpenPond to load tasks.");
-    const query = TaskInventoryQuerySchema.parse(input);
+    const schemas = await import("openpond-sdk/taskset-drafts");
+    const query = schemas.TaskInventoryQuerySchema.parse(input);
     const params = new URLSearchParams({ profileId });
     for (const [key, value] of Object.entries(query)) if (value !== undefined) params.set(key, String(value));
-    return api.trainingRequest<unknown>(connection, `${path}?${params}`, {}, "GET");
+    const value = await api.trainingRequest<unknown>(connection, `${path}?${params}`, {}, "GET");
+    return { schemas, value };
   }
   return {
-    taskInventory: async (input: Partial<TaskInventoryQuery> = {}) => TaskInventoryPageSchema.parse(await inventory("/tasks", input)),
+    taskInventory: async (input: Partial<TaskInventoryQuery> = {}) => {
+      const { schemas, value } = await inventory("/tasks", input);
+      return schemas.TaskInventoryPageSchema.parse(value);
+    },
     taskInventoryDetail: async (input: Partial<TaskInventoryQuery>) => {
-      const value = await inventory("/tasks/detail", input) as { item: unknown; task: unknown };
-      return { item: TaskInventoryItemSchema.parse(value.item), task: TaskDataRecordSchema.parse(value.task) };
+      const { schemas, value } = await inventory("/tasks/detail", input);
+      const { item, task } = value as { item: unknown; task: unknown };
+      return { item: schemas.TaskInventoryItemSchema.parse(item), task: TaskDataRecordSchema.parse(task) };
     },
     tasksetDraftFiles: async (draftId: string) => {
       if (!connection) return null;

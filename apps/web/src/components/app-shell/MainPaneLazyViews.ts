@@ -1,5 +1,20 @@
 import { lazy } from "react";
 
+export const WorkspaceProjects = lazy(() =>
+  import("./WorkspaceProjects").then(module => ({ default: module.WorkspaceProjects })),
+);
+export const PonderAgentsView = lazy(() =>
+  import("../ponder/PonderAgentsView").then(module => ({ default: module.PonderAgentsView })),
+);
+export const MainPanePonder = lazy(() =>
+  import("./MainPanePonder").then(module => ({ default: module.MainPanePonder })),
+);
+export const RightSidebarOverview = lazy(() =>
+  import("./RightSidebarOverview").then(module => ({ default: module.RightSidebarOverview })),
+);
+export const RightSidebarHomeActions = lazy(() =>
+  import("./RightSidebarHomePanel").then(module => ({ default: module.RightSidebarHomeActions })),
+);
 export const WorkspaceDiffPanel = lazy(() =>
   import("../workspace-diff/WorkspaceDiffPanel").then((module) => ({ default: module.WorkspaceDiffPanel })),
 );

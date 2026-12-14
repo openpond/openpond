@@ -6,13 +6,12 @@ import {
   experimentStartingModelFromDecisionVersion,
   ExperimentDraftSchema,
   type ExperimentStartingModel,
-  type TrainingExperimentInputsPage,
   type TrainingPreparationParent,
 } from "openpond-sdk/training";
 import type { ClientConnection } from "../../api/api-client";
 import { useErrorToast } from "../../app/AppToastContext";
 import type { useChatContextSelection } from "../../hooks/useChatContextSelection";
-import { useManagedStartingModels } from "../../hooks/useManagedStartingModels";
+import { exactManagedBase, useManagedStartingModels } from "../../hooks/useManagedStartingModels";
 import {
   modelSetupTrainingRecipe,
   resourceSetupManagedTrainingMethod,
@@ -30,17 +29,6 @@ import { ModelSetupDecisionParent, ModelSetupGrpoParent, readModelSetupSavedVers
 
 type ManagedInputs = NonNullable<ResourceSetupDraft["managedTrainingInputs"]>;
 type ReviewContext = Pick<ReturnType<typeof useChatContextSelection>, "select" | "selection">;
-type Candidate = TrainingExperimentInputsPage["models"][number];
-
-export function exactManagedBase(candidate: Candidate) {
-  const { source, revision, tokenizerRevision, chatTemplateHash } = candidate.preference;
-  return (
-    candidate.available &&
-    source === "managed" &&
-    Boolean(revision && tokenizerRevision && chatTemplateHash)
-  );
-}
-
 export function ModelSetupManagedReview(props: {
   draft: ResourceSetupDraft;
   connection: ClientConnection | null;

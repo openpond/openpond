@@ -1,6 +1,5 @@
 import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { HostedModelServingStatusSchema } from "openpond-sdk/model-projects";
 import { apiFetch, type ClientConnection } from "../../api/api-client";
 import { connectionQueryScope } from "../../lib/query-scope";
 import type { WorkspaceApi } from "./workspace/workspace-api";
@@ -36,7 +35,11 @@ export function useHostedModelServingStatus(api: WorkspaceApi | null, enabled: b
     enabled: visible && enabled && Boolean(scope),
     queryFn: async ({ signal }) => {
       const query = new URLSearchParams({ teamId: teamId!, actorId: actorId!, apiOrigin: apiOrigin! });
-      const value = HostedModelServingStatusSchema.parse(await apiFetch(connection!, `/v1/training/model-serving-status?${query}`, { signal }));
+      const [{ HostedModelServingStatusSchema }, data] = await Promise.all([
+        import("openpond-sdk/model-projects"),
+        apiFetch(connection!, `/v1/training/model-serving-status?${query}`, { signal }),
+      ]);
+      const value = HostedModelServingStatusSchema.parse(data);
       if (value.teamId !== teamId) throw new Error("Serving status belongs to a different workspace.");
       return new Set(value.managingModelProjectIds);
     },

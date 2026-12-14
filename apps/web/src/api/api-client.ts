@@ -25,6 +25,12 @@ export type SandboxScopeInput = {
 
 /** Shared transport boundary for JSON APIs, downloads, and SDK adapters. */
 export async function fetchApiResponse(connection: ConnectionBase, path: string, init?: RequestInit): Promise<Response> {
+  // Give mount/cleanup pairs a chance to cancel before dispatch. In particular,
+  // StrictMode immediately disposes the first observer of each startup query.
+  if (init?.signal) {
+    await Promise.resolve();
+    init.signal.throwIfAborted();
+  }
   const headers = new Headers(init?.headers);
   headers.set("Authorization", `Bearer ${connection.token}`);
   const recovery = connectionStatus(connection).recovery;

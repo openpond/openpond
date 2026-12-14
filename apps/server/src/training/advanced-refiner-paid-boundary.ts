@@ -4,9 +4,8 @@ import type { TasksetPackage } from "openpond-sdk/taskset-packages";
 import type { ResolvedTasksetWorkAsset } from "./taskset-work-assets.js";
 import { prepareLocalExperimentModel } from "../evaluations/local-experiment-model.js";
 import { AsyncLocalStorage } from "node:async_hooks";
-import path from "node:path";
 import { contentHash } from "@openpond/harness";
-import { openStorageDatabase } from "@openpond/persistence";
+import { createHarnessDatabase } from "../store/harness-database.js";
 import {
   verifyAdvancedRefinerEvaluationPin,
   type AdvancedRefinerEvaluationPin,
@@ -42,15 +41,7 @@ export function createAdvancedRefinerPaidBoundary(deps: {
   packageForPin(pin: AdvancedRefinerEvaluationPin): Promise<TasksetPackage>;
   prepareModel?(modelId:string,maximumOutputTokens:number,pricing:HostedTokenPricing):Promise<{configurationHash:string;maximumChargeUsd:number}>;
 }) {
-  const db = openStorageDatabase(
-    path.join(
-      deps.storeDir,
-      "library",
-      "harnesses",
-      "advanced-refiner-paid-calls.sqlite",
-    ),
-  );
-  db.exec(`CREATE TABLE IF NOT EXISTS advanced_refiner_budgets(id TEXT PRIMARY KEY,actor_id TEXT NOT NULL,team_id TEXT NOT NULL,pin_hash TEXT NOT NULL,maximum_spend REAL NOT NULL,maximum_steps INTEGER NOT NULL,expires_at TEXT NOT NULL);
+  const db = createHarnessDatabase(deps.storeDir, "advanced-refiner-paid-calls.sqlite", `CREATE TABLE IF NOT EXISTS advanced_refiner_budgets(id TEXT PRIMARY KEY,actor_id TEXT NOT NULL,team_id TEXT NOT NULL,pin_hash TEXT NOT NULL,maximum_spend REAL NOT NULL,maximum_steps INTEGER NOT NULL,expires_at TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS advanced_refiner_calls(run_id TEXT NOT NULL,id TEXT NOT NULL,intent_hash TEXT NOT NULL,ceiling REAL NOT NULL,state TEXT NOT NULL,actual_spend REAL,result TEXT,PRIMARY KEY(run_id,id));`);
   function transaction<T>(fn: () => T) {
     db.exec("BEGIN IMMEDIATE");

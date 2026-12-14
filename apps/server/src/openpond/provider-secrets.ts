@@ -1,10 +1,11 @@
 import path from "node:path";
+import { providersFromConfig } from "./provider-settings.js";
 import {
   ProviderCredentialDeleteRequestSchema, ProviderCredentialWriteRequestSchema,
   type ProviderCredentialDeleteRequest, type ProviderCredentialWriteRequest, type ProviderId,
 } from "@openpond/contracts";
 import {
-  readConfig, updateConfig, readCredential, writeCredential, deleteCredential, newCredentialId,
+  type ConfigDocument, readConfig, updateConfig, readCredential, writeCredential, deleteCredential, newCredentialId,
   getLocalRecord, putLocalRecord, deleteLocalRecord, withFileLock, storagePaths, PersistenceError,
 } from "@openpond/persistence";
 
@@ -40,8 +41,22 @@ function locked<T>(paths: ProviderSecretStorePaths, task: () => Promise<T>): Pro
   return withFileLock(path.join(storagePaths(homeFor(paths)).runtime, "providers"), task);
 }
 
-async function readUnlocked(paths: ProviderSecretStorePaths): Promise<ProviderSecrets> {
-  const home = homeFor(paths), { document } = await readConfig(home);
+// The initial workspace uses only the local catalog. Read its configuration
+// and credential references at the same revision under the provider lock.
+export function readLocalProviderSnapshot(paths: ProviderSecretStorePaths) {
+  return locked(paths, async () => {
+    const home = homeFor(paths);
+    const { document } = await readConfig(home);
+    const [file, secrets] = await Promise.all([
+      providersFromConfig(home, document),
+      readUnlocked(paths, document),
+    ]);
+    return { file, secrets };
+  });
+}
+
+async function readUnlocked(paths: ProviderSecretStorePaths, config?: ConfigDocument): Promise<ProviderSecrets> {
+  const home = homeFor(paths), document = config ?? (await readConfig(home)).document;
   const providers: ProviderSecrets["providers"] = {};
   for (const [id, provider] of Object.entries(document.providers ?? {})) {
     const ref = provider.credential;

@@ -19,6 +19,7 @@ import { now } from "../utils.js";
 import type { ReservedSessionCreation } from "../store/session-store.js";
 import { automationWorkConversationSeed, openAutomationWorkConversation } from "./automation-work-conversation.js";
 import { executeAutomationWork } from "./automation-work-runner.js";
+import { resolveLocalActions, type ActionContext } from "./automation-actions.js";
 import { resolveAutomationToolPins, type createAutomationStepExecutor } from "./automation-steps.js";
 
 const DEFAULT_TICK_MS = 15_000;
@@ -56,7 +57,7 @@ export function createChatWorkflowLoop(options: {
     createReservedSession(payload: unknown, reservation: ReservedSessionCreation): Promise<Session>;
     steps: ReturnType<typeof createAutomationStepExecutor>;
     sendTurn(sessionId: string, payload: unknown, turnId: string): Promise<Turn>;
-    compose?(session: Session, turnId: string, prompt: string, evidence?: unknown): Promise<string>;
+    compose?(session: Session, turnId: string, prompt: string, evidence?: unknown, actions?: ActionContext): Promise<string>;
     readOutput(sessionId: string, turnId: string): Promise<string | null>;
   };
 }): ChatWorkflowLoop {
@@ -110,6 +111,7 @@ export function createChatWorkflowLoop(options: {
     if (!next.value) {
       throw new Error(next.error ?? "This workflow has no future occurrence.");
     }
+    if (input.executionPlan?.actions?.length) await resolveLocalActions(session, input.executionPlan.actions);
     const pins = input.executionPlan ? await resolveAutomationToolPins(input.executionPlan, session.cwd) : {};
     const executionConversation = input.conversationMode === "new" || input.executionPlan
       ? { ...automationWorkConversationSeed(session, input.name), mcpPins: pins }
@@ -383,6 +385,9 @@ export function createChatWorkflowLoop(options: {
       let executionConversation = existing.executionConversation;
       if (existing.executionConversation) {
         if (input.executionPlan) {
+          if (input.executionPlan.actions?.length) {
+            await resolveLocalActions(await options.getSession(existing.sessionId), input.executionPlan.actions);
+          }
           const request = existing.executionConversation.request as { cwd?: string | null } | undefined;
           executionConversation = { ...existing.executionConversation, mcpPins: await resolveAutomationToolPins(input.executionPlan, request?.cwd) };
         }

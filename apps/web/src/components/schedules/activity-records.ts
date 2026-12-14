@@ -1,16 +1,20 @@
 import type {
   ChatWorkflow, ChatWorkflowRun, DesktopHostedSavedWorkResponse, LocalAgentScheduleRun,
-  PonderHostedAssignment, ModelUsageRecord,
+  PonderHostedAssignment,
 } from "@openpond/contracts";
 import type { AgentPanelItem } from "../ponder/PonderAgentsPanel";
 import { calendarItemForRow, chatWorkflowKey, localScheduleKey, type CombinedScheduleRow } from "./scheduleRowLogic";
 
+import type { HostedInferenceRun } from "openpond-sdk";
 import type { ProfileRun } from "./useActivityHistory";
+import type { CatalogEntry } from "./activity-views";
 
 type HostedRun = DesktopHostedSavedWorkResponse["runs"][number];
+type ActivityActor = { name: string; label: string; index: number };
 type Entry =
-  | { source: "profile"; run: ProfileRun }
-  | { source: "model"; run: ModelUsageRecord; parentKey?: string }
+  | CatalogEntry
+  | { source: "profile"; run: ProfileRun; actor?: ActivityActor }
+  | { source: "inference"; run: HostedInferenceRun; actor: ActivityActor }
   | { source: "timer"; item: CombinedScheduleRow }
   | { source: "chat"; run: ChatWorkflowRun; workflow: ChatWorkflow }
   | { source: "local"; run: LocalAgentScheduleRun }
@@ -46,8 +50,45 @@ export function requiredOperations(item: CombinedScheduleRow): Operation[] {
   return result;
 }
 
+/** One tone per state so the status column can be a dot: green done, red failed, blue running, amber waiting. */
+export function statusTone(status: string) {
+  const value = status.toLowerCase();
+  if (["running", "working", "in_progress", "cancelling"].includes(value)) return "running";
+  if (["failed", "error", "errored", "timed_out", "cancelled", "canceled", "rejected"].includes(value)) return "danger";
+  if (["completed", "complete", "succeeded", "success", "enabled", "registered", "published", "active", "delivered", "ready"].includes(value)) return "success";
+  if (["queued", "runtime_created", "waiting", "preparing", "submitting", "waiting_approval", "needs_attention", "scheduled", "pending"].includes(value)) return "warning";
+  return "idle";
+}
+
+/** Runs of the same automation, agent or action collapse under their most recent run. */
+export function runGroup(row: ActivityRow) {
+  if (row.scheduleKey) return row.scheduleKey;
+  if (row.source === "hosted") return JSON.stringify([row.source, row.run.teamId, row.run.definitionId, row.run.scheduleId]);
+  if (row.source === "profile") {
+    const { teamId, projectId, agentId, selectedEntrypoint } = row.run;
+    return JSON.stringify([row.source, teamId, projectId, agentId, selectedEntrypoint?.scope, selectedEntrypoint?.name]);
+  }
+  if (row.source === "inference") return JSON.stringify([row.source, row.run.modelProjectId, row.run.modelId]);
+  return null;
+}
+
 export function running(row: ActivityRow) {
+  if (row.source === "inference") return ["queued", "running", "cancelling"].includes(row.status);
   return row.status === "running" || row.status === "working" || row.status === "in_progress";
+}
+
+export function newestRunFirst(a: ActivityRow, b: ActivityRow) {
+  return (Date.parse(b.when ?? "") || 0) - (Date.parse(a.when ?? "") || 0);
+}
+
+export function profileDurationMs(run: ProfileRun) {
+  if (!run.completedAt) return null;
+  const elapsed = Date.parse(run.completedAt) - Date.parse(run.createdAt);
+  return Number.isFinite(elapsed) && elapsed >= 0 ? elapsed : null;
+}
+
+export function formatDuration(ms: number) {
+  return ms < 1000 ? ms + " ms" : (ms / 1000).toFixed(1) + " s";
 }
 function priority(row: ActivityRow) {
   if (running(row)) return 0;

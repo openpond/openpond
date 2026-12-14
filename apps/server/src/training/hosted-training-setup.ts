@@ -22,6 +22,10 @@ import { OpenPondTrainingProjectClient } from "openpond-sdk/training-projects";
 import { OpenPondExperimentsClient, RunExperimentSchema } from "openpond-sdk/experiments";
 import {
   createTrainingClient,
+  TrainingEstimateRequestSchema,
+  TrainingGpuCatalogQuerySchema,
+  ModelModificationCapabilitiesQuerySchema,
+  parseAndVerifyModelModificationCapabilities,
   TrainingPreparationRequestSchema,
   TrainingPreparationControlSchema,
   TrainingExperimentSetupRequestSchema,
@@ -356,7 +360,6 @@ export function createHostedTrainingSetup(input: {
         return value;
       }
       if (action === "estimate") {
-        const { TrainingEstimateRequestSchema } = await import("openpond-sdk/training");
         const request = TrainingEstimateRequestSchema.parse(raw);
         if (request.teamId !== input.teamId) throw new Error("Choose this workspace's estimate inputs.");
         return train.estimate(request);
@@ -367,7 +370,6 @@ export function createHostedTrainingSetup(input: {
         return catalog;
       }
       if (action === "gpu-catalog") {
-        const { TrainingGpuCatalogQuerySchema } = await import("openpond-sdk/training");
         const query = TrainingGpuCatalogQuerySchema.parse(raw);
         if (query.teamId !== input.teamId) throw new Error("The compute workspace changed.");
         const catalog = await train.gpuCatalog(query);
@@ -375,7 +377,6 @@ export function createHostedTrainingSetup(input: {
         return catalog;
       }
       if (action === "modification-capabilities") {
-        const { ModelModificationCapabilitiesQuerySchema, parseAndVerifyModelModificationCapabilities } = await import("openpond-sdk/training");
         const query = ModelModificationCapabilitiesQuerySchema.parse(raw);
         if (query.teamId !== input.teamId) throw new Error("The model capability workspace changed.");
         const capabilities = await train.modificationCapabilities(query);

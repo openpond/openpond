@@ -1,9 +1,12 @@
-import { WorkspaceActionButton } from "../workspace/ui/WorkspaceFrame";
+import { WorkspaceCommandMenu, type ToolbarAction } from "../workspace/ui/WorkspaceFrame";
+import { PanelHeaderMenu, PanelHeaderSlot } from "../workspace/dock/PanelHeaderMenu";
 import { DropdownSelect } from "../DropdownSelect";
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useHydratedClientChoice } from "../../lib/client-choice-storage";
 import { connectionQueryScope } from "../../lib/query-scope";
 import {
+  lazy,
+  Suspense,
   useEffect,
   useMemo,
   useRef,
@@ -23,22 +26,21 @@ import { isApiAccessDenied } from "../../api/api-client";
 import { useErrorToast } from "../../app/AppToastContext";
 import { localScheduleRunsKey } from "../../hooks/useLocalAgentSchedules";
 import { useActivity } from "./ActivityMonitor";
-import { ActivityDetail } from "./ActivityDetail";
 import { ActivityTable } from "./ActivityTable";
 import { running } from "./activity-records";
+import { activityForView, activitySelection, activityViews } from "./activity-views";
 import { useWorkspaceDock } from "../workspace/dock/workspace-dock-context";
-import { ProjectAgentActions } from "../ponder/ProjectAgentActions";
 import { useConnectionStatus } from "../../hooks/useConnectionStatus";
 import { useProjectMemberships } from "../../hooks/useProjectMemberships";
-import { automationInWorkProject } from "../../lib/project-work-attribution";
 import {
   readScheduledWorkViewMode,
   writeScheduledWorkViewMode,
   type ScheduledWorkViewMode,
 } from "../../lib/scheduled-work-view-preference";
 import {
-  ChevronDown,
+  CirclePlus,
   ExternalLink,
+  ListFilter,
   Pause,
   Play,
   RefreshCw,
@@ -55,15 +57,7 @@ import {
   ScheduleDetailPanel,
   ScheduleRunRow,
 } from "./ScheduledWorkDetailParts";
-import {
-  ScheduledWorkCalendar,
-  type ScheduledCalendarItem,
-} from "./ScheduledWorkCalendar";
-import { ChatWorkflowDetail } from "./ChatWorkflowDetail";
-import { ProfileWorkflowDetail } from "./ProfileWorkflowDetail";
-import { HostedPromptRevision } from "./HostedPromptRevision";
 import { frequencyOptions } from "./automation-timing";
-import { LocalAutomationEditor } from "./LocalAutomationEditor";
 import { subscribeAutomationDraftIntent, type DraftIntent } from "../../lib/automation-draft-intent";
 import { requestDesktopViewChange } from "../labs/lab-primary-tab-state";
 import {
@@ -82,6 +76,28 @@ import {
 } from "./scheduledWorkFormatting";
 export { formatScheduledRunAt } from "./scheduledWorkFormatting";
 
+const ScheduledWorkCalendar = lazy(() =>
+  import("./ScheduledWorkCalendar").then(module => ({ default: module.ScheduledWorkCalendar })),
+);
+const ActivityDetail = lazy(() =>
+  import("./ActivityDetail").then(module => ({ default: module.ActivityDetail })),
+);
+const LocalAutomationEditor = lazy(() =>
+  import("./LocalAutomationEditor").then(module => ({ default: module.LocalAutomationEditor })),
+);
+const ChatWorkflowDetail = lazy(() =>
+  import("./ChatWorkflowDetail").then(module => ({ default: module.ChatWorkflowDetail })),
+);
+const ProfileWorkflowDetail = lazy(() =>
+  import("./ProfileWorkflowDetail").then(module => ({ default: module.ProfileWorkflowDetail })),
+);
+const HostedPromptRevision = lazy(() =>
+  import("./HostedPromptRevision").then(module => ({ default: module.HostedPromptRevision })),
+);
+const ProjectAgentActions = lazy(() =>
+  import("../ponder/ProjectAgentActions").then(module => ({ default: module.ProjectAgentActions })),
+);
+
 type Frequency = SavedWorkRecurrence["kind"];
 
 const WEEKDAYS: SavedWorkWeekday[] = [
@@ -96,6 +112,7 @@ const WEEKDAYS: SavedWorkWeekday[] = [
 
 export function ScheduledWorkPage({
   active,
+  onAuthor,
   selectionRequest,
   scopeKey,
   connection,
@@ -109,6 +126,7 @@ export function ScheduledWorkPage({
   onToggleDetailExpanded,
 }: {
   active: boolean;
+  onAuthor(kind: "agent" | "action"): void;
   selectionRequest?: { sessionId: string; version: number };
   scopeKey: string;
   connection: ClientConnection | null;
@@ -127,14 +145,20 @@ export function ScheduledWorkPage({
   const priorRecovery = useRef(recovery);
   const inventory = useActivity();
   const { savedWork, chatWorkflows, localSchedules } = inventory;
-  const localAvailable = !projectKey || projectKey.startsWith("local:");
   const dock = useWorkspaceDock();
-  const scheduled = dock.resume["agents.section"] !== "running";
-  const filter = dock.resume["agents.filter"] ?? "all";
-  const records = scheduled ? inventory.scheduled : inventory.activity;
+  const { view, filter, filters } = activitySelection(dock.resume);
+  const scheduled = view === "scheduled";
+  const records = scheduled ? inventory.scheduled : activityForView([
+    ...inventory.activity.filter(running),
+    ...inventory.definitions,
+    ...inventory.activity.filter(row => !running(row)),
+  ], view);
   const count = records.filter(running).length;
   const displayed = records.filter(row => {
-    if (filter === "models") return row.source === "model";
+    const definition = row.source === "action" || row.source === "agentDefinition";
+    if (filter === "catalog") return definition;
+    if (filter === "runs") return !definition && row.source !== "timer";
+    if (filter === "mcp") return row.source === "action" && row.action.mcp?.enabled === true;
     if (filter === "running") return running(row);
     if (filter === "upcoming") return row.source === "timer" && row.enabled && row.when;
     if (filter === "active") return row.enabled;
@@ -147,14 +171,12 @@ export function ScheduledWorkPage({
   const profile = useQuery({
     queryKey: profileKey,
     queryFn: connection && selectedProfileKey ? ({ signal }) => api.availableProfileWorkflows(connection, signal) : skipToken,
-    enabled: active && !projectKey,
+    enabled: active && inventory.enabled && scheduled,
     retry: false,
   });
-  const profileCatalog = projectKey || isApiAccessDenied(profile.error) ? null : profile.data ?? null;
-  const profileLoading = !projectKey && profile.isLoading;
-  const loading = savedWork.loading || (localAvailable && localSchedules.loading) || chatWorkflows.loading || profileLoading;
-  const unavailable = (!projectKey && (savedWork.unavailable || profile.isError)) ||
-    (localAvailable && localSchedules.unavailable) || chatWorkflows.unavailable;
+  const profileCatalog = !inventory.enabled || isApiAccessDenied(profile.error) ? null : profile.data ?? null;
+  const loading = savedWork.loading || localSchedules.loading || chatWorkflows.loading || profile.isLoading;
+  const unavailable = savedWork.unavailable || profile.isError || localSchedules.unavailable || chatWorkflows.unavailable;
   const [viewMode, setViewMode] = useState<ScheduledWorkViewMode>(
     readScheduledWorkViewMode,
   );
@@ -165,17 +187,11 @@ export function ScheduledWorkPage({
   const discardGuard = useRef<(() => boolean) | null>(null);
   const previousProject = useRef(projectKey);
   const selectionInScope = previousProject.current === projectKey && inventory.enabled ? selectedScheduleKey : null;
-  const rows = useMemo(
-    () => projectKey ? [] : scheduledRows(savedWork.definitions),
-    [projectKey, savedWork.definitions]
-  );
-  const scopedChatWorkflows = useMemo(() => chatWorkflows.workflows.filter(workflow =>
-    !projectKey || automationInWorkProject(workflow, projectKey, scope)), [chatWorkflows.workflows, projectKey, scope]);
-  const scopedLocalSchedules = useMemo(() => localSchedules.schedules.filter(schedule =>
-    !projectKey || projectKey === `local:${schedule.localProjectId}`), [localSchedules.schedules, projectKey]);
+  const rows = useMemo(() => scheduledRows(savedWork.definitions), [savedWork.definitions]);
   const selectedActivity = selectionInScope?.startsWith("apps:")
     ? inventory.scheduled.find(row => row.key === selectionInScope.slice(5))
-    : inventory.activity.find(row => row.source !== "timer" && row.key === selectionInScope);
+    : inventory.activity.find(row => row.source !== "timer" && row.key === selectionInScope) ??
+      inventory.definitions.find(row => row.key === selectionInScope);
   const handledRequest = useRef<typeof selectionRequest>(undefined);
   useEffect(() => {
     if (!active || !selectionRequest || handledRequest.current === selectionRequest) return;
@@ -185,13 +201,13 @@ export function ScheduledWorkPage({
   const selectedHosted =
     rows.find((row) => hostedScheduleKey(row) === selectionInScope) ?? null;
   const creatingDraft = selectionInScope === "new-draft";
-  const editingLocal = scopedChatWorkflows.find((workflow) => selectionInScope === `edit-local:${workflow.id}`);
+  const editingLocal = chatWorkflows.workflows.find((workflow) => selectionInScope === `edit-local:${workflow.id}`);
   const selectedLocal =
-    scopedLocalSchedules.find(
+    localSchedules.schedules.find(
       (schedule) => localScheduleKey(schedule.id) === selectionInScope
     ) ?? null;
   const selectedChat =
-    scopedChatWorkflows.find(
+    chatWorkflows.workflows.find(
       (workflow) => chatWorkflowKey(workflow.id) === selectionInScope,
     ) ?? null;
   const selectedProfile = profileCatalog?.workflows.find(
@@ -200,13 +216,14 @@ export function ScheduledWorkPage({
   const selectedRuns = selectedHosted
     ? savedWork.runs.filter((run) => run.scheduleId === selectedHosted.schedule.id && run.teamId === selectedHosted.definition.teamId)
     : [];
-  const calendarItems: ScheduledCalendarItem[] = displayed.flatMap(row =>
-    row.source === "timer" ? [calendarItemForRow(row.item)] : []);
+  const calendarItems = scheduled && viewMode === "calendar"
+    ? displayed.flatMap(row => row.source === "timer" ? [calendarItemForRow(row.item)] : [])
+    : null;
 
   useErrorToast(active ? savedWork.error : null, { prefix: "Workflows" });
-  useErrorToast(active && localAvailable ? localSchedules.error : null, { prefix: "Local schedules" });
+  useErrorToast(active ? localSchedules.error : null, { prefix: "Local schedules" });
   useErrorToast(active ? chatWorkflows.error : null, { prefix: "Chat workflows" });
-  useErrorToast(active && !projectKey ? profile.error : null, { prefix: "Profile workflows" });
+  useErrorToast(active && scheduled ? profile.error : null, { prefix: "Profile workflows" });
 
   useEffect(() => {
     if (previousProject.current === projectKey) return;
@@ -225,10 +242,10 @@ export function ScheduledWorkPage({
     priorRecovery.current = recovery;
     if (!connection) return;
     void chatWorkflows.invalidate();
-    if (localAvailable) void localSchedules.invalidate();
-    if (!projectKey && hostedAvailable) void savedWork.invalidate();
-    if (!projectKey && selectedProfileKey) void queryClient.invalidateQueries({ queryKey: profileKey, exact: true });
-  }, [chatWorkflows, connection, hostedAvailable, localAvailable, localSchedules, profileKey, projectKey,
+    void localSchedules.invalidate();
+    if (hostedAvailable) void savedWork.invalidate();
+    if (selectedProfileKey) void queryClient.invalidateQueries({ queryKey: profileKey, exact: true });
+  }, [chatWorkflows, connection, hostedAvailable, localSchedules, profileKey,
     queryClient, recovery, savedWork, selectedProfileKey]);
 
   useEffect(() => subscribeAutomationDraftIntent((intent) => {
@@ -274,18 +291,63 @@ export function ScheduledWorkPage({
       await Promise.all([
         inventory.refresh(),
         savedWork.refresh(),
-        localAvailable ? localSchedules.refresh() : Promise.resolve(),
+        localSchedules.refresh(),
         chatWorkflows.refresh(),
-        connection && selectedProfileKey && !projectKey ? profile.refetch({ cancelRefetch: false }) : Promise.resolve(),
+        connection && selectedProfileKey && scheduled && inventory.enabled ? profile.refetch({ cancelRefetch: false }) : Promise.resolve(),
       ]);
     } finally {
       setManualRefreshing(false);
     }
   }
 
-  const showScheduleRetry = unavailable || inventory.unavailable.length > 0;
-  const section = scheduled ? "scheduled" : "running";
-  const heading = scheduled ? "Scheduled" : "All activity";
+  const showScheduleRetry = (scheduled && unavailable) || inventory.unavailable.length > 0;
+  const heading = activityViews.find(item => item.value === view)!.label;
+  const busy = scheduled ? loading : inventory.loading || inventory.catalogLoading || (view === "all" && loading);
+  const empty = filter !== "all" ? "No matches for this filter." : {
+    scheduled: "Create an automation here or ask for one in Work.",
+    all: "No activity yet. Use New to create an automation, action or agent.",
+    agents: "No agents or agent runs in this view.",
+    actions: "No actions yet. Use New to create one in Work.",
+    models: "No custom model requests in this workspace.",
+  }[view];
+
+  const cannotCreate = !connection || !inventory.enabled;
+  const newActions: ToolbarAction[] = [
+    { id: "automation", label: "New automation", disabled: cannotCreate, action: () => selectSchedule("new-draft") },
+    { id: "action", label: "New action", disabled: cannotCreate, action: () => onAuthor("action") },
+    { id: "agent", label: "New agent", disabled: cannotCreate, action: () => onAuthor("agent") },
+  ];
+  const viewActions: ToolbarAction[] = [
+    ...activityViews.map(item => ({
+      id: "view:" + item.value, label: item.label, section: "Activity", active: view === item.value,
+      description: view === item.value && count > 0 ? `${count} running` : undefined,
+      action: () => {
+        if (item.value === view || discardGuard.current?.() === false) return;
+        setSelectedScheduleKey(null);
+        onDetailOpenChange(false);
+        dock.setResume("agents", { section: item.value, filter: "all" });
+      },
+    })),
+    ...(scheduled ? (["list", "calendar"] as const).map(mode => ({
+      id: mode, label: capitalize(mode), section: "View", active: viewMode === mode, action: () => selectViewMode(mode),
+    })) : []),
+    ...filters.map(option => ({
+      id: "filter:" + option.value, label: option.label, section: "Show", active: filter === option.value,
+      action: () => dock.setResume("agents", { section: view, filter: option.value }),
+    })),
+    ...(scheduled && profileCatalog?.workflows.length ? profileCatalog.workflows.map(entry => ({
+      id: "profile:" + entry.workflow.id, label: entry.workflow.label, section: "Profile workflows",
+      active: selectedProfile?.workflow.id === entry.workflow.id,
+      action: () => selectSchedule(profileWorkflowKey(entry.workflow.id)),
+    })) : []),
+    ...(view === "models" ? [{ id: "open-models", label: "Open Models", section: "More", action: () => dock.open("models") }] : []),
+    ...(!scheduled && inventory.deleted.length ? [{
+      id: "restore", label: "Restore deleted items (" + inventory.deleted.length + ")", section: "More",
+      icon: <RotateCcw size={15} />, action: inventory.restoreDeleted,
+    }] : []),
+    { id: "refresh", label: showScheduleRetry ? "Retry activity" : "Refresh activity", section: "More",
+      icon: <RefreshCw size={15} />, disabled: manualRefreshing || !connection || busy, action: () => void refreshSchedules() },
+  ];
 
   return (
     <section
@@ -293,54 +355,34 @@ export function ScheduledWorkPage({
       className={`scheduled-work-view${selectedActivity || selectedHosted || selectedLocal || selectedChat || selectedProfile || editingLocal ? " detail-open" : ""}${detailExpanded ? " detail-expanded" : ""}`}
     >
       <div className="scheduled-work-scroll">
+        <PanelHeaderSlot>
+          <WorkspaceCommandMenu label="New" icon={<CirclePlus size={16} aria-hidden />} actions={newActions} />
+        </PanelHeaderSlot>
+        <PanelHeaderMenu label="Filter" icon={<ListFilter size={15} />} actions={viewActions} />
+        {view === "agents" && inventory.projectAccess && connection && projectKey && <PanelHeaderSlot>
+          <Suspense fallback={null}><ProjectAgentActions launchOnly connection={connection} owner={owner} projectKey={projectKey}
+            key={JSON.stringify([owner, projectKey])} /></Suspense>
+        </PanelHeaderSlot>}
         <div className="scheduled-work-content">
-          <header className="scheduled-work-header" aria-label="Automation controls">
-            <div className="activity-heading">
-              <DropdownSelect label="Activity view" compact floating topLayer value={section}
-                triggerContent={<><strong>{heading}</strong><ChevronDown size={14} /></>}
-                options={[{ value: "scheduled", label: "Scheduled" }, { value: "running", label: "All activity" }]}
-                onChange={value => dock.setResume("agents", { section: value })} />
-              <small>{count} running</small>
-            </div>
-            {scheduled && <DropdownSelect label="View" compact floating topLayer value={viewMode}
-              options={[{ value: "list", label: "List" }, { value: "calendar", label: "Calendar" }]}
-              onChange={value => selectViewMode(value as ScheduledWorkViewMode)} />}
-            <DropdownSelect label="Filter" value={filter} compact floating topLayer
-              options={[{ value: "all", label: "All states" }, { value: "running", label: "Running" },
-                { value: "failed", label: "Failed" }, { value: "upcoming", label: "Upcoming" },
-                ...(scheduled ? [{ value: "active", label: "Active" }, { value: "paused", label: "Paused" }] : [{ value: "models", label: "Models" }])]}
-              onChange={value => dock.setResume("agents", { section, filter: value })} />
-            {profileCatalog?.workflows.length ? <DropdownSelect label="Profile workflows" compact floating topLayer
-              value={selectedProfile ? profileWorkflowKey(selectedProfile.workflow.id) : ""}
-              options={[{ value: "", label: "Profile workflows" }, ...profileCatalog.workflows.map(entry => ({
-                value: profileWorkflowKey(entry.workflow.id), label: entry.workflow.label,
-              }))]} onChange={key => { if (key) selectSchedule(key); }} /> : null}
-            {inventory.projectAccess && connection && projectKey && <ProjectAgentActions launchOnly
-              connection={connection} owner={owner} projectKey={projectKey} key={JSON.stringify([owner, projectKey])} />}
-            <button type="button" className="training-button" disabled={!connection}
-              onClick={() => selectSchedule("new-draft")}>+ New automation</button>
-            <WorkspaceActionButton label={showScheduleRetry ? "Retry schedules" : "Refresh schedules"}
-              disabled={manualRefreshing || !connection || loading}
-              icon={<RefreshCw className={manualRefreshing ? "scheduled-spin" : undefined} />}
-              action={() => void refreshSchedules()} />
-          </header>
-
           {inventory.unavailable.length > 0 && <p className="activity-note">Unavailable sources — {inventory.unavailable.join(", ")}</p>}
-          {projectKey && <p className="activity-note">Showing this project. Clear the project to see unassigned cloud work.</p>}
-          <section aria-busy={loading || inventory.loading} className="scheduled-list">
+          <section aria-busy={busy} className="scheduled-list">
             {!connection ? <EmptyMessage>Connect to OpenPond to view activity.</EmptyMessage>
               : !inventory.enabled ? <EmptyMessage>Waiting for workspace access.</EmptyMessage>
-              : (loading || (!scheduled && inventory.loading)) && !displayed.length ? <LoadingMessage label="Loading schedules" />
-              : scheduled && viewMode === "calendar" ? <ScheduledWorkCalendar items={calendarItems}
-                  onSelect={selectSchedule} selectedKey={selectedScheduleKey} />
-              : !displayed.length ? <EmptyMessage>{filter !== "all" ? "No matches for this filter."
-                : scheduled ? "Create an automation here or ask for one in Work." : "No activity in this view."}</EmptyMessage>
-              : <ActivityTable rows={displayed} scheduled={scheduled} selected={selectionInScope} select={selectSchedule} />}
-            {!scheduled && inventory.children.hasNextPage && <button type="button" className="training-button secondary"
+              : calendarItems ? <Suspense fallback={<LoadingMessage label="Loading calendar" />}>
+                  <ScheduledWorkCalendar items={calendarItems} onSelect={selectSchedule} selectedKey={selectedScheduleKey} />
+                </Suspense>
+              : <ActivityTable rows={displayed} view={view} label={heading} selected={selectionInScope} select={selectSchedule}
+                  empty={busy ? <LoadingMessage label="Loading activity" /> : <EmptyMessage>{empty}</EmptyMessage>} />}
+            {(view === "models" || view === "all") && inventory.inference.available &&
+              filter !== "catalog" && filter !== "upcoming" && filter !== "running" && inventory.inference.history.hasNextPage &&
+              <button type="button" className="training-button secondary" disabled={inventory.inference.history.isFetching}
+                onClick={() => void inventory.inference.history.fetchNextPage()}>Load earlier model requests</button>}
+            {(view === "agents" || view === "all") && displayed.length > 0 && inventory.children.hasNextPage && <button type="button" className="training-button secondary"
               disabled={inventory.children.isFetchingNextPage} onClick={() => void inventory.children.fetchNextPage()}>Load earlier agents</button>}
           </section>
         </div>
       </div>
+      <Suspense fallback={<LoadingMessage label="Loading details" />}>
       {selectedActivity && connection && <ActivityDetail key={selectedActivity.key} connection={connection}
         scopeKey={scopeKey} row={selectedActivity} select={selectSchedule} openChat={onOpenSession}
         openHosted={savedWork.webBaseUrl ? id => void openExternalUrl(hostedConversationUrl(savedWork.webBaseUrl!, id), id) : undefined}
@@ -459,6 +501,7 @@ export function ScheduledWorkPage({
           onToggleDetailExpanded={onToggleDetailExpanded}
         />
       ) : null}
+      </Suspense>
     </section>
   );
 }
@@ -606,7 +649,7 @@ function ScheduleDetail({
   const recurrence = recurrenceForEditor(row.schedule);
   const [name, setName] = useState(row.definition.name);
   const [prompt, setPrompt] = useState(row.definition.prompt);
-  const [frequency, setFrequency] = useState<Frequency>(recurrence.kind);
+  const [frequency, setFrequency] = useState<Frequency | "custom">(recurrence.kind);
   const [timeZone, setTimeZone] = useState(recurrence.timeZone);
   const [startDate, setStartDate] = useState(recurrence.startDate);
   const [localTime, setLocalTime] = useState(recurrence.localTime);
@@ -614,8 +657,9 @@ function ScheduleDetail({
     recurrence.weekdays?.[0] ?? "monday"
   );
   const [dayOfMonth, setDayOfMonth] = useState(recurrence.dayOfMonth ?? 1);
-  const canEditSettings = !row.definition.requiresDraftForSettings;
-  const canEditSchedule = canEditSettings || (row.definition.runTarget !== "device" && Boolean(row.schedule.expression));
+  const expression = recurrence.kind === "custom" ? recurrence.expression : !row.schedule.recurrence ? row.schedule.expression : null;
+  const canEditSettings = !expression && !row.definition.requiresDraftForSettings;
+  const canEditSchedule = !expression && (canEditSettings || (row.definition.runTarget !== "device" && Boolean(row.schedule.expression)));
   const latestConversationId = runs[0]?.conversationId ?? null;
   const chatUrl = webBaseUrl
     ? hostedConversationUrl(webBaseUrl, latestConversationId)
@@ -632,7 +676,7 @@ function ScheduleDetail({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!canEditSchedule) return;
+    if (!canEditSchedule || frequency === "custom") return;
     await onSave({
       ...(canEditSettings ? { name, prompt } : {}),
       recurrence: {
@@ -709,7 +753,12 @@ function ScheduleDetail({
 
         {promptEditor}
         <DetailSection title="Schedule">
-          <fieldset className="scheduled-field-grid" disabled={!canEditSchedule}>
+          {expression ? (
+            <dl className="scheduled-detail-fields">
+              <DetailField label="Custom schedule" value={expression} />
+              <DetailField label="Timezone" value={recurrence.timeZone} />
+            </dl>
+          ) : <fieldset className="scheduled-field-grid" disabled={!canEditSchedule}>
             <DropdownSelect label="Repeat" value={frequency} options={frequencyOptions}
               disabled={!canEditSchedule} onChange={value => setFrequency(value as Frequency)} floating topLayer />
             {frequency === "weekly" ? (
@@ -754,7 +803,7 @@ function ScheduleDetail({
                 value={timeZone}
               />
             </label>
-          </fieldset>
+          </fieldset>}
           <p className="scheduled-next-run">
             Next run: {formatScheduledRunAt(row.schedule.nextRunAt, recurrence.timeZone)}
           </p>
@@ -817,7 +866,7 @@ function ScheduleDetail({
 
 function recurrenceForEditor(
   schedule: HostedSavedWorkSchedule
-): SavedWorkRecurrence {
+): NonNullable<HostedSavedWorkSchedule["recurrence"]> {
   return (
     schedule.recurrence ?? {
       version: 1,

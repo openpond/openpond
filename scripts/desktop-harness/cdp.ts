@@ -325,6 +325,7 @@ export async function waitForDevtoolsTarget(
   port: number,
   timeoutMs: number,
   predicate: (candidate: Required<DevtoolsTarget>) => boolean,
+  signal?: AbortSignal,
 ): Promise<Required<DevtoolsTarget>> {
   return waitFor(async () => {
     const targets = await fetch(`http://127.0.0.1:${port}/json/list`)
@@ -332,7 +333,7 @@ export async function waitForDevtoolsTarget(
       .catch(() => null);
     if (!Array.isArray(targets)) return null;
     return targets.find((target) => isUsableTarget(target) && predicate(target)) ?? null;
-  }, timeoutMs, `Timed out waiting for Electron DevTools target on port ${port}.`);
+  }, timeoutMs, `Timed out waiting for Electron DevTools target on port ${port}.`, signal);
 }
 
 export async function waitForRendererBridge(cdp: CdpClient, timeoutMs: number): Promise<void> {
@@ -361,10 +362,12 @@ export async function waitFor<T>(
   probe: () => Promise<T | null | false> | T | null | false,
   timeoutMs: number,
   message: string,
+  signal?: AbortSignal,
 ): Promise<T> {
   const started = Date.now();
   let lastError: unknown;
   while (Date.now() - started < timeoutMs) {
+    signal?.throwIfAborted();
     try {
       const value = await probe();
       if (value) return value;

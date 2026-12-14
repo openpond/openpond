@@ -62,9 +62,19 @@ export function OnboardingAgentCard({ providerId, connection, config, onProvider
 
   useEffect(() => {
     if (!command && !(providerId === "claude-code" && loginActive.current)) void check();
-    function onFocus() { if (!active.current && !command && !(providerId === "claude-code" && loginActive.current)) void check(); }
+    // Revealing the desktop window also fires focus. Recheck only after
+    // the user leaves the app, for example to finish a native login.
+    let leftWindow = false;
+    function onBlur() { leftWindow = true; }
+    function onFocus() {
+      if (!leftWindow) return;
+      leftWindow = false;
+      if (!active.current && !command && !(providerId === "claude-code" && loginActive.current)) void check();
+    }
+    window.addEventListener("blur", onBlur);
     window.addEventListener("focus", onFocus);
     return () => {
+      window.removeEventListener("blur", onBlur);
       window.removeEventListener("focus", onFocus);
       const controller = active.current;
       active.current = null;

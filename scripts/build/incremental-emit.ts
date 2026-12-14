@@ -34,13 +34,13 @@ export async function incrementalEmit(
     compiler,
     files: config.fileNames.sort(),
     options: config.options,
-    toolchain: await digest([
+    toolchain: digest([
       path.join(workspace, "pnpm-lock.yaml"),
       path.join(workspace, "scripts/run-typescript.mjs"),
       path.join(workspace, "scripts/build/incremental-emit.ts"),
     ]),
   });
-  const receipt = JSON.stringify({ shape, outputs: await digest([output]) });
+  const receipt = JSON.stringify({ shape, outputs: digest([output]) });
   if ((await fs.readFile(receiptFile, "utf8").catch(() => "")) !== receipt)
     await fs.rm(output, { recursive: true, force: true });
   await fs.mkdir(output, { recursive: true });
@@ -64,6 +64,6 @@ export async function incrementalEmit(
       code === 0 ? resolve() : reject(new Error(`TypeScript exited with ${code ?? signal}`)),
     );
   });
-  await fs.writeFile(receiptFile, JSON.stringify({ shape, outputs: await digest([output]) }));
+  await fs.writeFile(receiptFile, JSON.stringify({ shape, outputs: digest([output]) }));
   return output;
 }

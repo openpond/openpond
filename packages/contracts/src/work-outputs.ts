@@ -1,43 +1,44 @@
+import { deferredObject } from "./deferred-object.js";
 import { z } from "zod";
 
-const OutputIdentitySchema = z.object({
+const OutputIdentitySchema = deferredObject(() => ({
   id: z.string().trim().min(1).max(200),
   title: z.string().trim().min(1).max(240),
   sourceTaskId: z.string().trim().min(1).max(200),
   sourceTurnId: z.string().trim().min(1).max(200),
   revision: z.number().int().positive().default(1),
   createdAt: z.string().datetime(),
-});
+}));
 
-export const OutputValidationEvidenceSchema = z.object({
+export const OutputValidationEvidenceSchema = deferredObject(() => ({
   kind: z.enum(["structural", "visual", "test", "user_review"]),
   status: z.enum(["passed", "failed", "not_run"]),
   label: z.string().trim().min(1).max(240),
   detail: z.string().trim().max(4_000).nullable().optional(),
   ref: z.string().trim().max(4_096).nullable().optional(),
-});
+}));
 export type OutputValidationEvidence = z.infer<
   typeof OutputValidationEvidenceSchema
 >;
 
-export const LocalFileOutputLocationSchema = z.object({
+export const LocalFileOutputLocationSchema = deferredObject(() => ({
   kind: z.literal("local"),
   path: z.string().trim().min(1).max(4_096),
   deviceId: z.string().trim().min(1).max(200),
-});
+}));
 
-export const ManagedFileOutputLocationSchema = z.object({
+export const ManagedFileOutputLocationSchema = deferredObject(() => ({
   kind: z.literal("managed"),
   fileId: z.string().trim().min(1).max(200),
   downloadPath: z.string().trim().min(1).max(4_096),
-});
+}));
 
-export const ExternalFileOutputLocationSchema = z.object({
+export const ExternalFileOutputLocationSchema = deferredObject(() => ({
   kind: z.literal("external"),
   provider: z.string().trim().min(1).max(120),
   resourceId: z.string().trim().min(1).max(500),
   url: z.string().url().nullable(),
-});
+}));
 
 export const FileOutputRefSchema = OutputIdentitySchema.extend({
   kind: z.literal("file"),
@@ -76,39 +77,39 @@ export const ExternalResourceOutputRefSchema = OutputIdentitySchema.extend({
   validation: z.array(OutputValidationEvidenceSchema).max(32).default([]),
 });
 
-export const AgentPackageActionSchema = z.object({
+export const AgentPackageActionSchema = deferredObject(() => ({
   id: z.string().trim().min(1).max(191),
   label: z.string().trim().min(1).max(160).nullable(),
   description: z.string().trim().max(1_000).nullable(),
   inputSchema: z.record(z.string(), z.unknown()).nullable(),
   outputSchema: z.record(z.string(), z.unknown()).nullable(),
   schedulePolicy: z.record(z.string(), z.unknown()).nullable(),
-});
+}));
 
-export const AgentPackageRuntimeRequirementsSchema = z.object({
+export const AgentPackageRuntimeRequirementsSchema = deferredObject(() => ({
   base: z.string().trim().min(1).max(200),
   resources: z.record(z.string(), z.unknown()),
   modelPolicy: z.record(z.string(), z.unknown()).nullable(),
   setup: z.record(z.string(), z.unknown()).nullable(),
-});
+}));
 
-export const AgentPackageReceiptSchema = z.object({
+export const AgentPackageReceiptSchema = deferredObject(() => ({
   id: z.string().trim().min(1).max(200),
   kind: z.enum(["sdk_validation", "sdk_eval"]),
   status: z.enum(["passed", "failed"]),
   summary: z.string().trim().min(1).max(2_000),
   artifactPath: z.string().trim().min(1).max(4_096),
   artifactSha256: z.string().regex(/^[a-f0-9]{64}$/),
-});
+}));
 
-export const AgentPackageSourceFileSchema = z.object({
+export const AgentPackageSourceFileSchema = deferredObject(() => ({
   path: z.string().trim().min(1).max(4_096),
   sizeBytes: z.number().int().nonnegative(),
   sha256: z.string().regex(/^[a-f0-9]{64}$/),
   contentsBase64: z.string(),
-});
+}));
 
-export const AgentPackageSchema = z.object({
+export const AgentPackageSchema = deferredObject(() => ({
   schema: z.literal("openpond.agent-package.v1"),
   agentId: z.string().trim().min(1).max(191),
   versionId: z.string().trim().min(1).max(200),
@@ -122,7 +123,7 @@ export const AgentPackageSchema = z.object({
   actions: z.array(AgentPackageActionSchema).min(1).max(256),
   runtimeRequirements: AgentPackageRuntimeRequirementsSchema,
   receipts: z.array(AgentPackageReceiptSchema).min(2).max(64),
-});
+}));
 
 export const AgentPackageOutputRefSchema = OutputIdentitySchema.extend({
   kind: z.literal("agent_package"),
@@ -155,9 +156,9 @@ export const OutputRefSchema = z.discriminatedUnion("kind", [
   AgentPackageOutputRefSchema,
 ]);
 
-export const WorkOutputsResponseSchema = z.object({
+export const WorkOutputsResponseSchema = deferredObject(() => ({
   outputs: z.array(FileOutputRefSchema),
-});
+}));
 
 export type FileOutputRef = z.infer<typeof FileOutputRefSchema>;
 export type LocalFileOutputRef = FileOutputRef & {

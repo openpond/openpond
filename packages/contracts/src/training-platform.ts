@@ -1,3 +1,4 @@
+import { deferredStrictObject } from "./deferred-object.js";
 import { z } from "zod";
 
 import {
@@ -15,8 +16,7 @@ import {
 } from "./release-core.js";
 import { TrainingRecipeSchema } from "./training.js";
 
-export const TrainingEngineCapabilitiesSchema = z
-  .object({
+export const TrainingEngineCapabilitiesSchema = deferredStrictObject(() => ({
     schemaVersion: z.literal("openpond.trainingEngineCapabilities.v1"),
     adapterId: ReleaseIdSchema,
     available: z.boolean(),
@@ -37,11 +37,9 @@ export const TrainingEngineCapabilitiesSchema = z
     capabilityReceipt: ReleaseHashSchema,
     checkedAt: ReleaseTimestampSchema,
     unavailableReason: z.string().trim().min(1).max(5_000).nullable(),
-  })
-  .strict();
+  }));
 
-export const ComputeTargetCapabilitiesSchema = z
-  .object({
+export const ComputeTargetCapabilitiesSchema = deferredStrictObject(() => ({
     schemaVersion: z.literal("openpond.computeTargetCapabilities.v1"),
     adapterId: ReleaseIdSchema,
     kind: z.enum(["local", "ssh", "managed", "custom"]),
@@ -65,11 +63,9 @@ export const ComputeTargetCapabilitiesSchema = z
     capabilityReceipt: ReleaseHashSchema,
     checkedAt: ReleaseTimestampSchema,
     unavailableReason: z.string().trim().min(1).max(5_000).nullable(),
-  })
-  .strict();
+  }));
 
-export const HarnessRuntimeCapabilitiesSchema = z
-  .object({
+export const HarnessRuntimeCapabilitiesSchema = deferredStrictObject(() => ({
     schemaVersion: z.literal("openpond.harnessRuntimeCapabilities.v1"),
     adapterId: ReleaseIdSchema,
     available: z.boolean(),
@@ -84,11 +80,9 @@ export const HarnessRuntimeCapabilitiesSchema = z
     capabilityReceipt: ReleaseHashSchema,
     checkedAt: ReleaseTimestampSchema,
     unavailableReason: z.string().trim().min(1).max(5_000).nullable(),
-  })
-  .strict();
+  }));
 
-export const ResolvedTrainingPlanSchema = z
-  .object({
+export const ResolvedTrainingPlanSchema = deferredStrictObject(() => ({
     schemaVersion: z.literal("openpond.resolvedTrainingPlan.v1"),
     manifest: HarnessRunManifestSchema,
     recipe: TrainingRecipeSchema,
@@ -105,8 +99,7 @@ export const ResolvedTrainingPlanSchema = z
     maximumSpendUsd: z.number().nonnegative().nullable(),
     approvalHash: ReleaseHashSchema,
     contentHash: ReleaseHashSchema,
-  })
-  .strict()
+  }))
   .superRefine((plan, context) => {
     const exactBindings = [
       ["runtime", plan.runtime, plan.manifest.runtimeTarget],
@@ -148,8 +141,7 @@ export const ResolvedTrainingPlanSchema = z
     }
   });
 
-export const AdapterValidationReceiptSchema = z
-  .object({
+export const AdapterValidationReceiptSchema = deferredStrictObject(() => ({
     schemaVersion: z.literal("openpond.adapterValidationReceipt.v1"),
     adapterId: ReleaseIdSchema,
     valid: z.boolean(),
@@ -166,11 +158,9 @@ export const AdapterValidationReceiptSchema = z
     planHash: ReleaseHashSchema,
     createdAt: ReleaseTimestampSchema,
     contentHash: ReleaseHashSchema,
-  })
-  .strict();
+  }));
 
-export const TrainingExecutionRefSchema = z
-  .object({
+export const TrainingExecutionRefSchema = deferredStrictObject(() => ({
     runId: ReleaseIdSchema,
     adapterId: ReleaseIdSchema,
     protocolVersion: z
@@ -186,11 +176,9 @@ export const TrainingExecutionRefSchema = z
     manifestHash: ReleaseHashSchema.optional(),
     inputBundleHash: ReleaseHashSchema.optional(),
     createdAt: ReleaseTimestampSchema,
-  })
-  .strict();
+  }));
 
-export const TrainingExecutionStatusSchema = z
-  .object({
+export const TrainingExecutionStatusSchema = deferredStrictObject(() => ({
     runId: ReleaseIdSchema,
     state: z.enum([
       "queued",
@@ -214,11 +202,9 @@ export const TrainingExecutionStatusSchema = z
       .optional(),
     updatedAt: ReleaseTimestampSchema,
     errorCode: ReleaseIdSchema.nullable(),
-  })
-  .strict();
+  }));
 
-export const TrainingArtifactsSchema = z
-  .object({
+export const TrainingArtifactsSchema = deferredStrictObject(() => ({
     runId: ReleaseIdSchema,
     manifestHash: ReleaseHashSchema,
     artifacts: z.array(
@@ -240,8 +226,7 @@ export const TrainingArtifactsSchema = z
         .strict(),
     ),
     contentHash: ReleaseHashSchema,
-  })
-  .strict();
+  }));
 
 export const TrainingPreparationStateSchema = z.enum([
   "ready",
@@ -251,8 +236,7 @@ export const TrainingPreparationStateSchema = z.enum([
   "unsupported",
 ]);
 
-export const TrainingCatalogTargetSchema = z
-  .object({
+export const TrainingCatalogTargetSchema = deferredStrictObject(() => ({
     id: ReleaseIdSchema,
     label: z.string().trim().min(1).max(500),
     description: z.string().trim().min(1).max(2_000),
@@ -302,11 +286,9 @@ export const TrainingCatalogTargetSchema = z
       .strict(),
     available: z.boolean(),
     unavailableReason: z.string().trim().min(1).max(5_000).nullable(),
-  })
-  .strict();
+  }));
 
-export const TrainingCatalogModelSchema = z
-  .object({
+export const TrainingCatalogModelSchema = deferredStrictObject(() => ({
     selectionKey: ReleaseIdSchema,
     label: z.string().trim().min(1).max(500),
     source: z.enum(["local", "builtin", "huggingface", "managed", "search"]),
@@ -333,11 +315,9 @@ export const TrainingCatalogModelSchema = z
         })
         .strict(),
     ),
-  })
-  .strict();
+  }));
 
-export const TrainingCatalogSchema = z
-  .object({
+export const TrainingCatalogSchema = deferredStrictObject(() => ({
     schemaVersion: z.literal("openpond.trainingCatalog.v1"),
     models: z.array(TrainingCatalogModelSchema).max(100_000),
     engines: z.array(TrainingEngineCapabilitiesSchema),
@@ -346,11 +326,9 @@ export const TrainingCatalogSchema = z
     targets: z.array(TrainingCatalogTargetSchema),
     generatedAt: ReleaseTimestampSchema,
     contentHash: ReleaseHashSchema,
-  })
-  .strict();
+  }));
 
-export const TrainingPreparationPlanSchema = z
-  .object({
+export const TrainingPreparationPlanSchema = deferredStrictObject(() => ({
     schemaVersion: z.literal("openpond.trainingPreparationPlan.v1"),
     modelRunId: ReleaseIdSchema,
     state: TrainingPreparationStateSchema,
@@ -393,8 +371,7 @@ export const TrainingPreparationPlanSchema = z
     retentionDays: z.number().int().nonnegative().nullable(),
     sideEffectsStarted: z.literal(false),
     contentHash: ReleaseHashSchema,
-  })
-  .strict();
+  }));
 
 export type TrainingEngineCapabilities = z.infer<
   typeof TrainingEngineCapabilitiesSchema

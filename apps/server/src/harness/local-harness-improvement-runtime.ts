@@ -142,6 +142,8 @@ export function createLocalHarnessImprovementRuntime(input: {
         let modelStartedAtMs: number | null = null;
         let modelCompletedAtMs: number | null = null;
         try {
+          const workspaceId = boundary.turn.harnessSnapshot?.workspaceId;
+          if (!workspaceId || !(await input.store.getHarnessBackgroundReviewSettings(workspaceId)).enabled) return;
           await input.appendRuntimeEvent(
             event({
               sessionId: boundary.session.id,
@@ -305,6 +307,9 @@ export function createLocalHarnessImprovementRuntime(input: {
     const pending = await input.store.listPendingHarnessRefinerTriggers();
     let recovered = 0;
     for (const { workspaceId, trigger } of pending) {
+      // A queued trigger can predate the user disabling background review.
+      // Do not restore its turn or enqueue work while the workspace is opted out.
+      if (!(await input.store.getHarnessBackgroundReviewSettings(workspaceId)).enabled) continue;
       const [session, storedTurn] = await Promise.all([
         input.store.getSession(trigger.runRef),
         input.store.getTurn(trigger.turnId),

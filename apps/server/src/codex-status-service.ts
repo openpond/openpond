@@ -11,15 +11,17 @@ type CodexProbe = {
 
 export type CodexStatusService = {
   get(): CodexStatus;
+  close(): Promise<void>;
   refresh(force?: boolean): Promise<CodexStatus>;
   set(status: CodexStatus): void;
 };
 
 export function createCodexStatusService(options: {
-  detect: () => Promise<CodexProbe>;
+  detect: (signal: AbortSignal) => Promise<CodexProbe>;
   now?: () => number;
   ttlMs?: number;
 }): CodexStatusService {
+  const lifetime = new AbortController();
   const now = options.now ?? Date.now;
   const ttlMs = options.ttlMs ?? 30_000;
   let status = emptyCodexStatus();
@@ -31,10 +33,16 @@ export function createCodexStatusService(options: {
     set(next) {
       status = next;
     },
+    async close() {
+      lifetime.abort();
+      await inFlight;
+    },
     refresh(force = false) {
+      if (lifetime.signal.aborted) return Promise.resolve(status);
       if (!force && refreshedAt > 0 && now() - refreshedAt < ttlMs) return Promise.resolve(status);
       if (inFlight) return inFlight;
-      const operation = options.detect().then((probe) => {
+      const operation = options.detect(lifetime.signal).then((probe) => {
+        if (lifetime.signal.aborted) return status;
         status = {
           available: probe.available,
           binaryPath: probe.binaryPath,

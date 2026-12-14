@@ -1,6 +1,7 @@
 export function formatScheduledRunAt(
   value: string | null | undefined,
-  timeZone: string | null
+  timeZone: string | null,
+  precision: "minute" | "second" = "minute",
 ): string {
   if (!value) return "None";
   const date = new Date(value);
@@ -12,6 +13,7 @@ export function formatScheduledRunAt(
       year: "numeric",
       hour: "numeric",
       minute: "2-digit",
+      second: precision === "second" ? "2-digit" : undefined,
       ...(timeZone ? { timeZone, timeZoneName: "short" as const } : {}),
     });
   } catch {

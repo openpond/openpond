@@ -13,6 +13,18 @@ export function onStartupFailure(dispose: () => unknown | Promise<unknown>, repl
   disposers.push(dispose);
 }
 
+// Only check after acquiring server-owner. A previous server that published an
+// endpoint but never removed it did not finish shutting down.
+export async function hasInterruptedRuntime(home: string): Promise<boolean> {
+  try {
+    await fs.lstat(path.join(storagePaths(home).runtime, "endpoint.json"));
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  }
+}
+
 export async function ownHomeRuntime<T extends { close(): Promise<void> }>(home: string, start: () => Promise<T>): Promise<T> {
   await assertHomeCompatible(home);
   let release: () => Promise<void>;

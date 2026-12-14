@@ -1,3 +1,4 @@
+import { deferredObject } from "./deferred-object.js";
 import { z } from "zod";
 
 import {
@@ -5,8 +6,7 @@ import {
   SandboxTemplateValidationDiagnosticSchema,
 } from "./sandbox-template.js";
 
-export const AppScheduleSchema = z
-  .object({
+export const AppScheduleSchema = deferredObject(() => ({
     id: z.string(),
     name: z.string(),
     description: z.string().nullable(),
@@ -30,13 +30,12 @@ export const AppScheduleSchema = z
     deploymentId: z.string(),
     isProduction: z.boolean().optional(),
     payload: z.unknown().optional(),
-  })
+  }))
   .passthrough();
 
 export type AppSchedule = z.infer<typeof AppScheduleSchema>;
 
-export const AppScheduleSummarySchema = z
-  .object({
+export const AppScheduleSummarySchema = deferredObject(() => ({
     total: z.number().int().nonnegative(),
     active: z.number().int().nonnegative(),
     paused: z.number().int().nonnegative(),
@@ -46,13 +45,12 @@ export const AppScheduleSummarySchema = z
     lastRunAt: z.string().nullable().optional(),
     schedules: z.array(AppScheduleSchema).optional().default([]),
     truncated: z.boolean().optional(),
-  })
+  }))
   .passthrough();
 
 export type AppScheduleSummary = z.infer<typeof AppScheduleSummarySchema>;
 
-export const SandboxAppActionRegistryEntrySchema = z
-  .object({
+export const SandboxAppActionRegistryEntrySchema = deferredObject(() => ({
     name: z.string(),
     kind: z.enum(["start", "action", "service"]),
     command: z.string(),
@@ -73,11 +71,10 @@ export const SandboxAppActionRegistryEntrySchema = z
       )
       .default([]),
     artifactPaths: z.array(z.string()).default([]),
-  })
+  }))
   .passthrough();
 
-export const SandboxAppActionRegistrySchema = z
-  .object({
+export const SandboxAppActionRegistrySchema = deferredObject(() => ({
     schemaVersion: z.literal(1),
     source: z.literal("openpond.yaml"),
     manifestName: z.string(),
@@ -104,12 +101,12 @@ export const SandboxAppActionRegistrySchema = z
     services: z.array(SandboxAppActionRegistryEntrySchema).default([]),
     defaultActionName: z.string().nullable(),
     updatedAt: z.string(),
-  })
+  }))
   .passthrough();
 
 export type SandboxAppActionRegistry = z.infer<typeof SandboxAppActionRegistrySchema>;
 
-export const OpenPondAppSchema = z.object({
+export const OpenPondAppSchema = deferredObject(() => ({
   id: z.string(),
   name: z.string(),
   description: z.string().nullable(),
@@ -137,11 +134,11 @@ export const OpenPondAppSchema = z.object({
     .nullable()
     .optional(),
   scheduleSummary: AppScheduleSummarySchema.nullable().optional(),
-});
+}));
 
 export type OpenPondApp = z.infer<typeof OpenPondAppSchema>;
 
-export const LocalProjectSandboxTemplateSchema = z.object({
+export const LocalProjectSandboxTemplateSchema = deferredObject(() => ({
   detected: z.boolean(),
   rootPath: z.string(),
   manifestPath: z.string(),
@@ -150,11 +147,11 @@ export const LocalProjectSandboxTemplateSchema = z.object({
   normalizedManifest: SandboxTemplateManifestSchema.nullable().optional().default(null),
   valid: z.boolean().optional().default(false),
   diagnostics: z.array(SandboxTemplateValidationDiagnosticSchema).optional().default([]),
-});
+}));
 
 export type LocalProjectSandboxTemplate = z.infer<typeof LocalProjectSandboxTemplateSchema>;
 
-export const LocalProjectOpenPondLinkSchema = z.object({
+export const LocalProjectOpenPondLinkSchema = deferredObject(() => ({
   appId: z.string(),
   appName: z.string(),
   gitOwner: z.string().nullable(),
@@ -162,11 +159,11 @@ export const LocalProjectOpenPondLinkSchema = z.object({
   gitHost: z.string().nullable(),
   defaultBranch: z.string().nullable(),
   linkedAt: z.string(),
-});
+}));
 
 export type LocalProjectOpenPondLink = z.infer<typeof LocalProjectOpenPondLinkSchema>;
 
-export const LocalProjectSandboxProjectLinkSchema = z.object({
+export const LocalProjectSandboxProjectLinkSchema = deferredObject(() => ({
   teamId: z.string(),
   projectId: z.string(),
   projectSlug: z.string().nullable().optional().default(null),
@@ -179,7 +176,7 @@ export const LocalProjectSandboxProjectLinkSchema = z.object({
   manifestHash: z.string().nullable().optional().default(null),
   syncedAt: z.string().nullable().optional().default(null),
   linkedAt: z.string(),
-});
+}));
 
 export type LocalProjectSandboxProjectLink = z.infer<typeof LocalProjectSandboxProjectLinkSchema>;
 
@@ -187,7 +184,7 @@ export const CloudProjectSourceTypeSchema = z.enum(["github_repo", "internal_rep
 
 export type CloudProjectSourceType = z.infer<typeof CloudProjectSourceTypeSchema>;
 
-export const CloudProjectSchema = z.object({
+export const CloudProjectSchema = deferredObject(() => ({
   id: z.string(),
   teamId: z.string(),
   name: z.string(),
@@ -203,11 +200,11 @@ export const CloudProjectSchema = z.object({
   organizationSlug: z.string().nullable().optional().default(null),
   createdAt: z.string().nullable().optional().default(null),
   updatedAt: z.string().nullable().optional().default(null),
-});
+}));
 
 export type CloudProject = z.infer<typeof CloudProjectSchema>;
 
-export const LocalProjectSchema = z.object({
+export const LocalProjectSchema = deferredObject(() => ({
   id: z.string(),
   name: z.string(),
   path: z.string(),
@@ -222,19 +219,18 @@ export const LocalProjectSchema = z.object({
   preferredSandboxAgentId: z.string().nullable().optional().default(null),
   createdAt: z.string(),
   updatedAt: z.string(),
-});
+}));
 
 export type LocalProject = z.infer<typeof LocalProjectSchema>;
 
-export const CreateLocalProjectRequestSchema = z
-  .object({
+export const CreateLocalProjectRequestSchema = deferredObject(() => ({
     path: z.string().trim().min(1).optional(),
     sourceFolders: z.array(z.string().trim().min(1)).min(1).optional(),
     primaryFolder: z.string().trim().min(1).optional(),
     name: z.string().trim().min(1).max(120).optional(),
     createNew: z.boolean().optional(),
     baseDirectory: z.string().trim().min(1).max(4096).optional(),
-  })
+  }))
   .superRefine((value, context) => {
     if (value.createNew) {
       if (value.path || value.sourceFolders || value.primaryFolder) {
@@ -269,11 +265,11 @@ export const CreateLocalProjectRequestSchema = z
 
 export type CreateLocalProjectRequest = z.infer<typeof CreateLocalProjectRequestSchema>;
 
-export const UpdateLocalProjectAgentSetupRequestSchema = z.object({
+export const UpdateLocalProjectAgentSetupRequestSchema = deferredObject(() => ({
   linkedSandboxProject: LocalProjectSandboxProjectLinkSchema.nullable().optional(),
   preferredSandboxAgentId: z.string().nullable().optional(),
   hiddenFromDefaultSidebar: z.boolean().optional(),
-});
+}));
 
 export type UpdateLocalProjectAgentSetupRequest = z.infer<
   typeof UpdateLocalProjectAgentSetupRequestSchema

@@ -32,7 +32,7 @@
   overflow: visible;
   padding: 1px;
 }
-.sidebar-team-avatars .sidebar-team-avatar,
+.sidebar-team-avatar,
 .sidebar-team-avatars .sidebar-team-avatar-more {
   display: inline-flex;
   align-items: center;
@@ -49,8 +49,10 @@
   line-height: 1;
 }
 .sidebar-team-avatar + .sidebar-team-avatar { margin-left: -8px; }
-.sidebar-team-avatar:nth-child(2) { background: var(--state-hover); color: var(--chart-2); }
-.sidebar-team-avatar:nth-child(3) { background: var(--state-hover); color: var(--status-success); }
+.sidebar-team-avatar[data-color-index="1"] { background: var(--state-hover); color: var(--chart-2); }
+.sidebar-team-avatar[data-color-index="2"] { background: var(--state-hover); color: var(--status-success); }
+.sidebar-team-avatar[data-color-index="3"] { background: var(--state-hover); color: var(--chart-4); }
+.sidebar-team-avatar[data-color-index="4"] { background: var(--state-hover); color: var(--chart-5); }
 .sidebar-team-avatar img { width: 100%; height: 100%; object-fit: cover; }
 .sidebar-team-avatars .sidebar-team-avatar-more {
   width: auto;

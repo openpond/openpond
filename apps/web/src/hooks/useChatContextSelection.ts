@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { canonicalJson, ExperimentDraftSchema, type ExperimentDraft, type ExperimentDraftRecord, type ExperimentDraftSave } from "openpond-sdk/training";
+import { canonicalJson } from "openpond-sdk/chat-drafts";
+import type { ExperimentDraft, ExperimentDraftRecord, ExperimentDraftSave } from "openpond-sdk/training";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChatContextSelectionSchema, ChatContextOptionSchema, type ChatContextOption, type ChatContextSelection, type ChatContextTarget } from "@openpond/contracts";
 import { chatResourceRequest } from "../api/chat-resource-api";
@@ -233,6 +234,7 @@ export function useChatContextSelection(connection: ClientConnection | null, ses
   const saveDraft = useCallback(async (raw: ExperimentDraft, base?: ExperimentDraftRecord | null) => {
     if (selection?.draft?.hostedEvaluationForm)
       throw new Error("Open this saved evaluation in its hosted editor to preserve its native settings.");
+    const { ExperimentDraftSchema } = await import("openpond-sdk/training");
     const draft = ExperimentDraftSchema.parse(raw);
     if (!connection || !selection?.draft || selection.draft.id !== draft.id || (!selection.localDraft && !workspace?.teamId))
       throw new Error("Reopen the intended experiment in an OpenPond workspace before saving settings.");

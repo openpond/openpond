@@ -74,9 +74,7 @@ describe("dev runner", () => {
       "desktop",
     ]);
     expect(plan.processes.find((processPlan) => processPlan.id === "server")?.args).toEqual([
-      "apps/server/src/index.ts",
-      "--port",
-      "17874",
+      "--enable-source-maps", "apps/server/dist-dev/index.js", "--port", "17874",
     ]);
     expect(plan.processes.find((processPlan) => processPlan.id === "desktop")?.env).toMatchObject({
       OPENPOND_HOME: plan.appHome,
@@ -116,8 +114,8 @@ describe("dev runner", () => {
       "build-dev-server",
     ]);
     expect(plan.processes.map((processPlan) => processPlan.id)).toEqual(["server", "renderer"]);
-    expect(plan.processes.find((processPlan) => processPlan.id === "server")?.args).toEqual([
-      "apps/server/src/index.ts",
+    expect(plan.processes.find((processPlan) => processPlan.id === "server")?.args.slice(-3)).toEqual([
+      "apps/server/dist-dev/index.js",
       "--port",
       "19074",
     ]);
@@ -244,7 +242,7 @@ describe("dev runner", () => {
   test("allows backend watching to be explicitly disabled", () => {
     const options = parseDevRunnerArgs(["server", "--no-watch"]);
     expect(options.watch).toBe(false);
-    expect(buildDevRunnerPlan(options, {}, root).processes[0]?.args[0]).toBe("apps/server/src/index.ts");
+    expect(buildDevRunnerPlan(options, {}, root).processes[0]?.args).not.toContain("watch");
   });
 
 // Protects against silently launching stale or incomplete package artifacts.

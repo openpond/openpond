@@ -1,15 +1,16 @@
-import { Buffer } from "node:buffer";
+export { pythonProcessEnv } from "./python-environment.js";
+import { writeFileSync } from "node:fs";
 import path from "node:path";
-import { PythonVariableSummarySchema, type TerminalPythonRequest } from "@openpond/contracts";
+import type { TerminalPythonRequest } from "@openpond/contracts";
+import { displaySupport } from "./python-display.js";
 
-// The helper inspects exact built-in types only. It does not evaluate an input
-// expression, traverse a collection or call a user-defined repr or accessor.
 const bootstrap = String.raw`
 def __openpond_setup():
-    import base64, json, sys
+    import base64, json, sys, os, contextlib, traceback
+    folder = os.environ.pop("OPENPOND_PYTHON_INPUT")
     namespace = globals()
     encode = base64.urlsafe_b64encode
-    decode = base64.urlsafe_b64decode
+
     dumps = json.dumps
     emit = sys.stdout.write
     flush = sys.stdout.flush
@@ -37,9 +38,38 @@ def __openpond_setup():
                 return label, f"{length(value)} items"
         return "object", "Preview unavailable"
 
-    def run(source, filename, line):
-        code = decode(source).decode("utf-8")
-        execute(compile_code("\n" * (line - 1) + code, decode(filename).decode("utf-8"), "exec"), namespace)
+${displaySupport}
+    def run(request_id):
+        location = os.path.join(folder, request_id+".json")
+        with open(location, encoding="utf-8") as handle:
+            request = json.load(handle)
+        os.unlink(location)
+        filename = request["filename"]
+        def execute_source():
+            if request.get("file"):
+                namespace["__file__"] = filename
+                sys.argv = [filename]
+                sys.path[0:1] = [os.path.dirname(filename)]
+            execute(compile_code("\n" * (request["line"] - 1) + request["code"], filename, "exec"), namespace)
+        if not request.get("agent"):
+            execute_source()
+            return
+        class Capture(io.StringIO):
+            def write(self, data):
+                super().write(data[:max(0,8000-self.tell())])
+                return len(data)
+        capture = Capture()
+        ok = "1"
+        with contextlib.redirect_stdout(capture), contextlib.redirect_stderr(capture):
+            try:
+                execute_source()
+            except BaseException:
+                ok = "0"
+                traceback.print_exc()
+        output = capture.getvalue()
+        print(output,end="")
+        emit("\x1b]1337;OpenPond;python_result;sequence=0;requestId="+request_id+";ok="+ok+";data="+encode(output.encode("utf-8","replace")).decode("ascii")+"\x07")
+        flush()
 
     def variables(request_id):
         rows = []
@@ -48,15 +78,26 @@ def __openpond_setup():
                 break
             if kind_of(name) is not string or name.startswith("_") or length(name) > 100 or not name.isidentifier():
                 continue
+            if value is display or kind_of(value) is kind_of(sys):
+                continue
             label, preview = summary(value)
-            rows.append({"name": name, "type": label, "value": preview})
+            row = {"name": name, "type": label, "value": preview}
+            if label == "object":
+                try:
+                    detail = scientific(value)
+                    if detail:
+                        row.update(type=detail[0], value=detail[1][:120], preview=detail[2][:1000])
+                except Exception:
+                    pass
+            rows.append(row)
         payload = encode(dumps(rows, ensure_ascii=False, separators=(",", ":")).encode("utf-8")).decode("ascii")
         emit("\x1b]1337;OpenPond;python_variables;sequence=0;requestId=" + request_id + ";rows=" + payload + "\x07")
         flush()
 
     runtime = encode(sys.executable.encode("utf-8")).decode("ascii")
     version = ".".join(str(item) for item in sys.version_info[:3])
-    sys.ps1 = "\x01\x1b]1337;OpenPond;python_ready;sequence=0;runtime=" + runtime + ";version=" + version + "\x07\x02>>> "
+    prompt = "\x01\x1b]1337;OpenPond;python_ready;sequence=0;runtime=" + runtime + ";version=" + version + "\x07\x02>>> "
+    sys.ps1 = Prompt()
     return run, variables
 
 __openpond_run, __openpond_variables = __openpond_setup()
@@ -65,27 +106,41 @@ del __openpond_setup
 
 export const pythonTerminalArgs = ["-i", "-c", bootstrap];
 
-export function pythonTerminalCommand(request: TerminalPythonRequest, cwd: string) {
+export function pythonTerminalCommand(
+  request: TerminalPythonRequest,
+  cwd: string,
+  folder: string,
+  agent = false,
+) {
   if (request.type === "python_variables") return `__openpond_variables("${request.requestId}")\r`;
   const { code, source } = request;
-  if (source && (path.isAbsolute(source.path) || source.path.split(/[\\/]/).some(part =>
-    !part || part === "." || part === ".." || Array.from(part).some(character => character.charCodeAt(0) < 32)))) return null;
-  const filename = source ? path.join(cwd, source.path) : "<selection>";
-  const encode = (value: string) => Buffer.from(value).toString("base64url");
-  // Python's URL-safe decoder still requires the usual padding.
-  const padded = (value: string) => {
-    const encoded = encode(value);
-    return encoded.padEnd(Math.ceil(encoded.length / 4) * 4, "=");
-  };
-  return `__openpond_run("${padded(code)}", "${padded(filename)}", ${source?.line ?? 1})\r`;
-}
-
-export function parsePythonVariableRows(value: string) {
-  try {
-    const rows = JSON.parse(Buffer.from(value, "base64url").toString("utf8")) as unknown;
-    const parsed = PythonVariableSummarySchema.array().max(64).safeParse(rows);
-    return parsed.success ? parsed.data : null;
-  } catch {
+  if (
+    source &&
+    (path.isAbsolute(source.path) ||
+      source.path
+        .split(/[\\/]/)
+        .some(
+          (part) =>
+            !part ||
+            part === "." ||
+            part === ".." ||
+            Array.from(part).some((character) => character.charCodeAt(0) < 32),
+        ))
+  )
     return null;
-  }
+  const filename = source ? path.join(cwd, source.path) : "<selection>";
+  // The PTY line discipline can truncate pasted source. Pass a short UUID
+  // over the terminal and consume the private payload once before executing.
+  writeFileSync(
+    path.join(folder, request.requestId + ".json"),
+    JSON.stringify({
+      code,
+      filename,
+      line: source?.line ?? 1,
+      file: request.file,
+      agent,
+    }),
+    { flag: "wx", mode: 0o600 },
+  );
+  return `__openpond_run("${request.requestId}")\r`;
 }

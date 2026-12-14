@@ -67,7 +67,7 @@ export const BUILT_IN_OPENPOND_PROFILE_SKILLS = [
   {
     name: "openpond-agent-authoring",
     description:
-      "Create, improve, review, or repair source-backed OpenPond Profile Agents and Agent SDK projects.",
+      "Create, improve, review, or repair OpenPond Profile Agents, script-based automations and callable Agent SDK actions.",
     path: "skills/openpond-agent-authoring/SKILL.md",
     scope: "profile" as const,
     enabled: true,

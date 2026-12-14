@@ -1,5 +1,4 @@
-import path from "node:path";
-import {openStorageDatabase} from "@openpond/persistence";
+import { createHarnessDatabase } from "../store/harness-database.js";
 import {contentHash} from "@openpond/harness";
 import {normalizeModelUsageTokens} from "../runtime/model-usage-normalization.js";
 import {hostedUsageCostUsd} from "../training/hosted-token-pricing.js";
@@ -13,8 +12,7 @@ import type {HarnessStateStore} from "../store/harness-state-store.js";
  * provider outcome seals unknown accounting and prohibits another paid call. */
 export function createExperimentImprovementBudget(deps:{store:HarnessStateStore;storeDir:string;improvements:LocalExperimentImprovementService;
   actorId():Promise<string>;teamId():Promise<string>;stream?:typeof streamOpenPondHostedChatTurn}) {
-  const db=openStorageDatabase(path.join(deps.storeDir,"library","harnesses","experiment-improvement-budget.sqlite"));
-  db.exec(`CREATE TABLE IF NOT EXISTS improvement_calls(candidate_id TEXT NOT NULL,request_id TEXT NOT NULL,actor_id TEXT NOT NULL,team_id TEXT NOT NULL,request_hash TEXT NOT NULL,source_hash TEXT NOT NULL,configuration_hash TEXT NOT NULL,maximum_usd REAL NOT NULL,status TEXT NOT NULL,cost_usd REAL,usage TEXT,created_at TEXT NOT NULL,completed_at TEXT,PRIMARY KEY(candidate_id,request_id));
+  const db = createHarnessDatabase(deps.storeDir, "experiment-improvement-budget.sqlite", `CREATE TABLE IF NOT EXISTS improvement_calls(candidate_id TEXT NOT NULL,request_id TEXT NOT NULL,actor_id TEXT NOT NULL,team_id TEXT NOT NULL,request_hash TEXT NOT NULL,source_hash TEXT NOT NULL,configuration_hash TEXT NOT NULL,maximum_usd REAL NOT NULL,status TEXT NOT NULL,cost_usd REAL,usage TEXT,created_at TEXT NOT NULL,completed_at TEXT,PRIMARY KEY(candidate_id,request_id));
     CREATE TABLE IF NOT EXISTS improvement_call_receipts(candidate_id TEXT NOT NULL,request_id TEXT NOT NULL,content_hash TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(candidate_id,request_id));`);
   async function authority(session:Session,turn:Turn){
     const actual=await deps.store.getTurn(turn.id),selected=await deps.store.getSession(session.id),marker=actual?.metadata.refinementCandidate;

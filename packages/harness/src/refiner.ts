@@ -1,3 +1,4 @@
+import { deferredObject, deferredStrictObject } from "./deferred-object.js";
 import { z } from "zod";
 
 import { ImmutableReleaseRefSchema, ReleaseHashSchema } from "./common.js";
@@ -15,27 +16,24 @@ export type HarnessRefinerMessage = {
   content: string;
 };
 
-const RefinerNoActionDecisionSchema = z
-  .object({
+const RefinerNoActionDecisionSchema = deferredObject(() => ({
     schemaVersion: z.literal("openpond.localHarnessRefinerDecision.v1"),
     decision: z.literal("no_action"),
     reason: z.string().trim().min(1).max(10_000),
-  })
+  }))
   .strip();
 
-const RefinerExternalRouteDecisionSchema = z
-  .object({
+const RefinerExternalRouteDecisionSchema = deferredObject(() => ({
     schemaVersion: z.literal("openpond.localHarnessRefinerDecision.v1"),
     decision: z.literal("route"),
     route: z.enum(["runtime", "product", "taskset", "training"]),
     summary: z.string().trim().min(1).max(2_000),
     expectedOutcome: z.string().trim().min(1).max(10_000),
     reason: z.string().trim().min(1).max(10_000),
-  })
+  }))
   .strip();
 
-const RefinerProposalDecisionSchema = z
-  .object({
+const RefinerProposalDecisionSchema = deferredObject(() => ({
     schemaVersion: z.literal("openpond.localHarnessRefinerDecision.v1"),
     decision: z.literal("propose"),
     route: z.enum(["memory", "prompt", "skill", "agent"]),
@@ -47,7 +45,7 @@ const RefinerProposalDecisionSchema = z
     replace: z.string().max(8_000).nullable(),
     expectedOutcome: z.string().trim().min(1).max(10_000),
     reason: z.string().trim().min(1).max(10_000),
-  })
+  }))
   .strip()
   .superRefine((decision, context) => {
     if (
@@ -94,16 +92,14 @@ export type LocalHarnessRefinerDecision = z.infer<
 
 export const LocalHarnessRefinerDecisionV1Schema = LocalHarnessRefinerDecisionSchema;
 
-export const HarnessRefinerEvidenceBasisSchema = z
-  .object({
+export const HarnessRefinerEvidenceBasisSchema = deferredStrictObject(() => ({
     kind: z.enum(["single_deterministic", "recurrent_independent"]),
     supportingEvidenceIds: z
       .array(z.string().trim().min(1).max(2_000))
       .min(1)
       .max(100),
     counterevidence: z.array(z.string().trim().min(1).max(2_000)).max(20),
-  })
-  .strict()
+  }))
   .superRefine((basis, context) => {
     if (
       new Set(basis.supportingEvidenceIds).size !==
@@ -127,16 +123,13 @@ export const HarnessRefinerEvidenceBasisSchema = z
     }
   });
 
-const RefinerNoActionDecisionV2Schema = z
-  .object({
+const RefinerNoActionDecisionV2Schema = deferredStrictObject(() => ({
     schemaVersion: z.literal("openpond.localHarnessRefinerDecision.v2"),
     decision: z.literal("no_action"),
     reason: z.string().trim().min(1).max(10_000),
-  })
-  .strict();
+  }));
 
-const RefinerExternalRouteDecisionV2Schema = z
-  .object({
+const RefinerExternalRouteDecisionV2Schema = deferredStrictObject(() => ({
     schemaVersion: z.literal("openpond.localHarnessRefinerDecision.v2"),
     decision: z.literal("route"),
     route: z.enum(["runtime", "product", "taskset", "training"]),
@@ -144,11 +137,9 @@ const RefinerExternalRouteDecisionV2Schema = z
     evidenceBasis: HarnessRefinerEvidenceBasisSchema,
     expectedOutcome: z.string().trim().min(1).max(10_000),
     reason: z.string().trim().min(1).max(10_000),
-  })
-  .strict();
+  }));
 
-const RefinerProposalDecisionV2Schema = z
-  .object({
+const RefinerProposalDecisionV2Schema = deferredStrictObject(() => ({
     schemaVersion: z.literal("openpond.localHarnessRefinerDecision.v2"),
     decision: z.literal("propose"),
     route: z.enum(["memory", "prompt", "skill", "agent"]),
@@ -161,8 +152,7 @@ const RefinerProposalDecisionV2Schema = z
     replace: z.string().max(8_000).nullable(),
     expectedOutcome: z.string().trim().min(1).max(10_000),
     reason: z.string().trim().min(1).max(10_000),
-  })
-  .strict()
+  }))
   .superRefine((decision, context) => {
     if (
       decision.operation === "create" &&
@@ -226,38 +216,31 @@ export type LocalHarnessRefinerDecisionAny = z.infer<
   typeof LocalHarnessRefinerDecisionAnySchema
 >;
 
-export const HarnessRefinerCapabilitiesSchema = z
-  .object({
+export const HarnessRefinerCapabilitiesSchema = deferredStrictObject(() => ({
     memory: z.boolean(),
     prompt: z.boolean(),
     skill: z.boolean(),
     agent: z.boolean(),
-  })
-  .strict();
+  }));
 
 export type HarnessRefinerCapabilities = z.infer<
   typeof HarnessRefinerCapabilitiesSchema
 >;
 
 const SourceKindSchema = z.enum(["memory", "instruction", "skill", "agent"]);
-const RefinerSourceFileSchema = z
-  .object({
+const RefinerSourceFileSchema = deferredStrictObject(() => ({
     path: z.string().trim().min(1).max(2_000),
     kind: SourceKindSchema,
     content: z.string().max(60_000),
     loaded: z.boolean(),
-  })
-  .strict();
-const RefinerSourceCatalogEntrySchema = z
-  .object({
+  }));
+const RefinerSourceCatalogEntrySchema = deferredStrictObject(() => ({
     path: z.string().trim().min(1).max(2_000),
     kind: SourceKindSchema,
     loaded: z.boolean(),
-  })
-  .strict();
+  }));
 
-export const LocalHarnessRefinerEvidenceSchema = z
-  .object({
+export const LocalHarnessRefinerEvidenceSchema = deferredStrictObject(() => ({
     capabilities: HarnessRefinerCapabilitiesSchema,
     trigger: z.record(z.string(), z.unknown()),
     observations: z.array(z.record(z.string(), z.unknown())).max(20),
@@ -323,8 +306,7 @@ export const LocalHarnessRefinerEvidenceSchema = z
     sourceFiles: z.array(RefinerSourceFileSchema).max(100),
     sourceCatalog: z.array(RefinerSourceCatalogEntrySchema).max(1_000),
     additionalEvidence: z.unknown().nullable().optional(),
-  })
-  .strict();
+  }));
 
 export type LocalHarnessRefinerEvidence = z.infer<
   typeof LocalHarnessRefinerEvidenceSchema
@@ -703,16 +685,13 @@ function refinerTimeoutSignal(parent: AbortSignal, timeoutMs: number): {
   };
 }
 
-const OverlayRefSchema = z
-  .object({
+const OverlayRefSchema = deferredStrictObject(() => ({
     id: z.string().trim().min(1).max(240),
     revision: z.number().int().nonnegative(),
     contentHash: ReleaseHashSchema,
-  })
-  .strict();
+  }));
 
-export const HostedHarnessRefinerRequestSchema = z
-  .object({
+export const HostedHarnessRefinerRequestSchema = deferredStrictObject(() => ({
     schemaVersion: z.literal("openpond.hostedHarnessRefinerRequest.v2"),
     requestId: z.string().trim().min(1).max(240),
     idempotencyKey: z.string().trim().min(1).max(240),
@@ -734,23 +713,19 @@ export const HostedHarnessRefinerRequestSchema = z
       })
       .strict(),
     evidence: LocalHarnessRefinerEvidenceSchema,
-  })
-  .strict();
+  }));
 
 export type HostedHarnessRefinerRequest = z.infer<
   typeof HostedHarnessRefinerRequestSchema
 >;
 
-const HostedHarnessRefinerUsageSchema = z
-  .object({
+const HostedHarnessRefinerUsageSchema = deferredStrictObject(() => ({
     promptTokens: z.number().int().nonnegative(),
     completionTokens: z.number().int().nonnegative(),
     totalTokens: z.number().int().nonnegative(),
-  })
-  .strict();
+  }));
 
-export const HostedHarnessRefinerResponseSchema = z
-  .object({
+export const HostedHarnessRefinerResponseSchema = deferredStrictObject(() => ({
     schemaVersion: z.literal("openpond.hostedHarnessRefinerResponse.v2"),
     requestId: z.string().trim().min(1).max(240),
     evidenceHash: ReleaseHashSchema,
@@ -759,8 +734,7 @@ export const HostedHarnessRefinerResponseSchema = z
     decision: LocalHarnessRefinerDecisionV2Schema,
     serviceRevision: z.string().trim().min(1).max(240),
     usage: HostedHarnessRefinerUsageSchema,
-  })
-  .strict();
+  }));
 
 export type HostedHarnessRefinerResponse = z.infer<
   typeof HostedHarnessRefinerResponseSchema

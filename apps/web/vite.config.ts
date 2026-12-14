@@ -56,9 +56,24 @@ function excludeLocalVideosFromProduction(): Plugin {
   };
 }
 
+// Only production bundles need this pass. Keep the TypeScript parser off
+// the dev server's startup path.
+function workspaceSchemas(): Plugin {
+  return {
+    name: "openpond-workspace-schemas",
+    apply: "build",
+    async transform(source, id) {
+      if (!id.includes("/packages/") || !source.includes(".object(")) return;
+      const { deferSchemaShapes, workspacePackageJs } = await import("../../scripts/build/defer-schema-shapes");
+      if (!workspacePackageJs.test(id)) return;
+      return deferSchemaShapes(id, source, normalizePath(resolve(import.meta.dirname, "../../packages/harness/dist/deferred-object.js")));
+    },
+  };
+}
+
 export default defineConfig({
   base: "/",
-  plugins: [react(), batchContractUpdates(), excludeLocalVideosFromProduction()],
+  plugins: [react(), workspaceSchemas(), batchContractUpdates(), excludeLocalVideosFromProduction()],
   optimizeDeps: {
     // Browser proof pages are separate entry points. Only crawl the desktop
     // graph on launch. These ESM builds need no CommonJS conversion, and a

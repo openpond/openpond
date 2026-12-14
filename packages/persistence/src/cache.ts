@@ -23,6 +23,14 @@ async function withCache<T>(home: string, work: (db: ReturnType<typeof openStora
   });
 }
 
+/** Check for a possible cache hit before doing expensive identity discovery. */
+export function hasCacheEntries(home: string, namespace: string): boolean {
+  return readStorageDatabase(storagePaths(home).cache, false, db => {
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='entries'").get()) return false;
+    return Boolean(db.prepare("SELECT 1 FROM entries WHERE namespace = ? LIMIT 1").get(namespace));
+  });
+}
+
 export async function readCache<T>(home: string, namespace: string, key: string, options: { allowStale?: boolean } = {}): Promise<StoredCacheEntry<T> | null> {
   const read = (db: ReturnType<typeof openStorageDatabase>) => {
     if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='entries'").get()) return null;

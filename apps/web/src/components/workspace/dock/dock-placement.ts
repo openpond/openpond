@@ -35,6 +35,19 @@ export function revealWorkspaceToolsTogether(
   }
 }
 
+export function addDefaultAutomations(view: DockviewApi) {
+  const conversations = view.getPanel("conversations");
+  if (conversations) addWorkspacePanel(view, "agents", { referenceGroup: conversations.group.id, direction: "below" });
+  else placeWorkspacePanel(view, "agents", { position: "left" });
+}
+
+export function addDefaultChatLayout(view: DockviewApi, conversations: boolean) {
+  const chat = addWorkspacePanel(view, "chat");
+  if (conversations) placeWorkspacePanel(view, "conversations", { position: "left" });
+  addDefaultAutomations(view);
+  chat.api.setActive();
+}
+
 export function addWorkspacePanel(
   api: DockviewApi, id: WorkspaceToolId, position?: AddPanelOptions["position"], size?: DockSize,
 ) {

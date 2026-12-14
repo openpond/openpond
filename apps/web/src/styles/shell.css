@@ -124,22 +124,6 @@
   gap: 6px;
 }
 
-/* The balance is one quiet link to Add credits, with no separate plus button. */
-.workspace-credits-control {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  height: 28px;
-  border-radius: 6px;
-  color: var(--text-secondary);
-  padding-inline: 8px;
-  font-size: var(--ui-row);
-  font-variant-numeric: tabular-nums;
-  text-decoration: none;
-}
-
-.workspace-credits-control:hover { background: var(--state-hover); color: var(--text-primary); }
-
 .window-controls {
   gap: 7px;
 }

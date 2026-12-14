@@ -1,22 +1,13 @@
 import { queryOptions, useQuery } from "@tanstack/react-query";
-import { ChatContextSelectionSchema, ChatResourceSummarySchema, type ChatContextTarget } from "@openpond/contracts";
-import { z } from "zod";
-import { TasksetCatalogReleaseRefSchema } from "openpond-sdk/taskset-catalog";
+import { ChatContextSelectionSchema, type ChatContextTarget } from "@openpond/contracts";
+import type { z } from "zod";
+import type { InputSources } from "./project-evidence-schemas";
 import type { ClientConnection } from "../api";
 import { chatResourceRequest } from "../api/chat-resource-api";
 import { readProjectEvidence } from "../components/labs/workspace/result-reads";
 import { modelsLocation } from "../components/labs/models-route";
 import { connectionQueryScope } from "../lib/query-scope";
 import type { RelatedWorkspaceView, WorkspaceDatasetIdentity } from "../components/labs/workspace/workspace-relations";
-
-const InputSources = z.object({
-  sources: z.array(z.object({
-    role: z.string(),
-    name: z.string(),
-    dataset: ChatResourceSummarySchema.optional(),
-    release: TasksetCatalogReleaseRefSchema.optional(),
-  })),
-});
 
 export function modelWorkspaceInputsQuery({
   connection, owner, target, teamId, actorId, background = false,
@@ -33,9 +24,13 @@ export function modelWorkspaceInputsQuery({
     enabled: Boolean(connection && target?.kind === "model"),
     staleTime: 30_000,
     queryFn: async ({ signal }) => {
-      const response = InputSources.parse(await readProjectEvidence(() => chatResourceRequest(connection!, "dataset", {
-        action: "context_inputs", payload: { target },
-      }, signal), signal, !background));
+      const [{ InputSources }, data] = await Promise.all([
+        import("./project-evidence-schemas"),
+        readProjectEvidence(() => chatResourceRequest(connection!, "dataset", {
+          action: "context_inputs", payload: { target },
+        }, signal), signal, !background),
+      ]);
+      const response = InputSources.parse(data);
       const inputs = await Promise.all(response.sources.map(async input => {
         const dataset = input.dataset;
         if (!dataset || dataset.location !== "local" || !dataset.contentHash) return { input, graders: [] };

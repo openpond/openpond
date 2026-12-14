@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
-import { resolveCodexBinary } from "./binary.js";
+import { resolveCodexBinary, type CodexBinaryCandidate } from "./binary.js";
 import { defaultServerRequestResult } from "./default-result.js";
 import type { CodexThreadGoal, CodexThreadGoalPatch } from "./goal.js";
 import type {
@@ -21,7 +21,7 @@ type CompactThreadResult = {
 };
 
 export class CodexAppServerClient {
-  private readonly binaryPath: string;
+  private readonly binary: string | CodexBinaryCandidate;
   private readonly clientName: string;
   private readonly clientTitle: string;
   private readonly clientVersion: string;
@@ -38,8 +38,8 @@ export class CodexAppServerClient {
   private initialized = false;
   private stopping: Promise<void> | null = null;
 
-  constructor(options: CodexClientOptions = {}) {
-    this.binaryPath = options.binaryPath ?? "codex";
+  constructor(options: CodexClientOptions & { resolvedBinary?: CodexBinaryCandidate } = {}) {
+    this.binary = options.resolvedBinary ?? options.binaryPath ?? "codex";
     this.clientName = options.clientName ?? "openpond-app";
     this.clientTitle = options.clientTitle ?? "OpenPond App";
     this.clientVersion = options.clientVersion ?? "0.1.0";
@@ -52,7 +52,7 @@ export class CodexAppServerClient {
   async start(signal?: AbortSignal): Promise<void> {
     signal?.throwIfAborted();
     if (this.child) return;
-    const resolved = await resolveCodexBinary(this.binaryPath);
+    const resolved = typeof this.binary === "string" ? await resolveCodexBinary(this.binary, signal) : this.binary;
     signal?.throwIfAborted();
     const args = resolved.supportsListen ? ["app-server", "--listen", "stdio://"] : ["app-server"];
     const child = spawn(resolved.command, args, {
@@ -100,9 +100,9 @@ export class CodexAppServerClient {
     return result;
   }
 
-  async readAccount(): Promise<unknown> {
-    await this.initialize();
-    return this.request("account/read", {});
+  async readAccount(signal?: AbortSignal): Promise<unknown> {
+    await this.initialize(signal);
+    return this.request("account/read", {}, signal);
   }
 
   async getThreadGoal(threadId: string): Promise<{ goal: CodexThreadGoal | null }> {

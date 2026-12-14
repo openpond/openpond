@@ -1,3 +1,4 @@
+import { deferredObject, deferredStrictObject } from "@openpond/harness/common";
 import { DEFAULT_API_BASE_URL } from "./endpoints.js";
 import { z } from "zod";
 import { ModelInferenceGuidanceSchema } from "./model-inference-guidance.js";
@@ -48,8 +49,7 @@ export const ModelProjectVersionedRefSchema =
     revision: z.number().int().positive(),
   }).strict();
 
-export const ModelProjectBaseModelSchema = z
-  .object({
+export const ModelProjectBaseModelSchema = deferredStrictObject(() => ({
     schemaVersion: z.literal("openpond.baseModelPreference.v1"),
     modelId: IdSchema,
     revision: z.string().trim().min(1).max(256).nullable(),
@@ -57,8 +57,7 @@ export const ModelProjectBaseModelSchema = z
     chatTemplateHash: z.string().trim().min(8).max(256).nullable(),
     modelAssetId: IdSchema.nullable(),
     source: z.enum(["managed", "local", "builtin"]),
-  })
-  .strict();
+  }));
 
 export const ModelProjectTrainingMethodSchema = z.enum([
   "sft",
@@ -76,36 +75,34 @@ export const ModelProjectTrainingMethodSchema = z.enum([
  * The training endpoint validates the selected recipe version in full before
  * accepting an immutable Job; Project sync preserves newer recipe fields.
  */
-export const ModelProjectRecipeDocumentSchema = z
-  .object({
+export const ModelProjectRecipeDocumentSchema = deferredObject(() => ({
     schemaVersion: z.string().regex(/^openpond\.[A-Za-z0-9]+Recipe\.v\d+$/),
     method: ModelProjectTrainingMethodSchema,
     parameterization: z.enum(["lora", "full"]),
-  })
+  }))
   .catchall(z.unknown());
 
 /** The published Profile source selected for this Model's Harness. */
-export const ModelProfileSourceSelectionSchema = z.object({
+export const ModelProfileSourceSelectionSchema = deferredStrictObject(() => ({
   profileProjectId: IdSchema,
   sourceRevision: z.string().regex(/^[a-f0-9]{40,64}$/),
   harnessRelease: ModelProjectImmutableRefSchema,
-}).strict();
+}));
 
 /** A held-out check selected from an exact released Profile catalog. Its
  * Taskset and grader stay in the evaluation runtime, outside training input. */
-export const ModelProfileEvaluationSelectionSchema = z.object({
+export const ModelProfileEvaluationSelectionSchema = deferredStrictObject(() => ({
   profileProjectId: IdSchema,
   sourceRevision: z.string().regex(/^[a-f0-9]{40,64}$/),
   catalogHash: HashSchema,
   definitionId: IdSchema,
   harnessRelease: ModelProjectImmutableRefSchema,
   tasksetRelease: ModelProjectImmutableRefSchema,
-}).strict();
+}));
 
 export const ModelSystemPromptSchema = z.string().trim().min(1).max(4_000);
 
-export const ModelProjectTrainingSetupSchema = z
-  .object({
+export const ModelProjectTrainingSetupSchema = deferredStrictObject(() => ({
     systemPrompt: ModelSystemPromptSchema.optional(),
     inferenceGuidance: ModelInferenceGuidanceSchema.optional(),
     tasksetRef: ModelProjectVersionedRefSchema.nullable().default(null),
@@ -141,14 +138,12 @@ export const ModelProjectTrainingSetupSchema = z
       .nonnegative()
       .nullable()
       .default(null),
-  })
-  .strict();
+  }));
 
 export const HostedModelProjectTrainingSetupSchema =
   ModelProjectTrainingSetupSchema;
 
-export const HostedModelProjectLinkSchema = z
-  .object({
+export const HostedModelProjectLinkSchema = deferredStrictObject(() => ({
     schemaVersion: z.literal("openpond.hostedModelProjectLink.v1"),
     apiOrigin: z.string().url().refine(value => new URL(value).origin === value, "Use a canonical API origin.").nullable().default(null),
     teamId: IdSchema,
@@ -175,11 +170,9 @@ export const HostedModelProjectLinkSchema = z
       )
       .max(10_000)
       .default([]),
-  })
-  .strict();
+  }));
 
-export const ModelProjectTasksetSyncSchema = z
-  .object({
+export const ModelProjectTasksetSyncSchema = deferredStrictObject(() => ({
     localTasksetId: IdSchema,
     releaseId: IdSchema,
     releaseRevision: z.number().int().positive(),
@@ -189,11 +182,9 @@ export const ModelProjectTasksetSyncSchema = z
     lastAttemptAt: TimestampSchema,
     syncedAt: TimestampSchema.nullable().default(null),
     lastError: z.string().trim().min(1).max(5_000).nullable().default(null),
-  })
-  .strict();
+  }));
 
-export const ModelProjectSchema = z
-  .object({
+export const ModelProjectSchema = deferredStrictObject(() => ({
     schemaVersion: z.literal("openpond.modelProject.v2"),
     id: IdSchema,
     profileId: IdSchema,
@@ -210,8 +201,7 @@ export const ModelProjectSchema = z
       .default([]),
     createdAt: TimestampSchema,
     updatedAt: TimestampSchema,
-  })
-  .strict();
+  }));
 
 /** User-editable configuration. Execution and hosting receipts are server-owned. */
 export const ModelProjectEditableSchema = ModelProjectSchema.pick({
@@ -225,20 +215,20 @@ export const ModelProjectEditableSchema = ModelProjectSchema.pick({
 });
 
 /** Zero creates a new Model; a positive revision updates that exact revision. */
-export const ModelProjectSaveRequestSchema = z.object({
+export const ModelProjectSaveRequestSchema = deferredStrictObject(() => ({
   schemaVersion: z.literal("openpond.modelProjectSave.v1"),
   operationId: IdSchema,
   expectedRevision: z.number().int().nonnegative(),
   project: ModelProjectEditableSchema,
   learning: ModelInitialLearningSchema.optional(),
-}).strict().superRefine((value, context) => {
+})).superRefine((value, context) => {
   if (value.learning && value.expectedRevision !== 0) context.addIssue({ code: "custom", path: ["learning"], message: "Use learning settings to edit an existing Model's policy." });
 });
 
 export type ModelProjectSaveRequest = z.infer<typeof ModelProjectSaveRequestSchema>;
 
 /** A read-only configuration check; it does not establish training or grader quality. */
-export const ModelProjectConfigurationCheckSchema = z.object({
+export const ModelProjectConfigurationCheckSchema = deferredStrictObject(() => ({
   schemaVersion: z.literal("openpond.modelProjectConfigurationCheck.v1"),
   configurationHash: HashSchema,
   projectId: IdSchema,
@@ -252,13 +242,13 @@ export const ModelProjectConfigurationCheckSchema = z.object({
     message: z.string().min(1).max(5000),
     field: z.string().min(1).max(500).nullable(),
   }).strict()).max(100),
-}).strict();
+}));
 
 export type ModelProjectConfigurationCheck = z.infer<typeof ModelProjectConfigurationCheckSchema>;
 
-export const ModelProjectBaseModelCandidateSchema = z.object({
+export const ModelProjectBaseModelCandidateSchema = deferredStrictObject(() => ({
   id: IdSchema, name: z.string().min(1).max(500), available: z.boolean(), preference: ModelProjectBaseModelSchema,
-}).strict();
+}));
 
 export async function modelProjectConfigurationHash(request: ModelProjectSaveRequest): Promise<string> {
   const parsed = parseModelProjectSaveRequest(request);
@@ -297,8 +287,7 @@ export async function createModelProjectSaveRequest(
   });
 }
 
-export const HostedModelProjectSyncSchema = z
-  .object({
+export const HostedModelProjectSyncSchema = deferredStrictObject(() => ({
     schemaVersion: z.literal("openpond.hostedModelProjectSync.v2"),
     portableProjectId: IdSchema,
     name: z.string().trim().min(1).max(200),
@@ -309,11 +298,9 @@ export const HostedModelProjectSyncSchema = z
     sourceRevision: z.number().int().positive(),
     sourceUpdatedAt: TimestampSchema,
     expectedEtag: HashSchema.nullable().default(null),
-  })
-  .strict();
+  }));
 
-export const HostedModelProjectSummarySchema = z
-  .object({
+export const HostedModelProjectSummarySchema = deferredStrictObject(() => ({
     id: IdSchema,
     teamId: IdSchema,
     portableProjectId: IdSchema,
@@ -328,17 +315,15 @@ export const HostedModelProjectSummarySchema = z
     etag: HashSchema,
     createdAt: TimestampSchema,
     updatedAt: TimestampSchema,
-  })
-  .strict();
+  }));
 
 export const HOSTED_MODEL_SERVING_STATUS_PATH = "/v1/model-projects/serving/status";
-export const HostedModelServingStatusSchema = z.object({
+export const HostedModelServingStatusSchema = deferredStrictObject(() => ({
   teamId: IdSchema,
   managingModelProjectIds: z.array(IdSchema),
-}).strict();
+}));
 
-export const ModelProjectResourceSummarySchema = z
-  .object({
+export const ModelProjectResourceSummarySchema = deferredStrictObject(() => ({
     kind: z.enum([
       "taskset_release",
       "harness_release",
@@ -351,28 +336,23 @@ export const ModelProjectResourceSummarySchema = z
     ref: ModelProjectImmutableRefSchema,
     role: z.string().trim().min(1).max(200).nullable().default(null),
     updatedAt: TimestampSchema,
-  })
-  .strict();
+  }));
 
-export const HostedModelProjectDetailSchema = z
-  .object({
+export const HostedModelProjectDetailSchema = deferredStrictObject(() => ({
     project: HostedModelProjectSummarySchema,
     resources: z.array(ModelProjectResourceSummarySchema).max(10_000),
     jobCount: z.number().int().nonnegative(),
     latestJobIds: z.array(IdSchema).max(100),
-  })
-  .strict();
+  }));
 
-export const ModelProjectApiErrorSchema = z
-  .object({
+export const ModelProjectApiErrorSchema = deferredStrictObject(() => ({
     schemaVersion: z.literal("openpond.modelProjectApiError.v2"),
     code: z.string().trim().min(1).max(200),
     message: z.string().trim().min(1).max(5_000),
     retryable: z.boolean().default(false),
     requestId: z.string().trim().min(1).max(500).nullable().default(null),
     details: z.record(z.string(), z.unknown()).default({}),
-  })
-  .strict();
+  }));
 
 export class OpenPondModelProjectApiError extends Error {
   readonly status: number;

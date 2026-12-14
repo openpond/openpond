@@ -1,3 +1,4 @@
+import { workspaceLayoutScope } from "../components/workspace/dock/layout-store";
 import { observeLongTasks, recordNavigation } from "../lib/runtime-performance";
 import type { ComponentProps } from "react";
 import { ReportWorkspaceInspection } from "../components/labs/workspace/workspace-relations";
@@ -6,7 +7,7 @@ import { DesktopWorkspaceScope } from "../components/navigation/DesktopWorkspace
 import { ProjectLearningEvidenceProvider } from "../hooks/ProjectLearningEvidenceProvider";
 import { chatWorkspaceProject, useDefaultChatProject, useDesktopWorkspaceSelection } from "../hooks/useDesktopWorkspaceSelection";
 import { ProjectMembershipProvider, projectMembershipQueryKey, projectMembershipScope, type ProjectInventoryBlock } from "../hooks/useProjectMemberships";
-import { useDesktopTrainingProjects } from "../hooks/useDesktopTrainingProjects";
+import { retainedProjectScopeKey, useDesktopTrainingProjects } from "../hooks/useDesktopTrainingProjects";
 import { usePersistedWorkspaceFocus } from "../hooks/usePersistedWorkspaceFocus";
 import { canManageOpenPondOrganization } from "../lib/organization-types";
 import { rememberChatSelection } from "../lib/chat-selection-preference";
@@ -16,6 +17,7 @@ import { useThreadNotificationReveal } from "../hooks/useThreadNotificationRevea
 import { connectionQueryScope } from "../lib/query-scope";
 import { hostedModelScope } from "../lib/hosted-model-scope";
 import { sessionBenchmarkDraft } from "../lib/session-benchmark";
+import { AppShellController } from "../components/app-shell/AppControllers";
 import { mainPaneAccountScopeKey } from "../components/app-shell/main-pane-account-scope";
 import type { BenchmarkReviewRequest } from "../hooks/useTrainingSidebarContext";
 import { sidebarActivityBySession } from "../lib/sidebar-inbox";
@@ -80,9 +82,6 @@ import {
   useDesktopRoute,
 } from "../components/labs/lab-primary-tab-state";
 import { toolForModelRoute, workspaceTool } from "../components/workspace/dock/workspace-tools";
-
-const loadAppShell = () => import("../components/app-shell/AppControllers");
-const AppShellController = lazy(() => loadAppShell().then(module => ({ default: module.AppShellController })));
 
 const DesktopHostedProjectDialog = lazy(() =>
   import("../components/projects/DesktopHostedProjects").then(module => ({ default: module.DesktopHostedProjectDialog })),
@@ -671,10 +670,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
   });
   const membershipScope = projectMembershipScope(bootstrap?.account, bootstrap?.profile, resourceWorkspaceId);
   const membershipOwner = JSON.stringify(membershipScope);
-  const retainedProjectScope = account?.state === "signed_in" && account.activeProfile?.handle
-    ? JSON.stringify([account.activeProfile, account.apiBaseUrl, appDefaults.defaultTeamId,
-      bootstrap?.profile.activeProfile, bootstrap?.profile.repoPath])
-    : null;
+  const retainedProjectScope = retainedProjectScopeKey(account, bootstrap?.profile, appDefaults.defaultTeamId);
   const trainingProjects = useDesktopTrainingProjects(connection, membershipScope, retainedProjectScope);
   const savedProjectFocus = trainingProjects.savedFocus?.focus;
   const [newHostedProjectOwner, setNewHostedProjectOwner] = useState<string | null>(null);
@@ -1252,12 +1248,8 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
       (desktopRoute.kind !== "view" || !["apps", "projects"].includes(desktopRoute.view))) {
     lastWorkspaceRoute.current = desktopRoute;
   }
-  const layoutScope = !workspaceSelection.restoringFocus && bootstrap && (account?.state === "signed_out" || account?.state === "auth_error" ||
-      (account?.state === "signed_in" && account.profile?.id)) ? JSON.stringify([
-    account?.apiBaseUrl && URL.canParse(account.apiBaseUrl) ? new URL(account.apiBaseUrl).origin : accountWebUrl?.origin ?? null,
-    account.state, account.profile?.id ?? null, account.activeProfile?.handle ?? null, appDefaults.defaultTeamId,
-    bootstrap.profile.activeProfile, destinationFocus,
-  ]) : "";
+  const layoutScope = !workspaceSelection.restoringFocus && bootstrap
+    ? workspaceLayoutScope(bootstrap, destinationFocus) : "";
   const sidebarActivity = useMemo(() => sidebarActivityBySession(runtimeIndexes.eventsBySessionId), [runtimeIndexes.eventsBySessionId]);
   const runningChats = useRunningChats(sidebarSessions, childSessionRowsByParentId, runtimeIndexes, locallyActiveCodexHistorySessionIds);
   const openPickerHome = async () => {
@@ -1308,11 +1300,6 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
   const startManagedProjectChat = (id: string) => void selectPickerProject(id, () => {
     void startProjectChat(id).then(opened => { if (opened) projectsDialog.close(); });
   });
-  // Start the dock and sidebar imports alongside bootstrap. The root Suspense
-  // boundary keeps the splash mounted until the ready shell can commit.
-  useEffect(() => {
-    if (connection) void loadAppShell().catch(() => { /* React.lazy reports import errors when rendering. */ });
-  }, [connection]);
   if (!startup.ready) {
     return null;
   }

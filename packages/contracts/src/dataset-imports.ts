@@ -1,3 +1,4 @@
+import { deferredObject } from "./deferred-object.js";
 import { z } from "zod";
 import { DatasetSplitSchema } from "./dataset-artifacts.js";
 
@@ -20,28 +21,28 @@ export const DatasetImportStatusSchema = z.enum([
   "failed",
 ]);
 
-export const HuggingFaceDatasetLocatorSchema = z.object({
+export const HuggingFaceDatasetLocatorSchema = deferredObject(() => ({
   schemaVersion: z.literal("openpond.huggingFaceDatasetLocator.v1"),
   repositoryId: z.string().trim().regex(/^[^/\s]+\/[^/\s]+$/).max(500),
   repositoryUrl: z.string().url().max(2_000),
   requestedRevision: z.string().trim().min(1).max(256).nullable(),
-});
+}));
 
-export const DatasetSourceColumnSchema = z.object({
+export const DatasetSourceColumnSchema = deferredObject(() => ({
   path: z.string().trim().min(1).max(1_000),
   logicalType: z.string().trim().min(1).max(500),
   nullable: z.boolean(),
   sampleValues: z.array(z.unknown()).max(5),
-});
+}));
 
-export const DatasetSourceSplitSchema = z.object({
+export const DatasetSourceSplitSchema = deferredObject(() => ({
   configuration: z.string().trim().min(1).max(500),
   split: z.string().trim().min(1).max(500),
   rowCount: z.number().int().nonnegative().nullable(),
   sizeBytes: z.number().int().nonnegative().nullable(),
-});
+}));
 
-export const HuggingFaceDatasetInspectionSchema = z.object({
+export const HuggingFaceDatasetInspectionSchema = deferredObject(() => ({
   schemaVersion: z.literal("openpond.huggingFaceDatasetInspection.v1"),
   id: IdSchema,
   locator: HuggingFaceDatasetLocatorSchema,
@@ -65,7 +66,7 @@ export const HuggingFaceDatasetInspectionSchema = z.object({
   })).max(100_000),
   inspectedAt: TimestampSchema,
   metadata: MetadataSchema,
-});
+}));
 
 export const DatasetMappingTargetSchema = z.enum([
   "row_id",
@@ -83,7 +84,7 @@ export const DatasetMappingTargetSchema = z.enum([
   "metadata",
 ]);
 
-export const DatasetFieldBindingSchema = z.object({
+export const DatasetFieldBindingSchema = deferredObject(() => ({
   sourcePath: z.string().trim().min(1).max(1_000),
   target: DatasetMappingTargetSchema,
   transform: z.enum([
@@ -96,9 +97,9 @@ export const DatasetFieldBindingSchema = z.object({
   ]),
   policy: z.enum(["visible", "privileged", "metadata"]),
   required: z.boolean(),
-});
+}));
 
-export const DatasetImportMappingSchema = z.object({
+export const DatasetImportMappingSchema = deferredObject(() => ({
   schemaVersion: z.literal("openpond.datasetImportMapping.v1"),
   sourceSchemaHash: HashSchema,
   configuration: z.string().trim().min(1).max(500),
@@ -123,9 +124,9 @@ export const DatasetImportMappingSchema = z.object({
   }),
   importerVersion: z.string().trim().min(1).max(200),
   mappingHash: HashSchema,
-});
+}));
 
-export const DatasetImportProgressSchema = z.object({
+export const DatasetImportProgressSchema = deferredObject(() => ({
   phase: z.enum([
     "idle",
     "metadata",
@@ -140,9 +141,9 @@ export const DatasetImportProgressSchema = z.object({
   completedRows: z.number().int().nonnegative(),
   totalRows: z.number().int().nonnegative().nullable(),
   message: z.string().trim().min(1).max(2_000).nullable(),
-});
+}));
 
-export const DatasetImportJobSchema = z.object({
+export const DatasetImportJobSchema = deferredObject(() => ({
   schemaVersion: z.literal("openpond.datasetImportJob.v1"),
   id: IdSchema,
   profileId: IdSchema,
@@ -162,20 +163,20 @@ export const DatasetImportJobSchema = z.object({
   updatedAt: TimestampSchema,
   completedAt: TimestampSchema.nullable(),
   metadata: MetadataSchema,
-});
+}));
 
-export const CreateHuggingFaceDatasetImportRequestSchema = z.object({
+export const CreateHuggingFaceDatasetImportRequestSchema = deferredObject(() => ({
   profileId: IdSchema,
   url: z.string().trim().min(1).max(2_000),
-});
+}));
 
-export const ApproveDatasetImportMappingRequestSchema = z.object({
+export const ApproveDatasetImportMappingRequestSchema = deferredObject(() => ({
   name: z.string().trim().min(1).max(500),
   objective: z.string().trim().min(1).max(20_000),
   mapping: DatasetImportMappingSchema,
   targetStorageRoot: z.string().trim().min(1).max(4_000).nullable(),
   licenseApproved: z.boolean().default(false),
-});
+}));
 
 export type DatasetImportStatus = z.infer<typeof DatasetImportStatusSchema>;
 export type HuggingFaceDatasetLocator = z.infer<

@@ -39,7 +39,6 @@ import {
   RunFeedbackTargetSchema,
   RunGraderFeedbackSchema,
 } from "@openpond/contracts";
-import { hostedRunStageEvidence } from "./hosted-run-stage-evidence.js";
 
 const Id = z.string().trim().min(1).max(240);
 export const HostedTrainingRunDetailSchema = z
@@ -139,6 +138,7 @@ export function createHostedTrainingRunDetail(input: {
       67_108_864,
     );
     const projectId = z.string().min(1).parse(raw.job?.job?.modelProjectId);
+    const { hostedRunStageEvidence } = await import("./hosted-run-stage-evidence.js");
     const flow = hostedRunStageEvidence(
       raw.job,
       { entries: [] },

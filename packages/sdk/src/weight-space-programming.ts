@@ -1,3 +1,5 @@
+import { deferredStrictObject } from "@openpond/harness/common";
+import { WEIGHT_SPACE_CHECKPOINT } from "./weight-space-checkpoint.js";
 import { z } from "zod";
 import { NeuronSteeringModelSchema } from "./neuron-steering.js";
 import { ModelProjectVersionedRefSchema } from "./model-projects.js";
@@ -7,10 +9,7 @@ export const WeightSpaceHashSchema = z.string().regex(/^[a-f0-9]{64}$/);
 export const WeightSpaceIdSchema = z.string().trim().min(1).max(240);
 const Id = WeightSpaceIdSchema, Hash = WeightSpaceHashSchema;
 export const WEIGHT_SPACE_MAX_PATCH_BYTES = 16_777_216;
-export const WEIGHT_SPACE_CHECKPOINT = {
-  modelId: "Qwen/Qwen3-8B",
-  revision: "b968826d9c46dd6066d109eabc6255188de91218",
-} as const;
+export { WEIGHT_SPACE_CHECKPOINT };
 
 /** One exact dense implementation. Catalog membership alone cannot enable it. */
 export const WeightSpaceModelSchema = NeuronSteeringModelSchema.refine(model =>
@@ -19,7 +18,7 @@ export const WeightSpaceModelSchema = NeuronSteeringModelSchema.refine(model =>
   && model.intermediateSizes.every(size => size === 12288),
 { message: "Weight-space programming requires the exact supported dense BF16 Qwen3-8B checkpoint." });
 
-export const WeightSpaceLimitsSchema = z.object({
+export const WeightSpaceLimitsSchema = deferredStrictObject(() => ({
   maximumDurationSeconds: z.number().int().min(1).max(21_600),
   maximumIdleSeconds: z.number().int().min(1).max(900),
   maximumCommands: z.number().int().min(1).max(512),
@@ -30,25 +29,25 @@ export const WeightSpaceLimitsSchema = z.object({
   maximumArithmeticWork: z.number().int().min(1).max(2_000_000_000),
   maximumForwardTokenWork: z.number().int().min(1).max(100_000_000),
   maximumCheckpointBytes: z.number().int().min(1).max(WEIGHT_SPACE_MAX_PATCH_BYTES),
-}).strict().superRefine((limits, context) => {
+})).superRefine((limits, context) => {
   if (limits.maximumIdleSeconds > limits.maximumDurationSeconds)
     context.addIssue({ code: "custom", path: ["maximumIdleSeconds"], message: "Idle time must fit inside the original session duration." });
 });
 export type WeightSpaceLimits = z.infer<typeof WeightSpaceLimitsSchema>;
 
-export const WeightSpacePromptSchema = z.object({
+export const WeightSpacePromptSchema = deferredStrictObject(() => ({
   id: Id, text: z.string().trim().min(1).max(32_768),
   system: z.string().max(32_768).optional(),
-}).strict();
-export const WeightSpacePanelSchema = z.object({
+}));
+export const WeightSpacePanelSchema = deferredStrictObject(() => ({
   id: Id, source: ModelProjectVersionedRefSchema.nullable(),
   role: z.enum(["development", "preservation"]),
   prompts: z.array(WeightSpacePromptSchema).min(1).max(64),
-}).strict().superRefine((panel, context) => {
+})).superRefine((panel, context) => {
   if (new Set(panel.prompts.map(row => row.id)).size !== panel.prompts.length)
     context.addIssue({ code: "custom", path: ["prompts"], message: "Prompt identities must be distinct within a panel." });
 });
-export const WeightSpaceRequestSchema = z.object({
+export const WeightSpaceRequestSchema = deferredStrictObject(() => ({
   schemaVersion: z.literal("openpond.weightSpaceRequest.v1"),
   model: WeightSpaceModelSchema,
   teacher: z.object({ controller: z.literal("local_agent"), providerId: Id, modelId: Id, sessionId: Id }).strict(),
@@ -58,7 +57,7 @@ export const WeightSpaceRequestSchema = z.object({
   generation: z.object({ maxOutputTokens: z.number().int().min(1).max(2048), seed: z.number().int().nonnegative().max(2_147_483_647),
     sampling: z.literal("greedy_v1") }).strict(),
   limits: WeightSpaceLimitsSchema,
-}).strict().superRefine((request, context) => {
+})).superRefine((request, context) => {
   if (new Set(request.panels.map(row => row.id)).size !== request.panels.length || !request.panels.some(row => row.role === "development"))
     context.addIssue({ code: "custom", path: ["panels"], message: "Declare distinct development/preservation panels and at least one development panel." });
   const frozen = request.frozenEvaluation;
@@ -70,10 +69,10 @@ export type WeightSpaceRequest = z.infer<typeof WeightSpaceRequestSchema>;
 /** Resolved by the evaluation owner, never supplied as an editing command.
  * Only policy-visible inputs cross into the tensor process. Graders and private
  * expected outputs stay with the scoring owner. */
-export const WeightSpaceFrozenPanelSchema = z.object({
+export const WeightSpaceFrozenPanelSchema = deferredStrictObject(() => ({
   source: ModelProjectVersionedRefSchema,
   prompts: z.array(WeightSpacePromptSchema).min(1).max(64),
-}).strict().superRefine((panel, context) => {
+})).superRefine((panel, context) => {
   if (new Set(panel.prompts.map(row => row.id)).size !== panel.prompts.length)
     context.addIssue({ code: "custom", path: ["prompts"], message: "Frozen task identities must be distinct." });
   if (new TextEncoder().encode(canonicalJson(panel)).byteLength > 524_288)
@@ -81,10 +80,10 @@ export const WeightSpaceFrozenPanelSchema = z.object({
 });
 export type WeightSpaceFrozenPanel = z.infer<typeof WeightSpaceFrozenPanelSchema>;
 
-export const WeightSpaceColumnsSchema = z.object({
+export const WeightSpaceColumnsSchema = deferredStrictObject(() => ({
   layer: z.number().int().min(0).max(35),
   columns: z.array(z.number().int().min(0).max(12287)).min(1).max(128),
-}).strict().superRefine((value, context) => {
+})).superRefine((value, context) => {
   if (value.columns.some((column, index) => index > 0 && column <= value.columns[index - 1]!))
     context.addIssue({ code: "custom", path: ["columns"], message: "Column indices must be distinct and increasing." });
 });
@@ -93,22 +92,22 @@ const Variable = z.string().regex(/^[a-z][a-z0-9_]{0,39}$/);
 /** A numerical program, not Python source. No imports, file/network access,
  * autograd, optimization or hidden forward passes are expressible here. */
 export const WeightSpaceInstructionSchema = z.discriminatedUnion("op", [
-  z.object({op:z.literal("read_tensor"),out:Variable,name:z.string().min(1).max(240),source:z.enum(["base","candidate"]),
-    ranges:z.array(z.object({start:z.number().int().nonnegative(),stop:z.number().int().positive()}).strict()).min(1).max(2)}).strict(),
+  deferredStrictObject(() => ({op:z.literal("read_tensor"),out:Variable,name:z.string().min(1).max(240),source:z.enum(["base","candidate"]),
+    ranges:z.array(z.object({start:z.number().int().nonnegative(),stop:z.number().int().positive()}).strict()).min(1).max(2)})),
   z.object({ op: z.literal("read"), out: Variable, source: z.enum(["base", "candidate"]), ...WeightSpaceColumnsSchema.shape }).strict(),
-  z.object({ op: z.literal("literal"), out: Variable, shape: z.array(z.number().int().min(1).max(4096)).min(1).max(2),
-    values: z.array(z.number().finite()).min(1).max(4096) }).strict(),
-  z.object({ op: z.literal("scale"), out: Variable, input: Variable, factor: z.number().finite() }).strict(),
-  z.object({ op: z.enum(["add", "subtract", "matmul"]), out: Variable, left: Variable, right: Variable }).strict(),
-  z.object({ op: z.enum(["transpose", "normalize_columns", "mean_columns", "singular_vectors"]), out: Variable, input: Variable }).strict(),
-  z.object({ op: z.literal("slice"), out: Variable, input: Variable, axis: z.number().int().min(0).max(1),
-    start: z.number().int().nonnegative(), stop: z.number().int().positive() }).strict(),
+  deferredStrictObject(() => ({ op: z.literal("literal"), out: Variable, shape: z.array(z.number().int().min(1).max(4096)).min(1).max(2),
+    values: z.array(z.number().finite()).min(1).max(4096) })),
+  deferredStrictObject(() => ({ op: z.literal("scale"), out: Variable, input: Variable, factor: z.number().finite() })),
+  deferredStrictObject(() => ({ op: z.enum(["add", "subtract", "matmul"]), out: Variable, left: Variable, right: Variable })),
+  deferredStrictObject(() => ({ op: z.enum(["transpose", "normalize_columns", "mean_columns", "singular_vectors"]), out: Variable, input: Variable })),
+  deferredStrictObject(() => ({ op: z.literal("slice"), out: Variable, input: Variable, axis: z.number().int().min(0).max(1),
+    start: z.number().int().nonnegative(), stop: z.number().int().positive() })),
   z.object({ op: z.literal("write"), input: Variable, ...WeightSpaceColumnsSchema.shape }).strict(),
 ]);
-export const WeightSpaceProgramSchema = z.object({
+export const WeightSpaceProgramSchema = deferredStrictObject(() => ({
   instructions: z.array(WeightSpaceInstructionSchema).min(1).max(64),
   returns: z.array(Variable).max(8),
-}).strict().superRefine((program, context) => {
+})).superRefine((program, context) => {
   const variables = new Set<string>();
   for (const [index, instruction] of program.instructions.entries()) {
     const inputs = "input" in instruction ? [instruction.input] : "left" in instruction ? [instruction.left, instruction.right] : [];
@@ -144,18 +143,18 @@ export const WeightSpaceCommandSchema = z.discriminatedUnion("action", [
 });
 export type WeightSpaceCommand = z.infer<typeof WeightSpaceCommandSchema>;
 
-export const WeightSpaceTensorSummarySchema = z.object({
+export const WeightSpaceTensorSummarySchema = deferredStrictObject(() => ({
   shape: z.array(z.number().int().positive()).min(1).max(2),
   minimum: z.number().finite(), maximum: z.number().finite(), mean: z.number().finite(), norm: z.number().finite(),
   values: z.array(z.number().finite()).max(4096), truncated: z.boolean(),
-}).strict();
-export const WeightSpaceEvaluationSchema = z.object({
+}));
+export const WeightSpaceEvaluationSchema = deferredStrictObject(() => ({
   panelId: Id, role: z.enum(["development", "preservation"]), candidateHash: Hash,
   sampling: z.literal("greedy_v1"), seed: z.number().int().nonnegative(),
   rows: z.array(z.object({ id: Id, inputHash: Hash, outputIds: z.array(z.number().int().nonnegative()).min(1).max(2048),
     outputText: z.string().max(65_536),
     reachedTokenLimit: z.boolean(), forwardTokenWork: z.number().int().positive() }).strict()).min(1).max(64),
-}).strict();
+}));
 export const WeightSpaceFrozenEvaluationSchema = WeightSpaceEvaluationSchema.extend({
   role: z.literal("frozen"), source: ModelProjectVersionedRefSchema,
   baseline: z.object({candidateHash:Hash,rows:WeightSpaceEvaluationSchema.shape.rows}).strict(),
@@ -184,7 +183,7 @@ export async function verifyWeightSpaceEvaluation(
   }
   return value;
 }
-export const WeightSpaceCommandResultContentSchema = z.object({
+export const WeightSpaceCommandResultContentSchema = deferredStrictObject(() => ({
   schemaVersion: z.literal("openpond.weightSpaceCommandResult.v1"),
   sessionId: Id, operationId: Id, requestHash: Hash, revision: z.number().int().positive(),
   parentCandidateHash: Hash, candidateHash: Hash, changedColumns: z.array(WeightSpaceColumnsSchema).max(36),
@@ -194,7 +193,7 @@ export const WeightSpaceCommandResultContentSchema = z.object({
   finalEvaluation: WeightSpaceFrozenEvaluationSchema.nullable().optional(),
   usage: z.object({ commands: z.number().int().nonnegative(), candidates: z.number().int().nonnegative(),
     arithmeticWork: z.number().int().nonnegative(), forwardTokenWork: z.number().int().nonnegative() }).strict(),
-}).strict();
+}));
 export const WeightSpaceCommandResultSchema = WeightSpaceCommandResultContentSchema.extend({ contentHash: Hash });
 export type WeightSpaceCommandResult = z.infer<typeof WeightSpaceCommandResultSchema>;
 
