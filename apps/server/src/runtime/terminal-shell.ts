@@ -33,7 +33,7 @@ function shellLaunch(
   return { command, args: fallbackArgs, label, integrationDir: null };
 }
 
-function createShellIntegrationDir(): string {
+export function createShellIntegrationDir(): string {
   return mkdtempSync(path.join(os.tmpdir(), "openpond-terminal-"));
 }
 

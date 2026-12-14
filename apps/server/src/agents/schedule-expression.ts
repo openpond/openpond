@@ -71,7 +71,7 @@ function normalizeCronExpression(expression: string): string {
   return normalized;
 }
 
-function unwrapScheduleExpression(
+export function unwrapScheduleExpression(
   expression: string,
   type: "cron" | "rate"
 ): string {

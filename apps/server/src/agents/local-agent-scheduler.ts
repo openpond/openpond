@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
-import { nextRunAt } from "./schedule-expression.js";
+import { nextRunAt, unwrapScheduleExpression } from "./schedule-expression.js";
 import type {
   LocalAgentSchedule,
   LocalAgentScheduleRun,

@@ -10,7 +10,7 @@ import {
 import type { PythonAgentSessions } from "./python-agent.js";
 import { Buffer } from "node:buffer";
 import { statSync } from "node:fs";
-import { defaultShell, removeShellIntegrationDir } from "./terminal-shell.js";
+import { createShellIntegrationDir, defaultShell, removeShellIntegrationDir } from "./terminal-shell.js";
 import os from "node:os";
 import path from "node:path";
 import type { Duplex } from "node:stream";
