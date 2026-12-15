@@ -7,6 +7,7 @@ import { DropdownSelect } from "../DropdownSelect";
 import { AppDialog } from "../dialogs/AppDialog";
 import { FolderGit2 } from "../icons";
 import { ProjectFolders, type BrowseProjectFolder, type ChangeProjectFolder } from "./ProjectFolders";
+import "../../styles/projects/project-dialogs.css";
 
 export type CheckoutChangeGuard = (association: ProjectCheckoutAssociation) => boolean;
 type CheckoutDialog = { action: "associate" } | { action: "detach"; association: ProjectCheckoutAssociation };

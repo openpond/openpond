@@ -82,6 +82,7 @@ import {
   useDesktopRoute,
 } from "../components/labs/lab-primary-tab-state";
 import { toolForModelRoute, workspaceTool } from "../components/workspace/dock/workspace-tools";
+import { useNativeAgentAutoUpdate } from "../hooks/useNativeAgentAutoUpdate";
 
 const DesktopHostedProjectDialog = lazy(() =>
   import("../components/projects/DesktopHostedProjects").then(module => ({ default: module.DesktopHostedProjectDialog })),
@@ -367,6 +368,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
     visibleSessionIds: visibleNotificationSessionIds, toasts, showToast, dispatch: appDispatch,
     openThread: openNotificationThread });
 
+  useNativeAgentAutoUpdate(connection, bootstrap?.providers ?? null, showToast);
   usePonderActivity(connection, bootstrap?.account.activeProfile && bootstrap.preferences.defaultTeamId
     ? JSON.stringify([bootstrap.account.baseUrl, bootstrap.account.activeProfile, bootstrap.account.profile?.id, bootstrap.account.state, bootstrap.preferences.defaultTeamId]) : null, () => {
       void navigateDesktopRoute({ kind: "chat", sessionId: null }).then(accepted => {

@@ -17,6 +17,7 @@ import {
   type ProjectResourceCatalogScope,
   type ProjectResourceKind,
 } from "./project-resource-catalog";
+import "../../styles/projects/project-dialogs.css";
 
 export type ProjectResourcesProps = {
   project: { id: string; name: string; archived?: boolean };

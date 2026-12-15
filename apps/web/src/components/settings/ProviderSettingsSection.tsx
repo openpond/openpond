@@ -243,43 +243,46 @@ export function ProviderSettingsSection({
                 const checked = providerId === "openpond" || Boolean(providers.providers[providerId]?.enabled);
                 return (
                   <div className="provider-connection-card" role="listitem" key={providerId}>
-                    <div className="provider-connection-identity"><strong>{providerId === "openpond" ? "OpenPond Managed" : status.displayName}</strong>
-                    <div className="provider-connection-controls">
-                    {providerId === "codex" || providerId === "claude-code" ? <ProviderPlanUsageRefresh connection={connection} provider={providerId} /> : null}
-                    <label className="provider-toggle" aria-label={`Enable ${status.displayName}`}>
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        disabled={!toggleEnabled || rowBusy}
-                        onChange={(event) => {
-                          void saveProviderConfig(providerId, { enabled: event.currentTarget.checked });
-                        }}
-                      />
-                      <span />
-                    </label>
-                    </div>
-                    </div>
-                    <div className={`provider-connection-status ${providerStateTone(status)}`}>
-                      {rowBusy ? <Loader2 size={13} className="settings-spin" /> : null}
-                      <span>{providerStateLabel(status)}</span>
+                    <div className="provider-connection-header">
+                      <div className="provider-connection-identity">
+                        <strong>{providerId === "openpond" ? "OpenPond Managed" : status.displayName}</strong>
+                        <div className={`provider-connection-status ${providerStateTone(status)}`}>
+                          {rowBusy ? <Loader2 size={13} className="settings-spin" /> : null}
+                          <span>{providerStateLabel(status)}</span>
+                        </div>
+                      </div>
+                      <label className="provider-toggle" aria-label={`Enable ${status.displayName}`}>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          disabled={!toggleEnabled || rowBusy}
+                          onChange={(event) => {
+                            void saveProviderConfig(providerId, { enabled: event.currentTarget.checked });
+                          }}
+                        />
+                        <span />
+                      </label>
                     </div>
                     {providerId === "codex" || providerId === "claude-code" ? <ProviderPlanUsage connection={connection} provider={providerId} /> : null}
-                    <button
-                      type="button"
-                      className="settings-secondary"
-                      onClick={() => {
-                        if (providerId === "openpond") void navigateModelsRoute(modelsLocation("serving"));
-                        else openProviderDetails(providerId, needsModelLoad);
-                      }}
-                    >
-                      Manage
-                    </button>
-                    {isRegisteredAcpProvider(providerId) ? <button type="button" className="settings-secondary" disabled={removing !== null || !connection} onClick={async () => {
-                      if (!connection) return; setRemoving(providerId); setRemovalError(null);
-                      try { const result = await apiFetch<{ settings: ProviderSettings }>(connection, "/v1/providers/acp-registry", { method: "DELETE", body: JSON.stringify({ providerId }) }); onProvidersChanged(result.settings); if (detailsProviderId === providerId) setDetailsProviderId(null); }
-                      catch (error) { setRemovalError(error instanceof Error ? error.message : "Could not remove ACP agent."); }
-                      finally { setRemoving(null); }
-                    }}>{removing === providerId ? "Removing…" : "Remove connection"}</button> : null}
+                    <div className="provider-connection-controls">
+                      {providerId === "codex" || providerId === "claude-code" ? <ProviderPlanUsageRefresh connection={connection} provider={providerId} /> : null}
+                      <button
+                        type="button"
+                        className="settings-secondary"
+                        onClick={() => {
+                          if (providerId === "openpond") void navigateModelsRoute(modelsLocation("serving"));
+                          else openProviderDetails(providerId, needsModelLoad);
+                        }}
+                      >
+                        Manage
+                      </button>
+                      {isRegisteredAcpProvider(providerId) ? <button type="button" className="settings-secondary" disabled={removing !== null || !connection} onClick={async () => {
+                        if (!connection) return; setRemoving(providerId); setRemovalError(null);
+                        try { const result = await apiFetch<{ settings: ProviderSettings }>(connection, "/v1/providers/acp-registry", { method: "DELETE", body: JSON.stringify({ providerId }) }); onProvidersChanged(result.settings); if (detailsProviderId === providerId) setDetailsProviderId(null); }
+                        catch (error) { setRemovalError(error instanceof Error ? error.message : "Could not remove ACP agent."); }
+                        finally { setRemoving(null); }
+                      }}>{removing === providerId ? "Removing…" : "Remove"}</button> : null}
+                    </div>
                   </div>
                 );
               })}

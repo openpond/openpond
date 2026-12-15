@@ -1,5 +1,6 @@
 import type { CSSProperties, RefObject } from "react";
 import { useEffect, useRef } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { OpenPondApp, TeamChatMember } from "@openpond/contracts";
 import {
   AtSign,
@@ -47,8 +48,12 @@ export type ComposerMentionMenuItem =
   | { kind: "skill"; skill: ComposerInvocableSkill }
   | { kind: "action"; action: SandboxActionCatalogEntry };
 
+export type ComposerAddMenuGroup = "agents" | "skills" | "actions";
+
 export type ComposerCommandMenuItem =
   | { kind: "files" }
+  | { kind: "group"; group: ComposerAddMenuGroup; count: number }
+  | { kind: "back" }
   | { kind: "folder" }
   | { kind: "goal" }
   | { kind: "log-issue" }
@@ -66,33 +71,42 @@ export type ComposerCommandMenuSection = {
   queryScopes?: Array<"mentions" | "slash">;
 };
 
-export function buildComposerAddMenuSections({ work, actions, skills, openpond, mentions, logIssue, retryIssueSettings, goal }: {
-  work: boolean;
+const ADD_MENU_GROUP_LABELS: Record<ComposerAddMenuGroup, string> = { agents: "Agents", skills: "Skills", actions: "Actions" };
+
+/**
+ * The plus menu opens on Files and folders plus one row each for Agents, Skills and Actions; choosing a row opens
+ * that list. Typing a query searches everything at once.
+ */
+export function buildComposerAddMenuSections({ actions, skills, openpond, mentions, group, searching }: {
   actions: SlashMenuItem[];
   skills: SlashMenuItem[];
   openpond: SlashMenuItem[];
   mentions: ComposerMentionMenuItem[];
-  logIssue: boolean;
-  retryIssueSettings: boolean;
-  goal?: boolean;
+  group: ComposerAddMenuGroup | null;
+  searching: boolean;
 }): ComposerCommandMenuSection[] {
-  const items: ComposerCommandMenuItem[] = [{ kind: "files" }];
-  if (work) items.push({ kind: "folder" });
-  if (goal) items.push({ kind: "goal" });
-  if (logIssue) items.push({ kind: "log-issue" });
-  if (retryIssueSettings) items.push({ kind: "retry-issue-settings" });
-  const sections: ComposerCommandMenuSection[] = [{ id: "add", items, label: "Add" }];
-  if (actions.length) sections.push({
-    id: "slash", items: actions.map(item => ({ kind: "slash", item })), label: "Agents and actions", queryScope: "slash",
-  });
-  if (skills.length) sections.push({
-    id: "skills", items: skills.map(item => ({ kind: "slash", item })), label: "Skills", queryScopes: ["slash", "mentions"],
-  });
-  sections.push(
-    { id: "openpond", items: openpond.filter(item => item.kind !== "command" || item.command.id !== "goal").map(item => ({ kind: "slash", item })), label: "OpenPond", grid: true, queryScope: "slash" },
-    { id: "mentions", items: mentions.map(item => ({ kind: "mention", item })), label: "@", emptyLabel: "No mentions available" },
-  );
-  return sections;
+  const isAgent = (item: SlashMenuItem) => item.kind === "action" && isAgentAction(item.action);
+  const lists: Record<ComposerAddMenuGroup, SlashMenuItem[]> = {
+    agents: actions.filter(isAgent),
+    actions: actions.filter(item => !isAgent(item)),
+    skills,
+  };
+  const slash = (items: SlashMenuItem[]): ComposerCommandMenuItem[] => items.map(item => ({ kind: "slash", item }));
+  if (searching) {
+    const sections: ComposerCommandMenuSection[] = [{ id: "add", items: [{ kind: "files" }], label: "Add" }];
+    if (lists.agents.length) sections.push({ id: "slash", items: slash(lists.agents), label: "Agents", queryScope: "slash" });
+    if (lists.actions.length) sections.push({ id: "actions", items: slash(lists.actions), label: "Actions", queryScope: "slash" });
+    if (lists.skills.length) sections.push({ id: "skills", items: slash(lists.skills), label: "Skills", queryScopes: ["slash", "mentions"] });
+    sections.push(
+      { id: "openpond", items: slash(openpond.filter(item => item.kind !== "command" || item.command.id !== "goal")), label: "OpenPond", grid: true, queryScope: "slash" },
+      { id: "mentions", items: mentions.map(item => ({ kind: "mention", item })), label: "@", emptyLabel: "No mentions available" },
+    );
+    return sections;
+  }
+  if (group) return [{ id: group, label: ADD_MENU_GROUP_LABELS[group], items: [{ kind: "back" }, ...slash(lists[group])] }];
+  const groups = (["agents", "skills", "actions"] as const).filter(name => lists[name].length > 0)
+    .map((name): ComposerCommandMenuItem => ({ kind: "group", group: name, count: lists[name].length }));
+  return [{ id: "add", items: [{ kind: "files" }, ...groups], label: "Add" }];
 }
 
 function isAgentAction(action: SandboxActionCatalogEntry): boolean {
@@ -174,6 +188,8 @@ function mentionMenuItemDetail(item: ComposerMentionMenuItem): string {
 
 function menuItemKey(item: ComposerCommandMenuItem): string {
   if (item.kind === "files") return "files";
+  if (item.kind === "group") return `group:${item.group}`;
+  if (item.kind === "back") return "back";
   if (item.kind === "folder") return "folder";
   if (item.kind === "goal") return "goal";
   if (item.kind === "log-issue" || item.kind === "retry-issue-settings") return item.kind;
@@ -183,6 +199,8 @@ function menuItemKey(item: ComposerCommandMenuItem): string {
 
 function menuItemLabel(item: ComposerCommandMenuItem): string {
   if (item.kind === "files") return "Files and folders";
+  if (item.kind === "group") return ADD_MENU_GROUP_LABELS[item.group];
+  if (item.kind === "back") return "Back";
   if (item.kind === "folder") return "Local folder";
   if (item.kind === "goal") return "Goal";
   if (item.kind === "log-issue") return "Log an issue";
@@ -193,6 +211,8 @@ function menuItemLabel(item: ComposerCommandMenuItem): string {
 
 function menuItemDetail(item: ComposerCommandMenuItem): string {
   if (item.kind === "files") return "Attach images, documents, or other files";
+  if (item.kind === "group") return `${item.count} available`;
+  if (item.kind === "back") return "";
   if (item.kind === "goal") return CODEX_GOAL_COMMAND.description;
   if (item.kind === "folder") {
     return "Share a bounded folder as Work input";
@@ -263,6 +283,8 @@ export function filterComposerCommandMenuSections(
 
 function menuItemIcon(item: ComposerCommandMenuItem) {
   if (item.kind === "files") return <Paperclip size={14} />;
+  if (item.kind === "back") return <ChevronLeft size={14} />;
+  if (item.kind === "group") return item.group === "agents" ? <Bot size={14} /> : item.group === "skills" ? <BookOpenText size={14} /> : <Workflow size={14} />;
   if (item.kind === "folder") return <Paperclip size={14} />;
   if (item.kind === "goal") return <Target size={14} />;
   if (item.kind === "log-issue") return <Bug size={14} />;
@@ -375,9 +397,9 @@ export function ComposerCommandMenu({
             role="group"
             aria-label={section.label}
           >
-            <div className="composer-command-section-title">
+            {sections.length > 1 ? <div className="composer-command-section-title">
               {section.label}
-            </div>
+            </div> : null}
             {section.items.length > 0 ? (
               section.items.map((item, index) => {
                 const menuItemIndex = sectionOffset + index;
@@ -393,6 +415,7 @@ export function ComposerCommandMenu({
                       selected ? "selected" : ""
                     } composer-command-option`}
                     data-app-context-id={appContextId(item)}
+                    data-item-kind={item.kind}
                     onFocus={() => onSelectIndex(menuItemIndex)}
                     onMouseEnter={() => onSelectIndex(menuItemIndex)}
                     onMouseDown={(event) => {
@@ -407,6 +430,8 @@ export function ComposerCommandMenu({
                     </span>
                     {variant === "typed" && selected ? (
                       <Check size={14} />
+                    ) : item.kind === "group" ? (
+                      <ChevronRight size={14} aria-hidden="true" />
                     ) : (
                       <span aria-hidden="true" />
                     )}

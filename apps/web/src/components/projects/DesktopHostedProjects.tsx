@@ -8,6 +8,7 @@ import { CreationDialog } from "../dialogs/CreationDialog";
 import { Archive, Cloud, FolderOpen, Plus } from "../icons";
 import { ProjectFolders, type BrowseProjectFolder, type ChangeProjectFolder } from "./ProjectFolders";
 import { ProjectResources, type ProjectResourcesProps } from "./ProjectResources";
+import "../../styles/projects/project-dialogs.css";
 
 export const trainingFolderIssueLabels = {
   missing: "Folder missing",

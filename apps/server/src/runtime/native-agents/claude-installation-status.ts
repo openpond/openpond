@@ -33,6 +33,11 @@ export function createClaudeReleaseReader(fetchImpl?: typeof fetch) {
 
 const readReleases = createClaudeReleaseReader();
 
+/** The newest published Claude Code version, or null when releases cannot be read. */
+export async function readClaudeLatestVersion(): Promise<string | null> {
+  return (await readReleases()).latestVersion;
+}
+
 export async function readClaudeInstallationStatus(launch: { command: string; env: NodeJS.ProcessEnv }, version: string | null, signal?: AbortSignal): Promise<NativeInstallationStatus> {
   const [releases, doctor] = await Promise.all([
     readReleases(),

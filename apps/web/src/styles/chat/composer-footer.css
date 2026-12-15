@@ -846,3 +846,31 @@
     max-width: 128px;
   }
 }
+
+/* The model picker sits right beside the microphone, whichever provider's controls come first in the markup. */
+.composer-primary-controls > .composer-spacer { order: 4; }
+.composer-primary-controls > .composer-spacer ~ * { order: 6; }
+.composer-primary-controls > .codex-model-reasoning { order: 5; flex: 0 1 auto; }
+.composer-primary-controls .codex-model-reasoning .codex-model-trigger { width: auto; }
+.composer-primary-controls .codex-model-reasoning { min-width: 0; }
+.composer-primary-controls .codex-model-reasoning .codex-model-trigger { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+
+/* The plus menu is a normal dropdown over the + button, not a bar across the composer. */
+.composer-project-menu.composer-add-command-menu {
+  top: auto;
+  right: auto;
+  bottom: 44px;
+  left: 12px;
+  width: 264px;
+  max-width: calc(100% - 24px);
+  max-height: min(340px, calc(100vh - 160px));
+  padding: 4px;
+  border: 1px solid var(--border-floating);
+  border-radius: var(--radius-card);
+  box-shadow: 0 10px 28px var(--shadow-color);
+}
+.composer-command-menu-add .composer-command-option { min-height: 30px; padding-block: 3px; }
+.composer-project-menu.composer-add-command-menu .composer-command-option[data-item-kind="group"] > span:nth-child(2) { display: flex; align-items: center; gap: 8px; }
+.composer-project-menu.composer-add-command-menu .composer-command-option[data-item-kind="group"] small { margin-inline-start: auto; }
+.composer-project-menu.composer-add-command-menu .composer-command-option[data-item-kind="files"] small { display: none; }
+.composer-project-menu.composer-add-command-menu .composer-command-option small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

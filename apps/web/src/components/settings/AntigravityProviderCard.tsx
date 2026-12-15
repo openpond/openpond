@@ -248,37 +248,39 @@ export function AntigravityProviderCard({ visible, connection, providers, onChan
           </div>
         </li>
       ) : <div className="provider-connection-card" role="listitem">
-        <div className="provider-connection-identity">
-          <strong>Google Antigravity</strong>
-          <div className="provider-connection-controls">
-            <ProviderPlanUsageRefresh connection={connection} provider="antigravity" />
-            <label className="provider-toggle" aria-label="Enable Google Antigravity">
-              <input
-                type="checkbox"
-                checked={enabled}
-                disabled={blocked || !registered || !state?.runtime.version}
-                onChange={(event) => void act(event.target.checked ? "enable" : "disable")}
-              />
-              <span />
-            </label>
+        <div className="provider-connection-header">
+          <div className="provider-connection-identity">
+            <strong>Google Antigravity</strong>
+            <div className={`provider-connection-status ${ready ? "ready" : "muted"}`}>
+              <span>{label}</span>
+              {accountEmail ? <span className="provider-account-email">{accountEmail}</span> : null}
+            </div>
           </div>
-        </div>
-        <div className={`provider-connection-status ${ready ? "ready" : "muted"}`}>
-          <span>{label}</span>
-          {accountEmail ? <span className="provider-account-email">{accountEmail}</span> : null}
+          <label className="provider-toggle" aria-label="Enable Google Antigravity">
+            <input
+              type="checkbox"
+              checked={enabled}
+              disabled={blocked || !registered || !state?.runtime.version}
+              onChange={(event) => void act(event.target.checked ? "enable" : "disable")}
+            />
+            <span />
+          </label>
         </div>
         <ProviderPlanUsage connection={connection} provider="antigravity" />
-        <button
-          type="button"
-          className="settings-secondary"
-          disabled={!connection}
-          onClick={() => {
-            setOpen(true);
-            void act("refresh");
-          }}
-        >
-          Manage
-        </button>
+        <div className="provider-connection-controls">
+          <ProviderPlanUsageRefresh connection={connection} provider="antigravity" />
+          <button
+            type="button"
+            className="settings-secondary"
+            disabled={!connection}
+            onClick={() => {
+              setOpen(true);
+              void act("refresh");
+            }}
+          >
+            Manage
+          </button>
+        </div>
       </div>}
       {message ? <ErrorToast error={message} /> : null}
       {open ? (

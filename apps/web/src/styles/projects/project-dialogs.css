@@ -1,0 +1,113 @@
+/* Project dialogs (new, rename, add folder, link, checkout): one compact form language. Loaded by the dialogs
+   themselves so they look right wherever they open, not only on the Projects page. */
+.project-resource-dialog {
+  --creation-width: 480px;
+  width: min(480px, calc(100vw - 48px));
+  padding: 20px;
+  border-color: var(--border-floating);
+  border-radius: var(--radius-card);
+  background: var(--surface-floating);
+}
+.project-resource-dialog.project-folder-dialog { --creation-width: 460px; width: min(460px, calc(100vw - 48px)); max-width: none; }
+.project-resource-dialog form { display: grid; gap: 14px; min-width: 0; }
+.project-resource-dialog h2 { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.3; }
+.project-resource-dialog p { margin: 0; color: var(--text-muted); font-size: var(--ui-row); line-height: 1.5; }
+.project-resource-dialog > p + p, .project-resource-dialog > h2 + p { margin-top: 6px; }
+
+.project-resource-dialog .project-folder-path-field,
+.project-resource-dialog form > label {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--ui-caption);
+  font-weight: 500;
+}
+.project-resource-dialog input:not([type="checkbox"], [type="radio"]) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: var(--control-md, 28px);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-control);
+  background: var(--surface-input);
+  color: var(--text-primary);
+  padding: 0 10px;
+  font: inherit;
+  font-size: var(--ui-row);
+}
+.project-resource-dialog input:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: -1px; border-color: transparent; }
+.project-resource-dialog .dropdown-select, .project-resource-dialog .dropdown-select .dropdown-trigger { width: 100%; }
+
+.project-resource-dialog :is(.project-resource-picker-footer, footer) {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+.project-resource-dialog :is(.project-resource-picker-footer, footer) button {
+  min-height: var(--control-md, 28px);
+  height: var(--control-md, 28px);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-primary);
+  padding: 0 14px;
+  font: inherit;
+  font-size: var(--ui-row);
+}
+.project-resource-dialog :is(.project-resource-picker-footer, footer) button:hover:not(:disabled) { background: var(--state-hover); }
+.project-resource-dialog :is(.project-resource-picker-footer, footer) button:is(.training-button, [type="submit"]) {
+  border-color: transparent;
+  background: var(--accent-primary-fill);
+  color: var(--text-on-accent);
+}
+.project-resource-dialog :is(.project-resource-picker-footer, footer) button:is(.training-button, [type="submit"]):hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent-primary-fill) 88%, white);
+}
+.project-resource-dialog :is(.project-resource-picker-footer, footer) button:disabled { opacity: 0.45; cursor: not-allowed; }
+.project-resource-dialog button:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
+
+/* The New / Create project dialog (git-dialog family) in the same compact language. */
+.git-dialog.new-project-dialog {
+  --creation-width: 480px;
+  width: min(480px, calc(100vw - 48px));
+  padding: 20px;
+  border-radius: var(--radius-card);
+}
+.new-project-dialog .new-project-form { gap: 14px; }
+.git-dialog.new-project-dialog h2 { margin: 0 24px 0 0; font-size: 16px; font-weight: 600; line-height: 1.3; }
+.new-project-dialog p { font-size: var(--ui-row); }
+.new-project-dialog .new-project-name-field { min-height: 32px; padding: 0 10px; gap: 8px; border-radius: var(--radius-control); background: var(--surface-input); }
+.new-project-dialog .new-project-name-field input { font-size: var(--ui-row); }
+.new-project-dialog .git-dialog-field { gap: 6px; }
+.new-project-dialog .git-dialog-field > span { font-size: var(--ui-caption); color: var(--text-secondary); }
+.new-project-dialog .git-dialog-field input { height: 32px; padding: 0 10px; border-radius: var(--radius-control); background: var(--surface-input); font-size: var(--ui-row); }
+.new-project-dialog .new-project-source-heading { font-size: var(--ui-caption); color: var(--text-secondary); font-weight: 500; }
+.new-project-dialog .new-project-source-box { border-radius: var(--radius-control); }
+.new-project-dialog .new-project-source-box.empty { min-height: 88px; }
+.new-project-dialog .new-project-empty-source button { min-height: 24px; border: 1px solid var(--border-default); border-radius: var(--radius-control); background: transparent; }
+.new-project-dialog .new-project-footer { gap: 8px; margin-top: 4px; }
+.new-project-dialog .new-project-cancel,
+.new-project-dialog .git-dialog-primary,
+.new-project-dialog.new-project-collection .git-dialog-primary {
+  display: inline-flex; align-items: center; justify-content: center;
+  height: var(--control-md, 28px); min-height: 0; min-width: 0; padding: 0 14px;
+  border-radius: var(--radius-control); font-size: var(--ui-row);
+}
+.new-project-dialog .new-project-cancel { border: 1px solid var(--border-default); color: var(--text-primary); }
+.new-project-dialog .new-project-cancel:hover:not(:disabled) { background: var(--state-hover); }
+.new-project-dialog .git-dialog-primary { background: var(--accent-primary-fill); color: var(--text-on-accent); }
+
+/* Create project: choose a folder-based or a cloud project. */
+.project-create-options { display: grid; gap: 8px; margin-top: 14px; }
+.project-create-options button {
+  display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 12px; text-align: left;
+  border: 1px solid var(--border-default); border-radius: var(--radius-control); background: transparent; color: var(--text-primary); font: inherit;
+}
+.project-create-options button:hover { background: var(--state-hover); border-color: var(--border-strong); }
+.project-create-options span { display: grid; gap: 2px; min-width: 0; }
+.project-create-options strong { font-size: var(--ui-label); font-weight: 500; }
+.project-create-options small { color: var(--text-muted); font-size: var(--ui-caption); }
+.project-create-options svg { flex: none; color: var(--text-muted); }
