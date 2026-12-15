@@ -1,6 +1,5 @@
 .model-training-starters {
   display: grid;
-  /* Two columns at most, so every title such as "Weight-space programming" stays on one line. */
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
   justify-self: center;
   gap: 8px;

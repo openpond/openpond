@@ -46,12 +46,17 @@ export default desktopScenario({
         await writeFile(path.join(harness.artifactsDir, "previous-draft.private.txt"), initialText);
         await harness.renderer.replaceComposerText!("");
       }
+      if (method === "decision") {
+        await harness.renderer.evaluate(`document.querySelector('.model-training-starter')?.click()`);
+        await waitForRendererCondition(harness, `!!document.querySelector('.resource-setup-sentence')`, "model setup");
+      }
       await harness.renderer.evaluate(`(() => {
         const card = [...document.querySelectorAll('.model-training-starter')].find(button => button.querySelector('.model-training-starter-title')?.textContent === ${JSON.stringify(titles[method])});
         if (!card || card.disabled) throw Error('Supported starter unavailable');
         card.click();
       })()`);
-      receipt.prompt = await harness.renderer.evaluate(`document.querySelector('.composer-inline-input')?.innerText`);
+      await waitForRendererCondition(harness, `!!document.querySelector('.resource-setup-sentence')`, "training draft");
+      receipt.prompt = await harness.renderer.evaluate(`document.querySelector('.resource-setup-sentence')?.innerText`);
       if (!receipt.prompt?.trim()) throw new Error("The card did not populate the composer.");
       receipt.attachedFileCount = await harness.renderer.evaluate(`document.querySelectorAll('form.composer .composer-attachment-card').length`);
       if (receipt.attachedFileCount) throw new Error("Card-only acceptance requires a chat without attached files.");

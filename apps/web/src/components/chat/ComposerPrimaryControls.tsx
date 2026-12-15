@@ -353,6 +353,7 @@ export function ComposerPrimaryControls({
         ) : null}
         {executionControl}
         <VoiceInputButton
+          provider={provider}
           buttonClassName="composer-icon"
           connection={connection}
           disabled={disabled}
@@ -526,6 +527,7 @@ export function ComposerPrimaryControls({
       )}
       {executionControl}
       <VoiceInputButton
+        provider={provider}
         buttonClassName="composer-icon"
         connection={connection}
         disabled={disabled}

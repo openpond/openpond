@@ -15,6 +15,7 @@ export type VoiceTranscriptionStatus = {
 };
 
 export type VoiceTranscriptionRequest = {
+  model?: import("@openpond/persistence/schemas/client-state").VoiceModel;
   audioBase64: string;
   mimeType: "audio/wav";
   durationMs: number;

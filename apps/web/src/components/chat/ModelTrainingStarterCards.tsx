@@ -1,9 +1,10 @@
-import { Braces, GraduationCap, Network, Route } from "../icons";
-import type { ComposerDraftStore } from "../../lib/composer-draft-store";
+import { useRef } from "react";
+import { Bot, Braces, GraduationCap, Network, Route, Workflow } from "../icons";
+import { useResourceSetupDraft, type ComposerDraftStore } from "../../lib/composer-draft-store";
 import { newResourceSetup, selectModelSetupMethod, type ResourceSetupDraft, type ResourceSetupMethod } from "../../lib/resource-setup-prompt";
 import "./model-training-starter-cards.css";
 
-const starters = [
+const trainingStarters = [
   {
     id: "sft",
     title: "Train a model with SFT",
@@ -18,6 +19,26 @@ const starters = [
     icon: Network,
     method: "GRPO",
   },
+] as const;
+
+const chatStarters = [
+  {
+    id: "workflow",
+    title: "Create a workflow",
+    description: "Schedule a recurring task with /workflow.",
+    icon: Workflow,
+    prefix: "/workflow ",
+  },
+  {
+    id: "agent",
+    title: "Create an agent",
+    description: "Describe what your agent should do.",
+    icon: Bot,
+    prefix: "Help me create an agent to ",
+  },
+] as const;
+
+const modelStarters = [
   {
     id: "decision",
     title: "Train a Decision Model",
@@ -42,6 +63,7 @@ export function ModelTrainingStarterCards({
   getCurrentSubmissionScopeKey,
   disabled,
   resourceKind,
+  development,
   onOpenModel,
   onFocus,
 }: {
@@ -50,45 +72,69 @@ export function ModelTrainingStarterCards({
   submissionScopeKey: string;
   getCurrentSubmissionScopeKey(): string;
   disabled?: boolean;
+  development: boolean;
   resourceKind?: ResourceSetupDraft["kind"];
   onOpenModel(method: NonNullable<ResourceSetupMethod>): void;
   onFocus(): void;
 }) {
+  const inserted = useRef<{ scope: string; prefix: string } | null>(null);
+  function applyStarter(prefix: string) {
+    const previous = inserted.current;
+    const prompt = draftStore.getSnapshot();
+    const body = previous?.scope === scopeKey && prompt.startsWith(previous.prefix)
+      ? prompt.slice(previous.prefix.length) : prompt;
+    const next = prefix && !body.startsWith(prefix) ? prefix + body : body;
+    if (next !== prompt) draftStore.setForScope(scopeKey, next);
+    inserted.current = prefix ? { scope: scopeKey, prefix } : null;
+  }
+  const setup = useResourceSetupDraft(draftStore, scopeKey);
+  const inChat = !development && (!resourceKind || resourceKind === "chat") && !setup;
+  const starters = [...trainingStarters, ...(inChat ? chatStarters : modelStarters)];
   return (
     <section
       className="model-training-starters"
-      aria-label="Start model training"
+      aria-label={inChat ? "Start a chat" : "Start model training"}
     >
-      {starters.map(({ id, title, description, icon: Icon, method }) => (
-        <button
-          key={id}
-          type="button"
-          className="model-training-starter"
-          disabled={disabled}
-          onClick={() => {
-            if (
-              disabled ||
-              draftStore.getScopeKey() !== scopeKey ||
-              getCurrentSubmissionScopeKey() !== submissionScopeKey
-            )
-              return;
-            const kind = resourceKind ?? draftStore.getResourceSetup(scopeKey)?.kind;
-            if (kind && kind !== "model" && kind !== "chat") {
-              onOpenModel(method);
-              return;
-            }
-            draftStore.setResourceSetup(scopeKey, current =>
-              selectModelSetupMethod(current?.kind === "model" ? current : newResourceSetup("model"), method));
-            onFocus();
-          }}
-        >
-          <Icon size={18} aria-hidden />
-          <span className="model-training-starter-title">{title}</span>
-          <span className="model-training-starter-description">
-            {description}
-          </span>
-        </button>
-      ))}
+      {starters.map(starter => {
+        const { id, title, description, icon: Icon } = starter;
+        return (
+          <button
+            key={id}
+            type="button"
+            className="model-training-starter"
+            disabled={disabled}
+            onClick={() => {
+              if (
+                disabled ||
+                draftStore.getScopeKey() !== scopeKey ||
+                getCurrentSubmissionScopeKey() !== submissionScopeKey
+              )
+                return;
+              if ("prefix" in starter) {
+                applyStarter(starter.prefix);
+                onFocus();
+                return;
+              }
+              const { method } = starter;
+              const kind = resourceKind ?? draftStore.getResourceSetup(scopeKey)?.kind;
+              if (kind && kind !== "model" && kind !== "chat") {
+                onOpenModel(method);
+                return;
+              }
+              if (inChat) applyStarter("");
+              draftStore.setResourceSetup(scopeKey, current =>
+                selectModelSetupMethod(current?.kind === "model" ? current : newResourceSetup("model"), method));
+              onFocus();
+            }}
+          >
+            <Icon size={18} aria-hidden />
+            <span className="model-training-starter-title">{title}</span>
+            <span className="model-training-starter-description">
+              {description}
+            </span>
+          </button>
+        );
+      })}
     </section>
   );
 }

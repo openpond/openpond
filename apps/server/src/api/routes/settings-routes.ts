@@ -180,6 +180,12 @@ export async function handleSettingsRoutes({
     );
     return true;
   }
+  if (requestUrl.pathname === "/v1/audio/models" && (request.method === "GET" || request.method === "POST")) {
+    response.setHeader("Cache-Control", "no-store");
+    const action = request.method === "POST" ? await readJson(request) : undefined;
+    sendJson(response, 200, await deps.voiceModelsPayload(action));
+    return true;
+  }
   if (
     request.method === "GET" &&
     requestUrl.pathname === "/v1/audio/transcriptions/status"

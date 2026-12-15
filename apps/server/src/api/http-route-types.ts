@@ -309,6 +309,7 @@ export type HttpRouteDeps = {
   accountRemoteAccessPayload?: (action: import("@openpond/contracts").RemoteAccessSettingsAction, payload?: unknown) => Promise<unknown>;
   enableRemoteAccessPayload: () => Promise<unknown>;
   disableRemoteAccessPayload: () => Promise<unknown>;
+  voiceModelsPayload: (payload?: unknown) => Promise<unknown>;
   voiceTranscriptionStatusPayload: () => Promise<unknown>;
   transcribeVoicePayload: (payload: unknown) => Promise<unknown>;
   browserControlRegister: (payload: unknown) => unknown;

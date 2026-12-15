@@ -8,6 +8,16 @@ const chatModelSelectionSchema = z.strictObject({
   model: z.string().max(500),
 });
 
+export const VoiceModelSchema = z.enum(["small.en-q5_1", "large-v3-turbo-q5_0"]);
+export type VoiceModel = z.infer<typeof VoiceModelSchema>;
+const voicePreferences = z.strictObject({
+  default: VoiceModelSchema.optional(),
+  codex: VoiceModelSchema.optional(),
+  antigravity: VoiceModelSchema.optional(),
+  "claude-code": VoiceModelSchema.optional(),
+});
+export type VoicePreferences = z.infer<typeof voicePreferences>;
+
 export const ClientChoicesSchema = z.strictObject({
   chatSelection: chatModelSelectionSchema.extend({
     modelsByProvider: z.record(ChatProviderSchema, z.string().max(500)).optional(),
@@ -25,6 +35,7 @@ export const ClientChoicesSchema = z.strictObject({
   removedActivityRows: z.array(z.string().min(1).max(2048)).max(1000).optional(),
   scheduledWorkView: z.enum(["calendar", "list"]).optional(),
   editorControlsVisible: z.boolean().optional(),
+  voicePreferences: voicePreferences.optional(),
   voiceNoticeAcknowledged: z.boolean().optional(),
   lessonProgress: z.record(z.string().min(1).max(200), z.strictObject({ completed: z.boolean(), currentTime: z.number().finite().nonnegative(), duration: z.number().finite().positive(), updatedAt: z.number().finite().nonnegative() })).refine((value) => Object.keys(value).length <= 200, "Too many lessons").optional(),
 });
@@ -42,6 +53,7 @@ export const CLIENT_CHOICE_KEYS = {
   "openpond.activity.removed.v1": "removedActivityRows",
   "openpond.scheduled-work.view.v1": "scheduledWorkView",
   "openpond.workspace.editorControlsVisible": "editorControlsVisible",
+  "openpond.voice.preferences": "voicePreferences",
   "openpond.voice.setupNoticeAcknowledged": "voiceNoticeAcknowledged",
   "openpond.post-training-progress.v1": "lessonProgress",
 } as const satisfies Record<string, keyof ClientChoices>;

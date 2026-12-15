@@ -1,7 +1,8 @@
 import { Buffer } from "node:buffer";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { promises as fs, constants as fsConstants } from "node:fs";
+import { VoiceModelSchema, type VoiceModel } from "@openpond/persistence/schemas/client-state";
 import os from "node:os";
 import path from "node:path";
 
@@ -29,6 +30,7 @@ export type VoiceTranscriptionResponse = {
 };
 
 type VoiceTranscriptionRequest = {
+  model?: VoiceModel;
   audioBase64: string;
   mimeType: string;
   durationMs?: number;
@@ -36,6 +38,17 @@ type VoiceTranscriptionRequest = {
 };
 
 const DEFAULT_MODEL_NAME = "small.en-q5_1";
+const MODEL_FILES = {
+  "small.en-q5_1": { bytes: 190098681, sha256: "bfdff4894dcb76bbf647d56263ea2a96645423f1669176f4844a1bf8e478ad30" },
+  "large-v3-turbo-q5_0": { bytes: 574041195, sha256: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2" },
+} satisfies Record<VoiceModel, { bytes: number; sha256: string }>;
+
+type ModelDownload = {
+  controller: AbortController;
+  received: number;
+  promise: Promise<string>;
+};
+
 const MAX_AUDIO_BYTES = 32 * 1024 * 1024;
 const TRANSCRIPTION_TIMEOUT_MS = 120_000;
 const MODEL_MIN_BYTES = 10 * 1024 * 1024;
@@ -52,14 +65,16 @@ export function createVoiceTranscriptionService(input: {
   logger: VoiceLogger;
 }): {
   status: () => Promise<VoiceTranscriptionStatus>;
+  models: (payload?: unknown) => Promise<unknown>;
   transcribe: (payload: unknown) => Promise<VoiceTranscriptionResponse>;
   close: () => Promise<void>;
 } {
   const modelName = normalizedModelName(process.env.OPENPOND_WHISPER_MODEL_NAME);
-  const modelPath =
-    process.env.OPENPOND_WHISPER_MODEL?.trim() ||
-    path.join(input.storeDir, "voice-models", `ggml-${modelName}.bin`);
-  let modelDownload: Promise<string> | null = null;
+  const customPath = process.env.OPENPOND_WHISPER_MODEL?.trim();
+  const cachedPath = (name: string) => path.join(input.storeDir, "voice-models", `ggml-${name}.bin`);
+  const modelPath = customPath || cachedPath(modelName);
+  const downloads = new Map<string, ModelDownload>();
+  const errors = new Map<string, string>();
   let binaryDownload: Promise<string> | null = null;
   const closeController = new AbortController();
   const activeProcesses = new Set<ChildProcess>();
@@ -110,25 +125,61 @@ export function createVoiceTranscriptionService(input: {
     return binaryDownload;
   }
 
-  async function ensureModel(): Promise<string> {
-    if (await fileExists(modelPath)) return modelPath;
-    if (process.env.OPENPOND_WHISPER_MODEL?.trim()) {
-      throw new Error(`Whisper model not found at ${modelPath}.`);
+  function download(name: string): Promise<string> {
+    const existing = downloads.get(name);
+    if (existing) return existing.promise;
+    errors.delete(name);
+    const controller = new AbortController();
+    const job: ModelDownload = {
+      controller,
+      received: 0,
+      promise: downloadDefaultModel(cachedPath(name), name, input.logger, controller.signal, bytes => {
+        job.received = bytes;
+      }).catch(error => {
+        if (!controller.signal.aborted) errors.set(name, error instanceof Error ? error.message : "Model download failed.");
+        throw error;
+      }).finally(() => downloads.delete(name)),
+    };
+    downloads.set(name, job);
+    return job.promise;
+  }
+
+  async function models(payload?: unknown) {
+    if (payload !== undefined) {
+      const { model, action } = (payload ?? {}) as Record<string, unknown>;
+      const name = VoiceModelSchema.parse(model);
+      if (action === "cancel") {
+        const job = downloads.get(name);
+        job?.controller.abort();
+        await job?.promise.catch(() => undefined);
+      } else if (action === "download") {
+        const ready = await fileExists(cachedPath(name));
+        if (closing) throw new Error("Voice transcription service is closed.");
+        // The transfer outlives the settings pane. Its status is available on the next visit.
+        if (!ready) void download(name).catch(() => undefined);
+      } else throw new Error("Unknown voice model action.");
     }
-    if (!canDownloadDefaultModel()) {
-      throw new Error("Automatic Whisper model download is disabled for this model.");
+    return {
+      configured: customPath ? "Custom file" : modelName,
+      models: await Promise.all(VoiceModelSchema.options.map(async name => ({
+        name,
+        bytes: MODEL_FILES[name].bytes,
+        ready: await fileExists(cachedPath(name)),
+        received: downloads.get(name)?.received ?? null,
+        error: errors.get(name) ?? null,
+      }))),
+    };
+  }
+
+  async function ensureModel(selected?: VoiceModel): Promise<string> {
+    const target = selected ? cachedPath(selected) : modelPath;
+    if (await fileExists(target)) return target;
+    if (closing) throw new Error("Voice transcription service is closed.");
+    if (!selected && customPath) throw new Error(`Whisper model not found at ${target}.`);
+    if (selected === "large-v3-turbo-q5_0") {
+      throw new Error("Download Large V3 Turbo in Settings → Voice before using it.");
     }
-    if (!modelDownload) {
-      modelDownload = downloadDefaultModel(
-        modelPath,
-        modelName,
-        input.logger,
-        closeController.signal,
-      ).finally(() => {
-        modelDownload = null;
-      });
-    }
-    return modelDownload;
+    return download(selected ?? modelName);
   }
 
   function transcribe(payload: unknown): Promise<VoiceTranscriptionResponse> {
@@ -150,7 +201,7 @@ export function createVoiceTranscriptionService(input: {
       throw new Error("Voice recording is too large. Keep dictation under two minutes.");
     }
 
-    const selectedModelPath = await ensureModel();
+    const selectedModelPath = await ensureModel(request.model);
     const workDir = path.join(input.storeDir, "tmp", "voice");
     await fs.mkdir(workDir, { recursive: true });
     const id = randomUUID();
@@ -175,7 +226,7 @@ export function createVoiceTranscriptionService(input: {
       return {
         text,
         binaryPath,
-        modelName,
+        modelName: request.model ?? modelName,
         modelPath: selectedModelPath,
         durationMs: request.durationMs ?? 0,
       };
@@ -191,8 +242,9 @@ export function createVoiceTranscriptionService(input: {
     if (closePromise) return closePromise;
     closing = true;
     closeController.abort();
+    for (const job of downloads.values()) job.controller.abort();
     for (const child of activeProcesses) stopVoiceProcess(child);
-    closePromise = Promise.allSettled([...activeTranscriptions, ...(modelDownload ? [modelDownload] : []), ...(binaryDownload ? [binaryDownload] : [])])
+    closePromise = Promise.allSettled([...activeTranscriptions, ...Array.from(downloads.values(), job => job.promise), ...(binaryDownload ? [binaryDownload] : [])])
       .then(() => {
         if (activeProcesses.size > 0) {
           throw new Error(`Voice transcription leaked ${activeProcesses.size} process(es).`);
@@ -201,7 +253,7 @@ export function createVoiceTranscriptionService(input: {
     return closePromise;
   }
 
-  return { close, status, transcribe };
+  return { close, status, models, transcribe };
 }
 
 function parseVoiceTranscriptionRequest(payload: unknown): VoiceTranscriptionRequest {
@@ -213,6 +265,7 @@ function parseVoiceTranscriptionRequest(payload: unknown): VoiceTranscriptionReq
     throw new Error(`Unsupported voice audio format: ${mimeType}`);
   }
   return {
+    model: VoiceModelSchema.optional().parse(record.model),
     audioBase64,
     mimeType: mimeType || "audio/wav",
     durationMs: typeof record.durationMs === "number" && Number.isFinite(record.durationMs)
@@ -355,6 +408,7 @@ async function downloadDefaultModel(
   modelName: string,
   logger: VoiceLogger,
   signal: AbortSignal,
+  onProgress: (bytes: number) => void,
 ): Promise<string> {
   const url = `https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-${modelName}.bin`;
   await fs.mkdir(path.dirname(targetPath), { recursive: true });
@@ -364,16 +418,25 @@ async function downloadDefaultModel(
   if (!response.ok || !response.body) {
     throw new Error(`Unable to download Whisper model: ${response.status} ${response.statusText}`.trim());
   }
-  const sizeBytes = await streamVoiceModelResponseToFile({
-    response,
-    targetPath: tempPath,
-    signal,
-    minBytes: MODEL_MIN_BYTES,
-    maxBytes: MODEL_MAX_BYTES,
-  });
-  await fs.rename(tempPath, targetPath);
-  await fs.chmod(targetPath, 0o600).catch(() => undefined);
-  logger.info("whisper model downloaded", { modelName, targetPath, sizeBytes });
+  const known = VoiceModelSchema.safeParse(modelName);
+  const expected = known.success ? MODEL_FILES[known.data] : undefined;
+  const hash = createHash("sha256");
+  try {
+    const sizeBytes = await streamVoiceModelResponseToFile({
+      response,
+      targetPath: tempPath,
+      signal,
+      minBytes: expected?.bytes ?? MODEL_MIN_BYTES,
+      maxBytes: expected?.bytes ?? MODEL_MAX_BYTES,
+      onChunk: (chunk, size) => { hash.update(chunk); onProgress(size); },
+    });
+    signal.throwIfAborted();
+    if (expected && hash.digest("hex") !== expected.sha256) throw new Error("Whisper model verification failed. Retry the download.");
+    await fs.rename(tempPath, targetPath);
+    logger.info("whisper model downloaded", { modelName, targetPath, sizeBytes });
+  } finally {
+    await fs.rm(tempPath, { force: true });
+  }
   return targetPath;
 }
 
@@ -383,6 +446,7 @@ export function streamVoiceModelResponseToFile(input: {
   signal: AbortSignal;
   minBytes: number;
   maxBytes: number;
+  onChunk?: (chunk: Uint8Array, bytes: number) => void;
 }): Promise<number> {
   return streamWhisperResponseToFile(input, "model");
 }
@@ -393,6 +457,7 @@ async function streamWhisperResponseToFile(input: {
   signal: AbortSignal;
   minBytes: number;
   maxBytes: number;
+  onChunk?: (chunk: Uint8Array, bytes: number) => void;
 }, kind: "model" | "binary"): Promise<number> {
   const declaredBytes = Number(input.response.headers.get("content-length"));
   if (Number.isFinite(declaredBytes) && declaredBytes > input.maxBytes) {
@@ -412,7 +477,8 @@ async function streamWhisperResponseToFile(input: {
         if (sizeBytes > input.maxBytes) {
           throw new Error(`Whisper ${kind} download exceeds the configured byte limit.`);
         }
-        await file.write(value);
+        await file.writeFile(value);
+        input.onChunk?.(value, sizeBytes);
       }
     } catch (error) {
       await reader.cancel().catch(() => undefined);

@@ -123,9 +123,11 @@ In **Models → Versions**, open a locally trained adapter and choose **Benchmar
 
 ## Local voice dictation
 
-Voice dictation uses whisper.cpp locally with `small.en-q5_1` by default, a quantized English model with an approximately 181 MiB download. OpenPond downloads it once on first transcription and reuses the file in `voice-models/` inside the active home. Each transcription loads the model into a separate process that exits afterward; working memory exceeds the download size.
+Open **Settings → Voice** to choose the default dictation model. Small English (`small.en-q5_1`, 190 MB) downloads on first use. To use Large V3 Turbo (`large-v3-turbo-q5_0`, 574 MB), click **Download** beside it and wait for **Installed**, then select it as the default or for a single provider. You can cancel a download and retry later.
 
-Set `OPENPOND_WHISPER_MODEL_NAME` before starting OpenPond to select another model, for example `OPENPOND_WHISPER_MODEL_NAME=base.en pnpm dev` for the lighter development setup. Restart OpenPond after changing the environment. Each model name selects its own cached file, so an existing `base.en` download does not prevent the new default from downloading. Set `OPENPOND_WHISPER_MODEL` to use an existing GGML model at a custom path instead of downloading one.
+Codex, Gemini and Claude each start on **Use default**. Select a model beside a provider to override that choice. Other chats always use the default. Dictation runs locally with whisper.cpp. OpenPond reuses model files in `voice-models/` inside the active home. Each transcription loads the model into a separate process that exits afterward. Working memory exceeds the download size.
+
+To configure the initial default before starting OpenPond, set `OPENPOND_WHISPER_MODEL_NAME`, for example `OPENPOND_WHISPER_MODEL_NAME=base.en pnpm dev` for the lighter development setup. Restart OpenPond after changing the environment. Each model name selects its own cached file, so an existing `base.en` download does not prevent the new default from downloading. Set `OPENPOND_WHISPER_MODEL` to use an existing GGML model at a custom path instead of downloading one.
 
 ## Upgrading the previous layout
 
