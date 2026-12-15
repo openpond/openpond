@@ -1,11 +1,13 @@
 import { clientChoiceStorage, useHydratedClientChoice } from "../../lib/client-choice-storage";
 import {
   useCallback,
+  useContext,
   useEffect,
   useRef,
   useState,
   useSyncExternalStore,
 } from "react";
+import { VoiceProviderContext, selectedVoiceModel } from "../../lib/voice-preferences";
 import { Mic, Square, X } from "../icons";
 import { api, type ClientConnection } from "../../api";
 import type { ShowAppToast } from "../../app/app-state";
@@ -27,6 +29,7 @@ import {
 type VoiceInputPhase = "idle" | "starting" | "recording";
 
 type VoiceInputButtonProps = {
+  provider?: string;
   connection: ClientConnection | null;
   buttonClassName: string;
   wrapperClassName?: string;
@@ -46,9 +49,10 @@ type VoiceInputButtonProps = {
 const MAX_RECORDING_MS = 120_000;
 const VOICE_SETUP_NOTICE_KEY = "openpond.voice.setupNoticeAcknowledged";
 const VOICE_SETUP_NOTICE_MESSAGE =
-  "Voice dictation runs locally with whisper.cpp. OpenPond uses a local whisper-cli binary and downloads the voice model on first use.";
+  "Voice dictation runs locally with whisper.cpp. OpenPond downloads the selected model on first use if needed. You can change models in Settings → Voice.";
 
 export function VoiceInputButton({
+  provider,
   connection,
   buttonClassName,
   wrapperClassName = "",
@@ -61,6 +65,8 @@ export function VoiceInputButton({
   transcriptionChannelKey,
   submitLabel = "Send",
 }: VoiceInputButtonProps) {
+  const inheritedProvider = useContext(VoiceProviderContext);
+  const recordingModel = useRef<ReturnType<typeof selectedVoiceModel>>(undefined);
   const recorderRef = useRef<VoiceRecorder | null>(null);
   const stopTimerRef = useRef<number | null>(null);
   const connectionRef = useRef(connection);
@@ -127,7 +133,7 @@ export function VoiceInputButton({
   }, [clearStopTimer]);
 
   const transcribe = useCallback(
-    async (audio: RecordedVoiceAudio, signal: AbortSignal) => {
+    async (audio: RecordedVoiceAudio, signal: AbortSignal, model: ReturnType<typeof selectedVoiceModel>) => {
       const currentConnection = connectionRef.current;
       if (!currentConnection) throw new Error("Voice input is still connecting.");
       const status = await api.voiceTranscriptionStatus(currentConnection, {
@@ -137,6 +143,7 @@ export function VoiceInputButton({
         throw new Error(status.installHint ?? "Install whisper.cpp to use dictation.");
       }
       const response = await api.transcribeVoice(currentConnection, {
+        model,
         audioBase64: await blobToBase64(audio.blob),
         durationMs: Math.round(audio.durationMs),
         language,
@@ -161,12 +168,13 @@ export function VoiceInputButton({
     if (!recorder) return;
     setPhase("idle");
     setWaveformLevels(emptyVoiceWaveformLevels());
+    const model = recordingModel.current;
     void startVoiceTranscription(
       transcriptionChannelKey,
       async (signal) => {
         const audio = await recorder.stop();
         if (signal.aborted) return;
-        return transcribe(audio, signal);
+        return transcribe(audio, signal, model);
       },
       (text, shouldSubmit) => onTranscript(text, { submit: shouldSubmit }),
       { submit },
@@ -187,6 +195,7 @@ export function VoiceInputButton({
       showToast("Voice recording is not available in this browser.", "error");
       return;
     }
+    recordingModel.current = selectedVoiceModel(provider ?? inheritedProvider);
     setPhase("starting");
     try {
       const desktopPermission = await window.openpond?.requestMicrophoneAccess?.();
@@ -222,7 +231,7 @@ export function VoiceInputButton({
       if (mountedRef.current) showToast(voiceErrorMessage(error), "error");
       await cancelRecording();
     }
-  }, [cancelRecording, showToast, stopAndTranscribe]);
+  }, [cancelRecording, inheritedProvider, provider, showToast, stopAndTranscribe]);
 
   const startRecording = useCallback(() => {
     if (setupNoticeAcknowledgedRef.current) {

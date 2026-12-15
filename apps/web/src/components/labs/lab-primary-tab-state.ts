@@ -16,7 +16,7 @@ type NavigationMode = "push" | "replace";
 type NavigationGuard = (destination: string, changingProject?: boolean) => boolean | Promise<boolean>;
 const guards = new Set<NavigationGuard>();
 const listeners = new Set<() => void>();
-const settingsSections = new Set<SettingsSection>(["appearance", "account", "notifications", "harness", "harness-refiner", "harness-continuous-review", "harness-contents", "harness-releases", "profile", "skills", "configuration", "context", "training", "subagents", "editor", "providers", "extensions", "conversation-imports", "dataset-storage", "remote", "usage", "personalization", "diagnostics"]);
+const settingsSections = new Set<SettingsSection>(["appearance", "account", "notifications", "voice", "harness", "harness-refiner", "harness-continuous-review", "harness-contents", "harness-releases", "profile", "skills", "configuration", "context", "training", "subagents", "editor", "providers", "extensions", "conversation-imports", "dataset-storage", "remote", "usage", "personalization", "diagnostics"]);
 const viewPaths = { apps: "/apps", outputs: "/outputs", projects: "/projects", scheduled: "/workflows", team: "/team", community: "/community" } as const;
 let listening = false;
 let cacheKey = "";

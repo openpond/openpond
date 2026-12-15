@@ -1816,6 +1816,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
       accountRemoteAccessPayload: (action, payload) => remoteRelayManager.settings(action, payload),
       enableRemoteAccessPayload: remoteAccess.enable,
       disableRemoteAccessPayload: remoteAccess.disable,
+      voiceModelsPayload: voiceTranscription.models,
       voiceTranscriptionStatusPayload: voiceTranscription.status,
       transcribeVoicePayload: voiceTranscription.transcribe,
       ...desktopVisualHttp,

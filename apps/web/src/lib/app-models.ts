@@ -52,6 +52,7 @@ export type SettingsSection =
   | "ponder"
   | "account"
   | "notifications"
+  | "voice"
   | "harness"
   | "harness-refiner"
   | "harness-continuous-review"

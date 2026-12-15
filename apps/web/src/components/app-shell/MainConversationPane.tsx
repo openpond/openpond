@@ -1,3 +1,4 @@
+import { VoiceProviderContext } from "../../lib/voice-preferences";
 import { lazy, Suspense, useContext, useState, type ComponentProps, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Plus } from "../icons";
@@ -77,7 +78,13 @@ export function MainConversationPane({
   const approvalControls = (
     <>
       {trainingHandoff}
-      {approval.approval && <Suspense fallback={null}><ApprovalRequestCard {...approval} /></Suspense>}
+      {approval.approval && (
+        <Suspense fallback={null}>
+          <VoiceProviderContext.Provider value={composer.provider}>
+            <ApprovalRequestCard {...approval} />
+          </VoiceProviderContext.Provider>
+        </Suspense>
+      )}
     </>
   );
   const { showChatThread } = conversation.scroll;
@@ -142,6 +149,7 @@ export function MainConversationPane({
                   submissionScopeKey={composer.submissionScopeKey}
                   getCurrentSubmissionScopeKey={composer.getCurrentSubmissionScopeKey}
                   disabled={composer.running}
+                  development={composer.experience === "development"}
                   resourceKind={start.resourceKind}
                   onOpenModel={start.onOpenModel}
                   onFocus={() => setStarterFocusVersion((current) => current + 1)}

@@ -1,0 +1,45 @@
+.voice-settings .account-row {
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  min-height: 56px;
+}
+
+.voice-settings .account-details:first-child {
+  grid-column: span 2;
+}
+
+.voice-settings .account-details span {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.voice-settings .dropdown-select {
+  width: 184px;
+}
+
+.voice-settings .voice-installed {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: var(--ui-row);
+}
+
+.voice-settings progress {
+  width: 100%;
+  height: 5px;
+}
+
+.voice-settings .account-list-note:last-child {
+  border-bottom: 0;
+}
+
+@media (max-width: 720px) {
+  .voice-settings .account-row:has(.dropdown-select) {
+    grid-template-columns: 20px minmax(0, 1fr);
+  }
+
+  .voice-settings .dropdown-select {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+}

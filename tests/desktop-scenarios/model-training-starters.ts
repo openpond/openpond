@@ -72,8 +72,14 @@ export default desktopScenario({
       })()`);
       await waitForRendererCondition(harness, `document.querySelector('.composer-attachment-card')?.textContent?.includes(${JSON.stringify(`${method}-examples.json`)})`, "fixture attachment");
       const initialModel = await harness.renderer.evaluate<string>(`document.querySelector('.codex-model-trigger')?.textContent ?? ''`);
+      if (method === "decision") {
+        await harness.renderer.evaluate(`document.querySelector('.model-training-starter')?.click()`);
+        await waitForRendererCondition(harness, `!!document.querySelector('.resource-setup-sentence')`, "model setup");
+      }
       await harness.renderer.evaluate(`document.querySelectorAll('.model-training-starter')[${index}].click()`);
-      const prompt = await harness.renderer.evaluate<string>(`document.querySelector('.composer-inline-input')?.innerText ?? ''`);
+      await waitForRendererCondition(harness, `!!document.querySelector('.resource-setup-sentence')`, "training draft");
+      const readInstructions = () => harness.renderer.evaluate<string>(`document.querySelector('.resource-setup-sentence')?.innerText.split('\\n\\n').at(-1) ?? ''`);
+      const prompt = await readInstructions();
       const readSetup = () => harness.renderer.evaluate<string>(`document.querySelector('.resource-setup-editor .resource-setup-sentence')?.textContent ?? ''`);
       const setup = await readSetup();
       check(`${method}:existingDraftPreserved`, prompt.startsWith(prefix.trimEnd()));
@@ -85,14 +91,14 @@ export default desktopScenario({
       check(`${method}:clickDoesNotSend`, JSON.stringify(await startedTurns()) === JSON.stringify(baselineTurns));
       await harness.renderer.evaluate(`document.querySelectorAll('.model-training-starter')[3].click()`);
       check(`${method}:switchUpdatesSetup`, (await readSetup()).includes("Weight-space programming"));
-      check(`${method}:switchPreservesTypedDraft`, prompt === await harness.renderer.evaluate(`document.querySelector('.composer-inline-input')?.innerText ?? ''`));
+      check(`${method}:switchPreservesTypedDraft`, prompt === await readInstructions());
       await harness.renderer.evaluate(`document.querySelectorAll('.model-training-starter')[${index}].click()`);
       if (index === 0) {
         await harness.renderer.selectSession(sentinel.id);
         check("otherChatDoesNotReceiveDraft", await harness.renderer.evaluate(`!document.querySelector('.composer-inline-input')?.textContent?.includes('starter acceptance')`));
         await harness.renderer.evaluate(`document.querySelector('button[aria-label="New thread"]')?.click()`);
         await waitForRendererCondition(harness, `!!document.querySelector('.model-training-starter')`, "return to start");
-        check("returnToScopeRestoresDraft", setup === await readSetup() && prompt === await harness.renderer.evaluate(`document.querySelector('.composer-inline-input')?.innerText ?? ''`));
+        check("returnToScopeRestoresDraft", setup === await readSetup() && prompt === await readInstructions());
         check("returnToScopeRestoresAttachment", await harness.renderer.evaluate(`!!document.querySelector('.composer-attachment-card')?.textContent?.includes('sft-examples.json')`));
         // Keep collecting all actual agent outcomes on the released version even
         // if this regression is present; the failed assertion remains in report.

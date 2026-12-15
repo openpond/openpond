@@ -1,3 +1,4 @@
+import { VoiceProviderContext } from "../../lib/voice-preferences";
 import { useFilePreviewRequests } from "../../hooks/useFilePreviewRequests";
 import { useChatFileOpen } from "../../hooks/useChatFileOpen";
 import { ChatTimelineEntry } from "../chat/ChatTimelineEntry";
@@ -351,7 +352,9 @@ export function RightChatPane({
         {timelineRows.map(row => <ChatTimelineEntry key={row.id} row={row} renderMessage={renderRow} />)}
       </div>
       <div className={`composer-stack dock right-chat-composer ${activePanelView.pendingApproval ? "has-approval" : ""}`}>
-        <ApprovalRequestCard connection={connection} showToast={showToast} approval={activePanelView.pendingApproval} onResolve={onResolveApproval} />
+        <VoiceProviderContext.Provider value={panel.provider}>
+          <ApprovalRequestCard connection={connection} showToast={showToast} approval={activePanelView.pendingApproval} onResolve={onResolveApproval} />
+        </VoiceProviderContext.Provider>
         <Composer
           mode="dock"
           prompt={panel.prompt}

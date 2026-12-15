@@ -2,6 +2,7 @@ import { DropdownSelect } from "../DropdownSelect";
 import "../../styles/settings/docked-settings.css";
 import { WorkspaceFrame } from "../workspace/ui/WorkspaceFrame";
 import { PonderSettingsSection } from "./PonderSettingsSection";
+import { VoiceSettingsSection } from "./VoiceSettingsSection";
 import { AppearanceSettingsSection } from "./AppearanceSettingsSection";
 import { ConfigurationSettings } from "./ConfigurationSettings";
 import {
@@ -276,6 +277,8 @@ export function SettingsView({
           />
         ) : section === "ponder" ? (
           <PonderSettingsSection key={JSON.stringify([payload?.account.activeProfile, payload?.account.baseUrl, payload?.account.profile?.id, payload?.account.state, payload?.preferences.defaultTeamId])} connection={connection} />
+        ) : section === "voice" ? (
+          <VoiceSettingsSection key={mountedScope} connection={connection} />
         ) : section === "notifications" ? (
           <NotificationsSettingsSection
             currentUserId={teamChatCurrentUserId}

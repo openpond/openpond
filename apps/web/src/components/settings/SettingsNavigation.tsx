@@ -8,6 +8,7 @@ import {
   Code2,
   FileText,
   MessageSquare,
+  Mic,
   HardDrive,
   Puzzle,
   RadioTower,
@@ -37,6 +38,7 @@ const SETTINGS_NAVIGATION_GROUPS: SettingsNavigationGroup[] = [
     items: [
       { section: "account", label: "Account", Icon: UserCircle },
       { section: "ponder", label: "Pal", Icon: Bot },
+      { section: "voice", label: "Voice", Icon: Mic },
       { section: "notifications", label: "Notifications", Icon: Bell },
       { section: "providers", label: "Providers", Icon: MessageSquare },
       { section: "conversation-imports", label: "Conversation imports", Icon: RefreshCw },
