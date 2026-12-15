@@ -31,7 +31,7 @@ export function PythonDebugPanel({ debug }: { debug: ReturnType<typeof usePython
               Debug file
             </button>
           ) : (
-            <button onClick={() => dock.reveal("files")}>Open Files</button>
+            <button onClick={dock.showFiles}>Open Files</button>
           )}
           <button onClick={() => workspace.configure(true)}>Environments</button>
         </div>

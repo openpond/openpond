@@ -319,13 +319,15 @@ function WorkspaceMonacoEditor({
 
   const activeEditor = activeModelKey && containerRef.current?.closest('[data-dock-tool="editor"]') ? editorRef.current : null;
   return <>
-    <div className="workspace-file-editor" ref={containerRef} />
-    {pythonFile && activeModelKey && editorRef.current && (
-      <Suspense fallback={null}>
-        <PythonEditorTools key={activeModelKey} editor={editorRef.current} filePath={filePath}
-          active={!!activeEditor} statusSlot={showPosition && activeEditor ? statusSlot : null} />
-      </Suspense>
-    )}
+    <div className="workspace-file-editor">
+      {pythonFile && activeModelKey && editorRef.current && (
+        <Suspense fallback={null}>
+          <PythonEditorTools key={activeModelKey} editor={editorRef.current} filePath={filePath}
+            active={!!activeEditor && showPosition} />
+        </Suspense>
+      )}
+      <div className="workspace-monaco-surface" ref={containerRef} />
+    </div>
     {statusSlot && activeEditor && showPosition && createPortal(
       <EditorPosition key={activeModelKey!} editor={activeEditor} readOnly={Boolean(readOnly)} />, statusSlot,
     )}

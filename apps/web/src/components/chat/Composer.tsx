@@ -74,7 +74,6 @@ import { TaskInboxPanel } from "./TaskInboxPanel";
 import {
   ComposerProjectTargetControl,
   ComposerProfileTargetControl,
-  WorkspaceActionControl,
 } from "./ComposerControls";
 import { ComposerGoalStrip } from "./ComposerGoalStrip";
 import { useComposerGoalControls } from "./useComposerGoalControls";
@@ -98,6 +97,7 @@ import { composerPlaceholder, composerTaskDraftShortcut, saveComposerTaskDraft }
 import {
   ComposerCommandMenu,
   filterComposerCommandMenuSections,
+  type ComposerAddMenuGroup,
   type ComposerCommandMenuItem,
   buildComposerAddMenuSections,
 } from "./ComposerCommandMenu";
@@ -226,7 +226,6 @@ export function Composer({
   onProviderSetupOpen,
   onProjectTargetChange,
   onProfileTargetChange,
-  onWorkspaceTargetChange,
   onModelChange,
   onCodexPermissionModeChange,
   onCodexReasoningEffortChange,
@@ -255,8 +254,6 @@ export function Composer({
   }, []);
   const taskInbox = useTaskInbox(connection, taskSessionId, taskEvents);
   const issueAction = useDesktopLogIssueAction({ conversationId, inbox: taskInbox, running, onSubmit, showToast, enabled: surface === "chat" });
-  const showIssueAction = Boolean(issueAction);
-  const showIssueRetry = Boolean(issueAction?.retry);
   const [configureSlot, setConfigureSlot] = useState<HTMLSpanElement | null>(null);
   const resourceContextEnabled = surface === "chat" && enableResourceContext &&
     (!projectTarget.projectScopeKey || Boolean(resourceSetup || draftResourceKind));
@@ -303,6 +300,7 @@ export function Composer({
     string | null
   >(null);
   const [addMenuOpen, setAddMenuOpen] = useState(false);
+  const [addMenuGroup, setAddMenuGroup] = useState<ComposerAddMenuGroup | null>(null);
   const [savingTaskDraft, setSavingTaskDraft] = useState(false);
   const [selectedActionId, setSelectedActionId] = useState<string | null>(
     initialRequestedAction?.actionId ?? null
@@ -712,15 +710,13 @@ export function Composer({
     [availableProfileSkills]
   );
   const addMenuSections = useMemo(() => buildComposerAddMenuSections({
-    work: experience === "work",
     actions: addMenuSlashItems,
     skills: addMenuSkillItems,
     openpond: addMenuOpenPondItems,
     mentions: addMenuMentionItems,
-    logIssue: showIssueAction,
-    retryIssueSettings: showIssueRetry,
-    goal: provider === "codex" && !hasResourceSetup,
-  }), [addMenuMentionItems, addMenuOpenPondItems, addMenuSkillItems, addMenuSlashItems, experience, hasResourceSetup, provider, showIssueAction, showIssueRetry]);
+    group: addMenuGroup,
+    searching: addMenuQuery.trim().length > 0,
+  }), [addMenuGroup, addMenuMentionItems, addMenuOpenPondItems, addMenuQuery, addMenuSkillItems, addMenuSlashItems]);
   const filteredAddMenuSections = useMemo(
     () => filterComposerCommandMenuSections(addMenuSections, addMenuQuery),
     [addMenuQuery, addMenuSections]
@@ -729,6 +725,9 @@ export function Composer({
     () => filteredAddMenuSections.flatMap((section) => section.items),
     [filteredAddMenuSections]
   );
+  useEffect(() => {
+    if (!addMenuOpen) setAddMenuGroup(null);
+  }, [addMenuOpen]);
   useEffect(() => {
     if (!addMenuOpen) return;
     setAddMenuIndex((current) => (current < addMenuItems.length ? current : 0));
@@ -739,7 +738,6 @@ export function Composer({
     useComposerGoalControls({ goal: goalRuntime, connection, sessionId: goalSessionId, pause: onPauseGoal, stop: onStop, showToast });
   const stopControlLabel = activeGoalRuntime ? "Pause goal" : "Stop response";
   const stopControlIcon = activeGoalRuntime ? "pause" : "stop";
-  const showWorkspaceFooterControls = projectTarget.value !== "none";
   const steerDrafts = composerSteerDraftsForScope(
     steerDraftsByScope,
     submissionScopeKey,
@@ -1209,8 +1207,14 @@ export function Composer({
   }
 
   function selectAddMenuItem(item: ComposerCommandMenuItem) {
+    if (item.kind === "group" || item.kind === "back") {
+      setAddMenuGroup(item.kind === "group" ? item.group : null);
+      setAddMenuIndex(0);
+      return;
+    }
     const range = addMenuSelectionRange();
     setAddMenuOpen(false);
+    setAddMenuGroup(null);
     setAddMenuQuery("");
     if (item.kind === "log-issue" || item.kind === "retry-issue-settings") {
       if (item.kind === "log-issue") void issueAction?.logIssue();
@@ -1668,14 +1672,6 @@ export function Composer({
               placement={dropdownPlacement}
               state={profileTarget}
               onChange={onProfileTargetChange}
-            />
-          ) : null}
-          {mode === "start" && showWorkspaceFooterControls ? (
-            <WorkspaceActionControl
-              busy={busy}
-              placement={dropdownPlacement}
-              state={workspaceTarget}
-              onChange={onWorkspaceTargetChange}
             />
           ) : null}
         </div>

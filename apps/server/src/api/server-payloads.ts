@@ -16,6 +16,7 @@ import {resolveHostedApiAccess} from "../openpond/hosted-api-access.js";
 import { nativeTerminalCommand } from "../runtime/native-agents/terminal-command.js";
 import { NATIVE_AGENTS, nativeAgentLaunch } from "../runtime/native-agents/config.js";
 import { applyNativeAgentStatus, probeNativeAgent } from "../runtime/native-agents/setup.js";
+import { checkNativeUpdate, updateNativeAgent } from "../runtime/native-agents/native-updater.js";
 import { withCodexModelCatalog } from "../providers/codex-model-catalog.js";
 import { withOpenAiSubscriptionCatalog } from "../providers/openai-subscription-catalog.js";
 import { isNativeAgentId } from "../runtime/native-agents/config.js";
@@ -1883,6 +1884,14 @@ export function createServerPayloads(deps: ServerPayloadDependencies) {
     nativeAgentSetupPayload: async (provider: string, payload: unknown, signal?: AbortSignal) => {
       const input = payload && typeof payload === "object" ? payload as Record<string, unknown> : {};
       if (provider === "codex") {
+        if (input.action === "check-update" || input.action === "update") {
+          const binary = (await refreshCodexStatus?.(true) ?? getCodexStatus()).binaryPath;
+          if (!binary) throw new Error("Install Codex before updating it.");
+          if (input.action === "check-update") return checkNativeUpdate("codex", { binary, signal });
+          const result = await updateNativeAgent("codex", { binary, signal, onlyIfAvailable: input.automatic === true });
+          if (result.updated) await refreshCodexStatus?.(true);
+          return { ...result, settings: await providerSettingsPayload({ refreshCatalog: false }) };
+        }
         if (input.action === "login") {
           const binary = (await refreshCodexStatus?.() ?? getCodexStatus()).binaryPath;
           if (!binary) throw new Error("Install Codex before signing in.");
@@ -1895,6 +1904,13 @@ export function createServerPayloads(deps: ServerPayloadDependencies) {
       }
       if (!isNativeAgentId(provider)) throw new Error("Unknown native agent.");
       const file = await loadProvidersFile();
+      if (provider === "claude-code" && (input.action === "check-update" || input.action === "update")) {
+        const launch = nativeAgentLaunch(provider, file.providers[provider]);
+        if (input.action === "check-update") return checkNativeUpdate("claude-code", { binary: launch.command, env: launch.env, signal });
+        const result = await updateNativeAgent("claude-code", { binary: launch.command, env: launch.env, signal, onlyIfAvailable: input.automatic === true });
+        if (result.updated) await probeNativeAgent(provider, file.providers[provider], { signal, force: true }).catch(() => undefined);
+        return { ...result, settings: await providerSettingsPayload({ refreshCatalog: false }) };
+      }
       if (input.action === "login") {
         const launch = nativeAgentLaunch(provider, file.providers[provider]);
         if (isRegisteredAcpProvider(provider)) throw new Error("Choose an advertised ACP authentication method to sign in.");

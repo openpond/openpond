@@ -3,6 +3,7 @@ import { useErrorToast } from "../../app/AppToastContext";
 import { useState } from "react";
 import { CreationDialog } from "../dialogs/CreationDialog";
 import { Cloud, Folder, FolderOpen, FolderPlus, Monitor, X } from "../icons";
+import "../../styles/projects/project-dialogs.css";
 
 type ProjectCollection = { name: string; sourceFolders: string[]; primaryFolder: string };
 

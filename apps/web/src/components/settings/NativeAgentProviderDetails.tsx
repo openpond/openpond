@@ -5,6 +5,7 @@ import { modelDisplayLabel } from "../../lib/model-display";
 import { useNativeLogin } from "../terminal/NativeLoginProvider";
 import { NativeSetupTerminal } from "../terminal/NativeSetupTerminal";
 import { DropdownSelect } from "../DropdownSelect";
+import { NativeUpdateControls } from "./NativeUpdateControls";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { CheckCircle2, CircleAlert, Loader2, RefreshCw } from "../icons";
 import type { ChatProvider, ProviderConfig, ProviderConfigPatch, ProviderStatus, ProviderModel } from "@openpond/contracts";
@@ -140,10 +141,9 @@ export function NativeAgentProviderDetails({ connection, providerId, config, sta
     </div> : null}
     {installation ? <div className="native-agent-installation">
       <small className="native-agent-version" title={installation.executablePath}>{installation.version}</small>
-      {installation.latestVersion ? <small>{installation.updateAvailable ? `Claude Code ${installation.latestVersion} is available.` : "Claude Code is up to date."}</small> : null}
       {installation.channel ? <small>{installation.channel === "stable" ? `Stable channel${installation.stableVersion ? `, ${installation.stableVersion}` : ""}. New models may require the latest channel.` : "Latest channel"}</small> : null}
-      {installation.updateAvailable ? <a href="https://code.claude.com/docs/en/setup#configure-release-channel" target="_blank" rel="noreferrer">Update instructions</a> : null}
     </div> : result?.version ? <small className="native-agent-version">{result.version}</small> : null}
+    {providerId === "claude-code" || providerId === "codex" ? <NativeUpdateControls connection={connection} agent={providerId} name={status.displayName} disabled={disabled} onUpdated={() => void check()} /> : null}
     {!registered && result?.status === "needs_login" ? <button type="button" className="settings-secondary" disabled={disabled || dirty || !connection} title={dirty ? "Save changes before signing in to a different installation" : undefined} onClick={() => providerId === "claude-code" && nativeLogin.active ? nativeLogin.resume() : void login()}>{providerId === "claude-code" && nativeLogin.active ? "Continue sign-in" : "Sign in"}</button> : null}
     {registered && result?.authMethods?.length ? <div className="acp-auth-methods">{result.authMethods.map(method => method.type === "terminal" ? <p key={method.id}>Use {method.name} in the agent’s own terminal, then refresh this connection.</p> : <button key={method.id} type="button" className="settings-secondary" disabled={disabled || dirty || !connection} onClick={() => void authenticate(method.id)} title={method.description}>{method.name}</button>)}</div> : null}
     {result?.status === "missing" && info.install ? <p><a href={info.install} target="_blank" rel="noreferrer">Install {status.displayName}</a>, then refresh this connection.</p> : null}

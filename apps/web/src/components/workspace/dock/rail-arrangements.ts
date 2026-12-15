@@ -10,5 +10,5 @@ export type RailArrangement = "Chat" | "Research" | "Develop";
 export const arrangementRailTools: Record<RailArrangement, ReadonlySet<WorkspaceToolId>> = {
   Chat: new Set<WorkspaceToolId>(["chat", "conversations", "agents", "team", "inbox", "browser"]),
   Research: new Set<WorkspaceToolId>(["chat", "conversations", "agents", "inbox", "models", "benchmarks", "datasets", "graders", "results", "architecture"]),
-  Develop: new Set<WorkspaceToolId>(["chat", "conversations", "agents", "files", "editor", "browser", "details"]),
+  Develop: new Set<WorkspaceToolId>(["chat", "conversations", "agents", "editor", "browser", "details"]),
 };

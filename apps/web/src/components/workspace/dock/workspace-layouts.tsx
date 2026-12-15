@@ -12,7 +12,7 @@ export type { WorkspaceLayout } from "./layout-record";
 export function baseArrangement(layout: WorkspaceLayout | null) {
   if (layout?.arrangement) return layout.arrangement;
   const panels = layout?.geometry.panels;
-  if (panels?.editor && panels.files && panels.terminal) return "Develop";
+  if (panels?.editor && panels.terminal) return "Develop";
   if (panels?.results && panels.datasets && panels.graders) return "Research";
   return "Chat";
 }

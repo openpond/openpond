@@ -45,7 +45,7 @@ type Preset = "Chat" | "Research" | "Develop";
 const defaultHidden = workspaceToolIds.filter(id => workspaceTool(id).shortcut === false);
 const initialTools = ["chat", "conversations"] as const;
 const defaultChatTools = new Set<WorkspaceToolId>([...initialTools, "agents"]);
-const defaultRailPins = ["chat", "conversations", "models", "benchmarks", "results", "editor", "files", "browser", "datasets", "graders", "terminal", "logs"];
+const defaultRailPins = ["chat", "conversations", "models", "benchmarks", "results", "editor", "browser", "datasets", "graders", "terminal", "logs"];
 const labels = new Map(dockPositions);
 
 function isLegacyChatLayout(layout: WorkspaceLayout) {
@@ -81,6 +81,7 @@ export function useWorkspaceDockController({ scope, conversations, onOpenHiddenT
   const compactGeometry = useRef<SerializedDockview | null>(null);
   const short = useRef({ order: [] as string[], hidden: defaultHidden as string[] });
   const pending = useRef(new Set<WorkspaceToolId>());
+  const [fileSidebarOpen, setFileSidebarOpen] = useState(true);
   const [revision, setRevision] = useState(0);
   const [menuState, setMenu] = useState<Menu | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -334,6 +335,7 @@ export function useWorkspaceDockController({ scope, conversations, onOpenHiddenT
     const connectionsSection = retainConnectionsSection ? resume.current["connections.section"] : undefined;
     resume.current = { ...layout?.resume, ...(connectionsSection ? { "connections.section": connectionsSection } : {}) };
     arrangement.current = layout ? baseArrangement(layout) : preset;
+    setFileSidebarOpen(true);
     customized.current = layout?.customized ?? preset !== "Chat";
     try {
       view.exitMaximizedGroup();
@@ -351,7 +353,6 @@ export function useWorkspaceDockController({ scope, conversations, onOpenHiddenT
       } else if (preset === "Develop") {
         addWorkspacePanel(view, "editor");
         const chat = placeWorkspacePanel(view, "chat", { position: "left" });
-        placeWorkspacePanel(view, "files", { position: "right" });
         placeWorkspacePanel(view, "terminal", { position: "bottom" });
         chat.api.setActive();
       } else if (preset === "Research") {
@@ -376,7 +377,6 @@ export function useWorkspaceDockController({ scope, conversations, onOpenHiddenT
       syncOpenRailSides(view);
       for (const panel of view.panels) if (isWorkspaceTool(panel.id)) {
         readyTools.current.add(panel.id);
-        if (panel.id === "files" && resume.current["files.section"] === "outputs") continue;
         if (!previouslyOpen.has(panel.id) && !workspaceTool(panel.id).route && panel.id !== "chat") activated.current(panel.id, true);
       }
     } catch {
@@ -726,6 +726,11 @@ export function useWorkspaceDockController({ scope, conversations, onOpenHiddenT
     reveal: (id: WorkspaceToolId) => reveal(id, false),
     revealTogether: (ids: readonly WorkspaceToolId[]) => revealWorkspaceToolsTogether(ids,
       id => reveal(id, false), id => currentTool(id)?.group, (id, target) => applyPlacement(id, target, false)),
+    fileSidebarOpen, setFileSidebarOpen,
+    showFiles() {
+      setFileSidebarOpen(true);
+      reveal("editor", false);
+    },
     close: remove,
     separateCard(id: WorkspaceToolId) {
       if (!splitCard(id, true)) toast?.("Make the window larger or close a card to split this group.", "info");

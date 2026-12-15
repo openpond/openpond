@@ -14,7 +14,7 @@ import type { useLabCandidateReview } from "../../hooks/useLabCandidateReview";
 import type { useTrainingSidebarContext } from "../../hooks/useTrainingSidebarContext";
 import type { resolveRightSidebarFileSource } from "../../lib/right-sidebar-file-source";
 import type { ComposerCreateImproveRuntime } from "../chat/ComposerCreateImproveStrip";
-import { PythonFileContext, usePythonWorkspace } from "../terminal/PythonWorkspace";
+import { usePythonWorkspace } from "../terminal/PythonWorkspace";
 import { navigateDesktopRoute } from "../labs/lab-primary-tab-state";
 import type { TrainingSidebarSummary } from "../training/TrainingRunSidebarSummary";
 import { useProjectFileSources } from "../workspace-diff/useProjectFileSources";
@@ -119,7 +119,6 @@ export function useDockedFilePanes({
     workspaceState,
   } = pane;
   const dock = useWorkspaceDock();
-  const generated = dock.resume["files.section"] === "outputs";
   const editorActive = !workspaceHidden && dock.isVisible("editor");
   const rightSidebarSource = rightSidebarSourceState.source;
   const rightSidebarUsesSandbox = rightSidebarSource === "sandbox";
@@ -173,8 +172,7 @@ export function useDockedFilePanes({
     requestedFolder: requestedProjectFolder,
     requestedChatSource,
     candidateReview: showLabCandidateDiffPanel,
-    filesVisible:
-      !workspaceHidden && (editorActive || (!generated && dock.isVisible("files"))),
+    filesVisible: editorActive,
     clearRequest: () => setOpenDiffFileRequest(null),
   });
   const { projectKey: fileScopeProject, recheckFolders } = useProjectMemberships();
@@ -245,10 +243,13 @@ export function useDockedFilePanes({
   }, [allowedRequest, canRetainOpenTarget, fileProjectOwner, fileSource, openDiffFileRequest, openFolder, openTarget, requestNeedsOwner]);
   const openedTrace = useRef<typeof traceFrame>(undefined);
   useEffect(() => {
-    if (!traceFrame || !localPythonFiles || openedTrace.current === traceFrame) return;
+    if (!traceFrame || openedTrace.current === traceFrame ||
+        (!localPythonFiles && (!activeProjectFolder || python?.root !== activeProjectFolder.folder))) return;
     openedTrace.current = traceFrame;
     setOpenDiffFileRequest({ id: Date.now(), path: traceFrame.path, source: true, exactPath: true, range: { line: traceFrame.line },
-      workingSource: { kind: "local", workspaceId: activeWorkspaceAppId! } });
+      ...(python?.root === activeProjectFolder?.folder && activeProjectFolder
+        ? { projectFolderWorkspaceId: activeProjectFolder.value }
+        : { workingSource: { kind: "local" as const, workspaceId: activeWorkspaceAppId! } }) });
     python?.reveal();
     onShowFilePreview();
   }, [traceFrame, localPythonFiles, onShowFilePreview, fileProjectOwner]);
@@ -258,46 +259,64 @@ export function useDockedFilePanes({
     showLabCandidateDiffPanel ? candidateSidebarId : activeWorkspaceAppId,
     rightSidebarSandboxId,
   ]);
-  const [explorerTarget, setExplorerTarget] = useState<HTMLDivElement | null>(null);
   const [editorTarget, setEditorTarget] = useState<HTMLDivElement | null>(null);
   const revealEditor = () => dock.reveal("editor");
-  const revealExplorer = onShowFilesPanel;
+  const needsFileSource = !projectFolders.length && !activeWorkspaceAppId && !showLabCandidateDiffPanel;
+  const sidebarPrompt = needsFileSource && fileProject?.kind === "cloud" && !rightSidebarSandboxId ? (
+    <div className="workspace-diff-empty workspace-project-files-start">
+      <p>{checkoutLoading ? "Loading checkout…" : "Associate a checkout to browse this project’s local folders."}</p>
+      {!checkoutLoading && onOpenProjectResources && (
+        <button type="button" className="training-button secondary" onClick={() => onOpenProjectResources(fileProject.id)}>
+          Manage checkout
+        </button>
+      )}
+    </div>
+  ) : needsFileSource && fileProjectAction && !rightSidebarUsesSandbox ? (
+    <div className="workspace-diff-empty workspace-project-files-start">
+      <p>Open a project chat to browse its files.</p>
+      <button type="button" className="training-button secondary" onClick={fileProjectAction.open}>
+        New chat in {fileProjectAction.name}
+      </button>
+    </div>
+  ) : null;
   const showFileTool = (
-    id: "files" | "details",
+    id: "editor" | "details",
     tabRequest?: DiffPanelProps["tabRequest"],
     renderOutputs?: DiffPanelProps["renderOutputs"],
   ) => {
-    const projectFolder = id === "files" ? activeProjectFolder : undefined;
+    const projectFolder = id === "editor" ? activeProjectFolder : undefined;
     const projectDiff = folderDiff;
-    const folderOwner = id === "files" && editorRoots ? editorFolderOwner.key : projectFolder?.value;
+    const folderOwner = id === "editor" && editorRoots ? editorFolderOwner.key : projectFolder?.value;
     const recoveryKey =
       projectFolder &&
       localFileProject &&
-      (editorRoots && id === "files" ? JSON.stringify([fileProjectOwner, folderOwner]) : JSON.stringify([localFileProject.project.createdAt, folderOwner]));
+      (editorRoots && id === "editor" ? JSON.stringify([fileProjectOwner, folderOwner]) : JSON.stringify([localFileProject.project.createdAt, folderOwner]));
     const usesSandbox = projectFolder
       ? false
-      : id === "files" && !showLabCandidateDiffPanel
+      : id === "editor" && !showLabCandidateDiffPanel
         ? !projectFolder && fileSource === "sandbox"
         : rightSidebarUsesSandbox;
     const toolOwner = projectFolder ? JSON.stringify([fileProjectOwner, folderOwner])
-      : id === "files" && !showLabCandidateDiffPanel ? JSON.stringify([fileProjectOwner, fileSource,
+      : id === "editor" && !showLabCandidateDiffPanel ? JSON.stringify([fileProjectOwner, fileSource,
         usesSandbox ? rightSidebarSandboxId : activeWorkspaceAppId]) : fileOwner;
     return (
       <WorkspaceDiffPanel
         key={toolOwner}
         visible={
-          id === "files"
-            ? editorActive || (dock.isVisible("files") && !generated)
+          id === "editor"
+            ? editorActive
             : dock.isVisible("details")
         }
         dockTool={id}
         dockSurfaces={
-          id === "files"
+          id === "editor"
             ? {
-                explorer: explorerTarget,
+                sidebarPrompt,
+                sidebarOpen: dock.fileSidebarOpen,
+                setSidebarOpen: dock.setFileSidebarOpen,
+                pythonRoot: !showLabCandidateDiffPanel && !usesSandbox && (projectFolder || localPythonFiles) ? python?.root : null,
                 editor: editorTarget,
                 editorVisible: editorActive,
-                explorerVisible: dock.isVisible("files") && !generated,
                 editorSwitcher,
                 editorAddFolder: (fileProject || fileScopeProject) && localFileProject?.kind === "local" && onChangeProjectFolder
                   ? <ProjectFolderAddButton compact project={localFileProject} onChange={async (project, folder, action) => {
@@ -382,12 +401,7 @@ export function useDockedFilePanes({
                 : trainingTasksetRootPath
         }
         scopedProjectFolder={Boolean(projectFolder)}
-        addProjectFolder={
-          id === "files" && (fileProject || fileScopeProject) && localFileProject?.kind === "local" && onChangeProjectFolder
-            ? <ProjectFolderAddButton compact project={localFileProject} onChange={onChangeProjectFolder} />
-            : undefined
-        }
-        filesWithPreview={id !== "files" && showLabCandidateDiffPanel}
+        filesWithPreview={id !== "editor" && showLabCandidateDiffPanel}
         editorPreferences={bootstrap?.preferences.editor ?? null}
         loading={
           projectFolder
@@ -399,7 +413,7 @@ export function useDockedFilePanes({
                 : diffBusy || workspaceStatusLoading
         }
         openFileRequest={
-          id !== "files" ||
+          id !== "editor" ||
           (requestedProjectFolder && requestedProjectFolder !== projectFolder?.value) ||
           (workingSource && !requestedProjectFolder && !requestedChatSource)
             ? null
@@ -414,7 +428,7 @@ export function useDockedFilePanes({
         onSetSidebarFileStatus={onSetSidebarFileStatus}
         readOnly={showLabCandidateDiffPanel}
         sideChatTabs={
-          id === "files"
+          id === "editor"
             ? []
             : rightChatPanels.map((panel) => ({
                 id: panel.id,
@@ -425,17 +439,17 @@ export function useDockedFilePanes({
         sourceSwitcher={
           showLabCandidateDiffPanel
             ? null
-            : id === "files"
+            : id === "editor"
               ? filesSourceSwitcher
               : projectFolder
                 ? null
                 : rightSidebarSourceSwitcher
         }
         tabRequest={id === "details" ? tabRequest : undefined}
-        additionalTabs={id !== "files" && view === "chat" ? browserTabs : undefined}
+        additionalTabs={id !== "editor" && view === "chat" ? browserTabs : undefined}
         renderOutputs={renderOutputs}
         outputsLabel={trainingLabel}
-        viewState={id === "files" && !projectFolder ? workspaceDiffPanelViewState : undefined}
+        viewState={id === "editor" && !projectFolder ? workspaceDiffPanelViewState : undefined}
         workspaceName={
           projectFolder?.label ??
           (showLabCandidateDiffPanel
@@ -465,7 +479,7 @@ export function useDockedFilePanes({
         expanded={false}
         onResizeStart={ignoreDockCallback}
         onRefresh={(options) => {
-          if (id === "files" && projectFolders.some(folder => folder.unavailable)) recheckFolders();
+          if (id === "editor" && projectFolders.some(folder => folder.unavailable)) recheckFolders();
           if (projectFolder) {
             return options?.silent ? projectDiff.refetch({ cancelRefetch: false }).then(() => undefined) : refreshFolderFiles();
           }
@@ -497,16 +511,16 @@ export function useDockedFilePanes({
         }
         onOpenBrowserUrl={onOpenBrowserUrl}
         onViewStateChange={
-          id === "files" && !projectFolder ? onWorkspaceDiffPanelViewStateChange : undefined
+          id === "editor" && !projectFolder ? onWorkspaceDiffPanelViewStateChange : undefined
         }
         onCloseSideChat={onCloseRightChatPanel}
-        onOpenSideChat={id !== "files" && view === "chat" ? onAddRightChat : undefined}
+        onOpenSideChat={id !== "editor" && view === "chat" ? onAddRightChat : undefined}
         onSelectSideChat={(panelId) => {
           onActivateRightChatPanel(panelId);
           onShowRightChatPanel();
         }}
         goalDetails={
-          id === "files"
+          id === "editor"
             ? null
             : {
                 active: rightPanelMode === "goal",
@@ -523,7 +537,7 @@ export function useDockedFilePanes({
               }
             : null
         }
-        trainingSummary={id === "files" ? null : trainingSidebarSummary}
+        trainingSummary={id === "editor" ? null : trainingSidebarSummary}
       />
     );
   };
@@ -536,7 +550,8 @@ export function useDockedFilePanes({
       setOpenDiffFileRequest(null);
       setFileSourceOverride({ owner: fileProjectOwner, value });
     }
-    revealExplorer();
+    if (!editorList.folders.includes(value)) editorList.change(value, "add");
+    onShowFilesPanel();
     return "opened";
   };
   const projectBrowse = pane.projectBrowseRequest;
@@ -544,7 +559,7 @@ export function useDockedFilePanes({
     if (!projectBrowse || projectBrowse.projectKey !== fileScopeProject || !dock.ready) return;
     const status = browseProjectFolder(projectBrowse.project, projectBrowse.folder);
     if (status === "loading") return;
-    if (status === "unavailable") pane.showToast("This project folder is unavailable in Files.", "error");
+    if (status === "unavailable") pane.showToast("This project folder is unavailable in the Editor sidebar.", "error");
     pane.onFinishProjectBrowse();
   }, [projectBrowse, fileScopeProject, dock.ready, browseProjectFolder, pane]);
 
@@ -559,7 +574,7 @@ export function useDockedFilePanes({
       const status = browseProjectFolder(project, folder);
       if (status === "opened") pane.onCloseProjectsDialog();
       else if (status === "unavailable" && pane.projectDetailId !== fileScopeProject) pane.onBrowseProjectFolder(project, folder);
-      else if (status === "unavailable") pane.showToast("This project folder is unavailable in Files.", "error");
+      else if (status === "unavailable") pane.showToast("This project folder is unavailable in the Editor sidebar.", "error");
     },
   };
   return {
@@ -570,91 +585,28 @@ export function useDockedFilePanes({
     ) => showFileTool("details", tab, renderOutputs),
     panes: (
       <>
-        <WorkspaceDockBody tool="files">
-          <div className="workspace-file-sections">
-            <div className="inspection-actions" role="group" aria-label="File views">
-              <button
-                aria-pressed={!generated}
-                onClick={revealExplorer}
-              >
-                Workspace
-              </button>
-              <button
-                aria-pressed={generated}
-                onClick={() => dock.setResume("files", { section: "outputs" })}
-              >
-                Generated
-              </button>
-            </div>
-            {!generated &&
-            fileProject?.kind === "cloud" &&
-            !projectFolders.length &&
-            !activeWorkspaceAppId &&
-            !rightSidebarSandboxId &&
-            !showLabCandidateDiffPanel ? (
-              <div className="workspace-diff-empty workspace-project-files-start">
-                <p>
-                  {checkoutLoading
-                    ? "Loading checkout…"
-                    : "Associate a checkout to browse this project’s local folders."}
-                </p>
-                {!checkoutLoading && onOpenProjectResources ? (
-                  <button
-                    type="button"
-                    className="training-button secondary"
-                    onClick={() => onOpenProjectResources(fileProject.id)}
-                  >
-                    Manage checkout
-                  </button>
-                ) : null}
-              </div>
-            ) : !generated &&
-              fileProjectAction &&
-              !projectFolders.length &&
-              !activeWorkspaceAppId &&
-              !rightSidebarUsesSandbox &&
-              !showLabCandidateDiffPanel ? (
-              <div className="workspace-diff-empty workspace-project-files-start">
-                <p>Open a project chat to browse its files.</p>
-                <button
-                  type="button"
-                  className="training-button secondary"
-                  onClick={fileProjectAction.open}
-                >
-                  New chat in {fileProjectAction.name}
-                </button>
-              </div>
-            ) : (
-              <div className="workspace-file-body" hidden={generated} ref={setExplorerTarget} />
-            )}
-            {generated && (
-              <WorkspaceFrame
-                as="main"
-                panel="files"
-                tabIndex={-1}
-                className="main-pane workspace-main-pane page-active"
-              >
-                <Suspense fallback={null}>
-                  <OutputsPage
-                    key={fileProjectOwner}
-                    active={!workspaceHidden && dock.isVisible("files")}
-                    connection={connection}
-                    scope={accountTeamScopeKey}
-                    onViewChat={onOpenSession}
-                    project={fileProject && { id: fileProject.id, name: fileProject.project.name }}
-                    sessions={pane.trainingSessions}
-                    sessionProjectIds={sessionProjectIds}
-                  />
-                </Suspense>
-              </WorkspaceFrame>
-            )}
-          </div>
+        <WorkspaceDockBody tool="outputs">
+          <WorkspaceFrame
+            as="main"
+            panel="outputs"
+            tabIndex={-1}
+            className="main-pane workspace-main-pane page-active"
+          >
+            <Suspense fallback={null}>
+              <OutputsPage
+                key={fileProjectOwner}
+                active={!workspaceHidden && dock.isVisible("outputs")}
+                connection={connection}
+                scope={accountTeamScopeKey}
+                onViewChat={onOpenSession}
+                project={fileProject && { id: fileProject.id, name: fileProject.project.name }}
+                sessions={pane.trainingSessions}
+                sessionProjectIds={sessionProjectIds}
+              />
+            </Suspense>
+          </WorkspaceFrame>
         </WorkspaceDockBody>
-        {dock.visited("files") || dock.visited("editor") ? (
-          <PythonFileContext.Provider value={localPythonFiles}>
-            <Suspense fallback={null}>{showFileTool("files")}</Suspense>
-          </PythonFileContext.Provider>
-        ) : null}
+        {dock.visited("editor") && <Suspense fallback={null}>{showFileTool("editor")}</Suspense>}
         <WorkspaceDockBody tool="editor">
           <div className="workspace-integrated-tool">
             <div className="workspace-integrated-body workspace-editor-surface" ref={setEditorTarget} />

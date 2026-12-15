@@ -6,6 +6,7 @@ import type { SidebarProjectItem } from "../../lib/app-models";
 import { AppDialog } from "../dialogs/AppDialog";
 import { CreationDialog } from "../dialogs/CreationDialog";
 import { FolderOpen, FolderPlus, Plus } from "../icons";
+import "../../styles/projects/project-dialogs.css";
 
 export type ChangeProjectFolder = (
   project: SidebarProjectItem,

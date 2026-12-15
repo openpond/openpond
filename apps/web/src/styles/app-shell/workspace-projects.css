@@ -49,3 +49,29 @@
     max-height: calc(100dvh - 24px);
   }
 }
+
+/* Manage projects: the same compact language as the panels. One heading size, 32px rows, small buttons. */
+.workspace-projects-dialog { --creation-width: 980px; border-color: var(--border-floating); border-radius: var(--radius-card); background: var(--surface-floating); }
+.workspace-projects-header { padding: 0 12px 0 16px; min-height: 44px; border-bottom-color: var(--border-subtle); }
+.workspace-projects-header h2 { font-size: 15px; }
+.workspace-projects-content { padding: 4px 0 16px; }
+.workspace-projects-content > :is(.projects-page, .project-detail-view) { gap: 24px; }
+.workspace-projects-content :is(.project-resources-heading, .projects-page-header) { min-height: 36px; margin: 0; padding: 8px 16px 6px; gap: 8px; align-items: center; }
+.workspace-projects-content :is(.project-resources-heading, .projects-page-header) :is(h1, h2) { margin: 0; font-size: 13px; font-weight: 600; color: var(--text-primary); }
+.workspace-projects-content .projects-page-header p { display: none; }
+.workspace-projects-content :is(.projects-cloud-button, .project-folder-actions button) {
+  min-height: var(--control-md, 28px); height: var(--control-md, 28px); padding: 0 10px; gap: 6px;
+  border-radius: var(--radius-control); font-size: var(--ui-row); background: transparent; border-color: var(--border-default);
+}
+.workspace-projects-content :is(.projects-cloud-button, .project-folder-actions button):hover:not(:disabled) { background: var(--state-hover); }
+.workspace-projects-content .projects-table-frame { border: 0; border-radius: 0; background: transparent; }
+.workspace-projects-content .projects-table { min-width: 0; }
+.workspace-projects-content .projects-table :is(th, td) { height: 32px; padding: 0 12px; border-bottom-color: var(--border-subtle); font-size: var(--ui-row); }
+.workspace-projects-content .projects-table th { height: 28px; background: var(--surface-page); font-size: var(--ui-caption); font-weight: 500; color: var(--text-muted); }
+.workspace-projects-content .projects-table :is(th, td):first-child { padding-inline-start: 16px; }
+.workspace-projects-content .projects-kind-icon { width: 22px; height: 22px; border-radius: var(--radius-control); }
+.workspace-projects-content .projects-name-button { gap: 8px; }
+.workspace-projects-content .projects-name-copy { gap: 0; }
+.workspace-projects-content .projects-name-copy strong { font-size: var(--ui-label); font-weight: 500; }
+.workspace-projects-content .projects-name-copy small { display: none; }
+.workspace-projects-content .training-table-wrap { border: 0; border-radius: 0; }

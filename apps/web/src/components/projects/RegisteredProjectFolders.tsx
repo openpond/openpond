@@ -11,10 +11,7 @@ export function RegisteredProjectFolders() {
       <div className="project-folder-actions">
         {sourceFolders.some(folder => folder.unavailable) ?
           <button className="training-text-button" type="button" onClick={recheckFolders}>Check folders again</button> : null}
-        <button className="training-text-button" type="button" disabled={sourceFolders.every(folder => folder.unavailable)} onClick={() => {
-          dock.setResume("files", { section: "files" });
-          dock.reveal("files");
-        }}>Browse files</button>
+        <button className="training-text-button" type="button" disabled={sourceFolders.every(folder => folder.unavailable)} onClick={dock.showFiles}>Browse files</button>
       </div>
     </header>
     <div className="training-table-wrap">

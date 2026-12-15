@@ -5,7 +5,6 @@
   min-width: 0;
   gap: 6px;
 }
-.python-editor-tools button,
 .python-debug button {
   font-size: 12px;
   border: 0;
@@ -15,12 +14,53 @@
   border-radius: 4px;
   white-space: nowrap;
 }
-.python-editor-tools button:first-child {
-  max-width: 180px;
-  text-overflow: ellipsis;
-  overflow: hidden;
+.python-editor-tools {
+  flex: none;
+  padding: 3px 8px;
+  font-size: 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--surface-page);
 }
-.python-editor-tools button:hover,
+.python-setup {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 5px 12px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--status-warning) 13%, var(--surface-page));
+  border-bottom: 1px solid color-mix(in srgb, var(--status-warning) 35%, transparent);
+}
+.python-setup svg { flex: none; color: var(--status-warning); }
+.python-setup button {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  font-weight: 500;
+  color: var(--status-warning);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.python-setup button:hover { color: var(--text-primary); }
+.python-environment-trigger { min-width: 0; max-width: 260px; }
+.python-environment-trigger svg { flex: none; }
+.python-environment-trigger > span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.python-run-tools {
+  display: flex;
+  align-items: center;
+  flex: none;
+  margin-inline-start: auto;
+  gap: 2px;
+}
+.python-launch { color: var(--status-success); }
 .python-debug button:not(:disabled):hover,
 .python-debug [aria-pressed="true"],
 .terminal-python[aria-pressed="true"] {

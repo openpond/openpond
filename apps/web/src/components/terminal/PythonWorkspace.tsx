@@ -16,7 +16,7 @@ const DebugRuntime = lazy(() => import("./PythonDebugRuntime"));
 type Frame = { path: string; line: number };
 export type PythonSelection = Frame & { code: string; mode?: "file" | "cell" | "selection" };
 export type DebugIntent =
-  | { command: "show" | "next" | "stepIn" | "stepOut" | "continue" }
+  | { command: "show" | "stop" | "next" | "stepIn" | "stepOut" | "continue" }
   | { command: "toggle"; path: string; line: number }
   | { command: "launch"; path: string; code: string };
 export type DebugLocation = {
