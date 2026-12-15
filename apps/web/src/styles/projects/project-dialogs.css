@@ -64,7 +64,7 @@
   color: var(--text-on-accent);
 }
 .project-resource-dialog :is(.project-resource-picker-footer, footer) button:is(.training-button, [type="submit"]):hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent-primary-fill) 88%, white);
+  background: color-mix(in srgb, var(--accent-primary-fill) 88%, var(--text-on-accent));
 }
 .project-resource-dialog :is(.project-resource-picker-footer, footer) button:disabled { opacity: 0.45; cursor: not-allowed; }
 .project-resource-dialog button:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
