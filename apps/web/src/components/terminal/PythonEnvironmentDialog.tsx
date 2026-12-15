@@ -14,7 +14,7 @@ export default function PythonEnvironmentDialog({
   close,
 }: {
   quickStart: boolean;
-  start: (path: string) => void;
+  start?: (path: string) => void;
   close: () => void;
 }) {
   const workspace = usePythonWorkspace();
@@ -23,14 +23,20 @@ export default function PythonEnvironmentDialog({
   const [custom, edit] = useState(workspace?.root ? "" : "python3");
   const [specs, setSpecs] = useState("");
   const [error, setError] = useState<unknown>();
-  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<PythonEnvironmentRequest["action"]>();
+  const busy = pending !== undefined;
+  const saving = pending === "create" || pending === "select";
   const [checking, setChecking] = useState(quickStart && !!workspace?.root);
   const current = useRef<AbortController | null>(null);
   const selected = environment.selected;
   const path = (interpreter === "custom" ? custom : interpreter).trim();
-  const ready = !!path && selected === path;
   const connection = workspace?.connection,
     cwd = workspace?.root;
+  const ready = !!path && selected === path;
+  const projectVenv = (cwd ?? "").replaceAll("\\", "/").replace(/\/$/, "") + "/.venv/";
+  const hasProjectVenv = environment.choices.some((choice) =>
+    choice.replaceAll("\\", "/").startsWith(projectVenv),
+  );
   useErrorToast(error, { prefix: "Python" });
   async function request(
     action: PythonEnvironmentRequest["action"],
@@ -41,7 +47,7 @@ export default function PythonEnvironmentDialog({
     current.current?.abort();
     const controller = (current.current = new AbortController());
     setError(undefined);
-    setBusy(true);
+    setPending(action);
     try {
       const result = await environmentRequest(
         connection,
@@ -53,12 +59,12 @@ export default function PythonEnvironmentDialog({
       workspace?.select(result.selected);
       choose(result.selected ?? result.choices[0] ?? "custom");
       setSpecs("");
-      if (launch && result.selected) start(result.selected);
+      if (launch && result.selected) start?.(result.selected);
     } catch (e) {
       if (!controller.signal.aborted) setError(e);
     } finally {
       if (!controller.signal.aborted) {
-        setBusy(false);
+        setPending(undefined);
         setChecking(false);
       }
     }
@@ -73,6 +79,7 @@ export default function PythonEnvironmentDialog({
     <AppDialog
       ariaLabel="Python environment"
       className="terminal-action-dialog python-environment"
+      dismissDisabled={saving}
       onClose={close}
     >
       <h2>Python environment</h2>
@@ -89,8 +96,8 @@ export default function PythonEnvironmentDialog({
           options={[
             ...environment.choices.map((value) => ({
               value,
-              label: value.split(/[\\/]/).slice(-3).join("/"),
-              description: value,
+              label: value,
+              shortLabel: value.length > 48 ? value.split(/[\\/]/).slice(-3).join("/") : value,
             })),
             { value: "custom", label: "Enter an executable path…" },
           ]}
@@ -106,22 +113,23 @@ export default function PythonEnvironmentDialog({
           />
         </label>
       )}
-      {local && path && <div className="python-project">{path}</div>}
       {local && (
         <div className="python-row">
-          <button
-            className="training-button secondary"
-            disabled={busy}
-            onClick={() => void request("create")}
-          >
-            Create .venv with uv
-          </button>
+          {!hasProjectVenv && (
+            <button
+              className="training-button secondary"
+              disabled={busy}
+              onClick={() => void request("create")}
+            >
+              {pending === "create" ? "Creating .venv…" : "Create .venv with uv"}
+            </button>
+          )}
           <button
             className="training-button secondary"
             disabled={busy || !path || ready}
             onClick={() => void request("select")}
           >
-            Use for project
+            {pending === "select" ? "Saving…" : "Use for project"}
           </button>
         </div>
       )}
@@ -200,16 +208,18 @@ export default function PythonEnvironmentDialog({
       )}
       <div role="status">{busy ? "Working…" : environment.message}</div>
       <footer>
-        <button className="training-button secondary" onClick={close}>
+        <button className="training-button secondary" disabled={saving} onClick={close}>
           Close
         </button>
-        <button
-          className="training-button"
-          disabled={busy || !(local ? path : custom.trim())}
-          onClick={() => (local ? void request("select", true) : start(custom.trim()))}
-        >
-          Start Python
-        </button>
+        {start && (
+          <button
+            className="training-button"
+            disabled={busy || !(local ? path : custom.trim())}
+            onClick={() => (local ? void request("select", true) : start(custom.trim()))}
+          >
+            Start Python
+          </button>
+        )}
       </footer>
     </AppDialog>
   );

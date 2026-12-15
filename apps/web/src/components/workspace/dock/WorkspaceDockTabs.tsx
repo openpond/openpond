@@ -21,6 +21,13 @@ export function ToolTab({ api }: IDockviewPanelHeaderProps) {
     }}>
     <tool.Icon size={14} aria-hidden />
     <span className="catalog-text catalog-text-compact">{tool.label}</span>
+    <button type="button" className="workspace-tab-close" aria-label={`Close ${tool.label} tab`}
+      title={`Close ${tool.label}`}
+      onPointerDown={event => event.stopPropagation()}
+      onMouseDown={event => event.stopPropagation()}
+      onClick={event => { event.stopPropagation(); dock.close(id); }}>
+      <X size={14} aria-hidden />
+    </button>
   </div>;
 }
 

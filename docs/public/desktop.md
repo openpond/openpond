@@ -45,7 +45,19 @@ Attaching a folder leaves it in place. Detaching it preserves the files. Submit 
 
 Desktop remembers folder associations on this device. For a portable destination shared with the CLI, see [trusted project settings](./configuration.md#optional-hosted-project-destination). The **New project directory** preference controls where new folders start.
 
+## Develop layout
+
+Choose **Layout** → **Develop** to open Chat, Editor and Terminal. The file
+tree opens inside Editor. Use the sidebar button to hide or show it, or choose
+**Workspace files** to bring it back. Hover over a card tab and click its **×**
+to close just that tab. Generated files remain available under **Outputs**.
+
 ## Python in a local folder
+
+Open a Python file in the active local folder. If no interpreter is configured,
+choose **Set up a virtual environment** in the yellow bar above the code. In **Python environment**,
+choose an interpreter and select **Use for project**, or choose **Create .venv with uv**.
+Click the environment name above the code to change interpreters or manage packages.
 
 Open **Terminal**. **+ Shell** starts a shell. **+ Python** starts a live
 prompt using the saved interpreter, or asks you to choose one the first time.
@@ -63,7 +75,8 @@ installation because installers can run code on the machine.
 
 ### Run and inspect code
 
-Open a local Python file. Use the editor menu or the status bar to run code.
+Click the green play icon above the code to run the file in Terminal.
+Open **More Python actions** (…) to run a cell, the selection or the current line.
 The file and cell actions use the current editor text, including unsaved edits.
 A line starting with `# %%` separates cells.
 
@@ -86,10 +99,11 @@ the PNG.
 
 ### Debug a saved file
 
-Choose **Environments** and **Install debugpy** in a virtual environment.
-Open **Debugger** in the terminal toolbar to show the debugger in the Variables
-dock. Open a local Python file, save it, click the gutter to set a breakpoint
-and choose **Debug file**. You can also press F5 in the editor. The Variables
+Click the environment name above the code or **Environments** in Terminal
+to **Install debugpy** in a virtual environment. Save the file, click the gutter
+to set a breakpoint and click the green bug icon above the code or press F5.
+While paused, choose **Continue** to resume or the stop button to end the session.
+**Debugger** in the terminal toolbar opens the Variables dock. The Variables
 dock shows the paused line, call stack, locals, watches and debug console.
 Select a frame to inspect it. Watch expressions execute when the frame is
 inspected and can change program state. The debugger pauses on uncaught

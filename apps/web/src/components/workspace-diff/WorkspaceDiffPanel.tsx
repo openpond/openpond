@@ -1,3 +1,4 @@
+import { PythonFileContext } from "../terminal/PythonWorkspace";
 import { latestSandboxCheckpointStatus, sourceStatusForDiff } from "./workspace-diff-status";
 import { registerDesktopNavigationGuard } from "../labs/lab-primary-tab-state";
 import { Code2 } from "../icons";
@@ -67,11 +68,12 @@ const SANDBOX_FILE_TREE_MAX_ENTRIES = 2_000;
 const EMPTY_WORKSPACE_DIFF_FILES: WorkspaceDiffFile[] = [];
 const EMPTY_REPO_FILES: string[] = [];
 type FileDockSurfaces = {
-  explorer: HTMLElement | null;
+  sidebarOpen: boolean;
+  setSidebarOpen: (open: boolean) => void;
+  sidebarPrompt: ReactNode;
+  pythonRoot?: string | null;
   editor: HTMLElement | null;
   editorVisible: boolean;
-  /** The Files panel is open, so the Editor does not need its own copy of the file tree. */
-  explorerVisible?: boolean;
   editorSwitcher: WorkspaceFileSourceSwitcher | null;
   editorAddFolder?: ReactNode;
   returnToOrigin: (origin: WorkspaceDocumentOrigin) => void;
@@ -128,7 +130,6 @@ export function WorkspaceDiffPanel({
   sidebarFileBookmarks = [],
   sidebarFileSourceSessionId = null,
   onSetSidebarFileStatus,
-  addProjectFolder,
   scopedProjectFolder = false,
 }: {
   appId: string | null;
@@ -145,7 +146,7 @@ export function WorkspaceDiffPanel({
   expanded: boolean;
   visible?: boolean;
   onHide?: () => void;
-  dockTool?: "files" | "details";
+  dockTool?: "editor" | "details";
   dockSurfaces?: FileDockSurfaces;
   fileRootPath?: string | null;
   filesWithPreview?: boolean;
@@ -177,7 +178,6 @@ export function WorkspaceDiffPanel({
     file: SidebarFileBookmark,
     status: "pinned" | "saved_for_later" | "none",
   ) => void;
-  addProjectFolder?: ReactNode;
   scopedProjectFolder?: boolean;
 }) {
   return (
@@ -225,7 +225,6 @@ export function WorkspaceDiffPanel({
       sidebarFileBookmarks={sidebarFileBookmarks}
       sidebarFileSourceSessionId={sidebarFileSourceSessionId}
       onSetSidebarFileStatus={onSetSidebarFileStatus}
-      addProjectFolder={addProjectFolder}
       scopedProjectFolder={scopedProjectFolder}
     />
   );
@@ -287,7 +286,6 @@ function WorkspaceDiffPanelInner({
   sidebarFileBookmarks,
   sidebarFileSourceSessionId,
   onSetSidebarFileStatus,
-  addProjectFolder,
   scopedProjectFolder,
 }: {
   appId: string | null;
@@ -304,7 +302,7 @@ function WorkspaceDiffPanelInner({
   expanded: boolean;
   visible: boolean;
   onHide?: () => void;
-  dockTool?: "files" | "details";
+  dockTool?: "editor" | "details";
   dockSurfaces?: FileDockSurfaces;
   fileRootPath: string | null;
   filesWithPreview: boolean;
@@ -336,7 +334,6 @@ function WorkspaceDiffPanelInner({
     file: SidebarFileBookmark,
     status: "pinned" | "saved_for_later" | "none",
   ) => void;
-  addProjectFolder?: ReactNode;
   scopedProjectFolder: boolean;
 }) {
   const initialViewState = viewState ?? defaultWorkspaceDiffPanelViewState();
@@ -347,11 +344,8 @@ function WorkspaceDiffPanelInner({
   const preserveCheckoutDrafts = Boolean(dockSurfaces?.captureCheckoutDrafts || recoveredDrafts);
   const lastRecoveryCopy = useRef(recoveredDrafts);
   const [filesTabOpen, setFilesTabOpen] = useState(!renderOutputs || tabRequest?.tab === "files" || initialViewState.filesTabOpen);
-  const [fileSidebarOpen, setFileSidebarOpen] = useState(true);
-  const explorerVisible = dockSurfaces?.explorerVisible;
-  useEffect(() => {
-    if (explorerVisible !== undefined) setFileSidebarOpen(!explorerVisible);
-  }, [explorerVisible]);
+  const fileSidebarOpen = dockSurfaces?.sidebarOpen ?? false;
+  const setFileSidebarOpen = (open: boolean) => dockSurfaces?.setSidebarOpen(open);
   const fileSidebarId = useId();
   const fileSidebarToggle = useRef<HTMLButtonElement>(null);
   const [overviewTabs, setOverviewTabs] = useState<number[]>(initialViewState.overviewTabs);
@@ -1629,42 +1623,45 @@ function WorkspaceDiffPanelInner({
         setFileError(null);
         if (!isDocumentPath(selectedPath) && !isWorkspaceImagePath(selectedPath)) setLoadFullFiles(true);
       }} /> : null}
-    <FilePreview
-      compactHeading={Boolean(dockSurfaces)}
-      monacoReadOnly={Boolean(dockSurfaces && !editable)}
-      modelScope={scope}
-      viewId={viewId}
-      showPosition={(besidePath ? focusedEditorView : "primary") === viewId}
-      navigation={!beside && navigation?.path === selectedPath && navigation.range ? { id: navigation.id, range: navigation.range } : undefined}
-      diagnostics={editorLspEnabled ? lspDiagnosticsByPath[selectedPath] ?? [] : []}
-      draftContent={readOnlyFile ? undefined : fileDrafts[selectedPath]?.content}
-      editorRef={beside ? undefined : editorHandleRef}
-      editable={editable && !image}
-      error={beside ? null : fileError}
-      file={file}
-      collapsed={collapsed}
-      hideWhiteSpace={hideWhiteSpace}
-      headerActions={beside || dockSurfaces ? undefined : sidebarFileHeaderActions}
-      imageSrc={image}
-      loading={fileLoadingPath === selectedPath}
-      loadFullFiles={beside || loadFullFiles}
-      saveError={fileSaveErrors[selectedPath] ?? null}
-      saving={savingPath === selectedPath}
-      onOpenImage={() => {
-        if (image) setPreviewImagePath(selectedPath);
-      }}
-      onOpenLine={onOpenSource ? line => onOpenSource(selectedPath, { file, line, revision: file.snapshotRevision }) : undefined}
-      onDraftContentChange={(content) => updateFileDraft(selectedPath, content)}
-      onLspAction={!beside && editorLspEnabled ? runLspAction : undefined}
-      onSave={() => void saveFile(selectedPath)}
-      onSelectBreadcrumbPath={selectBreadcrumbPath}
-      renderMarkdown={renderMarkdown}
-      splitView={splitView}
-      wordDiffs={wordDiffs}
-      wordWrap={wordWrap}
-      workspaceName={workspaceName}
-      workspaceRootPath={target?.folder ?? workspaceRootPath}
-    />
+    <PythonFileContext.Provider value={Boolean(dockSurfaces?.pythonRoot && !readOnlyFile &&
+      (!target || target.folder === dockSurfaces.pythonRoot))}>
+      <FilePreview
+        compactHeading={Boolean(dockSurfaces)}
+        monacoReadOnly={Boolean(dockSurfaces && !editable)}
+        modelScope={scope}
+        viewId={viewId}
+        showPosition={(besidePath ? focusedEditorView : "primary") === viewId}
+        navigation={!beside && navigation?.path === selectedPath && navigation.range ? { id: navigation.id, range: navigation.range } : undefined}
+        diagnostics={editorLspEnabled ? lspDiagnosticsByPath[selectedPath] ?? [] : []}
+        draftContent={readOnlyFile ? undefined : fileDrafts[selectedPath]?.content}
+        editorRef={beside ? undefined : editorHandleRef}
+        editable={editable && !image}
+        error={beside ? null : fileError}
+        file={file}
+        collapsed={collapsed}
+        hideWhiteSpace={hideWhiteSpace}
+        headerActions={beside || dockSurfaces ? undefined : sidebarFileHeaderActions}
+        imageSrc={image}
+        loading={fileLoadingPath === selectedPath}
+        loadFullFiles={beside || loadFullFiles}
+        saveError={fileSaveErrors[selectedPath] ?? null}
+        saving={savingPath === selectedPath}
+        onOpenImage={() => {
+          if (image) setPreviewImagePath(selectedPath);
+        }}
+        onOpenLine={onOpenSource ? line => onOpenSource(selectedPath, { file, line, revision: file.snapshotRevision }) : undefined}
+        onDraftContentChange={(content) => updateFileDraft(selectedPath, content)}
+        onLspAction={!beside && editorLspEnabled ? runLspAction : undefined}
+        onSave={() => void saveFile(selectedPath)}
+        onSelectBreadcrumbPath={selectBreadcrumbPath}
+        renderMarkdown={renderMarkdown}
+        splitView={splitView}
+        wordDiffs={wordDiffs}
+        wordWrap={wordWrap}
+        workspaceName={workspaceName}
+        workspaceRootPath={target?.folder ?? workspaceRootPath}
+      />
+    </PythonFileContext.Provider>
     </div>;
   }
   const selectedFilePreview = selectedPath ? renderFilePreview(selectedPath) : null;
@@ -1709,7 +1706,7 @@ function WorkspaceDiffPanelInner({
           />
   ) : null;
   const sidebarToggle = <WorkspaceEditorSidebarToggle open={fileSidebarOpen} sidebarId={fileSidebarId}
-    buttonRef={fileSidebarToggle} toggle={() => setFileSidebarOpen(open => !open)} />;
+    buttonRef={fileSidebarToggle} toggle={() => setFileSidebarOpen(!fileSidebarOpen)} />;
   const tabStrip = <WorkspaceDiffTabs
         dockEditor={Boolean(dockSurfaces)}
         addMenuOpen={addMenuOpen}
@@ -1835,13 +1832,16 @@ function WorkspaceDiffPanelInner({
     const target = key && projectEditorTarget(key, projectRoots);
     return target ? (target.workspaceId === appId ? target.path : null) : key;
   };
-  const explorer = (toolbarLeading?: ReactNode, editor = false, sources = editor ? dockSurfaces?.editorSwitcher : sourceSwitcher) => <WorkspaceFileExplorer toolbarLeading={toolbarLeading}
-      diff={displayDiff} fileRootPath={fileRootPath} dragFileLink={editor ? sandboxMode ? { kind: "sandbox" } : { kind: "workspace", root: activeEditorRoot?.folder ?? workspaceRootPath } : undefined}
+  const sources = dockSurfaces?.editorSwitcher;
+  const explorer = dockSurfaces?.sidebarPrompt
+    ? <>{sidebarToggle}{dockSurfaces.sidebarPrompt}</>
+    : <WorkspaceFileExplorer toolbarLeading={fileSidebarOpen ? sidebarToggle : undefined}
+      diff={displayDiff} fileRootPath={fileRootPath} dragFileLink={sandboxMode ? { kind: "sandbox" } : { kind: "workspace", root: activeEditorRoot?.folder ?? workspaceRootPath }}
       sourceSwitcher={sources ? { ...sources, onChange: source => {
         if (source === sources.value || (!projectRoots?.some(root => root.value === source) && !confirmSourceChange())) return;
         sources.onChange(source);
       } } : null}
-      status={sourceStatus} emptyMessage={editor && !sources?.options.length ? "Add a folder to the Editor." : emptyMessage} paths={editor && !sources?.options.some(root => root.value === sources.value) ? EMPTY_REPO_FILES : repoFiles} expandedFolders={expandedFileTreeFolders}
+      status={sourceStatus} emptyMessage={sources && !sources.options.length ? "Add a folder to the Editor." : emptyMessage} paths={sources && !sources.options.some(root => root.value === sources.value) ? EMPTY_REPO_FILES : repoFiles} expandedFolders={expandedFileTreeFolders}
       selectedPath={explorerPath(selectedPath)} dirtyFilePaths={new Set([...dirtyFilePaths].map(explorerPath).filter(path => path !== null))}
       onToggleFolder={toggleFileTreeFolder}
       getFileBookmarkStatus={canManageSidebarFiles ? getSidebarFileStatus : undefined}
@@ -1849,16 +1849,15 @@ function WorkspaceDiffPanelInner({
       onOpenFile={path => openFile(path, { source: true, exact: true })}
       onPreviewFile={path => openFile(path, { exact: true })}
       onRefresh={() => void (sandboxMode ? refreshSandboxWorkspace() : onRefresh())}
-      addProjectFolder={editor ? dockSurfaces?.editorAddFolder : addProjectFolder}
+      addProjectFolder={dockSurfaces?.editorAddFolder}
     />;
   if (dockSurfaces) return <EditorDocumentProvider owner={dockSurfaces.owner} documentKeys={openFilePaths.map(path => {
     const { file, scope } = editorDocument(path);
     return editorDocumentKey(scope, file.path);
   })}>
-    {dockSurfaces.explorer ? createPortal(explorer(), dockSurfaces.explorer) : null}
     {dockSurfaces.editor ? createPortal(
       <WorkspaceDockedEditor visible={dockSurfaces.editorVisible} sidebarOpen={fileSidebarOpen} sidebarId={fileSidebarId} onSidebarOpenChange={setFileSidebarOpen}
-        sidebar={explorer(fileSidebarOpen ? sidebarToggle : undefined, true)} tabStrip={tabStrip} onSearch={openFileSearch}>
+        sidebar={explorer} tabStrip={tabStrip} onSearch={openFileSearch}>
         {visibleTab === "file" && selectedFilePreview ? <div className="workspace-editor-documents" data-split={Boolean(besidePath && openFilePaths.includes(besidePath)) || undefined}>
           {selectedFilePreview}
           {besidePath && openFilePaths.includes(besidePath) ? renderFilePreview(besidePath, true) : null}

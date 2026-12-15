@@ -79,10 +79,10 @@ export function ProjectCheckout({
         <button className="projects-name-button" type="button" onClick={() => onOpenProject(counterpart.id)}>
           <strong>{counterpart.project.name}</strong>
         </button>
-        <p>Browse the checkout’s folders in Files from either project on this device.</p>
+        <p>Open either project on this device to browse the checkout’s folders in the Editor sidebar.</p>
       </div> : <p className="project-detail-empty" role="status">{loading ? "Loading checkout…" : isCloud ?
         existing.length && !choices.length ? "Your local projects are associated with other cloud projects."
-          : "Associate an existing local project to browse its folders here." : "Associate a cloud project to browse these folders from its Files panel."}</p>}
+          : "Associate an existing local project to browse its folders here." : "Associate a cloud project to browse these folders in its Editor sidebar."}</p>}
     </section> : null}
     {local ? <ProjectFolders key={local.id} project={local} onChange={onChangeFolder} onBrowse={onBrowseFolder} /> : null}
     {dialog ? <AppDialog ariaLabel={dialogTitle}
@@ -90,7 +90,7 @@ export function ProjectCheckout({
       <form onSubmit={event => { event.preventDefault(); void submit(); }}>
         <h2>{dialogTitle}</h2>
         {dialog.action === "associate" ? <>
-          <p>Browse the local project’s folders in Files while the cloud project is selected.</p>
+          <p>Browse the local project’s folders in the Editor sidebar while the cloud project is selected.</p>
           <DropdownSelect topLayer searchable={choices.length > 6} dialogAutoFocus disabled={busy}
             label={isCloud ? "Local project" : "Cloud project"} value={selectedKey} onChange={setSelectedKey}
             options={[{ value: "", label: isCloud ? "Select a local project" : "Select a cloud project" },

@@ -24,7 +24,7 @@ const ids = z.array(id).max(256).refine(values => new Set(values).size === value
 const rail = z.enum(["left", "right"]);
 const retiredTools = new Set(["help", "overview", "activity", "apps", "providers", "connections", "projects"]);
 const consolidatedTools: Record<string, string> = {
-  outputs: "files", community: "team", automations: "agents", changes: "editor",
+  files: "editor", community: "team", automations: "agents", changes: "editor",
   serving: "models",
 };
 const currentTools = (items: string[]) =>
@@ -117,6 +117,13 @@ export const snapshot = layoutSnapshot.transform(layout => {
     })),
   };
 }).transform(layout => {
+  // The explorer now belongs to Editor. Keep its existing position and open
+  // documents when a saved layout contained both cards.
+  if (layout.resume["files.section"] === "outputs") {
+    layout = mergeTool(layout, "files", "outputs", {});
+  } else if (layout.geometry.panels.editor && layout.geometry.panels.files) {
+    layout = { ...layout, geometry: removeFromGeometry(layout.geometry, "files") };
+  }
   const route = (old: string, owner: string): Record<string, string> => {
     if (old === "serving") {
       const id = layout.resume["serving.modelId"];

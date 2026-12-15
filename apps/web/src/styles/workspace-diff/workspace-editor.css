@@ -68,18 +68,6 @@
   display: block;
 }
 
-.workspace-file-sections > .inspection-actions {
-  min-height: 28px;
-  gap: 2px;
-  padding: 0 6px 3px;
-}
-
-.workspace-file-sections > .inspection-actions > button {
-  min-height: 24px;
-  padding: 2px 6px;
-  font-size: 12px;
-}
-
 .workspace-file-explorer .workspace-file-tree {
   padding: 2px 0 8px;
 }

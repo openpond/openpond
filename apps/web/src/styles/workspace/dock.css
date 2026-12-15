@@ -48,12 +48,12 @@
 .workspace-dock-tab {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   align-self: stretch;
   min-width: 0;
   height: 100%;
   box-sizing: border-box;
-  padding: 0 8px;
+  padding: 0 4px 0 8px;
   font-size: var(--ui-label);
   line-height: 18px;
   font-weight: 400;
@@ -69,6 +69,28 @@
 .workspace-dock-tab:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
+}
+.workspace-tab-close {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-muted);
+}
+.workspace-tab-close:hover, .workspace-tab-close:focus-visible {
+  color: var(--text-primary);
+  background: var(--state-hover);
+}
+@media (hover: hover) {
+  .workspace-dock-tab:not(:hover, :focus-visible) .workspace-tab-close:not(:focus-visible) {
+    opacity: 0;
+    pointer-events: none;
+  }
 }
 .workspace-dock-host > :is(.main-pane, .sidebar, .workspace-diff-panel, .right-chat-dock, .workspace-frame) {
   position: relative;
@@ -639,21 +661,6 @@
 .workspace-dock-host .labs-panel > .results-return { flex: none; padding: 2px 8px; }
 .workspace-dock-host .labs-panel > .results-return ~ .evaluation-workspace { flex: 1; min-height: 0; }
 .workspace-dock-host .result-inspection tr[tabindex] { scroll-margin-top: 64px; }
-.workspace-file-sections { display: grid; grid-template-rows: auto minmax(0,1fr); height: 100%; min-width: 0; }
-.workspace-file-sections > .inspection-actions { padding-inline: 10px; }
-.workspace-file-body, .workspace-file-sections > .workspace-frame { position: relative; min-height: 0; min-width: 0; overflow: hidden; }
-.workspace-file-sections :is(.workspace-diff-panel,.workspace-main-pane) {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  min-width: 0;
-  min-height: 0;
-  inset: auto;
-  border: 0;
-  border-radius: 0;
-  margin: 0;
-}
-
 /* These destinations used to size themselves against the application window. */
 .workspace-dock-host :is(.projects-page,.scheduled-work-content,.outputs-content,.connected-apps-view) {
   width: calc(100% - 24px);
@@ -719,7 +726,7 @@
     margin-left: 60px;
   }
 }
-.workspace-file-sections > .workspace-project-files-start {
+.workspace-editor-sidebar > .workspace-project-files-start {
   align-content: center;
   gap: 8px;
   padding: 16px;

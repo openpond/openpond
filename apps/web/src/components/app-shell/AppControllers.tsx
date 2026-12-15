@@ -118,7 +118,7 @@ function DesktopShell({
     : mainPane.rightPanelMode === "chat" ? "beside"
     : mainPane.rightPanelMode === "changes" && sideRequest?.overview === "agents" ? "agents"
     : mainPane.rightPanelMode === "changes" && sideRequest?.tab === "file" ? "editor"
-    : mainPane.rightPanelMode === "changes" && sideRequest?.tab === "files" ? "files"
+    : mainPane.rightPanelMode === "changes" && sideRequest?.tab === "files" ? "editor"
     : explicitDetails ? "details" : null;
   const openHiddenTool = useWorkspaceToolLaunch(sidebar, isCurrentOwner);
   async function startChat() {
@@ -152,8 +152,7 @@ function DesktopShell({
         }
         return;
       }
-      if (id === "files") mainPane.onShowFilesPanel();
-      else if (id === "browser") mainPane.onShowBrowserPanel();
+      if (id === "browser") mainPane.onShowBrowserPanel();
       else if (id === "chat") {
         if (mainPane.view !== "chat") void commands.open({ kind: "route", route: { kind: "chat", sessionId: mainPane.selectedSessionId } });
       } else if (id === "team" && route?.kind !== "view") {
@@ -271,7 +270,6 @@ function DesktopShell({
       dock.setResume("chat", chatResumeReference(route.sessionId));
     }
     if (dock.ready && route?.kind === "view") {
-      if (route.view === "outputs") dock.setResume("files", {section:"outputs"});
       if (route.view === "community" || route.view === "team") dock.setResume("team", {section:route.view});
       if (route.view === "scheduled") dock.setResume("agents", {section:"scheduled"});
     }
@@ -283,7 +281,7 @@ function DesktopShell({
   useEffect(() => {
     if (lastSideIntent.current === sideIntent) return;
     lastSideIntent.current = sideIntent;
-    if (dock.ready && sideTool === "files") dock.setResume("files", {section:"files"});
+    if (dock.ready && sideTool === "editor" && sideRequest?.tab === "files") dock.setFileSidebarOpen(true);
     if (dock.ready && sideTool === "agents") dock.setResume("agents", {section:"agents"});
     if (dock.ready && sideTool) dock.reveal(sideTool);
   }, [sideIntent, dock.ready]);
@@ -341,13 +339,13 @@ function DesktopShell({
     dock.reveal("agents");
   }
   const actions = {
-    files: { show: () => dock.open("files"), hide: () => dock.close("files") },
+    files: { show: dock.showFiles, hide: () => dock.setFileSidebarOpen(false) },
     browser: { show: () => dock.open("browser"), hide: () => dock.close("browser") },
     agents: { show: openRunningAgents, hide: () => dock.close("agents") },
     terminal: { show: () => dock.open("terminal"), hide: () => dock.close("terminal") },
   } satisfies Record<LiveTool, { show: () => void; hide: () => void }>;
   const visible = {
-    files: dock.isOpen("files"), browser: dock.isOpen("browser"), agents: dock.isOpen("agents"),
+    files: dock.isVisible("editor") && dock.fileSidebarOpen, browser: dock.isOpen("browser"), agents: dock.isOpen("agents"),
     terminal: dock.isOpen("terminal"),
   };
   const commands = workspaceCommands({
@@ -365,7 +363,7 @@ function DesktopShell({
     ...mainPane,
     teamChat: { ...mainPane.teamChat, onOpenProviderSettings: openProviders },
     onOpenProviderSettings: openProviders,
-    onShowFilesPanel: () => { dock.setResume("files", {section:"files"}); mainPane.onShowFilesPanel(); dock.reveal("files"); },
+    onShowFilesPanel: () => { mainPane.onShowFilesPanel(); dock.showFiles(); },
     onShowBrowserPanel: showWorkspaceBrowser,
     onShowAgentsPanel: openRunningAgents,
     onShowDiffPanel: openReview,
