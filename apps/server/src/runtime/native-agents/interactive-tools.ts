@@ -1,10 +1,14 @@
 import type { RuntimeEvent } from "@openpond/contracts/runtime";
 import type { Session } from "@openpond/contracts";
 import type { ModelToolDefinition } from "../../openpond/model-tool-registry.js";
+import type { ResolvedConnectedAppContext } from "../../openpond/connected-app-context.js";
+import { createConnectedAppProviderModelToolDefinitions, type ConnectedAppToolExecutor } from "../../openpond/connected-app-tool-registry.js";
 import { nativeBrowserTools } from "./browser-tools.js";
 import { createNativeQuestionTool } from "./question-tool.js";
 
-export function nativeInteractiveTools({ enabled, nativeProvider, session, model, browser, appendEvent, fileTool, workspaceTool }: {
+export function nativeInteractiveTools({ enabled, nativeProvider, session, model, browser, appendEvent, fileTool, workspaceTool, connectedApps, executeConnectedAppTool }: {
+  connectedApps: ResolvedConnectedAppContext[];
+  executeConnectedAppTool?: ConnectedAppToolExecutor;
   enabled: boolean;
   nativeProvider: boolean;
   session: Session;
@@ -17,6 +21,12 @@ export function nativeInteractiveTools({ enabled, nativeProvider, session, model
   const providerTools = enabled && nativeProvider;
   const workspaceEnabled = enabled && workspaceTool?.enabled?.({ session, provider: session.provider, model, mentionedApps: [] });
   return {
+    mailboxDefinitions: providerTools && !session.subagentRunId
+      ? createConnectedAppProviderModelToolDefinitions({
+          connectedApps: connectedApps.filter(app => app.provider === "gmail"),
+          executeConnectedAppTool,
+        }).filter(tool => tool.name === "connected_app_search" || tool.name === "connected_app_read")
+      : [],
     browserDefinitions: providerTools ? nativeBrowserTools(session, browser) : [],
     questionDefinitions: providerTools ? [createNativeQuestionTool(appendEvent)] : [],
     fileDefinitions: enabled ? [fileTool] : [],

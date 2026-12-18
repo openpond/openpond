@@ -17,7 +17,6 @@ import { createProjectWorkspaceTool, PROJECT_WORKSPACE_TOOL_INSTRUCTIONS } from 
 import { NATIVE_QUESTION_INSTRUCTIONS } from "./native-agents/question-tool.js";
 import { HTML_VISUAL_INSTRUCTIONS } from "@openpond/contracts/html-visuals";
 import { visualTools } from "../visuals/visual-tools.js";
-import { createConnectedAppProviderModelToolDefinitions } from "../openpond/connected-app-tool-registry.js";
 import { nativeToolMcpResult } from "../openpond/native-tool-calls.js";
 import { createCommandModelToolDefinition, createOpenPondProfileSkillModelToolDefinitions } from "../openpond/model-tool-registry.js";
 import { ANTIGRAVITY_PROVIDER_ID } from "@openpond/contracts";
@@ -133,7 +132,6 @@ import {
 } from "./authoring-command-routing.js";
 import {
   experienceAllowsAuthoring,
-  experienceAllowsConnectedApps,
   experienceAllowsProfileSkills,
   sessionUsesRepositoryWork,
 } from "./experience-policy.js";
@@ -1313,18 +1311,11 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
               findOpenPondApp
             )
           : [];
-      const connectedApps = !candidateAuthoring && !isolatedProfileEvaluation && session.metadata?.standaloneExperiment === undefined && session.metadata?.localProfileExperiment === undefined
-        && experienceAllowsConnectedApps(session.experience)
-        ? await connectedAppsForTurn({
-            refs: input.mentionedConnectedApps?.filter(ref => ref.provider !== "gmail" ||
-              (!session.systemKind && !session.subagentRunId && !session.metadata?.profileEvaluationRun &&
-                !desktopWorkflow(peerInput) && peerInput?.payload.taskReportingOnly !== true &&
-                !isTerminalOneShotTurn(turn) && ref.teamId === (session.cloudTeamId ?? appPreferences.defaultTeamId))),
-            prompt: providerPrompt,
-            session: {...session, cloudTeamId: session.cloudTeamId ?? appPreferences.defaultTeamId},
-            turnId: turn.id,
-          })
-        : [];
+      const connectedApps = await connectedAppsForTurn({
+        session, turn, peerInput, candidateAuthoring, isolatedProfileEvaluation,
+        refs: input.mentionedConnectedApps, prompt: providerPrompt,
+        defaultTeamId: appPreferences.defaultTeamId,
+      });
       session = candidateAuthoring||isolatedProfileEvaluation?session:await maybeCreateScaffoldForTurn(
         session,
         turn.id,
@@ -1403,13 +1394,8 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
       const nextStepTools = nextStepSessionEligible(session) && !nativeEvaluation && !session.systemKind && !candidateAuthoring && !isolatedProfileEvaluation && executeChatResourceAction
         ? [createChatNextStepTool(executeChatResourceAction)] : [];
       const interactiveToolsEnabled = !nativeEvaluation && !session.systemKind && !candidateAuthoring && !isolatedProfileEvaluation && peerInput?.payload.taskReportingOnly !== true;
-      const mailboxDefinitions = interactiveToolsEnabled && nativeProvider && !session.subagentRunId
-        ? createConnectedAppProviderModelToolDefinitions({
-            connectedApps: connectedApps.filter(app => app.provider === "gmail"),
-            executeConnectedAppTool,
-          }).filter(tool => tool.name === "connected_app_search" || tool.name === "connected_app_read")
-        : [];
-      const { browserDefinitions, questionDefinitions, fileDefinitions, projectWorkspaceDefinitions } = nativeInteractiveTools({
+      const { browserDefinitions, questionDefinitions, fileDefinitions, projectWorkspaceDefinitions, mailboxDefinitions } = nativeInteractiveTools({
+        connectedApps, executeConnectedAppTool,
         enabled: interactiveToolsEnabled, nativeProvider, session, model: turnModelRef?.modelId ?? "", browser: browserToolExecutor,
         appendEvent: appendRuntimeEvent, fileTool: filePreviewTool, workspaceTool: projectWorkspaceTool,
       });

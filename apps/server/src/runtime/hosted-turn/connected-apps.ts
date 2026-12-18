@@ -3,6 +3,8 @@ import type {
   MentionedConnectedAppRef,
   RuntimeEvent,
   Session,
+  TaskInput,
+  Turn,
 } from "@openpond/contracts";
 import type { SandboxIntegrationConnectionStatusFilter } from "@openpond/cloud";
 import {
@@ -14,6 +16,9 @@ import {
   resolveMentionedConnectedAppContexts,
   type ResolvedConnectedAppContext,
 } from "../../openpond/connected-app-context.js";
+import { desktopWorkflow } from "../../openpond/ponder-desktop-workflow-context.js";
+import { experienceAllowsConnectedApps } from "../experience-policy.js";
+import { isTerminalOneShotTurn } from "../turns/request-context.js";
 import { event, textFromUnknown } from "../../utils.js";
 
 export type ConnectedAppIntegrationConnectionLookup = (input: {
@@ -55,22 +60,43 @@ export function createConnectedAppTurnResolver(deps: {
     refs: MentionedConnectedAppRef[] | undefined;
     prompt: string;
     session: Session;
-    turnId: string;
+    turn: Turn;
+    peerInput?: TaskInput | null;
+    defaultTeamId?: string | null;
+    candidateAuthoring: boolean;
+    isolatedProfileEvaluation: boolean;
   }): Promise<ResolvedConnectedAppContext[]> {
-    if (!deps.listIntegrationConnections || (
-      (!input.refs || input.refs.length === 0) && !promptMentionsConnectedAppProvider(input.prompt)
-    )) return [];
+    const { session, peerInput, turn } = input;
+    if (
+      !deps.listIntegrationConnections ||
+      input.candidateAuthoring ||
+      input.isolatedProfileEvaluation ||
+      session.metadata?.standaloneExperiment !== undefined ||
+      session.metadata?.localProfileExperiment !== undefined ||
+      !experienceAllowsConnectedApps(session.experience)
+    ) return [];
+    const cloudTeamId = session.cloudTeamId ?? input.defaultTeamId;
+    const refs = input.refs?.filter(ref => ref.provider !== "gmail" || (
+      ref.teamId === cloudTeamId &&
+      !session.systemKind &&
+      !session.subagentRunId &&
+      !session.metadata?.profileEvaluationRun &&
+      !desktopWorkflow(peerInput) &&
+      peerInput?.payload.taskReportingOnly !== true &&
+      !isTerminalOneShotTurn(turn)
+    ));
+    if (!refs?.length && !promptMentionsConnectedAppProvider(input.prompt)) return [];
     try {
       return await resolveConnectedAppContextsForTurn({
-        refs: input.refs,
+        refs,
         prompt: input.prompt,
-        cloudTeamId: input.session.cloudTeamId,
+        cloudTeamId,
         listIntegrationConnections: deps.listIntegrationConnections,
       });
     } catch (error) {
       await deps.appendRuntimeEvent(event({
         sessionId: input.session.id,
-        turnId: input.turnId,
+        turnId: turn.id,
         name: "diagnostic",
         source: "server",
         appId: input.session.appId,
@@ -78,7 +104,7 @@ export function createConnectedAppTurnResolver(deps: {
         output: "Connected app references could not be resolved for this turn.",
         data: {
           kind: "connected_app_resolution",
-          providerCount: input.refs?.length ?? 0,
+          providerCount: refs?.length ?? 0,
           error: textFromUnknown(error) || "Unknown connected app resolution error.",
         },
       }));
