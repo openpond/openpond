@@ -1,6 +1,6 @@
 // Keep local compiler runs responsive with a shared local compiler lock.
 import { spawn } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { constants, getPriority, setPriority, tmpdir } from "node:os";
 import path from "node:path";
@@ -26,18 +26,36 @@ if (gentle) {
   setPriority(Math.max(getPriority(), constants.priority.PRIORITY_BELOW_NORMAL));
   if (compiler === "tsgo") {
     env.GOMAXPROCS ??= "2";
-    // This is a Go GC target, not a hard RSS cap or a reason to skip checks.
-    env.GOMEMLIMIT ??= "2GiB";
+    // Keep the GC target below the scope's pressure threshold. Limiting Go
+    // threads alone still lets the compiler allocate multiple checker heaps.
+    env.GOMEMLIMIT ??= "5GiB";
+    if (!args.some(arg => /^--(checkers|singleThreaded)(=|$)/i.test(arg))) {
+      commandArgs.push("--checkers", "1");
+    }
+    if (/^(--build|-b)$/i.test(args[0]) && !args.some(arg => /^--(builders|singleThreaded)(=|$)/i.test(arg))) {
+      commandArgs.push("--builders", "1");
+    }
   }
   if (process.platform === "linux") {
     // One compiler per user across both repositories/worktrees. Kernel locks
     // release on exit/crash; never unlink the file (that would split the queue).
     const directory = path.join(tmpdir(), `openpond-typescript-${process.getuid()}`);
     mkdirSync(directory, { recursive: true, mode: 0o700 });
-    command = "flock";
+    // Run the compiler inside the lock. A failed scope must never retry uncapped.
+    if (existsSync(`/run/user/${process.getuid()}/systemd/private`) && existsSync("/sys/fs/cgroup/cgroup.controllers")) {
+      command = "systemd-run";
+      commandArgs = [
+        "--user", "--scope", "--quiet",
+        "-p", "MemoryHigh=6G", "-p", "MemoryMax=6656M", "-p", "MemorySwapMax=512M",
+        process.execPath, ...commandArgs,
+      ];
+    } else {
+      console.error("[typescript] No systemd user scope available. Local memory has no hard cap.");
+    }
     // Keep ownership in flock: tsgo's Node shim execs the native binary and
     // may close inherited descriptors. The supervisor must retain the lock.
-    commandArgs = ["--exclusive", "--close", path.join(directory, "compiler.lock"), process.execPath, ...commandArgs];
+    commandArgs = ["--exclusive", "--close", path.join(directory, "compiler.lock"), command, ...commandArgs];
+    command = "flock";
     console.error("[typescript] Low priority; waiting for the shared local compiler slot if busy.");
   }
 }

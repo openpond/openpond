@@ -9,7 +9,6 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "skipLibCheck": true,
-    "baseUrl": ".",
     "paths": {
       "openpond-agent-sdk": ["./src/index.ts"],
       "openpond-agent-sdk/*": ["./src/*/index.ts"]

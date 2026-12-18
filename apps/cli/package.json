@@ -22,7 +22,7 @@
     "build:types": "node ../../scripts/run-typescript.mjs tsc --project tsconfig.package.json && node scripts/flatten-types.mjs && tsx ../../scripts/build/app-server-types.ts",
     "docs:commands": "tsx scripts/generate-command-reference.mjs",
     "lint": "pnpm run typecheck",
-    "typecheck": "node ../../scripts/run-typescript.mjs tsc --noEmit --project tsconfig.json",
+    "typecheck": "node ../../scripts/run-typescript.mjs tsgo --noEmit --project tsconfig.json",
     "test": "vitest run test",
     "build": "pnpm run clean && pnpm run docs:commands && pnpm run build:bundles && pnpm run build:local-assets && pnpm run build:types",
     "prepublishOnly": "pnpm run build",

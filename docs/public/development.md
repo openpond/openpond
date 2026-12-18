@@ -73,7 +73,7 @@ Use `pnpm stable` for the separate frozen desktop build without renderer hot rel
 
 ## Toolchain
 
-The web app uses Vite 8. SDK, Harness, and Evals release builds use native TypeScript 7 with persistent compiler caches; `pnpm typecheck` keeps the JavaScript compiler for the full workspace, and `pnpm typecheck:native` is available for comparison (the full graph exceeded 5 GB during local validation). The `typescript` dependency also supplies the compiler API used by repository checks. Both compilers use the shared, low-priority local compiler queue.
+The web app uses Vite 8. Workspace checks, CI typechecks and SDK, Harness and Evals release builds use native TypeScript 7.1.2. Both `pnpm typecheck` and `pnpm typecheck:native` run the same incremental workspace check. The separate `typescript` dependency provides the JavaScript compiler API for repository checks and declaration bundling.
 
 Use `pnpm lint` to audit correctness rules, `pnpm format <files>` to format selected files, and `pnpm format:check <files>` to check formatting. These commands use pinned Oxlint/Oxfmt versions; existing repository-wide findings are not yet a CI gate. Avoid repository-wide formatting during unrelated work.
 
@@ -101,8 +101,13 @@ Local TypeScript scripts run at lower process priority. On Linux, they use `floc
 (from util-linux) to share one local compiler slot for checks and compiled package builds.
 `pnpm dev` does not typecheck or use this slot. Checks retain their full scope
 and incremental caches. Other platforms use lower priority without the shared queue.
-Direct `tsc`/`tsgo` commands and editor language servers bypass this runner; use
-`node scripts/run-typescript.mjs tsc <args>` for custom checks. CI runs unrestricted.
+Native checks default to one checker, one project builder, two Go threads and a
+5 GiB garbage collection target. On Linux with a systemd user manager and cgroup
+v2, memory pressure starts at 6 GiB. The scope caps memory at 6.5 GiB and swap at
+512 MiB. A check that exceeds the budget can exit with status 137. Use a package
+check for focused work. Direct compiler commands and editor language servers
+bypass the runner. Use `node scripts/run-typescript.mjs tsgo <args>` for custom
+checks. CI runs without the local limits.
 For a deliberate full-speed local run, use `TYPECHECK_UNRESTRICTED=1 pnpm run typecheck`.
 
 Pull requests use affected-test selection unless test infrastructure, shared contracts, production deletions, or broad cross-domain changes require the full matrix. Full CI runs static checks and artifact builds in parallel, shards unit and system coverage two ways, and starts integration/release consumers as soon as the verified build is available. CLI distribution installation proof runs for CLI, package, lockfile, and release changes.

@@ -93,8 +93,6 @@ jobs:
       - name: Typecheck affected workspace
         if: needs.scope.outputs.typecheck == 'true'
         run: pnpm run typecheck
-        env:
-          NODE_OPTIONS: --max-old-space-size=6144
 
       - name: Typecheck CLI
         if: needs.scope.outputs.install == 'true' && needs.scope.outputs.cli == 'true'
@@ -116,7 +114,7 @@ jobs:
         if: needs.scope.outputs.affected_tests == 'true' || needs.scope.outputs.node_contracts == 'true' || needs.scope.outputs.build == 'true'
         run: |
           pnpm run build:sdk
-          pnpm exec tsc -b apps/server
+          node scripts/run-typescript.mjs tsgo -b apps/server
           pnpm run agent-sdk:build
 
       - name: Run affected tests
@@ -220,8 +218,6 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
       - run: pnpm run typecheck
-        env:
-          NODE_OPTIONS: --max-old-space-size=6144
       - run: pnpm run cli:typecheck
       - run: pnpm run agent-sdk:typecheck
       - run: pnpm run sdk:typecheck
@@ -296,7 +292,7 @@ jobs:
           package-manager-cache: false
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build:sdk
-      - run: pnpm exec tsc -b apps/server
+      - run: node scripts/run-typescript.mjs tsgo -b apps/server
       - run: pnpm run agent-sdk:build
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
