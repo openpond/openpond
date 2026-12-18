@@ -4,7 +4,7 @@
     "target": "ESNext",
     "module": "ESNext",
     "moduleResolution": "Bundler",
-    "baseUrl": ".",
+    "types": ["node"],
     "paths": {
       "@openpond/cloud": ["../../packages/cloud/src/index.ts"],
       "@openpond/cloud/*": ["../../packages/cloud/src/*"],
