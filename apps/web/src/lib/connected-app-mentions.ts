@@ -28,6 +28,7 @@ const PROVIDER_TOKEN_ALIASES: Record<ConnectedAppProviderFamilyId, string[]> = {
   slack: ["slack"],
   microsoft_teams: ["teams", "microsoft-teams", "microsoft_teams"],
   github: ["github", "gh"],
+  gmail: ["gmail"],
   google: ["google", "drive", "google-drive", "docs"],
   turnkey: ["turnkey", "agent-wallet", "agent_wallet", "wallet"],
   x: ["x", "twitter"],

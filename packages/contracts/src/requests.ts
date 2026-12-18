@@ -45,6 +45,7 @@ const ConnectedAppProviderFamilyIdSchema = z.enum([
   "microsoft_teams",
   "github",
   "google",
+  "gmail",
   "turnkey",
   "x",
   "mcp",
@@ -55,6 +56,7 @@ const ConnectedAppIdSchema = z.enum([
   "microsoft_teams",
   "github",
   "google",
+  "gmail",
   "turnkey",
   "x",
   "mcp",
@@ -71,6 +73,7 @@ export const MentionedConnectedAppRefSchema = z
   .object({
     kind: z.literal("integration"),
     provider: ConnectedAppProviderFamilyIdSchema,
+    teamId: z.string().trim().min(1).optional(),
     appIds: z.array(ConnectedAppIdSchema).min(1).max(4),
     setupSurfaces: z.array(ConnectedAppSetupSurfaceSchema).min(1).max(4),
     connectionIds: z.array(z.string().trim().min(1)).max(8).optional(),

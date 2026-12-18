@@ -3,9 +3,9 @@ import {
   normalizeSandboxApiUrl,
 } from "@openpond/cloud/sandbox/client";
 import type {
-  OpenPondOrganization,
   SandboxIntegrationConnection,
   SandboxIntegrationConnectionStatusFilter,
+  SandboxIntegrationConnectionsResponse,
 } from "@openpond/cloud/sandbox/types";
 import { loadOpenPondAccountContext } from "@openpond/runtime";
 
@@ -34,65 +34,23 @@ export async function listAppServerIntegrationConnections(input: {
       : { baseUrl: context.apiBaseUrl }),
   });
   const status = input.status ?? "active";
-  if (input.teamId?.trim()) {
-    return client.integrationConnections({
-      teamId: input.teamId.trim(),
-      status,
-    });
-  }
+  const teamId = input.teamId?.trim();
+  if (!teamId) return {teamId: null, connections: []};
+  const result = await client.integrationConnections({teamId, status});
+  return scopedAppConnections(teamId, result);
+}
 
-  const organizations = await client.listOrganizations();
-  const teamIds = activeTeamIds(organizations);
-  if (teamIds.length === 0) return { teamId: null, connections: [] };
-  const results = await Promise.all(
-    teamIds.map((teamId) =>
-      client.integrationConnections({ teamId, status }).catch(() => null),
-    ),
-  );
-  const successful = results.filter(
-    (result): result is NonNullable<typeof result> => Boolean(result),
-  );
+// Intersect the hosted catalog with the read operations supported by this client.
+// Never promote a team installation or a missing catalog entry to personal consent.
+export function scopedAppConnections(teamId: string, result: SandboxIntegrationConnectionsResponse) {
+  if (result.teamId !== teamId) throw new Error("Connected apps returned a different workspace.");
+  const gmail = result.remoteApps?.find(app => app.id === "gmail");
+  const gmailReady = Boolean(gmail?.available && gmail.capabilities.includes("gmail.thread.read") &&
+    gmail.operations.includes("gmail.threads.search") && gmail.operations.includes("gmail.thread.read"));
   return {
-    teamId:
-      successful.find((result) => result.connections.length > 0)?.teamId ??
-      successful[0]?.teamId ??
-      teamIds[0] ??
-      null,
-    connections: mergeConnections(successful),
+    teamId,
+    gmailReady,
+    connections: result.connections.filter(row => row.teamId === teamId &&
+      (row.provider !== "gmail" || (row.ownedByCurrentUser && gmailReady))),
   };
-}
-
-function activeTeamIds(organizations: OpenPondOrganization[]): string[] {
-  return Array.from(
-    new Set(
-      organizations.flatMap((organization) => {
-        if (
-          typeof organization.status === "string" &&
-          organization.status !== "active"
-        ) {
-          return [];
-        }
-        const legacyId = (organization as { id?: unknown }).id;
-        const teamId =
-          typeof organization.teamId === "string"
-            ? organization.teamId
-            : typeof legacyId === "string"
-              ? legacyId
-              : "";
-        return teamId.trim() ? [teamId.trim()] : [];
-      }),
-    ),
-  );
-}
-
-function mergeConnections(
-  results: Array<{ connections: SandboxIntegrationConnection[] }>,
-): SandboxIntegrationConnection[] {
-  const connections = new Map<string, SandboxIntegrationConnection>();
-  for (const result of results) {
-    for (const connection of result.connections) {
-      connections.set(connection.id, connection);
-    }
-  }
-  return [...connections.values()];
 }

@@ -40,6 +40,7 @@ export type SandboxVolumeProvisionInput = {
 
 export type SandboxIntegrationProvider =
   | "google"
+  | "gmail"
   | "github"
   | "x";
 
@@ -50,6 +51,7 @@ export type SandboxIntegrationConnectionStatusFilter =
   | "all";
 
 export type SandboxIntegrationConnection = {
+  ownedByCurrentUser?: boolean;
   id: string;
   provider: SandboxIntegrationProvider;
   ownerUserId: string;

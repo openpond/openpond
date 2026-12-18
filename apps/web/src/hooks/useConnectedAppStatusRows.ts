@@ -51,6 +51,8 @@ export function useConnectedAppStatus(
     enabled: active,
     retry: false,
     staleTime: 30_000,
+    refetchOnWindowFocus: "always",
+    refetchOnMount: "always",
   });
   const current = deniedAppStatus(status.error) ? undefined : status.data;
   return {

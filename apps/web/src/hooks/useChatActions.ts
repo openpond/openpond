@@ -1,3 +1,5 @@
+import { mailboxForTurn } from "../lib/gmail-selection";
+import { openPondAccountScopeKey } from "../lib/account-scope";
 import { preferredChatModel, rememberChatSelection } from "../lib/chat-selection-preference";
 import { decisionChatPromptForDisplay } from "../lib/decision-chat-draft";
 import { openAutomationDraft } from "../lib/automation-draft-intent";
@@ -1059,10 +1061,8 @@ export function useChatActions({
       const mentionedSandboxApp =
         selectedMentionedSandboxApp ??
         resolveMentionedSandboxChatApp(promptForTurn, sandboxMentionApps(apps));
-      const mentionedConnectedApps = resolveMentionedConnectedApps(
-        promptForTurn,
-        connectedAppMentions
-      ).map((option) => option.ref);
+      const appMentions = resolveMentionedConnectedApps(promptForTurn, connectedAppMentions);
+      const mentionedConnectedApps = appMentions.filter(option => option.provider !== "gmail").map(option => option.ref);
       if (!session) {
         const sessionAppId =
           selectedProjectLinkedOpenPondAppForTurn?.appId ??
@@ -1262,6 +1262,12 @@ export function useChatActions({
               approvalPolicy: "on-request" as const,
               sandbox: "workspace-write" as const,
             };
+      const mailbox = mailboxForTurn(openPondAccountScopeKey(bootstrap?.account),
+        session.cloudTeamId ?? bootstrap?.preferences.defaultTeamId, turnProvider);
+      if (appMentions.some(option => option.provider === "gmail") && (!mailbox || session.experience === "chat")) {
+        throw new Error("To use Gmail in Work, choose an account for this provider in Connections → Apps → Gmail.");
+      }
+      if (mailbox && session.experience !== "chat") mentionedConnectedApps.push(mailbox);
       await api.sendTurn(connection, session.id, {
         prompt: value,
         metadata: options.turnMetadata,

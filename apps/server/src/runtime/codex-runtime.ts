@@ -103,7 +103,10 @@ export function createCodexRuntimeManager({
       existing.reasoningEffort === (turnInput.codexReasoningEffort ?? null) &&
       existing.cwd === session.cwd &&
       coordinationSignatures.get(session.id) === JSON.stringify(turnInput.coordination?.tools ?? [])
-    ) return existing;
+    ) {
+      if (turnInput.coordination) coordinationServers.get(session.id)?.setExecutor(turnInput.coordination.execute);
+      return existing;
+    }
     if (existing) {
       codexSessions.delete(session.id);
       await existing.client.stop().catch(() => undefined);
