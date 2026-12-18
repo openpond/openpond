@@ -10,6 +10,7 @@ import type {
 import { buildConnectedAppStatusRows } from "@openpond/contracts/connected-apps";
 
 export type ResolvedConnectedAppContext = {
+  teamId?: string;
   provider: ConnectedAppProviderFamilyId;
   label: string;
   appIds: string[];
@@ -25,6 +26,7 @@ const PROVIDER_TOKEN_ALIASES: Record<ConnectedAppProviderFamilyId, string[]> = {
   slack: ["slack"],
   microsoft_teams: ["teams", "microsoft-teams", "microsoft_teams"],
   github: ["github", "gh"],
+  gmail: ["gmail"],
   google: ["google", "drive", "google-drive", "docs"],
   turnkey: ["turnkey", "agent-wallet", "agent_wallet", "wallet"],
   x: ["x", "twitter"],
@@ -101,6 +103,7 @@ export function resolveMentionedConnectedAppContexts(input: {
 
     const connections = activeConnectionsForRef(matchingRows, ref);
     if (connections.length === 0) return [];
+    if (ref.provider === "gmail" && (connections.length !== 1 || !ref.teamId || connections[0]?.teamId !== ref.teamId)) return [];
 
     const allowedCapabilities = uniqueCapabilities(
       matchingRows.flatMap((row) => row.capabilities),
@@ -113,6 +116,7 @@ export function resolveMentionedConnectedAppContexts(input: {
 
     return [{
       provider: ref.provider,
+      ...(ref.teamId ? { teamId: ref.teamId } : {}),
       label: matchingRows[0]?.providerLabel ?? ref.provider,
       appIds: uniqueStrings(matchingRows.map((row) => row.id)),
       setupSurfaces: uniqueStrings(matchingRows.map((row) => row.setupSurface)),

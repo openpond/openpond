@@ -11,6 +11,7 @@ const ConnectedAppToolCallProviderSchema = z.enum([
   "microsoft_teams",
   "github",
   "google",
+  "gmail",
   "turnkey",
   "x",
   "mcp",
@@ -27,6 +28,7 @@ export const ConnectedAppProviderToolNameSchema = z.enum(CONNECTED_APP_PROVIDER_
 export const ConnectedAppToolCallRequestSchema = z
   .object({
     provider: ConnectedAppToolCallProviderSchema,
+    teamId: z.string().trim().min(1).optional(),
     operation: ConnectedAppProviderToolOperationSchema,
     toolName: ConnectedAppProviderToolNameSchema,
     sessionId: z.string().trim().min(1).max(200),

@@ -132,7 +132,6 @@ import {
 } from "./authoring-command-routing.js";
 import {
   experienceAllowsAuthoring,
-  experienceAllowsConnectedApps,
   experienceAllowsProfileSkills,
   sessionUsesRepositoryWork,
 } from "./experience-policy.js";
@@ -1312,15 +1311,11 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
               findOpenPondApp
             )
           : [];
-      const connectedApps = !candidateAuthoring && !isolatedProfileEvaluation && session.metadata?.standaloneExperiment === undefined && session.metadata?.localProfileExperiment === undefined
-        && experienceAllowsConnectedApps(session.experience)
-        ? await connectedAppsForTurn({
-            refs: input.mentionedConnectedApps,
-            prompt: providerPrompt,
-            session,
-            turnId: turn.id,
-          })
-        : [];
+      const connectedApps = await connectedAppsForTurn({
+        session, turn, peerInput, candidateAuthoring, isolatedProfileEvaluation,
+        refs: input.mentionedConnectedApps, prompt: providerPrompt,
+        defaultTeamId: appPreferences.defaultTeamId,
+      });
       session = candidateAuthoring||isolatedProfileEvaluation?session:await maybeCreateScaffoldForTurn(
         session,
         turn.id,
@@ -1399,7 +1394,8 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
       const nextStepTools = nextStepSessionEligible(session) && !nativeEvaluation && !session.systemKind && !candidateAuthoring && !isolatedProfileEvaluation && executeChatResourceAction
         ? [createChatNextStepTool(executeChatResourceAction)] : [];
       const interactiveToolsEnabled = !nativeEvaluation && !session.systemKind && !candidateAuthoring && !isolatedProfileEvaluation && peerInput?.payload.taskReportingOnly !== true;
-      const { browserDefinitions, questionDefinitions, fileDefinitions, projectWorkspaceDefinitions } = nativeInteractiveTools({
+      const { browserDefinitions, questionDefinitions, fileDefinitions, projectWorkspaceDefinitions, mailboxDefinitions } = nativeInteractiveTools({
+        connectedApps, executeConnectedAppTool,
         enabled: interactiveToolsEnabled, nativeProvider, session, model: turnModelRef?.modelId ?? "", browser: browserToolExecutor,
         appendEvent: appendRuntimeEvent, fileTool: filePreviewTool, workspaceTool: projectWorkspaceTool,
       });
@@ -1756,7 +1752,7 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
         if (session.workspaceKind === "sandbox" || session.workspaceKind === "sandbox_template") throw new Error("Local native agents require a local workspace.");
         const coordinationDefinitions = session.experience === "chat" || session.systemKind ? [] : coordinationTools;
         const visualToolsEnabled = !nativeEvaluation && peerInput?.payload.taskReportingOnly !== true && !session.systemKind && !candidateAuthoring && !isolatedProfileEvaluation && htmlVisuals?.available() === true;
-        const definitions = peerInput?.payload.chatTrainingWatch ? [] : [...coordinationDefinitions, ...subagentDefinitions, ...nativeEvaluationSkills, ...nativeCliSkillTools, ...nextStepTools, ...questionDefinitions, ...browserDefinitions, ...fileDefinitions, ...projectWorkspaceDefinitions, ...(visualToolsEnabled ? visualTools(htmlVisuals!) : [])];
+        const definitions = peerInput?.payload.chatTrainingWatch ? [] : [...coordinationDefinitions, ...mailboxDefinitions, ...subagentDefinitions, ...nativeEvaluationSkills, ...nativeCliSkillTools, ...nextStepTools, ...questionDefinitions, ...browserDefinitions, ...fileDefinitions, ...projectWorkspaceDefinitions, ...(visualToolsEnabled ? visualTools(htmlVisuals!) : [])];
         const content = await nativeImageContent({ storageHome: deps.storageHome ?? attachmentRootDir, attachmentRootDir, sessionId, turnId: turn.id, attachments: attachmentContexts });
         const providerTurnId = await runSteeredNativeTurn({ runtime: nativeAgents, inbox: taskInbox, store: inboxStore, getSession,
           taskToolInstructions: [coordinationDefinitions.length ? TASK_COORDINATION_INSTRUCTIONS : "", visualToolsEnabled ? HTML_VISUAL_INSTRUCTIONS : "", browserDefinitions.length ? NATIVE_BROWSER_INSTRUCTIONS : "",
@@ -1773,7 +1769,7 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
             tools: definitions.map((definition) => ({ name: definition.name, description: definition.description, inputSchema: definition.parameters })),
             execute: async (name, args, callId, signal) => {
               const active = activeTurns.get(sessionId);
-              if (!active || active.controller.signal.aborted || active.session.systemKind) throw new Error("This task has no active tool execution.");
+              if (!active || active.turn.id !== turn.id || active.controller.signal.aborted || active.session.systemKind) throw new Error("This task has no active tool execution.");
               const definition = definitions.find((tool) => tool.name === name);
               if (!definition) throw new Error("Unknown task coordination tool.");
               const result = await definition.execute({ session: active.session, turnId: active.turn.id,
@@ -1804,7 +1800,7 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
       if (turnCwd && turnCwd !== session.cwd)
         session = await updateSession(session.id, { cwd: turnCwd });
       activeTurn.session = session;
-      const coordinationDefinitions = [...(session.experience === "chat" || session.systemKind ? [] : coordinationTools), ...subagentDefinitions, ...nativeEvaluationSkills, ...nativeCliSkillTools, ...nextStepTools, ...questionDefinitions, ...browserDefinitions, ...fileDefinitions, ...projectWorkspaceDefinitions, ...(!nativeEvaluation && !session.systemKind && !candidateAuthoring && !isolatedProfileEvaluation && htmlVisuals?.available() ? visualTools(htmlVisuals) : [])];
+      const coordinationDefinitions = [...mailboxDefinitions, ...(session.experience === "chat" || session.systemKind ? [] : coordinationTools), ...subagentDefinitions, ...nativeEvaluationSkills, ...nativeCliSkillTools, ...nextStepTools, ...questionDefinitions, ...browserDefinitions, ...fileDefinitions, ...projectWorkspaceDefinitions, ...(!nativeEvaluation && !session.systemKind && !candidateAuthoring && !isolatedProfileEvaluation && htmlVisuals?.available() ? visualTools(htmlVisuals) : [])];
       const startupSignal = codexStartupSignal(controller.signal, executionLimits?.nativeStartupTimeoutMs);
       const runtime = await ensureCodexRuntime(session, {
         ...input, startupSignal,
@@ -1812,7 +1808,7 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
           tools: coordinationDefinitions.map((definition) => ({ name: definition.name, description: definition.description, inputSchema: definition.parameters })),
           execute: async (name, args, callId, signal) => {
             const active = activeTurns.get(sessionId);
-            if (!active || active.controller.signal.aborted || active.session.systemKind) throw new Error("This task has no active tool execution.");
+            if (!active || active.turn.id !== turn.id || active.controller.signal.aborted || active.session.systemKind) throw new Error("This task has no active tool execution.");
             const definition = coordinationDefinitions.find((tool) => tool.name === name);
             if (!definition) throw new Error("Unknown task coordination tool.");
             const result = await definition.execute({ session: active.session, turnId: active.turn.id,

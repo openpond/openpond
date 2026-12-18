@@ -1,3 +1,4 @@
+import { mailboxRuntimes, selectMailbox, selectedMailbox } from "../../lib/gmail-selection";
 import { DropdownSelect } from "../DropdownSelect";
 import { CreationDialog } from "../dialogs/CreationDialog";
 import { WorkspaceTabs } from "../workspace/ui/WorkspaceTabs";
@@ -40,7 +41,7 @@ type AppsViewProps = {
 const APP_FILTERS = ["For agents", "Featured", "Productivity", "Developer tools"] as const;
 type AppFilter = (typeof APP_FILTERS)[number];
 
-const FEATURED_APP_IDS = new Set<ConnectedAppId>(["slack", "google", "github", "mcp"]);
+const FEATURED_APP_IDS = new Set<ConnectedAppId>(["slack", "google", "gmail", "github", "mcp"]);
 
 export function AppsView({ account, active = true, connection, defaultTeamId, onToast, payload, onPayload }: AppsViewProps) {
   const [page, setPage] = useState<"agents" | "apps">("apps");
@@ -150,6 +151,8 @@ export function AppsView({ account, active = true, connection, defaultTeamId, on
       {selectedApp ? (
         <ConnectedAppInstallDialog
           app={selectedApp}
+          accountKey={accountScopeKey}
+          teamId={setupTeamId}
           onClose={() => setSelection(null)}
           onInstall={() => openInstallUrl(selectedApp)}
         />
@@ -209,14 +212,17 @@ export function ConnectedAppRow({
 }
 
 function ConnectedAppInstallDialog({
-  app,
+  app, accountKey, teamId,
   onClose,
   onInstall,
 }: {
   app: ConnectedAppStatusRow;
+  accountKey: string | null;
+  teamId: string | null;
   onClose: () => void;
   onInstall: () => void;
 }) {
+  const [, refreshSelection] = useState(0);
   const activeConnections = app.connections.filter((connection) => connection.status === "active");
   return (
     <CreationDialog ariaLabel={`Connect ${app.label}`} className="connected-app-dialog" onClose={onClose}>
@@ -234,38 +240,55 @@ function ConnectedAppInstallDialog({
           </span>
           <AppIcon appId={app.id} />
         </div>
-        <h2>Connect {app.label}</h2>
-        <div className="connected-app-approval">
-          <CheckCircle2 size={16} />
+        <h2>{app.connected ? app.label : "Connect " + app.label}</h2>
+        <div className={app.connected ? "connected-app-approval connected" : "connected-app-approval"}>
+          {app.connected && <CheckCircle2 size={16} />}
           <span>{app.statusLabel}</span>
         </div>
         <div className="connected-app-dialog-body">
-          <section>
+          {app.id !== "gmail" && <section>
             <h3>{app.setupSurfaceLabel}</h3>
             <p>
               The web flow shows the provider account, workspace, and requested access before anything is connected.
             </p>
-          </section>
-          <section>
+          </section>}
+          {(app.id !== "gmail" || activeConnections.length > 0) && <section>
             <h3>Connected account</h3>
             <p>{accountSummary(activeConnections)}</p>
-          </section>
+          </section>}
           <section>
-            <h3>Available capabilities</h3>
+            <h3>{app.id === "gmail" ? "Read-only access" : "Available capabilities"}</h3>
             <div className="connected-app-dialog-capabilities">
               {app.capabilities.map((capability) => (
                 <span key={capability.id}>{capability.label}</span>
               ))}
             </div>
           </section>
-          <section>
+          {app.id === "gmail" ? (
+            <section>
+              <h3>Mailbox access in Work</h3>
+              {!teamId || !accountKey ? <p>Select an OpenPond workspace first.</p> :
+                activeConnections.length ? <>
+                  <p>Allow a runtime to search and read a mailbox in this workspace. Changes apply from the next turn.</p>
+                  {mailboxRuntimes.map(([runtime,label])=>{
+                    const options = [{value:"", label:"Off"}, ...activeConnections.flatMap(row =>
+                      row.id && row.teamId === teamId ? [{value:row.id,label:row.accountLabel ?? "Gmail account"}] : [])];
+                    const saved = selectedMailbox(accountKey, teamId, runtime);
+                    return <div className="connected-app-mailbox" key={runtime}><p>{label}</p><DropdownSelect label={label + " Gmail account"}
+                      value={options.some(option => option.value === saved) ? saved : ""}
+                      options={options} floating topLayer
+                      onChange={id=>{selectMailbox(accountKey,teamId,runtime,id);refreshSelection(value=>value+1)}} /></div>;
+                  })}
+                </> : <p>Open Gmail setup on the web. Once you connect an account, choose which agents can read it here.</p>}
+            </section>
+          ) : <section>
             <h3>Sandbox lease policy</h3>
             <p>
               {app.leasePolicy.leaseable
                 ? `Leaseable for ${app.leasePolicy.defaultTtlSeconds ?? 0} seconds with scoped proxy access.`
                 : "Managed as setup or tool discovery; no OAuth lease is required."}
             </p>
-          </section>
+          </section>}
         </div>
         <button className="connected-app-dialog-primary" type="button" onClick={onInstall}>
           <span>{app.installLabel}</span>

@@ -79,6 +79,11 @@ export async function createTaskCoordinationMcp(bridge: TaskCoordinationBridge) 
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("Coordination endpoint did not start.");
   return {
+    // Codex retains the HTTP endpoint across turns with the same tools. Replace
+    // its executor so every request observes the current selection and session.
+    setExecutor(execute: TaskCoordinationBridge["execute"]) {
+      bridge = { ...bridge, execute };
+    },
     config: {
       url: `http://127.0.0.1:${address.port}/mcp`,
       http_headers: { Authorization: `Bearer ${token}` },
@@ -87,7 +92,7 @@ export async function createTaskCoordinationMcp(bridge: TaskCoordinationBridge) 
       // separate MCP approval prompt otherwise cancels already-authorized
       // coordination in read-only review turns. Other MCP servers keep their
       // own approval policy, and unlisted tools remain unavailable.
-      tools: Object.fromEntries(bridge.tools.map(({ name }) => [name, { approval_mode: "approve" }])),
+      tools: Object.fromEntries(bridge.tools.filter(tool => !tool.name.startsWith("connected_app_")).map(({ name }) => [name, { approval_mode: "approve" }])),
     },
     close: async () => {
       for (const controller of pending.values()) controller.abort();
