@@ -1,3 +1,4 @@
+import { scopedAppConnections } from "./app-server-connected-apps.js";
 import { createTrainingClient } from "openpond-sdk/training";
 import type { HarnessPolicySourcePackage } from "@openpond/harness";
 import { apiBaseUrlFromSandboxApiUrl, hostedApiAuthHeaders } from "./hosted-api-access.js";
@@ -294,17 +295,18 @@ export async function sandboxRequestPayload(
       ...(agentId ? { agentId } : {}),
       status,
     };
-    const result = explicitTeamId
-      ? await client.integrationConnections({
-          teamId: explicitTeamId,
-          ...query,
-        })
-      : await resolveImplicitConnectedAppStatusConnections(client, query);
-    return {
-      teamId: result.teamId,
-      apps: buildConnectedAppStatusRows({ connections: result.connections }),
-      account,
-    };
+    if (!explicitTeamId) return { teamId: null, apps: buildConnectedAppStatusRows(), account };
+    const result = await client.integrationConnections({ teamId: explicitTeamId, ...query });
+    const { connections, gmailReady } = scopedAppConnections(explicitTeamId, result);
+    const apps = buildConnectedAppStatusRows({ connections }).map(row => {
+      if (row.id !== "gmail") return row;
+      return {
+        ...row,
+        ...(gmailReady ? {} : {statusLabel: "Setup required"}),
+        installLabel: row.connected ? "Manage on web" : "Open Gmail setup on web",
+      };
+    });
+    return {teamId: explicitTeamId, apps, account};
   }
   if (action.type === "sandbox_runtime_list") {
     return {
@@ -1033,9 +1035,7 @@ export async function sandboxRequestPayload(
     const baseRef =
       typeof input.baseRef === "string" ? input.baseRef.trim() : "";
     return {
-      ...(await client.gitDiff(action.sandboxId, {
-        ...(baseRef ? { baseRef } : {}),
-      })),
+      ...(await client.gitDiff(action.sandboxId, baseRef ? { baseRef } : {})),
       account,
     };
   }
@@ -1044,9 +1044,7 @@ export async function sandboxRequestPayload(
     const baseRef =
       typeof input.baseRef === "string" ? input.baseRef.trim() : "";
     return {
-      ...(await client.gitExportPatch(action.sandboxId, {
-        ...(baseRef ? { baseRef } : {}),
-      })),
+      ...(await client.gitExportPatch(action.sandboxId, baseRef ? { baseRef } : {})),
       account,
     };
   }
@@ -1100,7 +1098,7 @@ export async function listSandboxIntegrationConnections(
   } = {}
 ) {
   const { client } = await resolveSandboxClient();
-  if (input.teamId) return client.integrationConnections(input);
+  if (input.teamId) return scopedAppConnections(input.teamId, await client.integrationConnections(input));
   return resolveImplicitConnectedAppStatusConnections(client, {
     ...(input.projectId ? { projectId: input.projectId } : {}),
     ...(input.agentId ? { agentId: input.agentId } : {}),
@@ -1224,7 +1222,7 @@ export async function resolveImplicitConnectedAppStatusConnections(
       fallbackTeamId ??
       successfulResults.find((result) => result.teamId.trim())?.teamId.trim() ??
       null,
-    connections: mergeConnectedAppStatusConnectionResults(successfulResults),
+    connections: mergeConnectedAppStatusConnectionResults(successfulResults).filter(row => row.provider !== "gmail"),
   };
 }
 

@@ -152,6 +152,7 @@ function cloudConnectedAppToolPayload(
 ): Record<string, unknown> {
   return {
     provider: request.provider,
+    ...(request.teamId ? {teamId:request.teamId} : {}),
     operation: request.operation,
     toolName: request.toolName,
     sessionId: request.sessionId,

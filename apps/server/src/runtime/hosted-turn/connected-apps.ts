@@ -32,46 +32,19 @@ export async function resolveConnectedAppContextsForTurn(input: {
 }): Promise<ResolvedConnectedAppContext[]> {
   const explicitRefs = input.refs ?? [];
   if (explicitRefs.length === 0 && !promptMentionsConnectedAppProvider(input.prompt)) return [];
-  const cloudTeamId = input.cloudTeamId?.trim() ?? "";
-  const primaryResult = await input.listIntegrationConnections({
-    ...(cloudTeamId ? { teamId: cloudTeamId } : {}),
-    status: "active",
+  const teamId = input.cloudTeamId?.trim();
+  if (!teamId || explicitRefs.some(ref => ref.teamId && ref.teamId !== teamId)) return [];
+  const result = await input.listIntegrationConnections({teamId, status:"active"});
+  if (result.teamId !== teamId) return [];
+  const connections = result.connections.filter(row => row.teamId === teamId);
+  const mentionedRefs = explicitRefs.length ? explicitRefs : mentionedConnectedAppRefsFromPrompt({
+    prompt: input.prompt, connections,
   });
-  const primaryRefs = explicitRefs.length > 0
-    ? explicitRefs
-    : mentionedConnectedAppRefsFromPrompt({
-        prompt: input.prompt,
-        connections: primaryResult.connections,
-      });
-  const primaryContexts = withConnectedAppToolNames(
-    resolveMentionedConnectedAppContexts({
-      mentionedRefs: primaryRefs,
-      connections: primaryResult.connections,
-    }),
-  );
-  if (!cloudTeamId || (primaryRefs.length > 0 && mentionedConnectedAppRefsResolved(primaryRefs, primaryContexts))) {
-    return primaryContexts;
-  }
-
-  try {
-    const aggregateResult = await input.listIntegrationConnections({ status: "active" });
-    const aggregateRefs = explicitRefs.length > 0
-      ? explicitRefs
-      : mentionedConnectedAppRefsFromPrompt({
-          prompt: input.prompt,
-          connections: aggregateResult.connections,
-        });
-    const aggregateContexts = withConnectedAppToolNames(
-      resolveMentionedConnectedAppContexts({
-        mentionedRefs: aggregateRefs,
-        connections: aggregateResult.connections,
-      }),
-    );
-    return aggregateContexts.length > 0 ? aggregateContexts : primaryContexts;
-  } catch (error) {
-    if (primaryContexts.length > 0) return primaryContexts;
-    throw error;
-  }
+  // Mailbox access always comes from a user-selected account, never prompt text.
+  return withConnectedAppToolNames(resolveMentionedConnectedAppContexts({
+    mentionedRefs: mentionedRefs.filter(ref => ref.provider !== "gmail" ||
+      (ref.teamId === teamId && ref.connectionIds?.length === 1)), connections,
+  }));
 }
 
 export function createConnectedAppTurnResolver(deps: {
@@ -127,12 +100,4 @@ function withConnectedAppToolNames(
       ]),
     ),
   }));
-}
-
-function mentionedConnectedAppRefsResolved(
-  refs: MentionedConnectedAppRef[],
-  contexts: ResolvedConnectedAppContext[],
-): boolean {
-  const resolvedProviders = new Set(contexts.map((context) => context.provider));
-  return refs.every((ref) => resolvedProviders.has(ref.provider));
 }
