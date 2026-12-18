@@ -8,8 +8,16 @@
     "noEmit": false,
     "outDir": "dist/types",
     "rootDir": "../..",
+    "paths": {
+      "@openpond/cloud/sandbox/types": ["../cloud/src/sandbox/types/index.ts"],
+      "@openpond/cloud/*": ["../cloud/src/*.ts"]
+    },
     "tsBuildInfoFile": "../../node_modules/.cache/openpond-sdk-build.tsbuildinfo"
   },
+  "references": [
+    { "path": "../harness/tsconfig.build.json" },
+    { "path": "../evals/tsconfig.build.json" }
+  ],
   "include": [
     "src/**/*.ts",
     "../actions/src/**/*.ts",
