@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   ChatAttachmentSchema,
   TeamChatAttachmentDownloadSchema,
@@ -416,7 +417,8 @@ async function uploadTeamChatAttachment(
   dependencies: TeamChatClientDependencies,
 ): Promise<TeamChatAttachment> {
   const attachment = ChatAttachmentSchema.parse(action.attachment);
-  if (attachment.kind !== "image" || !attachment.contentsBase64) {
+  const pdf = attachment.kind === "file" && attachment.mediaType === "application/pdf";
+  if ((!pdf && attachment.kind !== "image") || !attachment.contentsBase64) {
     throw new Error("team_chat_attachment_invalid");
   }
   const bytes = Buffer.from(attachment.contentsBase64, "base64");
@@ -430,7 +432,9 @@ async function uploadTeamChatAttachment(
         method: "POST",
         body: JSON.stringify({
           teamId: action.teamId,
-          clientAttachmentId: attachment.id,
+          clientAttachmentId: pdf
+            ? "pdf:" + createHash("sha256").update(bytes).digest("hex") + ":" + createHash("sha256").update(attachment.id).digest("hex")
+            : attachment.id,
           name: attachment.name,
           mediaType: attachment.mediaType,
           sizeBytes: attachment.sizeBytes,

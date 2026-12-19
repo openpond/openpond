@@ -4,6 +4,7 @@ import { z } from "zod";
 const MetadataSchema = z.record(z.string(), z.unknown());
 
 export const TeamChatMemberSchema = deferredObject(() => ({
+  blocked: z.boolean().optional(),
   userId: z.string(),
   role: z.enum(["owner", "admin", "member"]),
   name: z.string(),
@@ -90,9 +91,9 @@ export const TeamChatAttachmentSchema = deferredObject(() => ({
   id: z.string(),
   messageId: z.string().nullable(),
   clientAttachmentId: z.string(),
-  kind: z.literal("image"),
+  kind: z.enum(["image", "pdf"]),
   name: z.string(),
-  mediaType: z.enum(["image/png", "image/jpeg", "image/webp", "image/gif"]),
+  mediaType: z.enum(["image/png", "image/jpeg", "image/webp", "image/gif", "application/pdf"]),
   sizeBytes: z.number().int().positive(),
   status: z.enum(["pending", "ready", "failed"]),
   createdAt: z.string(),

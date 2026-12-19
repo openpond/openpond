@@ -25,7 +25,7 @@ import {
   mergeThreadDetail,
   messageFromEvent,
   removeOptimisticMessage,
-  teamChatImageInputs,
+  teamChatAttachmentInputs,
   uniqueMessages,
   updateOptimisticDeliveryStatus,
   updateOptimisticUploadProgress,
@@ -712,11 +712,11 @@ export function useTeamChat(input: {
       approvalId?: string | null;
     }): Promise<boolean> => {
       const threadId = selectedThreadIdRef.current;
-      const attachments = teamChatImageInputs(params.attachments ?? []);
+      const attachments = teamChatAttachmentInputs(params.attachments ?? []);
       if (!attachments) {
         setState((current) => ({
           ...current,
-          error: "Team chat supports up to 10 PNG, JPEG, WebP, or GIF images per message.",
+          error: "Choose up to ten images or a single PDF for a direct message.",
         }));
         return false;
       }

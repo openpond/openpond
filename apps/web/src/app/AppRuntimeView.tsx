@@ -17,6 +17,7 @@ import { useThreadNotificationReveal } from "../hooks/useThreadNotificationRevea
 import { connectionQueryScope } from "../lib/query-scope";
 import { hostedModelScope } from "../lib/hosted-model-scope";
 import { sessionBenchmarkDraft } from "../lib/session-benchmark";
+import { TeamPdfContext } from "../components/team-chat/TeamPdf";
 import { AppShellController } from "../components/app-shell/AppControllers";
 import { mainPaneAccountScopeKey } from "../components/app-shell/main-pane-account-scope";
 import type { BenchmarkReviewRequest } from "../hooks/useTrainingSidebarContext";
@@ -920,6 +921,20 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
     setView,
   ]);
 
+  useEffect(() => {
+    function notify(event: Event) {
+      const receipt = (event as CustomEvent).detail;
+      if (!receipt?.sent || receipt.teamId !== teamChatTeamId || receipt.actorId !== teamChat.currentUserId) return;
+      showToast("Sent · " + receipt.destination, "success", {
+        dedupeKey: "team-message:" + receipt.messageId,
+        actionLabel: "Open in Team Chat",
+        onAction: async () => { await openTeamChatFromHeader(); await teamChat.selectThread(receipt.threadId); },
+      });
+    }
+    window.addEventListener("openpond:team-message-sent", notify);
+    return () => window.removeEventListener("openpond:team-message-sent", notify);
+  }, [teamChatTeamId, teamChat.currentUserId, teamChat.selectThread, openTeamChatFromHeader, showToast]);
+
   const saveTaskDraft = useTaskDraftActions({
     activeExperience,
     activeModel,
@@ -1397,6 +1412,12 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
         accountKey={`${account?.apiBaseUrl ?? ""}:${account?.activeProfile?.handle ?? ""}`}
         teamId={resourceWorkspaceId} actorId={account?.profile?.id ?? null} apiOrigin={hostedModels?.apiOrigin ?? null}>
       <ReportWorkspaceInspection.Provider value={workspaceSelection.reportInspection}>
+      <TeamPdfContext.Provider value={{
+        connection, teamId: teamChatTeamId, teamName: teamChatOrganization?.displayName ?? null,
+        actorId: teamChat.currentUserId, members: teamChat.members,
+        sender: account?.profile?.name || account?.profile?.handle || "You",
+        openThread: id => { void openTeamChatFromHeader().then(() => teamChat.selectThread(id)); },
+      }}>
       <AppShellController
         className={appShellClassName}
         style={appShellStyle}
@@ -1975,6 +1996,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
           return opened;
         }} /> : null}
       </Suspense>
+      </TeamPdfContext.Provider>
       </ReportWorkspaceInspection.Provider>
       </ProjectLearningEvidenceProvider>
       </HostedModelServingStatusProvider>

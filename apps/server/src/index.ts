@@ -179,6 +179,7 @@ import {
   scriptedOpenPondModelsEnabled,
 } from "./openpond/scripted-chat-provider.js";
 import { createTeamChatAiExecutionService } from "./openpond/team-chat-executor.js";
+import { createDesktopTeamMessaging } from "./openpond/team-messaging.js";
 import { teamChatRequestPayload } from "./openpond/team-chat-client.js";
 import { communityRequestPayload } from "./openpond/community-client.js";
 import { contentHash } from "@openpond/taskset-sdk";
@@ -902,7 +903,12 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
     captureOwner: () => captureAutomationOwner(null), reserve: createReservedSession, resolveApproval,
     admit: (input): Promise<import("@openpond/contracts").TaskInput> => turnRunner.admitUserLocalMessage(input),
   });
+  const teamMessaging = createDesktopTeamMessaging({
+    defaultTeam: async () => (await loadAppPreferences()).defaultTeamId ?? null,
+    upsertApproval, appendRuntimeEvent,
+  });
   const turnRunner = createTurnRunner({
+    teamMessaging,
     lookupProjectWorkspaceResources: projectMemberships.chatWorkspaceResources,
     localPonderHosted:hostedPonder,
     requireProjectAgentTurn: projectAgents.requireTurn,
@@ -1207,6 +1213,8 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
     approvalId: string,
     payload: unknown
   ): Promise<Approval> {
+    const teamApproval = await teamMessaging.resolveApproval(approvalId, payload);
+    if (teamApproval) return teamApproval;
     const nativeApproval = await turnRunner.resolveNativeAgentApproval(approvalId, payload);
     if (nativeApproval) return nativeApproval;
     const commandApproval = await openPondCommandAccess.resolveApproval(
@@ -1807,6 +1815,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
       organizationPayload: organizationRequestPayload,
       sandboxPayload: sandboxRequestPayload,
       teamChatPayload: teamChatRequestPayload,
+      shareTeamPdf: teamMessaging.sharePdf,
       communityPayload: communityRequestPayload,
       executeTeamChatAiTurn: teamChatAiExecutions.execute,
       cancelTeamChatAiTurnExecution: teamChatAiExecutions.cancel,
