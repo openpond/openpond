@@ -27,14 +27,14 @@ export type TeamChatState = {
   error: string | null;
 };
 
-export type TeamChatImageInput = ChatAttachment & {
-  kind: "image";
+export type TeamChatAttachmentInput = ChatAttachment & {
+  kind: "image" | "file";
   mediaType: TeamChatAttachment["mediaType"];
   contentsBase64: string;
 };
 
 export type PendingAttachmentState = {
-  inputs: TeamChatImageInput[];
+  inputs: TeamChatAttachmentInput[];
   uploaded: TeamChatAttachment[] | null;
 };
 
@@ -289,7 +289,7 @@ export function createOptimisticMessage(input: {
   userId: string | null;
   body: string;
   mentionUserIds: string[];
-  attachments: TeamChatImageInput[];
+  attachments: TeamChatAttachmentInput[];
   replyToMessage?: TeamChatMessage | null;
   sequence: number;
 }): TeamChatMessage {
@@ -309,7 +309,7 @@ export function createOptimisticMessage(input: {
     metadata: {
       deliveryStatus: "sending",
       mentionUserIds: input.mentionUserIds,
-      localAttachmentPreviews: input.attachments.map((attachment) => ({
+      localAttachmentPreviews: input.attachments.filter(item => item.kind === "image").map((attachment) => ({
         id: attachment.id,
         url: `data:${attachment.mediaType};base64,${attachment.contentsBase64}`,
       })),
@@ -333,7 +333,7 @@ export function createOptimisticMessage(input: {
       id: attachment.id,
       messageId: null,
       clientAttachmentId: attachment.id,
-      kind: "image",
+      kind: attachment.kind === "file" ? "pdf" : "image",
       name: attachment.name,
       mediaType: attachment.mediaType,
       sizeBytes: attachment.sizeBytes,
@@ -488,27 +488,27 @@ export function removeOptimisticMessage(current: TeamChatState, messageId: strin
   };
 }
 
-export function teamChatImageInputs(attachments: ChatAttachment[]): TeamChatImageInput[] | null {
+export function teamChatAttachmentInputs(attachments: ChatAttachment[]): TeamChatAttachmentInput[] | null {
   if (attachments.length > CHAT_ATTACHMENT_LIMITS.maxAttachments) return null;
-  const images: TeamChatImageInput[] = [];
+  const inputs: TeamChatAttachmentInput[] = [];
   for (const attachment of attachments) {
     if (
-      attachment.kind !== "image" ||
-      !isTeamChatImageMediaType(attachment.mediaType) ||
+      !((attachment.kind === "image" && isTeamChatImageMediaType(attachment.mediaType)) ||
+        (attachment.kind === "file" && attachments.length === 1 && attachment.mediaType === "application/pdf")) ||
       !attachment.contentsBase64 ||
       attachment.sizeBytes <= 0 ||
       attachment.sizeBytes > CHAT_ATTACHMENT_LIMITS.maxAttachmentBytes
     ) {
       return null;
     }
-    images.push({
+    inputs.push({
       ...attachment,
-      kind: "image",
+      kind: attachment.kind,
       mediaType: attachment.mediaType,
       contentsBase64: attachment.contentsBase64,
     });
   }
-  return images;
+  return inputs;
 }
 
 function threadWithoutOptimisticLastMessage(

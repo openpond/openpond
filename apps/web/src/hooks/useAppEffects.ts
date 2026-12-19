@@ -217,6 +217,12 @@ export function useRuntimeEvents({
           liveSessions.reduce(upsertSessionPreservingLocalSidebarState, current),
         );
       }
+      for (const entry of nextEvents) {
+        if (entry.name === "workspace_action_result" && entry.source === "server" &&
+            entry.status === "completed" && entry.action === "send_team_message") {
+          window.dispatchEvent(new CustomEvent("openpond:team-message-sent", { detail: entry.data }));
+        }
+      }
       if (!nextEvents.some(event => event.name === "approval.requested" || event.name === "approval.resolved")) return;
       setApprovals((current) => {
         let next = current;

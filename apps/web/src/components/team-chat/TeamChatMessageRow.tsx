@@ -1,3 +1,4 @@
+import { TeamPdfCard } from "./TeamPdf";
 import { useEffect, useRef, useState } from "react";
 import type { TeamChatMember, TeamChatMessage } from "@openpond/contracts";
 import { api, type ClientConnection } from "../../api";
@@ -233,7 +234,8 @@ function TeamChatMessageImages(props: {
 
   return (
     <div className="team-chat-message-images">
-      {props.message.attachments.map((attachment) => (
+      {props.message.attachments.map((attachment) => attachment.kind === "pdf" ?
+        <TeamPdfCard key={attachment.id} attachment={attachment} teamId={props.message.teamId} connection={props.connection} /> : (
         <TeamChatMessageImage
           key={attachment.id}
           attachmentId={attachment.id}

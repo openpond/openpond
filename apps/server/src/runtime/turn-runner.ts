@@ -796,15 +796,13 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
       }>;
     } = {}
   ) {
-    if(options.candidateAuthoring)return capabilityCatalogDefinitions(openPondActionCatalog,runtimeEvents,profileSkillRuntime,connectedApps,options);
+    const catalog = capabilityCatalogDefinitions(
+      openPondActionCatalog, runtimeEvents, profileSkillRuntime, connectedApps, options
+    );
+    if (options.candidateAuthoring) return catalog;
     return [
-      ...capabilityCatalogDefinitions(
-      openPondActionCatalog,
-      runtimeEvents,
-      profileSkillRuntime,
-      connectedApps,
-      options
-      ),
+      ...catalog,
+      ...(!options.trainingHarness && !options.disableWorkflowDelegationTools ? deps.teamMessaging?.tools ?? [] : []),
       ...ponderTools,
       ...(!options.trainingHarness ? nativeToolLearningTools() : []),
       ...coordinationTools,
@@ -1177,6 +1175,7 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
         turnId: turn.id,
         attachments: input.attachments,
       });
+      deps.teamMessaging?.setTurnFiles(turn.id, attachmentContexts);
       const workInputs =
         session.experience === "work"
           ? [
@@ -1399,6 +1398,11 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
         enabled: interactiveToolsEnabled, nativeProvider, session, model: turnModelRef?.modelId ?? "", browser: browserToolExecutor,
         appendEvent: appendRuntimeEvent, fileTool: filePreviewTool, workspaceTool: projectWorkspaceTool,
       });
+      if (interactiveToolsEnabled && nativeProvider && !desktopWorkflow(peerInput) &&
+          !isTerminalOneShotTurn(turn) && !session.subagentRunId &&
+          (session.experience === "chat" || session.experience === "work")) {
+        connectedDefinitions.push(...(deps.teamMessaging?.tools ?? []));
+      }
       const subagentDefinitions = interactiveToolsEnabled && nativeProvider && !desktopWorkflow(peerInput) && !isTerminalOneShotTurn(turn)
         && session.experience !== "chat" && appPreferences.subagents.enabled && subagentToolsAvailable()
         ? createOpenPondCapabilityModelToolDefinitions({ ...subagentToolHandlers,
@@ -1923,6 +1927,7 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
         onFailed: failed => processHarnessImprovementBoundarySafely({ session, turn: failed, boundaryKind: "turn_completed" }),
       });
     } finally {
+      deps.teamMessaging?.setTurnFiles(turn.id, []);
       stopConfigurationWatch();
       await finalizeSubagentContinuationTurn({
         context: subagentContinuation,

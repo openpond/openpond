@@ -27,6 +27,10 @@ export async function handleTeamChatRoutes({
 }: HttpRouteContext): Promise<boolean> {
   if (!requestUrl.pathname.startsWith("/v1/team-chat")) return false;
 
+  if (request.method === "POST" && requestUrl.pathname === "/v1/team-chat/share-pdf" && deps.shareTeamPdf) {
+    sendJson(response, 201, await deps.shareTeamPdf(await readJson(request)));
+    return true;
+  }
   if (request.method === "GET" && requestUrl.pathname === "/v1/team-chat/members") {
     sendJson(
       response,
@@ -102,6 +106,26 @@ export async function handleTeamChatRoutes({
         limit: optionalInt(requestUrl.searchParams.get("limit")),
       }),
     );
+    return true;
+  }
+
+  const pdf = /^\/v1\/team-chat\/pdf\/([^/]+)$/.exec(requestUrl.pathname);
+  if (request.method === "GET" && pdf) {
+    const grant = await deps.teamChatPayload({ type: "attachment_download",
+      teamId: requiredTeamId(requestUrl), attachmentId: decode(pdf[1]) }) as { url: string };
+    const url = new URL(grant.url);
+    if (url.protocol !== "https:" || !(url.hostname.endsWith(".amazonaws.com") || url.hostname.endsWith(".r2.cloudflarestorage.com")) || !url.searchParams.has("X-Amz-Signature")) {
+      throw new Error("Invalid PDF download location.");
+    }
+    const file = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(30000) });
+    const size = Number(file.headers.get("content-length"));
+    if (!file.ok || size <= 0 || size > 12 * 1024 * 1024 || file.headers.get("content-type") !== "application/pdf") {
+      throw new Error("PDF is unavailable.");
+    }
+    const bytes = Buffer.from(await file.arrayBuffer());
+    if (bytes.length !== size || bytes.subarray(0,5).toString() !== "%PDF-") throw new Error("Invalid PDF.");
+    response.setHeader("Cache-Control", "no-store");
+    sendJson(response, 200, {contentsBase64:bytes.toString("base64")});
     return true;
   }
 
