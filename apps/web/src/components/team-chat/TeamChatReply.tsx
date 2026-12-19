@@ -63,6 +63,7 @@ export function TeamChatMessageReplyQuote(props: {
 export function TeamChatReplyContextMenu(props: {
   menu: TeamChatReplyMenuState | null;
   onClose: () => void;
+  onCreateTask?: (message: TeamChatMessage) => void;
   onReply: (message: TeamChatMessage) => void;
 }) {
   const replyButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -107,6 +108,9 @@ export function TeamChatReplyContextMenu(props: {
         <Reply size={14} />
         Reply
       </button>
+      {props.onCreateTask && <button type="button" role="menuitem" onClick={()=>{
+        props.onCreateTask?.(props.menu!.message);props.onClose();
+      }}>Create task</button>}
     </div>
   );
   return createPortal(menu, document.body);
@@ -121,7 +125,7 @@ export function teamChatReplyMenuPosition(input: {
   viewportHeight: number;
 }): { x: number; y: number } {
   const width = 150;
-  const height = 42;
+  const height = 80;
   const margin = 8;
   const requestedX = input.clientX || input.fallbackX;
   const requestedY = input.clientY || input.fallbackY;

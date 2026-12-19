@@ -17,7 +17,7 @@ import { useThreadNotificationReveal } from "../hooks/useThreadNotificationRevea
 import { connectionQueryScope } from "../lib/query-scope";
 import { hostedModelScope } from "../lib/hosted-model-scope";
 import { sessionBenchmarkDraft } from "../lib/session-benchmark";
-import { TeamPdfContext, useTeamMessageReceipt } from "../components/team-chat/TeamPdf";
+import { TeamWorkspace } from "./TeamWorkspace";
 import { AppShellController } from "../components/app-shell/AppControllers";
 import { mainPaneAccountScopeKey } from "../components/app-shell/main-pane-account-scope";
 import type { BenchmarkReviewRequest } from "../hooks/useTrainingSidebarContext";
@@ -921,12 +921,6 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
     setView,
   ]);
 
-  const openTeamThread = useCallback(async (id: string) => {
-    await openTeamChatFromHeader();
-    await teamChat.selectThread(id);
-  }, [openTeamChatFromHeader, teamChat.selectThread]);
-  useTeamMessageReceipt(teamChatTeamId, teamChat.currentUserId, openTeamThread, showToast);
-
   const saveTaskDraft = useTaskDraftActions({
     activeExperience,
     activeModel,
@@ -1404,12 +1398,8 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
         accountKey={`${account?.apiBaseUrl ?? ""}:${account?.activeProfile?.handle ?? ""}`}
         teamId={resourceWorkspaceId} actorId={account?.profile?.id ?? null} apiOrigin={hostedModels?.apiOrigin ?? null}>
       <ReportWorkspaceInspection.Provider value={workspaceSelection.reportInspection}>
-      <TeamPdfContext.Provider value={{
-        connection, teamId: teamChatTeamId, teamName: teamChatOrganization?.displayName ?? null,
-        actorId: teamChat.currentUserId, members: teamChat.members,
-        sender: account?.profile?.name || account?.profile?.handle || "You",
-        openThread: openTeamThread,
-      }}>
+      <TeamWorkspace primary={primary} openSessionInChat={openSessionInChat}
+        openTeamChatFromHeader={openTeamChatFromHeader} leaveChief={() => setPonderMode(null)}>
       <AppShellController
         className={appShellClassName}
         style={appShellStyle}
@@ -1988,7 +1978,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
           return opened;
         }} /> : null}
       </Suspense>
-      </TeamPdfContext.Provider>
+      </TeamWorkspace>
       </ReportWorkspaceInspection.Provider>
       </ProjectLearningEvidenceProvider>
       </HostedModelServingStatusProvider>

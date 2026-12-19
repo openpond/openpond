@@ -59,7 +59,7 @@ export function ProjectAgentActions({ connection, owner, projectKey, launchOnly 
     {open && catalog.data && <PonderSetupDialog onClose={() => { if (!busy) setOpen(false); }}>
       <form onSubmit={event => { event.preventDefault(); void start(); }}>
         <h2 id="ponder-setup-title">Start an agent in {catalog.data.projectName}</h2>
-        <p>Uses your configured local Pal model.</p>
+        <p>Uses your configured local Chief model.</p>
         <label>Assignment<textarea autoFocus required value={assignment} maxLength={16_000} disabled={busy}
           onChange={event => setAssignment(event.target.value)} /></label>
         <div className="inspection-actions">

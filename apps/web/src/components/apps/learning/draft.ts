@@ -198,7 +198,7 @@ export async function submitLearningDraft(
     };
   }
   if (draft.mode === "activate" && !serving?.targetId)
-    throw new Error("Choose a serving target, or enable the policy to register hosted Pal.");
+    throw new Error("Choose a serving target, or enable the policy to register hosted Chief.");
   const {
     sourceKeys: _keys,
     configurationId: _configuration,

@@ -1,3 +1,4 @@
+import { TaskShortcut } from "./TeamTasks";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { TeamChatThread } from "@openpond/contracts";
 import { teamChatThreadTitle } from "../../lib/team-chat-thread";
@@ -89,6 +90,7 @@ export function TeamDirectory(props: DirectoryProps) {
           {expanded && <h3>Threads</h3>}
         </header>
         <div className="team-directory-list">
+          <TaskShortcut expanded={expanded} dismiss={()=>setDrawer(false)} />
           {threads.filter(thread => thread.kind !== "dm").map(threadButton)}
           {expanded ? <h3>Direct messages</h3> : <hr />}
           {direct.map(threadButton)}

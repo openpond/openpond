@@ -42,7 +42,7 @@ export function useTeamMessageReceipt(
   }, [teamId, actorId, openThread, showToast]);
 }
 
-function Panel({
+export function TeamSidePanel({
   children,
   title,
   close,
@@ -233,7 +233,7 @@ function Review({
     }
   }
   return (
-    <Panel title="Share PDF" locked={busy} close={close}>
+    <TeamSidePanel title="Share PDF" locked={busy} close={close}>
       <p>
         {scope.sender} in {scope.teamName}
       </p>
@@ -279,7 +279,7 @@ function Review({
           {busy ? "Sending…" : "Send PDF"}
         </button>
       </footer>
-    </Panel>
+    </TeamSidePanel>
   );
 }
 
@@ -333,11 +333,11 @@ export function TeamPdfCard({
         <ArrowRight size={16} />
       </button>
       {content && (
-        <Panel title="PDF preview" drawer close={() => setContent(null)}>
+        <TeamSidePanel title="PDF preview" drawer close={() => setContent(null)}>
           <TeamPdfContext.Provider value={null}>
             <WorkspaceDocumentPreview path={attachment.name} contentBase64={content} />
           </TeamPdfContext.Provider>
-        </Panel>
+        </TeamSidePanel>
       )}
     </>
   );

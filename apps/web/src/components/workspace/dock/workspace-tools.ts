@@ -27,7 +27,7 @@ const models = (page: ModelsPage): DesktopRoute => ({
 export const workspaceTools = {
   chat: { label: "Chat", Icon: MessageCircle, position: "center", width: 320, section: 0 },
   conversations: { label: "Conversations", Icon: MessagesSquare, position: "left", width: 240, initialWidth: 320, section: 0 },
-  outputs: { label: "Outputs", Icon: Folder, position: "right", width: 360, section: 0, shortcut: false, route: { kind: "view", view: "outputs" } },
+  outputs: { label: "Files", Icon: Folder, position: "right", width: 360, section: 0, shortcut: false, route: { kind: "view", view: "outputs" } },
   editor: { label: "Editor", Icon: Code2, position: "center", width: 460, section: 0, shortcut: false },
   browser: { label: "Browser", Icon: Globe2, position: "right", width: 360, section: 0 },
   models: { label: "Models", Icon: Layers3, position: "bottom-left", width: 320, section: 1,

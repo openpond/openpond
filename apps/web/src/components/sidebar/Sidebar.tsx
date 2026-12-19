@@ -83,7 +83,7 @@ export function Sidebar(props: SidebarProps) {
           {view === "chat" && productArea === "chat" && props.onOpenPonder ? (
             <button type="button" className="sidebar-row sidebar-ponder-entry" onClick={props.onOpenPonder}>
               <span className="conversation-source-icon" aria-hidden="true"><img src={OPENPOND_ICON_URL} alt="" /></span>
-              <span>Your pal</span>
+              <span>Chief</span>
             </button>
           ) : null}
         </div>

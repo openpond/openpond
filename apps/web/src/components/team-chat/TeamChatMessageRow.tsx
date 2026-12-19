@@ -1,3 +1,4 @@
+import { TaskMessage } from "./TeamTasks";
 import { TeamPdfCard } from "./TeamPdf";
 import { useEffect, useRef, useState } from "react";
 import type { TeamChatMember, TeamChatMessage } from "@openpond/contracts";
@@ -182,6 +183,7 @@ export function TeamChatMessageRow(props: TeamChatMessageRowProps) {
             {props.message.deletedAt ? "Message deleted" : props.message.body}
           </div>
         )}
+        <TaskMessage message={props.message}/>
         {!props.message.deletedAt && props.message.attachments.length > 0 ? (
           <TeamChatMessageImages message={props.message} connection={props.connection} />
         ) : null}

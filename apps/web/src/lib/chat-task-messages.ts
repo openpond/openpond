@@ -51,7 +51,7 @@ export function taskMessageFromEvent(event: RuntimeEvent): ChatMessage | null {
         bindingId: operation.data.origin.scope.bindingId,
         ponderScope: operation.data.origin.scope,
           sessionId: "",
-          title: "Pal",
+          title: "Chief",
           provider: "openpond",
         },
       },
