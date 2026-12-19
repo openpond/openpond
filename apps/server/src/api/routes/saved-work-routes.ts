@@ -59,11 +59,21 @@ export async function handleSavedWorkRoutes({
 
   const definitionRun = /^\/v1\/saved-work\/definitions\/([^/]+)\/run$/.exec(requestUrl.pathname);
   if (request.method === "POST" && definitionRun) {
-    sendJson(response, 201, await deps.automationDraftPayload({
-      method: "POST",
-      definitionId: decodeURIComponent(definitionRun[1]!),
-      payload: await readJson(request),
-    }));
+    sendJson(
+      response,
+      201,
+      await deps.automationDraftPayload({
+        method: "POST",
+        definitionId: decodeURIComponent(definitionRun[1]!),
+        scope: requestUrl.searchParams.has("teamId")
+          ? {
+              teamId: requestUrl.searchParams.get("teamId")!,
+              actorId: requestUrl.searchParams.get("actorId") ?? "",
+            }
+          : undefined,
+        payload: await readJson(request),
+      }),
+    );
     return true;
   }
 

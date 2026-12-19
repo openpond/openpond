@@ -1,3 +1,5 @@
+import { HostedFiles, useTaskFileIndex } from "../team-chat/TaskFiles";
+import { useTeamTasks } from "../team-chat/TeamTasks";
 import { SharePdfButton } from "../team-chat/TeamPdf";
 import { WorkspaceFrame, WorkspaceHeader } from "../workspace/ui/WorkspaceFrame";
 import { WorkspaceViewer } from "../workspace/ui/WorkspaceViewer";
@@ -64,6 +66,10 @@ export function OutputsPage({
   sessionProjectIds: Readonly<Record<string, string | null | undefined>>;
 }) {
   const { error: outputsError, loading, outputs: accessibleOutputs } = useCachedWorkOutputs(connection, scope, active);
+  const tasks = useTeamTasks();
+  const linkedTasks = useTaskFileIndex(active ? tasks?.board : undefined);
+  const [showShared,show]=useState(false);
+  const shared=!!tasks&&showShared;
   const [includeAll, setIncludeAll] = useState(false);
   const [sourceFilter, setSourceFilter] = useState("");
   const [filter, setFilter] = useState(ALL_FILE_TYPES);
@@ -168,14 +174,18 @@ export function OutputsPage({
 
   return (
     <section
-      aria-label="Outputs"
+      aria-label="Files"
       className={`outputs-view${preview ? " detail-open" : ""}`}
     >
       <div className="outputs-scroll">
         <div className="outputs-content">
+          {tasks&&<div className="tt-segment">{["My files","Shared with me"].map((name,j)=>
+            <button key={name} aria-pressed={shared===!!j} onClick={()=>{show(!!j);setPreview(null);}}>{name}</button>)}</div>}
+          {tasks&&(!projectId||shared)&&<HostedFiles shared={shared} active={active}/>}
+          {!shared&&<>
           {project || outputs.length > 0 ? (
             <div className="outputs-toolbar" role="group" aria-label="Generated file filters">
-              {project && <DropdownSelect label="Output scope" compact floating topLayer
+              {project && <DropdownSelect label="File scope" compact floating topLayer
                 value={projectId ?? ALL_PROJECTS} onChange={value => { setIncludeAll(value === ALL_PROJECTS); setSourceFilter(""); }}
                 options={[{ value: project.id, label: project.name }, { value: ALL_PROJECTS, label: "All accessible" }]} />}
               {sourceLabels.size > 1 && <DropdownSelect label="Source chat" compact floating topLayer
@@ -198,7 +208,7 @@ export function OutputsPage({
               <span>Loading files</span>
             </div>
           ) : outputs.length === 0 ? (
-            <OutputMessage>{projectId ? "No generated files from this project’s chats." : "Files created in Work will appear here."}</OutputMessage>
+            <OutputMessage>{projectId ? "No generated files from this project’s chats." : "No files on this Desktop."}</OutputMessage>
           ) : visibleOutputs.length === 0 ? (
             <OutputMessage>No files match these filters.</OutputMessage>
           ) : (
@@ -237,6 +247,9 @@ export function OutputsPage({
                       ) : null}
                     </button>
                     <div className="output-card-actions">
+                      {tasks && linkedTasks(output)?.map(task => <button key={task.id} type="button"
+                        onClick={() => tasks.open({kind:"tasks",id:task.id})}>{task.title}</button>)}
+                      {tasks&&output.location.kind!=="external"&&<button type="button" onClick={()=>tasks.open({kind:"attach",file:output})}>Attach to task</button>}
                       {output.location.kind === "local" && connection && <SharePdfButton name={output.title} read={async () => {
                         const result = await api.workspaceTool(connection, output.sourceTaskId, {action:"work_output_read",
                           source:"ui_button",args:{outputId:output.id,revision:output.revision}});
@@ -268,6 +281,7 @@ export function OutputsPage({
               })}
             </div>
           )}
+          </>}
         </div>
       </div>
 

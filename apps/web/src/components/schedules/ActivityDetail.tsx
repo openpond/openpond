@@ -162,7 +162,7 @@ export function ActivityDetail({ row, connection, scopeKey, select, openChat, op
       }}
       onControl={async (agent, owner) => {
         const current = inventory.workers.data?.items.find(item => item.session.id === agent.session.id);
-        if (!current) throw new Error("This agent has no Pal control relationship.");
+        if (!current) throw new Error("This agent has no Chief control relationship.");
         await apiFetch(connection, "/v1/ponder/local/agents/" + encodeURIComponent(agent.session.id) + "/control", {
           method: "POST", body: JSON.stringify({ owner, revision: current.revision }),
         });

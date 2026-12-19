@@ -35,6 +35,17 @@ export function openTeamChatRealtime(
       authorizationToken: input.session.token,
       channels,
       onEvent: (value) => {
+        if (
+          value &&
+          typeof value === "object" &&
+          "type" in value &&
+          value.type === "tasks.updated" &&
+          "teamId" in value &&
+          value.teamId === input.session.teamId
+        ) {
+          window.dispatchEvent(new CustomEvent("openpond:tasks-updated", { detail: input.session.teamId }));
+          return;
+        }
         const parsed = TeamChatEventSchema.safeParse(value);
         if (parsed.success) input.onEvent(parsed.data);
       },

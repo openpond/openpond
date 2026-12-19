@@ -44,8 +44,18 @@ async function automationDraftPayload(input: DraftRequest,
     scope ? scopedRequest(scope, params) : requestOpenPondPublicApi(params);
   if (input.actions && scope) return scopedRequest(scope, { path: "/saved-work/actions" });
   if (input.definitionId) {
-    const body = z.object({ clientRequestId: z.string().uuid() }).strict().parse(input.payload);
-    return requestOpenPondPublicApi({
+    const body = z
+      .object({
+        clientRequestId: z.string().uuid(),
+        teamTask: z
+          .object({ id: z.string().min(1).max(191), revision: z.number().int().positive() })
+          .strict()
+          .optional(),
+      })
+      .strict()
+      .parse(input.payload);
+    if (body.teamTask && !scope) throw new Error("Choose a workspace to run this task.");
+    return request({
       method: "POST",
       path: `/saved-work/definitions/${encodeURIComponent(input.definitionId)}/run`,
       body,

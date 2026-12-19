@@ -7,6 +7,8 @@ import {
   TeamChatAiTurnSchema,
   TeamChatEventPageSchema,
   TeamChatHostedAiThreadSchema,
+  TeamTaskBoardSchema,
+  type TeamTaskBoard,
   TeamChatMemberSchema,
   TeamChatMessageSchema,
   TeamChatRealtimeSessionSchema,
@@ -44,6 +46,10 @@ export type TeamChatClientDependencies = {
 };
 
 export type TeamChatRequestAction =
+  | { type: "task_share"; teamId: string; command: Record<string, unknown> }
+  | { type: "task_proposals"; teamId: string; command: Record<string, unknown> }
+  | { type: "task_library"; teamId: string; kind: "files" | "chats"; cursor?: string; fileId?: string }
+  | { type: "tasks"; teamId: string; command?: Record<string, unknown> }
   | { type: "members"; teamId: string }
   | { type: "agents"; teamId: string }
   | { type: "threads"; teamId: string; includeArchived?: boolean }
@@ -113,6 +119,11 @@ export type TeamChatRequestAction =
   | { type: "ai_turn_cancel"; teamId: string; turnId: string };
 
 export type TeamChatRequestResult =
+  | { items: unknown[]; nextCursor: string | null }
+  | { id: string; downloadURL: string }
+  | { proposals: Array<{ title: string; assigneeId: string | null; dueAt: string | null; notes: string }> }
+  | { shared: true }
+  | TeamTaskBoard
   | { members: TeamChatMember[] }
   | { agents: TeamChatAgentCatalogEntry[] }
   | { threads: TeamChatThread[] }
@@ -197,7 +208,17 @@ export async function teamChatRequestPayload(
     return uploadTeamChatAttachment(action, dependencies);
   }
   const request = requestForAction(action);
-  const payload = await requestTeamChatApi(request.path, request.init, dependencies);
+  const payload = await requestTeamChatApi(
+    request.path,
+    request.init,
+    dependencies,
+    action.type === "tasks" ||
+      action.type === "task_share" ||
+      action.type === "task_proposals" ||
+      action.type === "task_library"
+      ? action.teamId
+      : undefined,
+  );
   return schemaForAction(action).parse(payload) as TeamChatRequestResult;
 }
 
@@ -205,10 +226,12 @@ async function requestTeamChatApi(
   path: string,
   init: RequestInit = {},
   dependencies: TeamChatClientDependencies = {},
+  teamId?: string,
 ): Promise<unknown> {
   const access = await resolveHostedApiAccess(dependencies);
   const headers = hostedApiAuthHeaders(access.token);
   headers.set("Content-Type", "application/json");
+  if (teamId) headers.set("X-OpenPond-Team-Id", teamId);
   const response = await (dependencies.fetchImpl ?? fetch)(`${access.apiBaseUrl}${path}`, {
     ...init,
     headers,
@@ -235,6 +258,22 @@ function requestForAction(action: TeamChatRequestAction): {
 } {
   const teamQuery = `teamId=${encodeURIComponent(action.teamId)}`;
   switch (action.type) {
+    case "task_share":
+      return post("/v1/team-chat/tasks/share-file", { ...action.command, teamId: action.teamId });
+    case "task_proposals":
+      return post("/v1/team-chat/tasks/propose", { ...action.command, teamId: action.teamId });
+    case "task_library": {
+      const path = action.kind === "files" ? "/v1/work-outputs" : "/v1/conversations";
+      return {
+        path: action.fileId
+          ? path + "/" + encodeURIComponent(action.fileId)
+          : path + "?limit=100&cursor=" + encodeURIComponent(action.cursor ?? ""),
+      };
+    }
+    case "tasks":
+      return action.command
+        ? post("/v1/team-chat/tasks", { ...action.command, teamId: action.teamId })
+        : { path: "/v1/team-chat/tasks?" + teamQuery };
     case "attachment_upload":
       throw new Error("attachment uploads must use the coordinated upload path");
     case "members":
@@ -369,6 +408,41 @@ function requestForAction(action: TeamChatRequestAction): {
 
 function schemaForAction(action: TeamChatRequestAction): z.ZodType {
   switch (action.type) {
+    case "task_share":
+      return z.object({ shared: z.literal(true) });
+    case "task_proposals":
+      return z.object({
+        proposals: z.array(
+          z.object({
+            title: z.string(),
+            assigneeId: z.string().nullable(),
+            dueAt: z.string().nullable(),
+            notes: z.string(),
+          }),
+        ),
+      });
+    case "task_library": {
+      const file = z.object({
+        id: z.string(),
+        name: z.string(),
+        mediaType: z.string(),
+        byteCount: z.number(),
+        conversationID: z.string().nullable(),
+        createdAt: z.string(),
+        revision: z.number().optional(),
+        shared: z.boolean().optional(),
+      });
+      return action.fileId
+        ? file.extend({ downloadURL: z.string().url() })
+        : z.object({
+            items: z.array(
+              action.kind === "files" ? file : z.object({ id: z.string(), title: z.string() }),
+            ),
+            nextCursor: z.string().nullable(),
+          });
+    }
+    case "tasks":
+      return TeamTaskBoardSchema;
     case "members":
       return MembersResponseSchema;
     case "agents":

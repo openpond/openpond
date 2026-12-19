@@ -68,14 +68,14 @@ export function PonderAgentsPanel({connection, accountScopeKey, agents, hostedAg
     if (["failed", "waiting_approval", "waiting", "paused", "interrupted", "unknown", "needs_attention"].includes(status)) return "Needs attention";
     return "Done";
   }
-  return <section className="ponder-agents-view" aria-label="Pal agents">
+  return <section className="ponder-agents-view" aria-label="Chief agents">
     {(!docked || selected || selectedHosted) ? <header>
       {selected || selectedHosted ? <button ref={backButton} type="button" aria-label="Back to agents" onClick={() => onBack ? onBack() : setSelection(null)}><ArrowLeft size={16}/></button> : null}
       <h2>{selectedHosted?.title ?? selected?.session.title ?? "Agents"}</h2>
     </header> : null}
     {selectedHosted ? <HostedAgentDetails connection={connection} accountScopeKey={accountScopeKey} assignment={selectedHosted}/> : selected ? <>
-      <div className="ponder-agent-assignment">{selected.session.metadata?.nativeWorkerCanResume === false ? <span>Controlled by its parent conversation, Read-only transcript</span> : null}{selected.owner ? <><span>{selected.owner === "user" ? "You are directing this agent" : "Pal is directing this agent"}</span>
-        <button type="button" disabled={busy} onClick={() => void control(selected, selected.owner === "ponder" ? "user" : "ponder")}>{selected.owner === "ponder" ? "Take control" : "Return to Pal"}</button></> : <button type="button" disabled={busy} onClick={() => void openChat(selected)}>{selected.session.metadata?.nativeWorkerCanResume === false ? "Open transcript" : "Open chat"}</button>}
+      <div className="ponder-agent-assignment">{selected.session.metadata?.nativeWorkerCanResume === false ? <span>Controlled by its parent conversation, Read-only transcript</span> : null}{selected.owner ? <><span>{selected.owner === "user" ? "You are directing this agent" : "Chief is directing this agent"}</span>
+        <button type="button" disabled={busy} onClick={() => void control(selected, selected.owner === "ponder" ? "user" : "ponder")}>{selected.owner === "ponder" ? "Take control" : "Return to Chief"}</button></> : <button type="button" disabled={busy} onClick={() => void openChat(selected)}>{selected.session.metadata?.nativeWorkerCanResume === false ? "Open transcript" : "Open chat"}</button>}
         {logs && logSource && <button type="button" onClick={() => logs.open(logSource)}>Open logs</button>}
       </div>
       <AgentConversation connection={connection} conversationId={selected.session.id} messages={history.messages} loading={history.loading}
