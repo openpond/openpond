@@ -1,3 +1,4 @@
+import { SharePdfButton } from "../team-chat/TeamPdf";
 import { WorkspaceFrame, WorkspaceHeader } from "../workspace/ui/WorkspaceFrame";
 import { WorkspaceViewer } from "../workspace/ui/WorkspaceViewer";
 import { DropdownSelect } from "../DropdownSelect";
@@ -236,6 +237,14 @@ export function OutputsPage({
                       ) : null}
                     </button>
                     <div className="output-card-actions">
+                      {output.location.kind === "local" && connection && <SharePdfButton name={output.title} read={async () => {
+                        const result = await api.workspaceTool(connection, output.sourceTaskId, {action:"work_output_read",
+                          source:"ui_button",args:{outputId:output.id,revision:output.revision}});
+                        if (!result.ok) throw new Error(result.output);
+                        const content = asRecord(result.data).contentsBase64;
+                        if(typeof content !== "string") throw new Error("PDF unavailable.");
+                        return content;
+                      }} />}
                       {output.location.kind === "local" ? (
                         <button
                           aria-label={`Download ${output.title}`}
@@ -314,6 +323,12 @@ function OutputPreviewPanel({
       <div className="output-detail-actions">
         {preview.output.location.kind === "local" ? (
           <>
+            <SharePdfButton name={preview.output.title} read={async () => {
+              const bytes = new Uint8Array(await preview.file.arrayBuffer());
+              let value = "";
+              for(let i=0;i<bytes.length;i+=32768) value += String.fromCharCode(...bytes.subarray(i,i+32768));
+              return btoa(value);
+            }} />
             <button
               onClick={() => void revealLocalFile(preview.output.location.kind === "local" ? preview.output.location.path : "")}
               type="button"

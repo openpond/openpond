@@ -309,14 +309,19 @@ function TeamChatConversation(props: TeamChatViewProps) {
     action: SandboxActionCatalogEntry | null = null,
     options?: { promptOverride?: string; preservePrompt?: boolean },
   ): Promise<boolean> {
-    if (
+    const pdf = attachments.length === 1 && attachments[0]?.kind === "file" && attachments[0].mediaType === "application/pdf";
+    if (pdf && (props.detail?.thread.kind !== "dm" || action || useModel)) {
+      props.showToast("Send one PDF in a direct message with Use model turned off.", "error");
+      return false;
+    }
+    if (!pdf &&
       attachments.some(
         (attachment) =>
           attachment.kind !== "image" ||
           !["image/png", "image/jpeg", "image/webp", "image/gif"].includes(attachment.mediaType),
       )
     ) {
-      props.showToast("Team chat supports PNG, JPEG, WebP, and GIF images.", "error");
+      props.showToast("Choose images or a single PDF for a direct message.", "error");
       return false;
     }
     let resolvedAction = action;

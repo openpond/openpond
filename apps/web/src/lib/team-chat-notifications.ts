@@ -90,7 +90,7 @@ export function teamChatIncomingNotification(input: {
   const text = input.message.body.replace(/\s+/g, " ").trim();
   const body = text ||
     (input.message.attachments.length === 1
-      ? "Sent an image"
+      ? input.message.attachments[0]?.kind === "pdf" ? "Sent a PDF" : "Sent an image"
       : input.message.attachments.length > 1
         ? `Sent ${input.message.attachments.length} images`
         : "New message");

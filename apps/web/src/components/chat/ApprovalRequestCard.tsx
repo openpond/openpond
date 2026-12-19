@@ -29,7 +29,8 @@ export function ApprovalRequestCard({ approval, onResolve, connection, showToast
 
   if (!approval || approval.kind === "create_plan") return null;
 
-  const detail = formatApprovalDetail(approval.detail);
+  const teamSend = String(approval.providerRequestId).startsWith("team-message:");
+  const detail = teamSend ? approval.detail : formatApprovalDetail(approval.detail);
   const native =
     typeof approval.providerRequestId === "string" &&
     approval.providerRequestId.startsWith("native-agent:");
@@ -60,7 +61,7 @@ export function ApprovalRequestCard({ approval, onResolve, connection, showToast
   );
   const supportsSessionApproval = native
     ? choices.some((option) => option.kind === "allow_always")
-    : approval.kind !== "subagent_patch_apply";
+    : !teamSend && approval.kind !== "subagent_patch_apply";
   const nativeAlwaysName = choices.find((option) => option.kind === "allow_always")?.name;
 
   async function resolve(decision: ApprovalDecision) {
@@ -93,7 +94,7 @@ export function ApprovalRequestCard({ approval, onResolve, connection, showToast
             <span>
               {plan !== null
                 ? "Plan review"
-                : approvalKindLabel(approval.kind)}
+                : teamSend ? "Review Team Chat message" : approvalKindLabel(approval.kind)}
             </span>
           </div>
           {plan === null ? (
@@ -101,7 +102,8 @@ export function ApprovalRequestCard({ approval, onResolve, connection, showToast
               {approval.title}
             </code>
           ) : null}
-          {plan === null && detail && detail !== approval.title && (
+          {teamSend && <pre className="team-send-review">{detail}</pre>}
+          {!teamSend && plan === null && detail && detail !== approval.title && (
             <details className="approval-request-details">
               <summary>Details</summary>
               <pre>{detail}</pre>
@@ -136,7 +138,7 @@ export function ApprovalRequestCard({ approval, onResolve, connection, showToast
                 ? "Sending"
                 : plan !== null
                   ? "Approve plan"
-                  : "Approve"}
+                  : teamSend ? "Send" : "Approve"}
             </span>
           </button>
           {supportsSessionApproval ? (
@@ -172,7 +174,7 @@ export function ApprovalRequestCard({ approval, onResolve, connection, showToast
                 ? "Sending"
                 : plan !== null
                   ? "Keep planning"
-                  : "Deny"}
+                  : teamSend ? "Cancel" : "Deny"}
             </span>
           </button>
           <button

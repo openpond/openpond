@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { SharePdfButton } from "../team-chat/TeamPdf";
 import { Download } from "../icons";
 import { FileBreadcrumbs, workspaceFileDisplayName } from "./WorkspaceFileLocation";
 
@@ -36,6 +37,7 @@ export function WorkspaceDocumentPreview({ path, contentBase64 }: { path: string
       <FileBreadcrumbs path={path} />
       <div className="workspace-document-preview-actions">
         <span>{/\.pdf$/i.test(path) ? "PDF" : "Word"}</span>
+        <SharePdfButton name={filename} read={async () => contentBase64} />
         <a href={objectUrl} download={filename} aria-label="Download document" title="Download document">
           <Download size={16} aria-hidden="true" />
         </a>
