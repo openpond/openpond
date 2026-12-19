@@ -1,3 +1,4 @@
+import { rememberAssignments, dismissAssignment } from "./TaskRecovery";
 import {
   createContext,
   lazy,
@@ -32,6 +33,7 @@ export type TaskPage =
   | { kind: "tasks"; id?: string; delegated?: boolean }
   | {
       kind: "new";
+      requestApproval?: boolean;
       thread?: TeamChatThread;
       message?: TeamChatMessage;
       title?: string;
@@ -40,7 +42,13 @@ export type TaskPage =
       link?: import("@openpond/contracts").TeamTaskLink;
     }
   | { kind: "edit"; task: TeamTaskItem }
-  | { kind: "rule" | "run"; task: TeamTaskItem }
+  | {
+      kind: "rule" | "run";
+      task: TeamTaskItem;
+      trigger?: import("@openpond/contracts").TeamTaskRule["trigger"];
+      message?: boolean;
+    }
+  | { kind: "workflow" }
   | { kind: "chief" }
   | { kind: "propose"; text?: string }
   | { kind: "share"; id: string; revision: number; name: string }
@@ -58,8 +66,8 @@ export type TaskActions = {
   close(): void;
   refresh(): void;
   save(operation: TeamTaskOperation, requestId?: string): Promise<TeamTaskBoard | null>;
-  openDm(id: string): Promise<unknown>;
-  openChat(task: TeamTaskItem, chief: boolean): void;
+  openDm(id: string, task?: TeamTaskItem): Promise<unknown>;
+  openChat(task: TeamTaskItem, chief: boolean, draft?: string): void;
   openSession(id: string): void;
   sessions: readonly { id: string; title: string; metadata?: Record<string, unknown> }[];
 };
@@ -140,6 +148,7 @@ export function TeamTaskProvider({
       timer = window.setTimeout(() => {
         timer = undefined;
         void cache.invalidateQueries({ queryKey: key });
+        void cache.invalidateQueries({ queryKey: ["task-library"] });
       }, 100);
     }
     window.addEventListener("openpond:tasks-updated", invalidate);
@@ -167,6 +176,8 @@ export function TeamTaskProvider({
     saving.current = owner;
     setBusy(owner);
     try {
+      if (operation.action === "create")
+        rememberAssignments({ teamId, userId: actorId }, [{ id: clientRequestId, operation }]);
       const result = validate(
         await apiFetch<TeamTaskBoard>(connection, route, {
           method: "POST",
@@ -174,8 +185,10 @@ export function TeamTaskProvider({
         }),
       );
       if (active.current !== owner) return null;
+      if (operation.action === "create") dismissAssignment({ teamId, userId: actorId }, clientRequestId);
       retries.current = null;
       await cache.cancelQueries({ queryKey: key });
+      if (active.current !== owner) return null;
       cache.setQueryData(key, result);
       void cache.invalidateQueries({ queryKey: key });
       return result;
@@ -230,6 +243,7 @@ const pageTitle: Record<TaskPage["kind"], string> = {
   new: "New task",
   edit: "Edit task",
   chief: "Chief schedule",
+  workflow: "Task automation",
   rule: "Task automation",
   run: "Run with agent",
   attach: "Attach file to task",

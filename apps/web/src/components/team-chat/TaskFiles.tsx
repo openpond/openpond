@@ -1,3 +1,4 @@
+import { ConfirmTransfer, SharePins } from "./TaskTransfer";
 import { useContext, useState, useMemo, useEffect } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import type { TeamTaskItem, TeamTaskBoard, TeamTaskLink, FileOutputRef } from "@openpond/contracts";
@@ -95,7 +96,7 @@ function LinkButton({ link, label }: { link: TeamTaskLink; label?: string }) {
   return (
     <button type="button" className="tt-link" onClick={() => void open()} disabled={busy}>
       {label ?? link.title}
-      {link.version ? " / v" + link.version : ""}
+      {link.version ? " / Pinned v" + link.version : ""}
       {link.kind === "drive" ? " / Live" : link.kind === "attachment" ? " / Sent copy" : ""}
     </button>
   );
@@ -286,7 +287,7 @@ export function AttachOutput({ file, actions: a }: { file: FileOutputRef; action
       </h3>
       <p>
         {local
-          ? "Only you can see this reference on this Desktop. The file stays here. To share an eligible PDF or image, attach it when assigning a new task in a DM."
+          ? "Attach a private reference on Desktop, or transfer the selected version to OpenPond."
           : "The link keeps the file’s existing permissions."}
       </p>
       <DropdownSelect
@@ -303,6 +304,9 @@ export function AttachOutput({ file, actions: a }: { file: FileOutputRef; action
         <button disabled={!target || a.saving} className="tt-primary" onClick={() => void attach()}>
           Attach to task
         </button>
+        {local && (
+          <ConfirmTransfer file={file} actions={a} onPin={(link) => a.open({ kind: "link", link })} />
+        )}
         {local && /^(application\/pdf|image\/(png|jpeg|webp|gif))$/.test(file.contentType) && (
           <button onClick={() => a.open({ kind: "new", file })}>Assign with a copy</button>
         )}
@@ -397,13 +401,25 @@ export function HostedFileAction({
             onChange={select}
             options={mine.map((t) => ({ value: t.id, label: t.title, description: a.name(t.assigneeId) }))}
           />
+          {target && (
+            <SharePins
+              key={target.id}
+              actions={a}
+              recipient={target.assigneeId === a.board.userId ? target.requesterId : target.assigneeId}
+              links={[page.link]}
+            />
+          )}
           <p>Only people who already have file access can open this link.</p>
           <button onClick={() => a.open({ kind: "new", title: page.link.title, link: page.link })}>
             New task with this file
           </button>
         </>
       )}
-      <button className="tt-primary" disabled={page.kind === "share" ? !selection : !target} onClick={() => void submit()}>
+      <button
+        className="tt-primary"
+        disabled={page.kind === "share" ? !selection : !target}
+        onClick={() => void submit()}
+      >
         {page.kind === "share"
           ? "Share with " + (selection ? a.name(selection) : "teammate")
           : "Attach to task"}
