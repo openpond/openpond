@@ -27,7 +27,7 @@ export function nativeInteractiveTools({ enabled, nativeProvider, session, model
         ...createConnectedAppProviderModelToolDefinitions({
           connectedApps: connectedApps.filter(app => app.provider === "gmail" || app.provider === "drive"),
           executeConnectedAppTool,
-        }).filter(tool => tool.name === "connected_app_search" || tool.name === "connected_app_read")]
+        })]
       : [],
     browserDefinitions: providerTools ? nativeBrowserTools(session, browser) : [],
     questionDefinitions: providerTools ? [createNativeQuestionTool(appendEvent)] : [],

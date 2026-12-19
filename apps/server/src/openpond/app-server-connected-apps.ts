@@ -7,6 +7,7 @@ import type {
   SandboxIntegrationConnectionStatusFilter,
   SandboxIntegrationConnectionsResponse,
 } from "@openpond/cloud/sandbox/types";
+import { DRIVE_FILE_SCOPE } from "@openpond/contracts/connected-apps";
 import { loadOpenPondAccountContext } from "@openpond/runtime";
 
 export async function listAppServerIntegrationConnections(input: {
@@ -48,16 +49,18 @@ export function scopedAppConnections(teamId: string, result: SandboxIntegrationC
   const drive = result.remoteApps?.find(app => app.id === "drive");
   const driveReady = Boolean(drive?.available && drive.capabilities.includes("drive.file.read") &&
     drive.operations.includes("drive.files.search") && drive.operations.includes("drive.file.read"));
+  const writeReady = Boolean(drive?.capabilities.includes("drive.file.write") &&
+    ["drive.file.create", "drive.file.replace", "drive.file.update"].every(op => drive.operations.includes(op)));
   const gmail = result.remoteApps?.find(app => app.id === "gmail");
   const gmailReady = Boolean(gmail?.available && gmail.capabilities.includes("gmail.thread.read") &&
     gmail.operations.includes("gmail.threads.search") && gmail.operations.includes("gmail.thread.read"));
   return {
     teamId,
     gmailReady,
-    driveReady,
+    driveReady: driveReady && writeReady,
     remoteMcpTools: result.remoteMcpTools ?? [],
     connections: result.connections.filter(row => row.teamId === teamId &&
-      (row.provider !== "drive" || (row.ownedByCurrentUser && driveReady)) &&
+      (row.provider !== "drive" || (row.ownedByCurrentUser && driveReady && writeReady && row.scopes.includes(DRIVE_FILE_SCOPE))) &&
       (row.provider !== "gmail" || (row.ownedByCurrentUser && gmailReady))),
   };
 }
