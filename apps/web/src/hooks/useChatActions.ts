@@ -1,5 +1,5 @@
 import { remoteMcpForTurn } from "../lib/remote-mcp-selection";
-import { mailboxForTurn } from "../lib/gmail-selection";
+import { accountForTurn } from "../lib/personal-google-selection";
 import { openPondAccountScopeKey } from "../lib/account-scope";
 import { preferredChatModel, rememberChatSelection } from "../lib/chat-selection-preference";
 import { decisionChatPromptForDisplay } from "../lib/decision-chat-draft";
@@ -1063,7 +1063,7 @@ export function useChatActions({
         selectedMentionedSandboxApp ??
         resolveMentionedSandboxChatApp(promptForTurn, sandboxMentionApps(apps));
       const appMentions = resolveMentionedConnectedApps(promptForTurn, connectedAppMentions);
-      const mentionedConnectedApps = appMentions.filter(option => option.provider !== "gmail").map(option => option.ref);
+      const mentionedConnectedApps = appMentions.filter(option => option.provider !== "gmail" && option.provider !== "drive").map(option => option.ref);
       if (!session) {
         const sessionAppId =
           selectedProjectLinkedOpenPondAppForTurn?.appId ??
@@ -1265,13 +1265,20 @@ export function useChatActions({
             };
       const appOwner = openPondAccountScopeKey(bootstrap?.account);
       const appTeam = session.cloudTeamId ?? bootstrap?.preferences.defaultTeamId;
-      const mailbox = mailboxForTurn(appOwner, appTeam, turnProvider);
       const remote = session.experience === "work" ? remoteMcpForTurn(appOwner, appTeam, turnProvider) : null;
       if (remote) mentionedConnectedApps.push(remote);
-      if (appMentions.some(option => option.provider === "gmail") && (!mailbox || session.experience === "chat")) {
-        throw new Error("To use Gmail in Work, choose an account for this provider in Connections → Apps → Gmail.");
+      for (const provider of ["gmail", "drive"] as const) {
+        const eligible = session.experience === "work" || (provider === "gmail" && session.experience !== "chat");
+        const account = eligible ? accountForTurn(provider, appOwner, appTeam, turnProvider) : null;
+        if (!account && appMentions.some(option => option.provider === provider)) {
+          const label = provider === "drive" ? "Google Drive" : "Gmail";
+          throw new Error("To use " + label + " in Work, choose an account in Connections → Apps → " + label + ".");
+        }
+        if (account) mentionedConnectedApps.push(account);
       }
-      if (mailbox && session.experience !== "chat") mentionedConnectedApps.push(mailbox);
+      if (mentionedConnectedApps.length > 8) {
+        throw new Error("Choose up to eight connected apps for this turn.");
+      }
       await api.sendTurn(connection, session.id, {
         prompt: value,
         metadata: options.turnMetadata,

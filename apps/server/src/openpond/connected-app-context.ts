@@ -28,7 +28,8 @@ const PROVIDER_TOKEN_ALIASES: Record<ConnectedAppProviderFamilyId, string[]> = {
   microsoft_teams: ["teams", "microsoft-teams", "microsoft_teams"],
   github: ["github", "gh"],
   gmail: ["gmail"],
-  google: ["google", "drive", "google-drive", "docs"],
+  drive: ["drive", "google-drive"],
+  google: ["google", "google-workspace", "docs"],
   turnkey: ["turnkey", "agent-wallet", "agent_wallet", "wallet"],
   x: ["x", "twitter"],
   mcp: ["mcp", "openpond-mcp"],
@@ -57,6 +58,7 @@ export function mentionedConnectedAppRefsFromPrompt(input: {
   const rows = buildConnectedAppStatusRows({ connections: input.connections ?? [] });
   const refsByProvider = new Map<ConnectedAppProviderFamilyId, MentionedConnectedAppRef>();
   for (const row of rows) {
+    if (row.providerFamily === "gmail" || row.providerFamily === "drive") continue;
     if (!row.connected || row.statusSource !== "integration_connection") continue;
     if (!rowMentionTokens(row).some((token) => mentions.has(token))) continue;
 
@@ -104,7 +106,7 @@ export function resolveMentionedConnectedAppContexts(input: {
 
     const connections = activeConnectionsForRef(matchingRows, ref);
     if (connections.length === 0) return [];
-    if (ref.provider === "gmail" && (connections.length !== 1 || !ref.teamId || connections[0]?.teamId !== ref.teamId)) return [];
+    if ((ref.provider === "gmail" || ref.provider === "drive") && (connections.length !== 1 || !ref.teamId || connections[0]?.teamId !== ref.teamId)) return [];
 
     const allowedCapabilities = uniqueCapabilities(
       matchingRows.flatMap((row) => row.capabilities),

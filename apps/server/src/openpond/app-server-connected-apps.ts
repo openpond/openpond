@@ -45,14 +45,19 @@ export async function listAppServerIntegrationConnections(input: {
 // Never promote a team installation or a missing catalog entry to personal consent.
 export function scopedAppConnections(teamId: string, result: SandboxIntegrationConnectionsResponse) {
   if (result.teamId !== teamId) throw new Error("Connected apps returned a different workspace.");
+  const drive = result.remoteApps?.find(app => app.id === "drive");
+  const driveReady = Boolean(drive?.available && drive.capabilities.includes("drive.file.read") &&
+    drive.operations.includes("drive.files.search") && drive.operations.includes("drive.file.read"));
   const gmail = result.remoteApps?.find(app => app.id === "gmail");
   const gmailReady = Boolean(gmail?.available && gmail.capabilities.includes("gmail.thread.read") &&
     gmail.operations.includes("gmail.threads.search") && gmail.operations.includes("gmail.thread.read"));
   return {
     teamId,
     gmailReady,
+    driveReady,
     remoteMcpTools: result.remoteMcpTools ?? [],
     connections: result.connections.filter(row => row.teamId === teamId &&
+      (row.provider !== "drive" || (row.ownedByCurrentUser && driveReady)) &&
       (row.provider !== "gmail" || (row.ownedByCurrentUser && gmailReady))),
   };
 }

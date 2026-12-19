@@ -47,9 +47,9 @@ export async function resolveConnectedAppContextsForTurn(input: {
   const mentionedRefs = explicitRefs.length ? explicitRefs : mentionedConnectedAppRefsFromPrompt({
     prompt: input.prompt, connections,
   });
-  // Mailbox access always comes from a user-selected account, never prompt text.
+  // Personal Google access always comes from a user-selected account, never prompt text.
   const builtins = withConnectedAppToolNames(resolveMentionedConnectedAppContexts({
-    mentionedRefs: mentionedRefs.filter(ref => ref.provider !== "gmail" ||
+    mentionedRefs: mentionedRefs.filter(ref => (ref.provider !== "gmail" && ref.provider !== "drive") ||
       (ref.teamId === teamId && ref.connectionIds?.length === 1)), connections,
   }));
   return [...builtins, ...remoteMcpContexts(teamId, explicitRefs, result.remoteMcpTools ?? [])];
@@ -79,9 +79,9 @@ export function createConnectedAppTurnResolver(deps: {
       !experienceAllowsConnectedApps(session.experience)
     ) return [];
     const cloudTeamId = session.cloudTeamId ?? input.defaultTeamId;
-    const refs = input.refs?.filter(ref => (ref.provider !== "gmail" && ref.provider !== "mcp") || (
+    const refs = input.refs?.filter(ref => (ref.provider !== "gmail" && ref.provider !== "drive" && ref.provider !== "mcp") || (
       ref.teamId === cloudTeamId &&
-      (ref.provider !== "mcp" || session.experience === "work") &&
+      (ref.provider === "gmail" || session.experience === "work") &&
       !session.systemKind &&
       !session.subagentRunId &&
       !session.metadata?.profileEvaluationRun &&
