@@ -16,6 +16,7 @@ import {
   resolveMentionedConnectedAppContexts,
   type ResolvedConnectedAppContext,
 } from "../../openpond/connected-app-context.js";
+import { remoteMcpContexts } from "../../openpond/remote-mcp-tools.js";
 import { desktopWorkflow } from "../../openpond/ponder-desktop-workflow-context.js";
 import { experienceAllowsConnectedApps } from "../experience-policy.js";
 import { isTerminalOneShotTurn } from "../turns/request-context.js";
@@ -27,6 +28,7 @@ export type ConnectedAppIntegrationConnectionLookup = (input: {
 }) => Promise<{
   teamId: string | null;
   connections: ConnectedAppConnectionLike[];
+  remoteMcpTools?: import("@openpond/contracts").RemoteMcpTool[];
 }>;
 
 export async function resolveConnectedAppContextsForTurn(input: {
@@ -46,10 +48,11 @@ export async function resolveConnectedAppContextsForTurn(input: {
     prompt: input.prompt, connections,
   });
   // Mailbox access always comes from a user-selected account, never prompt text.
-  return withConnectedAppToolNames(resolveMentionedConnectedAppContexts({
+  const builtins = withConnectedAppToolNames(resolveMentionedConnectedAppContexts({
     mentionedRefs: mentionedRefs.filter(ref => ref.provider !== "gmail" ||
       (ref.teamId === teamId && ref.connectionIds?.length === 1)), connections,
   }));
+  return [...builtins, ...remoteMcpContexts(teamId, explicitRefs, result.remoteMcpTools ?? [])];
 }
 
 export function createConnectedAppTurnResolver(deps: {
@@ -76,8 +79,9 @@ export function createConnectedAppTurnResolver(deps: {
       !experienceAllowsConnectedApps(session.experience)
     ) return [];
     const cloudTeamId = session.cloudTeamId ?? input.defaultTeamId;
-    const refs = input.refs?.filter(ref => ref.provider !== "gmail" || (
+    const refs = input.refs?.filter(ref => (ref.provider !== "gmail" && ref.provider !== "mcp") || (
       ref.teamId === cloudTeamId &&
+      (ref.provider !== "mcp" || session.experience === "work") &&
       !session.systemKind &&
       !session.subagentRunId &&
       !session.metadata?.profileEvaluationRun &&

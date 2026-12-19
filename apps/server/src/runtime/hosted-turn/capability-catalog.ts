@@ -10,6 +10,7 @@ import { createOpenPondCapabilityModelToolDefinitions } from "../../openpond/cap
 import { createBrowserModelToolDefinitions } from "../../openpond/browser-tool-registry.js";
 import { createAuthoringModelToolDefinitions } from "../../openpond/authoring-tool-registry.js";
 import { createLocalImageModelToolDefinition } from "../../openpond/local-image-tool-registry.js";
+import { remoteMcpDefinitions } from "../../openpond/remote-mcp-tools.js";
 import { createConnectedAppProviderModelToolDefinitions } from "../../openpond/connected-app-tool-registry.js";
 import type { ResolvedConnectedAppContext } from "../../openpond/connected-app-context.js";
 import {
@@ -122,13 +123,14 @@ export function createCapabilityCatalogRuntime(deps: {
     );
     definitions.push(
       ...createConnectedAppSkillModelToolDefinitions({
-        connectedApps: connectedApps.map((app) => ({
+        connectedApps: connectedApps.filter(app => !app.remoteTool).map((app) => ({
           provider: app.provider,
           label: app.label,
         })),
       })
     );
     definitions.push(
+      ...remoteMcpDefinitions(connectedApps, deps.executeConnectedAppTool),
       ...createConnectedAppProviderModelToolDefinitions({
         connectedApps,
         executeConnectedAppTool: deps.executeConnectedAppTool,

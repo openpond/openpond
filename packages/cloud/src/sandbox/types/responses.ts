@@ -33,6 +33,7 @@ import type {
   SandboxTemplateCatalogEntry,
 } from "./index.js";
 export type SandboxIntegrationConnectionsResponse = {
+  remoteMcpTools?: import("@openpond/connected-apps").RemoteMcpTool[];
   remoteApps?: Array<{ id: string; label: string; available: boolean; setupPath: string; capabilities: string[]; operations: string[] }>;
   teamId: string;
   connections: SandboxIntegrationConnection[];

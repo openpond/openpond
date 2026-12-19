@@ -7,6 +7,7 @@ export {
   CONNECTED_APP_TOOL_CALL_ENDPOINT,
   DEFAULT_OPENPOND_WEB_BASE_URL,
   buildConnectedAppInstallUrl,
+  remoteMcpSetupUrl,
   buildConnectedAppStatusRows,
   connectedAppBundleByProvider,
   connectedAppBundleForCatalogId,
@@ -22,6 +23,7 @@ export {
 } from "@openpond/connected-apps";
 
 export type {
+  RemoteMcpTool,
   ConnectedAppBundle,
   ConnectedAppCapability,
   ConnectedAppCapabilityAccess,

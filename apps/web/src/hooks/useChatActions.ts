@@ -1,3 +1,4 @@
+import { remoteMcpForTurn } from "../lib/remote-mcp-selection";
 import { mailboxForTurn } from "../lib/gmail-selection";
 import { openPondAccountScopeKey } from "../lib/account-scope";
 import { preferredChatModel, rememberChatSelection } from "../lib/chat-selection-preference";
@@ -1262,8 +1263,11 @@ export function useChatActions({
               approvalPolicy: "on-request" as const,
               sandbox: "workspace-write" as const,
             };
-      const mailbox = mailboxForTurn(openPondAccountScopeKey(bootstrap?.account),
-        session.cloudTeamId ?? bootstrap?.preferences.defaultTeamId, turnProvider);
+      const appOwner = openPondAccountScopeKey(bootstrap?.account);
+      const appTeam = session.cloudTeamId ?? bootstrap?.preferences.defaultTeamId;
+      const mailbox = mailboxForTurn(appOwner, appTeam, turnProvider);
+      const remote = session.experience === "work" ? remoteMcpForTurn(appOwner, appTeam, turnProvider) : null;
+      if (remote) mentionedConnectedApps.push(remote);
       if (appMentions.some(option => option.provider === "gmail") && (!mailbox || session.experience === "chat")) {
         throw new Error("To use Gmail in Work, choose an account for this provider in Connections → Apps → Gmail.");
       }
