@@ -1,3 +1,6 @@
+import { DeadlineProposal } from "./DeadlineProposal";
+import { LocalFilePicker, SharePins } from "./TaskTransfer";
+import { ApprovalRequest } from "./TaskWorkflow";
 import { useContext, useState, useRef } from "react";
 import type {
   FileOutputRef,
@@ -19,6 +22,7 @@ import type { TaskActions } from "./TeamTasks";
 
 type Source = {
   kind: "new";
+  requestApproval?: boolean;
   onCreated?(): void;
   thread?: TeamChatThread;
   message?: TeamChatMessage;
@@ -61,12 +65,13 @@ export function TaskEditor({ page, actions: a }: { page: Source | Edit; actions:
   const message = source?.message;
   const owner = !task || task.requesterId === userId;
   const dm = thread?.kind === "dm";
+  const [review, setReview] = useState<{ sourceRunId?: string; definitionId?: string; expiry?: string }>({});
   const [direct, setDirect] = useState(false);
   const audience = thread && !direct ? thread : undefined;
   const [person, select] = useState(
     task?.assigneeId ??
       thread?.participants.find((p) => dm && p.userId !== userId)?.userId ??
-      (source?.file || thread ? "" : userId),
+      (source?.file || source?.requestApproval || thread ? "" : userId),
   );
   const [title, setTitle] = useState((task?.title ?? message?.body ?? source?.title ?? "").slice(0, 300));
   const [notes, setNotes] = useState(task?.notes ?? "");
@@ -96,7 +101,9 @@ export function TaskEditor({ page, actions: a }: { page: Source | Edit; actions:
       (!audience || audience.participants.some((p) => p.userId === m.userId)),
   );
   const options = [
-    ...(!source?.file && (!thread || !dm) ? [{ value: userId, label: "Myself" }] : []),
+    ...(!source?.file && !source?.requestApproval && (!thread || !dm)
+      ? [{ value: userId, label: "Myself" }]
+      : []),
     ...members.map((m) => ({
       value: m.userId,
       label: m.name || m.handle || "Team member",
@@ -192,6 +199,11 @@ export function TaskEditor({ page, actions: a }: { page: Source | Edit; actions:
               threadId,
               messageId: direct ? undefined : message?.id,
               attachmentIds,
+              sourceRunId: review.sourceRunId,
+              followUp:
+                review.definitionId && review.expiry
+                  ? { definitionId: review.definitionId, expiresAt: new Date(review.expiry).toISOString() }
+                  : undefined,
             },
       );
       if (result) {
@@ -228,9 +240,10 @@ export function TaskEditor({ page, actions: a }: { page: Source | Edit; actions:
       <fieldset disabled={working || a.saving}>
         <div className="tt-actions">
           <strong>{scope.teamName || "Current workspace"}</strong>
-          {toast && owner && (
+          {toast && owner && !task && (
             <VoiceInputButton
               connection={scope.connection}
+              key={person + String(direct)}
               transcriptionChannelKey={"assignment:" + draft + ":" + person + ":" + direct}
               buttonClassName="tt-voice"
               showToast={toast}
@@ -239,7 +252,8 @@ export function TaskEditor({ page, actions: a }: { page: Source | Edit; actions:
             />
           )}
         </div>
-        {!task && !message && !source?.file && (
+        {source?.requestApproval && <ApprovalRequest actions={a} value={review} onChange={setReview} />}
+        {!task && !message && !source?.file && !source?.requestApproval && (
           <button className="tt-link" type="button" onClick={() => a.open({ kind: "propose", text: title })}>
             Propose assignments from text or voice
           </button>
@@ -279,6 +293,12 @@ export function TaskEditor({ page, actions: a }: { page: Source | Edit; actions:
                 setNotes("");
                 setTitle("");
                 setLinks([]);
+                setDate("");
+                setTime("");
+                parent(null);
+                depend([]);
+                pick(null);
+                changeDrive("");
                 attach(null);
               }}
             />
@@ -300,6 +320,17 @@ export function TaskEditor({ page, actions: a }: { page: Source | Edit; actions:
             />
           </label>
         </div>
+        {owner && (
+          <DeadlineProposal
+            key={person + String(direct)}
+            actions={a}
+            zone={tz}
+            onChange={(date, time) => {
+              setDate(date);
+              setTime(time);
+            }}
+          />
+        )}
         <label>
           Shared notes
           <textarea rows={3} maxLength={16000} value={notes} onChange={(e) => setNotes(e.target.value)} />
@@ -339,6 +370,7 @@ export function TaskEditor({ page, actions: a }: { page: Source | Edit; actions:
                 });
               }}
             />
+            <LocalFilePicker actions={a} onPin={add} />
             {files.hasNextPage && (
               <button type="button" onClick={() => void files.fetchNextPage()}>
                 Load more files
@@ -382,6 +414,12 @@ export function TaskEditor({ page, actions: a }: { page: Source | Edit; actions:
             {l.title} {l.version ? "v" + l.version : ""} ×
           </button>
         ))}
+        <SharePins
+          key={person}
+          actions={a}
+          recipient={person === userId && task ? task.requesterId : person}
+          links={links.filter((l) => !task?.links.some((prior) => prior.id === l.id))}
+        />
         {canCopy && !file && (
           <label>
             Send a copy in the DM
@@ -446,7 +484,12 @@ export function TaskEditor({ page, actions: a }: { page: Source | Edit; actions:
         <button
           type="submit"
           className="tt-primary"
-          disabled={!person || !title.trim() || title.length > 300}
+          disabled={
+            !person ||
+            !title.trim() ||
+            title.length > 300 ||
+            (source?.requestApproval && (!review.sourceRunId || person === userId))
+          }
         >
           {working
             ? "Saving…"

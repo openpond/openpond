@@ -30,6 +30,7 @@ export function remoteRelayAccount(
         .update(JSON.stringify([context.token, context.apiBaseUrl]))
         .digest("hex"),
       request: client.request,
+      taskWorkspace: (id:string) => createCapturedOpenPondPublicApiClient(context,id).request,
     };
   };
 }

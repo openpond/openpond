@@ -69,6 +69,9 @@ export class SqliteTaskInboxStore extends SqliteStoreDomain {
   async assertLocalPonderInput(input: Pick<TaskInputAdmission,"senderSessionId"|"sessionId"|"payload">): Promise<void> {
     return this.inboxWrite(db => assertLocalPonderAdmission(db,input));
   }
+  async authorizeTaskTransfer(command: RemoteDispatchCommand, session: import("@openpond/contracts").Session) {
+    return this.inboxWrite(db => assertRemoteAdmission(db, command, session));
+  }
   async initializeRemoteDeviceStore() {
     return this.inboxWrite(db => { db.exec(REMOTE_LOCAL_SCHEMA); db.run("DELETE FROM remote_device_authority"); });
   }

@@ -88,11 +88,16 @@ export function TeamWorkspace({
         accountScope={accountScopeKey}
         sessions={sidebarSessions}
         openSession={(id) => void openSessionInChat(id)}
-        openDm={async (id) => {
+        openDm={async (id, task) => {
           await openTeamChatFromHeader();
-          return teamChat.openDm(id);
+          const detail=await teamChat.openDm(id);
+          if(detail && task && taskScope.current===taskOwner && !teamChat.drafts.has(detail.thread.id)){
+            teamChat.drafts.set(detail.thread.id,"Can we follow up on “"+task.title+"”?");
+            window.dispatchEvent(new CustomEvent("openpond:task-message",{detail:detail.thread.id}));
+          }
+          return detail;
         }}
-        openChat={async (task, chief) => {
+        openChat={async (task, chief, draft) => {
           if (!connection) return;
           const provider = activeProvider;
           const context = JSON.stringify({
@@ -134,7 +139,7 @@ export function TeamWorkspace({
               },
             });
             if (taskScope.current !== taskOwner) return;
-            composerDraftStore.setForScope("session:" + session.id, () => prompt);
+            composerDraftStore.setForScope("session:" + session.id, () => draft ?? prompt);
             setSessions((current) => [session, ...current.filter((item) => item.id !== session.id)]);
             leaveChief();
             if (

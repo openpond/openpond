@@ -198,6 +198,16 @@ function TeamChatConversation(props: TeamChatViewProps) {
     else props.drafts.delete(id);
     updatePrompt(next);
   }
+  useEffect(()=>{
+    const sync=(event:Event)=>{
+      if(props.selectedThreadId && (event as CustomEvent).detail===props.selectedThreadId){
+        updatePrompt(props.drafts.get(props.selectedThreadId)??"");
+        setComposerFocusRequestId(value=>value+1);
+      }
+    };
+    window.addEventListener("openpond:task-message",sync);
+    return ()=>window.removeEventListener("openpond:task-message",sync);
+  },[props.selectedThreadId,props.drafts]);
   const [useModel, setUseModel] = useState(false);
   const tasks = useTeamTasks();
   const [replySelection, setReplySelection] = useState<{

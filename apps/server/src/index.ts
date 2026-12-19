@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { taskFileTransfer } from "./openpond/team-task-transfer.js";
 import { createOnDemandServices, onDemand } from "./training/on-demand-services.js";
 import { loadAuthenticatedOpenPondAccountContext } from "@openpond/runtime";
 import { createPonderHostedService } from "./openpond/ponder-hosted-service.js";
@@ -1815,6 +1816,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
       organizationPayload: organizationRequestPayload,
       sandboxPayload: sandboxRequestPayload,
       teamChatPayload: teamChatRequestPayload,
+      transferTaskFile: taskFileTransfer(getSession, workOutputService.readWorkOutput),
       shareTeamPdf: teamMessaging.sharePdf,
       communityPayload: communityRequestPayload,
       executeTeamChatAiTurn: teamChatAiExecutions.execute,

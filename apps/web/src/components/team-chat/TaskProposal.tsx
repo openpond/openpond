@@ -1,3 +1,4 @@
+import { rememberAssignments } from "./TaskRecovery";
 import { useContext, useRef, useState } from "react";
 import type { TeamTaskBoard } from "@openpond/contracts";
 import { useAppToast } from "../../app/AppToastContext";
@@ -83,27 +84,40 @@ export function TaskProposal({
     active.current = true;
     lock(true);
     try {
-      for (const row of drafts) {
-        if (row.sent || !row.assigneeId) continue;
-        const result = await a.save(
-          {
-            action: "create",
-            title: row.title.trim(),
-            notes: row.notes,
-            assigneeId: row.assigneeId,
-            dueAt: row.date
-              ? row.time
-                ? new Date(row.date + "T" + row.time).toISOString()
-                : row.date
-              : null,
-            timeZone: zone,
-          },
-          row.id,
-        );
+      const entries = drafts.flatMap((row) =>
+        row.sent || !row.assigneeId
+          ? []
+          : [
+              {
+                id: row.id,
+                operation: {
+                  action: "create" as const,
+                  title: row.title.trim(),
+                  notes: row.notes,
+                  assigneeId: row.assigneeId,
+                  dueAt: row.date
+                    ? row.time
+                      ? new Date(row.date + "T" + row.time).toISOString()
+                      : row.date
+                    : null,
+                  timeZone: zone,
+                },
+              },
+            ],
+      );
+      rememberAssignments(a.board, entries);
+      for (const row of entries) {
+        if (!a.current()) break;
+        const result = await a.save(row.operation, row.id);
         set((list) =>
           list.map((item) => (item.id === row.id ? { ...item, sent: !!result, uncertain: !result } : item)),
         );
       }
+    } catch (error) {
+      toast?.(
+        error instanceof Error ? error.message : "Could not retain your approved assignments.",
+        "error",
+      );
     } finally {
       active.current = false;
       lock(false);
