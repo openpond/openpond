@@ -4,6 +4,7 @@ import type { TeamChatAttachment, TeamChatMember } from "@openpond/contracts";
 import { api, type ClientConnection } from "../../api";
 import { apiFetch } from "../../api/api-client";
 import { RegisterToastTarget, useAppToast } from "../../app/AppToastContext";
+import type { ShowAppToast } from "../../app/app-state";
 import { DropdownSelect } from "../DropdownSelect";
 import { ArrowRight, FileText, X } from "../icons";
 import { WorkspaceDocumentPreview } from "../workspace-diff/WorkspaceDocumentPreview";
@@ -19,6 +20,27 @@ type Scope = {
   openThread(id: string): void;
 };
 export const TeamPdfContext = createContext<Scope | null>(null);
+
+export function useTeamMessageReceipt(
+  teamId: string | null,
+  actorId: string | null,
+  openThread: (id: string) => Promise<void>,
+  showToast: ShowAppToast,
+) {
+  useEffect(() => {
+    function notify(event: Event) {
+      const receipt = (event as CustomEvent).detail;
+      if (!receipt?.sent || receipt.teamId !== teamId || receipt.actorId !== actorId) return;
+      showToast("Sent to " + receipt.destination, "success", {
+        dedupeKey: "team-message:" + receipt.messageId,
+        actionLabel: "Open in Team Chat",
+        onAction: async () => { await openThread(receipt.threadId); },
+      });
+    }
+    window.addEventListener("openpond:team-message-sent", notify);
+    return () => window.removeEventListener("openpond:team-message-sent", notify);
+  }, [teamId, actorId, openThread, showToast]);
+}
 
 function Panel({
   children,
