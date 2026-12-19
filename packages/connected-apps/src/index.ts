@@ -211,6 +211,7 @@ export type ConnectedAppStatusResponse<Account = unknown> = {
   account?: Account;
 };
 
+export const DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file";
 export const DEFAULT_OPENPOND_WEB_BASE_URL = "https://openpond.ai";
 
 export const CONNECTED_APP_PROVIDER_ORDER: ConnectedAppProviderFamilyId[] = [
@@ -235,7 +236,8 @@ const CAPABILITIES = {
     capability("microsoft_teams.message.ingest", "Ingest messages", "Ingest Teams channel or chat activity into OpenPond context.", "setup", false),
   ],
   drive: [
-    capability("drive.file.read", "Search and read files", "Search one Google Drive account and read text from supported files.", "read", true),
+    capability("drive.file.write", "Create and update files", "Create and edit text files, rename or move authorized files.", "write", true),
+    capability("drive.file.read", "Search and read files", "Search files opened with OpenPond and read supported text.", "read", true),
   ],
   gmail: [
     capability("gmail.thread.read", "Search and read threads", "Read Gmail threads in one authorized account.", "read", true),
@@ -277,6 +279,9 @@ const PROVIDER_OPERATIONS = {
   slack: [],
   microsoft_teams: [],
   drive: [
+    providerOperation("drive.file.create", "write", "Create a text file", "Create a text file in Drive.", ["drive.file.write"], { requiredKeys: ["title", "textContent"] }),
+    providerOperation("drive.file.replace", "write", "Save a revision", "Replace the contents of a versioned text file.", ["drive.file.write"], { requiredKeys: ["ref", "etag", "textContent"] }),
+    providerOperation("drive.file.update", "write", "Rename or move", "Rename or move a versioned file.", ["drive.file.write"], { requiredKeys: ["ref", "etag"] }),
     providerOperation("drive.files.search", "search", "Search Google Drive", "Find file IDs using plain keywords.", ["drive.file.read"], { requiredKeys: ["query"] }),
     providerOperation("drive.file.read", "read", "Read Drive file", "Read text from a file by its exact ID.", ["drive.file.read"], { requiredKeys: ["ref"] }),
   ],
@@ -364,8 +369,8 @@ export function validateConnectedAppToolCallRequest(
     }
     return { ok: true, request };
   }
-  if ((request.provider === "gmail" || request.provider === "drive") && (!request.teamId || request.connectionIds.length !== 1 || request.operation === "write")) {
-    return { ok: false, error: "Select one account in the current workspace for read-only access." };
+  if ((request.provider === "gmail" || request.provider === "drive") && (!request.teamId || request.connectionIds.length !== 1 || (request.provider === "gmail" && request.operation === "write"))) {
+    return { ok: false, error: "Select one account in the current workspace with the requested access." };
   }
   const bundle = connectedAppBundleByProvider(request.provider);
   if (!bundle) {
@@ -496,7 +501,7 @@ const CATALOG = [
     shortLabel: "Google Drive",
     kind: "oauth",
     category: "Productivity",
-    description: "Search files and read text from a personal Google Drive account.",
+    description: "Save text files to Drive and update files opened with OpenPond.",
     icon: "/connected-apps/google.svg",
     installLabel: "Connect Google Drive on the web",
   }),

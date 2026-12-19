@@ -12,6 +12,7 @@ import type {
   ConnectedAppId,
   ConnectedAppStatusRow,
 } from "@openpond/contracts";
+import { DRIVE_FILE_SCOPE } from "@openpond/contracts/connected-apps";
 import { buildConnectedAppInstallUrl, remoteMcpSetupUrl } from "@openpond/contracts";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import "../../styles/apps/apps.css";
@@ -272,7 +273,7 @@ function ConnectedAppInstallDialog({
             <p>{accountSummary(activeConnections)}</p>
           </section>}
           <section>
-            <h3>{personal ? "Read-only access" : "Available capabilities"}</h3>
+            <h3>{personal === "gmail" ? "Read-only access" : "Available capabilities"}</h3>
             <div className="connected-app-dialog-capabilities">
               {app.capabilities.map((capability) => (
                 <span key={capability.id}>{capability.label}</span>
@@ -284,17 +285,28 @@ function ConnectedAppInstallDialog({
               <h3>{app.label} access in Work</h3>
               {!teamId || !accountKey ? <p>Select an OpenPond workspace first.</p> :
                 activeConnections.length ? <>
-                  <p>Choose which account each agent can search and read in this workspace. Changes apply from the next turn.</p>
+                  <p>Choose access for each agent in this workspace. Changes apply from the next turn.</p>
+                  {personal === "drive" && (
+                    <p>Access is limited to files created by or opened with OpenPond.</p>
+                  )}
                   {workRuntimes.map(([runtime,label])=>{
-                    const options = [{value:"", label:"Off"}, ...activeConnections.flatMap(row =>
-                      row.id && row.teamId === teamId ? [{value:row.id,label:row.accountLabel ?? app.label + " account"}] : [])];
+                    const options = [{value:"", label:"Off"}, ...activeConnections.flatMap(row => {
+                      if (!row.id || row.teamId !== teamId) return [];
+                      const account = row.accountLabel ?? app.label + " account";
+                      if (personal === "gmail") return [{value: row.id, label: account}];
+                      const choices = [{value: row.id, label: account + " · Read only"}];
+                      if (row.scopes.includes(DRIVE_FILE_SCOPE)) {
+                        choices.push({value: "write:" + row.id, label: account + " · Read and write"});
+                      }
+                      return choices;
+                    })];
                     const saved = selectedAccount(personal, accountKey, teamId, runtime);
                     return <div className="connected-app-mailbox" key={runtime}><p>{label}</p><DropdownSelect label={label + " " + app.label + " account"}
                       value={options.some(option => option.value === saved) ? saved : ""}
                       options={options} floating topLayer
                       onChange={id=>{selectAccount(personal, accountKey, teamId, runtime, id);refreshSelection(value=>value+1)}} /></div>;
                   })}
-                </> : <p>Open {app.label} setup on the web. Once you connect an account, choose which agents can read it here.</p>}
+                </> : <p>Open {app.label} setup on the web. Once you connect an account, choose each agent’s access here.</p>}
             </section>
           ) : <section>
             <h3>Sandbox lease policy</h3>

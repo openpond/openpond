@@ -7,7 +7,7 @@ import type {
   ConnectedAppStatusRow,
   MentionedConnectedAppRef,
 } from "@openpond/contracts";
-import { buildConnectedAppStatusRows } from "@openpond/contracts/connected-apps";
+import { buildConnectedAppStatusRows, DRIVE_FILE_SCOPE } from "@openpond/contracts/connected-apps";
 
 export type ResolvedConnectedAppContext = {
   teamId?: string;
@@ -112,9 +112,11 @@ export function resolveMentionedConnectedAppContexts(input: {
       matchingRows.flatMap((row) => row.capabilities),
     );
     const requestedCapabilities = new Set(ref.capabilities ?? []);
-    const capabilities = requestedCapabilities.size > 0
+    const selected = requestedCapabilities.size > 0
       ? allowedCapabilities.filter((capability) => requestedCapabilities.has(capability.id))
       : allowedCapabilities;
+    const capabilities = selected.filter(cap => cap.id !== "drive.file.write" ||
+      (requestedCapabilities.has(cap.id) && connections[0]?.scopes.includes(DRIVE_FILE_SCOPE)));
     if (capabilities.length === 0 && (ref.capabilities?.length ?? 0) > 0) return [];
 
     return [{

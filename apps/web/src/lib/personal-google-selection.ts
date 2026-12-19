@@ -22,8 +22,11 @@ export function selectedAccount(provider: PersonalProvider, owner: string, team:
 export function accountForTurn(provider: PersonalProvider, owner: string | null, teamId: string | null | undefined,
   runtime: string): MentionedConnectedAppRef | null {
   if (!owner || !teamId || !workRuntimes.some(([id])=>id===runtime)) return null;
-  const id = selectedAccount(provider, owner, teamId, runtime);
+  const saved = selectedAccount(provider, owner, teamId, runtime);
+  const write = provider === "drive" && saved.startsWith("write:");
+  const id = write ? saved.slice("write:".length) : saved;
   if (!id) return null;
   return { kind:"integration", provider, teamId, appIds:[provider],
-    setupSurfaces:["oauth_connector"], connectionIds:[id], capabilities:[provider === "drive" ? "drive.file.read" : "gmail.thread.read"] };
+    setupSurfaces:["oauth_connector"], connectionIds:[id], capabilities: provider === "gmail" ? ["gmail.thread.read"]
+      : write ? ["drive.file.read", "drive.file.write"] : ["drive.file.read"] };
 }
