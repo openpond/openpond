@@ -366,14 +366,15 @@ export const api = {
   teamChatEvents: (
     connection: ClientConnection,
     teamId: string,
-    input: { after?: number; limit?: number } = {}
+    input: { after?: number; limit?: number; signal?: AbortSignal } = {}
   ) => {
     const query = new URLSearchParams({ teamId });
     if (input.after != null) query.set("after", String(input.after));
     if (input.limit != null) query.set("limit", String(input.limit));
     return apiFetch<TeamChatEventPage>(
       connection,
-      `/v1/team-chat/events?${query.toString()}`
+      `/v1/team-chat/events?${query.toString()}`,
+      { signal: input.signal }
     );
   },
   teamChatGeneral: (connection: ClientConnection, teamId: string) =>
