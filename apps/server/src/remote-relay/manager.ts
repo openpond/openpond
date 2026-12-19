@@ -1,3 +1,4 @@
+import { automationStartReceipt } from "./automation-receipts.js";
 import { listenRemoteRelayEvents } from "./runtime-events.js";
 import { Hello, Keys, type RemoteRelayDependencies, type Selected } from "./manager-types.js";
 import { randomUUID } from "node:crypto";
@@ -13,6 +14,7 @@ import {
   type RemoteDevice,
   type RemoteDeviceFrame,
   type RemoteDispatchCommand,
+  type Turn,
 } from "@openpond/contracts";
 import { deviceOwnerKey, loadRemoteAccessPreference } from "./preference.js";
 import { createRemoteDeviceClient, createSelectedRemoteClient } from "./client.js";
@@ -130,6 +132,7 @@ export function createRemoteRelayManager(deps: RemoteRelayDependencies) {
     catalogTimer = null;
     generation++;
     commands.invalidate();
+    reconciledTurns.clear();
     catalogDirty = true;
     publication.reset();
     authority = null;
@@ -159,6 +162,8 @@ export function createRemoteRelayManager(deps: RemoteRelayDependencies) {
   async function sessions() {
     return deps.store.sessionShells();
   }
+  // The relay may lose the last receipt before disconnecting. Reconcile once per connection.
+  const reconciledTurns = new Set<string>();
   async function catalog() {
     if (!selected || !authority || !preference.enabled(selected.owner)) return;
     const catalogOwner = selected;
@@ -179,12 +184,18 @@ export function createRemoteRelayManager(deps: RemoteRelayDependencies) {
     const allSessions = await deps.store.sessionShells({ localOwnerOnly: true });
     const approvals = await deps.store.pendingApprovals();
     if (!catalogCurrent()) return;
+    const remoteTurns = new Map<string, Turn>();
     const tasks = await captureRemoteTaskCatalog({
       owner: catalogOwner.owner,
       sessions: allSessions,
       inspect: deps.inspect,
       approvals,
-      latestTurn: (id) => deps.store.latestTurnForSession(id),
+      latestTurn: async (id) => {
+        const turn = await deps.store.latestTurnForSession(id);
+        if (turn && typeof turn.metadata?.taskInputId === "string" && turn.metadata.taskInputId.startsWith("remote-input:"))
+          remoteTurns.set(id, turn);
+        return turn;
+      },
     });
     if (!catalogCurrent()) return;
     const sequences = await deps.store.latestEventSequencesForSessions(tasks.map(task => task.localSessionId));
@@ -210,6 +221,18 @@ export function createRemoteRelayManager(deps: RemoteRelayDependencies) {
       } else throw error;
     }
     if (catalogCurrent()) publishedHistoryIncarnation = remoteHistoryIncarnation();
+    if (!remoteTurns.size || !catalogCurrent()) return;
+    const published = new Map(tasks.map(task => [task.localSessionId, task.latestTurnId]));
+    for (const session of allSessions) {
+      const turn = remoteTurns.get(session.id);
+      if (!turn || reconciledTurns.has(turn.id) || published.get(session.id) !== turn.id) continue;
+      if (!catalogCurrent()) return;
+      const receipt = await automationStartReceipt(deps.store, session, turn, catalogAuthority, catalogCurrent);
+      if (!catalogCurrent()) return;
+      if (receipt === null) continue;
+      if (receipt !== "human") send({ protocolVersion: 1, type: "receipt", payload: receipt });
+      reconciledTurns.add(turn.id);
+    }
   }
   async function connect(reenable = false) {
     if (closed || authorityChanging || failure?.state === "update_required") return;
@@ -656,8 +679,11 @@ export function createRemoteRelayManager(deps: RemoteRelayDependencies) {
             && socket === connection && generation === attempt;
           commandOwnsBytes = true;
           commands.enqueue({ commandId: command.id, payloadHash: command.payloadHash, current,
-            run: () => executeRemoteCommand({ command, deps,
-              send: frame => { if (current()) send(frame); } }),
+            run: async () => {
+              await executeRemoteCommand({ command, deps, send: frame => { if (current()) send(frame); } });
+              // Admission may finish after the first turn.started catalog snapshot.
+              if (current() && command.actor === "automation" && command.action === "start") scheduleCatalog();
+            },
             failed: error => {
               if (!current()) return;
               deps.warn(`Remote relay command: ${error instanceof Error ? error.name : "command_failed"}`);
