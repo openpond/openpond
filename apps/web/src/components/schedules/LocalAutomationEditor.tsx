@@ -1,3 +1,4 @@
+import { useTeamTasks } from "../team-chat/TeamTasks";
 import { AutomationMessageDeliverySchema, LocalAutomationPreviewRequestSchema,
   type ChatWorkflow, type LocalAutomationMcpTool, type LocalAutomationPreview, type Session } from "@openpond/contracts";
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type ComponentProps, type FormEvent, type Ref } from "react";
@@ -62,6 +63,7 @@ export function LocalAutomationEditor({ active, connection, discardGuard, initia
   onCreated: (id: string) => Promise<void>;
   workflow?: ChatWorkflow;
 }) {
+  const tasks = useTeamTasks();
   const { projectKey, scope, workspaceName } = useProjectMemberships();
   const [target, setTarget] = useState<"desktop" | "cloud">("desktop");
   const cloud = target === "cloud";
@@ -271,6 +273,10 @@ export function LocalAutomationEditor({ active, connection, discardGuard, initia
         <div className="scheduled-detail-header"><div className="scheduled-detail-title-row">
           <h2>{workflow ? name || "Edit local automation" : "New automation"}</h2>
         </div></div>
+        {!workflow && tasks && !dirty && !projectKey && <DetailSection title="Team Chat">
+          <button className="task-shortcut" type="button" disabled={locked} onClick={()=>{panel.onClose();tasks.open({kind:"workflow"});}}>Create task automation</button>
+          <p>Assign work, wait for approval, run an agent or send a reviewed message.</p>
+        </DetailSection>}
         {!workflow ? <DetailSection title="Run on">
           <DropdownSelect label="Run on" floating topLayer disabled={locked}
             value={target} options={[

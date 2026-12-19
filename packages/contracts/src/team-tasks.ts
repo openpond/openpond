@@ -30,9 +30,14 @@ const Task = deferredObject(() => ({
   updatedAt: z.string(),
   completedAt: z.string().nullable(),
   review: z.string().nullable(),
+  approvedOutput: z.object({ id: z.string(), version: z.string() }).optional(),
+  sourceAgent: z.string().optional(),
 }));
 
 const Settings = deferredObject(() => ({
+  quietStart: z.string().nullish(),
+  quietEnd: z.string().nullish(),
+  snoozeUntil: z.string().nullish(),
   ongoingMinutes: z.number().nullable().optional(),
   enabled: z.boolean(),
   time: z.string(),
@@ -51,7 +56,10 @@ const Settings = deferredObject(() => ({
 const Rule = deferredObject(() => ({
   id: z.string(),
   taskId: z.string(),
-  trigger: z.enum(["done", "ready", "blocked", "verified_output"]),
+  trigger: z.enum(["done", "ready", "blocked", "verified_output", "approved", "assigned"]),
+  requiredSection: z.string().optional(),
+  receipt: z.string().optional(),
+  draft: z.string().optional(),
   outputTitle: z.string().optional(),
   definitionId: z.string().optional(),
   message: z.string().optional(),
@@ -60,6 +68,28 @@ const Rule = deferredObject(() => ({
 }));
 export type TeamTaskRule = z.infer<typeof Rule>;
 
+const Workflow = z.discriminatedUnion("action", [
+  z.object({
+    id: z.string(),
+    action: z.literal("prepare"),
+    senderId: z.string(),
+    definitionId: z.string(),
+    expiresAt: z.string(),
+  }),
+  z.object({
+    id: z.string(),
+    action: z.literal("schedule_task"),
+    scheduleId: z.string(),
+    pinnedOutput: z.object({ id: z.string(), version: z.string() }).optional(),
+    definitionId: z.string(),
+    assigneeId: z.string(),
+    title: z.string(),
+    notes: z.string().optional(),
+    expiresAt: z.string(),
+    followUp: z.object({ definitionId: z.string(), expiresAt: z.string() }).optional(),
+  }),
+]);
+
 export const TeamTaskBoardSchema = deferredObject(() => ({
   teamId: z.string(),
   userId: z.string(),
@@ -67,6 +97,16 @@ export const TeamTaskBoardSchema = deferredObject(() => ({
   chief: Settings,
   briefing: z.object({ summary: z.string(), createdAt: z.string(), partial: z.boolean() }).nullable(),
   rules: z.array(Rule),
+  workflows: z.array(Workflow).optional(),
+  reviewUsage: z
+    .object({
+      occurrence: z.string(),
+      receipt: z.string().nullable(),
+      status: z.enum(["settled", "pending", "duplicate"]),
+      usd: z.string().nullable(),
+    })
+    .nullish(),
+  reviewFailure: z.string().nullish(),
   reviewStatus: z.enum(["idle", "pending", "failed"]),
 }));
 
@@ -86,6 +126,8 @@ export type TeamTaskOperation =
       threadId?: string;
       messageId?: string;
       attachmentIds?: string[];
+      sourceRunId?: string;
+      followUp?: { definitionId: string; expiresAt: string };
     } & Partial<Fields>)
   | ({
       action: "update";
@@ -95,5 +137,9 @@ export type TeamTaskOperation =
     } & Partial<Fields>)
   | { action: "settings"; settings: Omit<TeamChiefSettings, "nextRunAt"> }
   | { action: "review" }
-  | ({ action: "rule"; revision: number } & Omit<TeamTaskRule, "id" | "status">)
+  | { action: "approve"; taskId: string; revision: number; outputId: string; version: string }
+  | ({ action: "rule"; revision: number } & Omit<TeamTaskRule, "id" | "status" | "draft" | "receipt">)
+  | Omit<Extract<z.infer<typeof Workflow>, { action: "prepare" }>, "id">
+  | Omit<Extract<z.infer<typeof Workflow>, { action: "schedule_task" }>, "id">
+  | { action: "cancel_workflow"; workflowId: string }
   | { action: "cancel_rule"; ruleId: string };

@@ -1,3 +1,4 @@
+import { remoteTaskAttachments } from "./task-attachments.js";
 import type { AppPreferences } from "@openpond/contracts";
 import { remoteRelayAccount, remoteRelayAccountStatus } from "./account.js";
 import { createRemoteCommandExecutor } from "./executor.js";
@@ -24,6 +25,11 @@ export function createAccountRemoteRelayManager(input: Pick<RemoteRelayDependenc
     accountStatus: () => remoteRelayAccountStatus(loadAppPreferences),
     execute: createRemoteCommandExecutor({
       ...commands,
+      taskAttachments: async (command, session) => {
+        // Verify the signed inputs before any network reads. Canonical admission repeats the fence after transfer.
+        await deps.store.authorizeTaskTransfer(command, session);
+        return remoteTaskAttachments(command, session, await current());
+      },
       store: deps.store,
       inspect: deps.inspect,
       resolveStarter: createRemoteStarterResolver({ store: deps.store, current }),

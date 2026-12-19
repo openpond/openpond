@@ -1,3 +1,4 @@
+import { WorkflowHistory } from "../team-chat/TaskWorkflow";
 import { TaskShortcut } from "../team-chat/TeamTasks";
 import { WorkspaceCommandMenu, type ToolbarAction } from "../workspace/ui/WorkspaceFrame";
 import { PanelHeaderMenu, PanelHeaderSlot } from "../workspace/dock/PanelHeaderMenu";
@@ -366,6 +367,7 @@ export function ScheduledWorkPage({
         </PanelHeaderSlot>}
         <div className="scheduled-work-content">
           {scheduled && <TaskShortcut settings/>}
+          {!scheduled && view==="all" && !projectKey && <WorkflowHistory/>}
           {inventory.unavailable.length > 0 && <p className="activity-note">Unavailable sources — {inventory.unavailable.join(", ")}</p>}
           <section aria-busy={busy} className="scheduled-list">
             {!connection ? <EmptyMessage>Connect to OpenPond to view activity.</EmptyMessage>

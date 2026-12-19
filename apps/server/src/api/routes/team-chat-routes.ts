@@ -1,3 +1,4 @@
+import { isDesktopLocalRequest } from "../local-human-authority.js";
 import { streamTeamChatUpdates } from "../../openpond/team-chat-updates.js";
 import { readJson, sendJson } from "../http.js";
 import type { HttpRouteContext } from "../http-route-types.js";
@@ -47,6 +48,15 @@ export async function handleTeamChatRoutes({
         cursor: requestUrl.searchParams.get("cursor") || undefined,
       }),
     );
+    return true;
+  }
+  if (requestUrl.pathname === "/v1/team-chat/tasks/transfer" && request.method === "POST" && deps.transferTaskFile) {
+    response.setHeader("Cache-Control", "no-store");
+    if (!isDesktopLocalRequest(request)) {
+      sendJson(response, 403, {error:"Confirm transfers on the computer holding this file."});
+      return true;
+    }
+    sendJson(response, 200, await deps.transferTaskFile(await readJson(request)));
     return true;
   }
   if (requestUrl.pathname === "/v1/team-chat/tasks/share-file" && request.method === "POST") {

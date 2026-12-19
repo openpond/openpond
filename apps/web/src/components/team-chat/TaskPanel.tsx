@@ -1,3 +1,5 @@
+import { AssignmentRecovery } from "./TaskRecovery";
+import { TaskWorkflow } from "./TaskWorkflow";
 import { useContext, useState, useRef, useEffect } from "react";
 import type { TeamTaskBoard, TeamTaskItem } from "@openpond/contracts";
 import { useAppToast } from "../../app/AppToastContext";
@@ -6,7 +8,7 @@ import { TaskScope } from "./TeamTasks";
 import { openTask, taskStatus, type TaskActions, type TaskPage } from "./TeamTasks";
 import { TaskProposal } from "./TaskProposal";
 import { HostedFileAction } from "./TaskFiles";
-import { TaskEditor } from "./TaskEditor";
+import { dateFields, TaskEditor } from "./TaskEditor";
 import { TaskExecution } from "./TaskExecution";
 import { AttachOutput, TaskFiles, TaskSessions } from "./TaskFiles";
 import { ArrowRight, CheckCircle2, ChevronDown, ChevronRight, Plus, Sparkles } from "../icons";
@@ -49,6 +51,8 @@ export default function TaskPanel({ page, actions }: { page: TaskPage; actions: 
         <TaskProposal actions={current} initial={page.text} />
       ) : page.kind === "share" || page.kind === "link" ? (
         <HostedFileAction actions={current} page={page} />
+      ) : page.kind === "workflow" ? (
+        <TaskWorkflow actions={current} />
       ) : page.kind === "chief" ? (
         <ChiefForm actions={current} />
       ) : page.kind === "attach" ? (
@@ -124,6 +128,9 @@ function TaskList({ actions: a, page }: { actions: Loaded; page: Extract<TaskPag
         <Sparkles size={15} />
         Propose tasks from a request
       </button>
+      <button className="tt-link" onClick={() => a.open({ kind: "workflow" })}>
+        Task automations
+      </button>
       <button className="tt-chief-row" onClick={() => a.open({ kind: "chief" })}>
         <Sparkles size={16} /> Chief{" "}
         <span>
@@ -137,6 +144,7 @@ function TaskList({ actions: a, page }: { actions: Loaded; page: Extract<TaskPag
         </span>
         <ChevronRight size={15} />
       </button>
+      <AssignmentRecovery actions={a} />
       {page.id && !selected && <p role="status">This task is no longer available.</p>}
       {!list.length && (
         <p>{delegated ? "Tasks you assign to teammates appear here." : "No tasks assigned to you."}</p>
@@ -210,6 +218,7 @@ function TaskDetail({ t, a }: { t: TeamTaskItem; a: Loaded }) {
   }
   return (
     <div className="tt-detail" ref={detail}>
+      {t.sourceAgent && <small>Requested via {t.sourceAgent}</small>}
       {t.notes && <p className="tt-notes">{t.notes}</p>}
       {t.blocker && (
         <p>
@@ -231,6 +240,33 @@ function TaskDetail({ t, a }: { t: TeamTaskItem; a: Loaded }) {
         </div>
       )}
       <TaskFiles task={t} actions={a} />
+      {t.approvedOutput && <small>Approved result / v{t.approvedOutput.version}</small>}
+      {owner && t.status === "done" && !t.approvedOutput && (
+        <fieldset disabled={a.saving}>
+          {t.links
+            .filter((l) => l.kind === "output" && l.version)
+            .map((l) => (
+              <button
+                key={l.id}
+                onClick={() =>
+                  void a.save({
+                    action: "approve",
+                    taskId: t.id,
+                    revision: t.revision,
+                    outputId: l.id,
+                    version: l.version!,
+                  })
+                }
+              >
+                Approve {l.title} / v{l.version}
+              </button>
+            ))}
+          <small>Approval releases any authorized follow-up for this result.</small>
+          <button onClick={() => a.open({ kind: "rule", task: t, trigger: "approved" })}>
+            Add approval follow-up
+          </button>
+        </fieldset>
+      )}
       <TaskSessions task={t} actions={a} />
       <div className="tt-actions">
         <button
@@ -255,7 +291,7 @@ function TaskDetail({ t, a }: { t: TeamTaskItem; a: Loaded }) {
           <button
             onClick={() => {
               a.close();
-              void a.openDm(person);
+              void a.openDm(person, t);
             }}
           >
             Message {a.name(person)}
@@ -273,9 +309,27 @@ function TaskDetail({ t, a }: { t: TeamTaskItem; a: Loaded }) {
                 ? "Complete with " + r.outputTitle
                 : r.message
                   ? "Send message"
-                  : "Run agent"}{" "}
+                  : r.trigger === "assigned"
+                    ? "Prepare private draft"
+                    : "Run agent"}{" "}
               / {r.status}
+              {r.requiredSection && " / Requires section " + r.requiredSection}
+              {r.receipt && " / Receipt " + r.receipt}
             </small>
+            {r.draft && (
+              <details>
+                <summary>Private draft</summary>
+                <p className="tt-notes">{r.draft}</p>
+                <button
+                  onClick={() => {
+                    a.close();
+                    a.openChat(t, false, r.draft);
+                  }}
+                >
+                  Edit on Desktop
+                </button>
+              </details>
+            )}
             {["waiting", "pending"].includes(r.status) && (
               <button
                 disabled={a.saving}
@@ -304,6 +358,11 @@ function TaskDetail({ t, a }: { t: TeamTaskItem; a: Loaded }) {
                 )}
                 {!waiting && <button onClick={() => a.open({ kind: "run", task: t })}>Run with agent</button>}
                 <button onClick={() => a.open({ kind: "rule", task: t })}>Automate</button>
+                {mine && !owner && t.status === "assigned" && (
+                  <button onClick={() => a.open({ kind: "rule", task: t, trigger: "assigned" })}>
+                    Prepare private draft
+                  </button>
+                )}
               </div>
               {blocking && (
                 <label>
@@ -346,7 +405,7 @@ const toggles = {
   completed: "Completed work",
   blockers: "Blockers and deadlines",
   agents: "Agent activity",
-  fileContents: "Include excerpts from up to four authorized text files",
+  fileContents: "Include excerpts from up to four authorized text files (100 KB each)",
 } as const;
 function ChiefForm({ actions: a }: { actions: Loaded }) {
   const scope = useContext(TaskScope)!;
@@ -382,6 +441,15 @@ function ChiefForm({ actions: a }: { actions: Loaded }) {
       <fieldset disabled={a.saving}>
         <h3>{scope.teamName || "Current workspace"}</h3>
         {checkbox("enabled", "Daily Chief review")}
+        {a.board.reviewUsage && (
+          <details>
+            <summary>Last review usage / {a.board.reviewUsage.status}</summary>
+            <small>{a.board.reviewUsage.occurrence}</small>
+            <small>{a.board.reviewUsage.receipt}</small>
+            {a.board.reviewUsage.usd !== null && <small>USD {a.board.reviewUsage.usd}</small>}
+          </details>
+        )}
+        {a.board.reviewFailure && <small>Last review / {a.board.reviewFailure}</small>}
         <p>
           Each review uses workspace credits for one model call covering up to 24 tasks. Cost depends on the
           context and response, up to 4,500 output tokens. Reading a saved review costs nothing.
@@ -407,6 +475,39 @@ function ChiefForm({ actions: a }: { actions: Loaded }) {
               onChange={(timeZone) => set({ ...form, timeZone })}
             />
             {checkbox("weekdaysOnly", "Weekdays only")}
+            <div className="tt-actions">
+              <label>
+                Quiet hours from
+                <input
+                  type="time"
+                  required={!!form.quietEnd}
+                  value={form.quietStart ?? ""}
+                  onChange={(e) => set({ ...form, quietStart: e.target.value || null })}
+                />
+              </label>
+              <label>
+                Until
+                <input
+                  type="time"
+                  required={!!form.quietStart}
+                  value={form.quietEnd ?? ""}
+                  onChange={(e) => set({ ...form, quietEnd: e.target.value || null })}
+                />
+              </label>
+            </div>
+            <label>
+              Snooze until (local time)
+              <input
+                type="datetime-local"
+                value={form.snoozeUntil ? dateFields(form.snoozeUntil).join("T") : ""}
+                onChange={(e) =>
+                  set({
+                    ...form,
+                    snoozeUntil: e.target.value ? new Date(e.target.value).toISOString() : null,
+                  })
+                }
+              />
+            </label>
             <h3>What to review</h3>
             {(Object.keys(toggles) as (keyof typeof toggles)[]).map((k) => checkbox(k, toggles[k]))}
             <h3>Ongoing review</h3>

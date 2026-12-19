@@ -48,7 +48,9 @@ async function automationDraftPayload(input: DraftRequest,
       .object({
         clientRequestId: z.string().uuid(),
         teamTask: z
-          .object({ id: z.string().min(1).max(191), revision: z.number().int().positive() })
+          .object({ id: z.string().min(1).max(191), revision: z.number().int().positive(),
+            outputIds: z.array(z.string().min(1).max(191)).max(40).optional(),
+            includeNotes: z.boolean().optional() })
           .strict()
           .optional(),
       })

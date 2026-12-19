@@ -59,6 +59,7 @@ export function runtimeStoreMethods(context: SqliteDomainContext, lifecycle: Sto
     ]),
     ...taskInbox.methods([
       "assertLocalPonderInput", "localPonderState", "saveLocalPonderState", "localPonderAgents", "registerLocalPonderAgent", "projectAgentWorkers",
+      "authorizeTaskTransfer",
       "initializeRemoteDeviceStore",
       "setRemoteDeviceAuthority",
       "getRemoteDeviceReceipt",

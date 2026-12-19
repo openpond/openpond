@@ -132,6 +132,10 @@ export const RemoteCommandInputSchema = deferredStrictObject(() => ({
         response: z.enum(["approve", "reject"]).optional(),
         projectId: id.optional(),
         starterId: id.optional(),
+        teamTask: z.object({
+          id, revision: z.number().int().positive(), ruleId: id.optional(),
+          files: z.array(z.object({ id, version: id }).strict()).max(10),
+        }).strict().optional(),
         starterRevision: z
           .number()
           .int()
@@ -142,6 +146,9 @@ export const RemoteCommandInputSchema = deferredStrictObject(() => ({
       .strict(),
   }))
   .superRefine((command, context) => {
+    if (command.payload.teamTask && command.action !== "start") {
+      context.addIssue({ code: "custom", path: ["payload", "teamTask"], message: "Task inputs require a new start." });
+    }
     if (command.payload.resume === true && (command.action !== "follow_up" || !command.expectedTurnId)) {
       context.addIssue({ code: "custom", path: ["payload", "resume"], message: "Explicit resume requires a follow-up targeting the observed paused turn." });
     }
@@ -259,6 +266,9 @@ export type RemoteDispatchCommand = RemoteCommandInput & {
   deadline: string;
   actor: "remote-human" | "ponder" | "automation";
   automationRunId?: string;
+  taskTeamId?: string;
+  taskContext?: string;
+  taskInputs?: { id: string; revision: number; sha256: string; title: string; sizeBytes: number }[];
   localSessionId?: string;
   localStarterId?: string;
   permit: { keyId: string; signature: string; expiresAt: string };
