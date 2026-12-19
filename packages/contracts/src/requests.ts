@@ -66,6 +66,7 @@ const ConnectedAppSetupSurfaceSchema = z.enum([
   "native_bot",
   "oauth_connector",
   "wallet_connector",
+  "remote_mcp",
   "mcp_endpoint",
 ]);
 

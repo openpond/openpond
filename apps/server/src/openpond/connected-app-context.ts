@@ -11,6 +11,7 @@ import { buildConnectedAppStatusRows } from "@openpond/contracts/connected-apps"
 
 export type ResolvedConnectedAppContext = {
   teamId?: string;
+  remoteTool?: import("@openpond/contracts").RemoteMcpTool;
   provider: ConnectedAppProviderFamilyId;
   label: string;
   appIds: string[];

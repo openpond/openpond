@@ -24,6 +24,7 @@ export type ConnectedAppSetupSurface =
   | "native_bot"
   | "oauth_connector"
   | "wallet_connector"
+  | "remote_mcp"
   | "mcp_endpoint";
 
 export type ConnectedAppStatusSource =
@@ -191,7 +192,16 @@ export type ConnectedAppStatusRow = ConnectedAppCatalogEntry & {
   leasePolicy: ConnectedAppLeasePolicy;
 };
 
+export type RemoteMcpTool = {
+  name: string;
+  serverName: string;
+  connectionId: string;
+  grantId: string;
+  inputSchema: Record<string, unknown>;
+};
+
 export type ConnectedAppStatusResponse<Account = unknown> = {
+  remoteMcpTools?: RemoteMcpTool[];
   teamId: string | null;
   apps: ConnectedAppStatusRow[];
   account?: Account;
@@ -406,6 +416,15 @@ export function connectedAppIntegrationSkillByName(
 export function validateConnectedAppToolCallRequest(
   request: ConnectedAppToolCallRequest,
 ): ConnectedAppToolCallValidationResult {
+  // Desktop reads use a hosted tool grant, separate from the outbound OpenPond endpoint.
+  if (request.provider === "mcp" && request.args.operation === "mcp.tool.read") {
+    if (!request.teamId || request.operation !== "read" || request.toolName !== "connected_app_read" ||
+        request.connectionIds.length !== 1 || request.capabilityIds.length !== 1 ||
+        typeof request.args.grantId !== "string" || !request.args.grantId || !isRecord(request.args.input)) {
+      return { ok: false, error: "Choose an approved remote read tool in this workspace." };
+    }
+    return { ok: true, request };
+  }
   if (request.provider === "gmail" && (!request.teamId || request.connectionIds.length !== 1 || request.operation === "write")) {
     return { ok: false, error: "Select one Gmail account in the current workspace for read-only access." };
   }
@@ -667,6 +686,13 @@ export function connectedAppBundleForCatalogId(
 ): ConnectedAppBundle | null {
   const app = connectedAppById(appId);
   return app ? connectedAppBundleByProvider(app.providerFamily) : null;
+}
+
+export function remoteMcpSetupUrl(baseUrl?: string | null, teamId?: string | null): string {
+  const url = new URL("/sandboxes/apps", normalizeOpenPondWebBaseUrl(baseUrl));
+  url.searchParams.set("app", "remote-mcp");
+  if (teamId) url.searchParams.set("teamId", teamId);
+  return url.toString();
 }
 
 export function buildConnectedAppInstallUrl(input: {

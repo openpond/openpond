@@ -488,6 +488,7 @@ export type TurnRunnerDependencies = {
   }) => Promise<{
     teamId: string | null;
     connections: ConnectedAppConnectionLike[];
+    remoteMcpTools?: import("@openpond/contracts").RemoteMcpTool[];
   }>;
   loadPersonalizationSoul: () => Promise<string>;
   storageHome?: string;

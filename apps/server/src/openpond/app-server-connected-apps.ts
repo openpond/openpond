@@ -15,6 +15,7 @@ export async function listAppServerIntegrationConnections(input: {
 }): Promise<{
   teamId: string | null;
   connections: SandboxIntegrationConnection[];
+  remoteMcpTools?: SandboxIntegrationConnectionsResponse["remoteMcpTools"];
 }> {
   const context = await loadOpenPondAccountContext();
   const apiKey =
@@ -50,6 +51,7 @@ export function scopedAppConnections(teamId: string, result: SandboxIntegrationC
   return {
     teamId,
     gmailReady,
+    remoteMcpTools: result.remoteMcpTools ?? [],
     connections: result.connections.filter(row => row.teamId === teamId &&
       (row.provider !== "gmail" || (row.ownedByCurrentUser && gmailReady))),
   };
