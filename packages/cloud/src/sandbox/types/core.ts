@@ -41,6 +41,7 @@ export type SandboxVolumeProvisionInput = {
 export type SandboxIntegrationProvider =
   | "google"
   | "gmail"
+  | "drive"
   | "github"
   | "x";
 

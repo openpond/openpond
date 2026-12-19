@@ -34,6 +34,7 @@ export function makeAgentTutorialCaptionsUrl(
 }
 
 const CONNECTED_APP_ICON_URLS = {
+  drive: publicAssetUrl("connected-apps/google.svg"),
   gmail: publicAssetUrl("connected-apps/gmail.svg"),
   hubspot: publicAssetUrl("connected-apps/hubspot.svg"),
   github: publicAssetUrl("connected-apps/github.svg"),

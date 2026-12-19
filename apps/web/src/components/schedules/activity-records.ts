@@ -29,7 +29,7 @@ export type ActivityRow = Entry & {
 };
 type Operation = { app: string; label: string; operation: string; connection?: string };
 const apps: Record<string, string> = {
-  gmail: "Gmail", hubspot: "HubSpot", github: "GitHub", google: "Google",
+  drive: "Google Drive", gmail: "Gmail", hubspot: "HubSpot", github: "GitHub", google: "Google",
   microsoft_teams: "Microsoft Teams", slack: "Slack", x: "X", mcp: "MCP",
 };
 

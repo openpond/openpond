@@ -297,13 +297,14 @@ export async function sandboxRequestPayload(
     };
     if (!explicitTeamId) return { teamId: null, apps: buildConnectedAppStatusRows(), account };
     const result = await client.integrationConnections({ teamId: explicitTeamId, ...query });
-    const { connections, gmailReady, remoteMcpTools } = scopedAppConnections(explicitTeamId, result);
+    const { connections, gmailReady, driveReady, remoteMcpTools } = scopedAppConnections(explicitTeamId, result);
     const apps = buildConnectedAppStatusRows({ connections }).map(row => {
-      if (row.id !== "gmail") return row;
+      if (row.id !== "gmail" && row.id !== "drive") return row;
+      const ready = row.id === "drive" ? driveReady : gmailReady;
       return {
         ...row,
-        ...(gmailReady ? {} : {statusLabel: "Setup required"}),
-        installLabel: row.connected ? "Manage on web" : "Open Gmail setup on web",
+        ...(ready ? {} : {statusLabel: "Setup required"}),
+        installLabel: row.connected ? "Manage on web" : "Open " + row.label + " setup on web",
       };
     });
     return {teamId: explicitTeamId, apps, remoteMcpTools, account};
@@ -1222,7 +1223,7 @@ export async function resolveImplicitConnectedAppStatusConnections(
       fallbackTeamId ??
       successfulResults.find((result) => result.teamId.trim())?.teamId.trim() ??
       null,
-    connections: mergeConnectedAppStatusConnectionResults(successfulResults).filter(row => row.provider !== "gmail"),
+    connections: mergeConnectedAppStatusConnectionResults(successfulResults).filter(row => row.provider !== "gmail" && row.provider !== "drive"),
   };
 }
 

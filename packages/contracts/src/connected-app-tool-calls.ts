@@ -12,6 +12,7 @@ const ConnectedAppToolCallProviderSchema = z.enum([
   "github",
   "google",
   "gmail",
+  "drive",
   "turnkey",
   "x",
   "mcp",
