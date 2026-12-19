@@ -450,15 +450,18 @@ export function useAppPrimaryRuntime() {
     ? projectWorkspaceOrganization(organizations, appDefaults.defaultTeamId)
     : null;
   const teamChatOrganization = useMemo(
-    () =>
-      resolveTeamChatOpenPondOrganization(
-        organizations,
-        appDefaults.defaultTeamId
-      ),
+    () => {
+      const team = resolveTeamChatOpenPondOrganization(organizations, appDefaults.defaultTeamId);
+      // An explicitly selected personal or unavailable workspace must not route assignments to a different team.
+      return appDefaults.defaultTeamId && team?.teamId !== appDefaults.defaultTeamId ? null : team;
+    },
     [appDefaults.defaultTeamId, organizations]
   );
   const teamChatTeamId = teamChatOrganization?.teamId ?? null;
+  const personalTaskWorkspaceId = !teamChatTeamId && projectOrganization?.workspaceKind === "personal"
+    ? projectOrganization.teamId : null;
   const teamChat = useTeamChat({
+    personalTaskWorkspaceId,
     connection,
     accountScopeKey,
     teamId: teamChatTeamId,
@@ -1058,6 +1061,7 @@ export function useAppPrimaryRuntime() {
     projectOrganization,
     teamChatOrganization,
     teamChatTeamId,
+    personalTaskWorkspaceId,
     teamChat,
     publishTeamProfileAgent,
     communities,

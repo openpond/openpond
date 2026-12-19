@@ -120,8 +120,8 @@ export function RightSidebarOverview({
     <div className="right-sidebar-new-tab">
       <NewTabBrowserToolbar conversationId={conversationId} onOpenBrowser={onOpenBrowser} />
       <div className="right-sidebar-overview">
-        <section className="right-sidebar-overview-files" aria-label="Outputs">
-          <h3>Outputs</h3>
+        <section className="right-sidebar-overview-files" aria-label="Files">
+          <h3>Files</h3>
           {files.length || visuals.length ? (
             <>
               {visuals.map((visual) => (
@@ -160,7 +160,7 @@ export function RightSidebarOverview({
               ))}
             </>
           ) : (
-            <p className="right-sidebar-output-empty">Outputs from this chat will appear here.</p>
+            <p className="right-sidebar-output-empty">Files from this chat will appear here.</p>
           )}
         </section>
         <section className="right-sidebar-overview-tools" aria-label="Tools">

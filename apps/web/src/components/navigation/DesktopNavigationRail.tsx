@@ -1,3 +1,4 @@
+import { openTask, useTeamTasks } from "../team-chat/TeamTasks";
 import { useRef } from "react";
 import { CircleAlert, Plug } from "../icons";
 import { useConnectionStatus } from "../../hooks/useConnectionStatus";
@@ -27,6 +28,8 @@ export function DesktopNavigationRail({ sidebar, side = "left", connectionsOpen,
   const inboxShortcut = dock.tools.includes("inbox") && dock.railSide("inbox") === side && (dock.pinned("inbox") || dock.isOpen("inbox"));
   const count = useInboxActionCount(sidebar.connection && scope && actorId && inboxShortcut
     ? { connection: sidebar.connection, scope, actorId, location: "hosted" } : null, !dock.isVisible("inbox"));
+  const board = useTeamTasks()?.board;
+  const openAssignments = board?.tasks.filter(t => t.assigneeId === board.userId && openTask(t)).length ?? 0;
   const hint = useRef<HTMLDivElement>(null);
   // Open tools always show; pinned shortcuts show when the current arrangement is for that kind of work.
   const arrangementTools = arrangementRailTools[dock.arrangement()];
@@ -50,8 +53,9 @@ export function DesktopNavigationRail({ sidebar, side = "left", connectionsOpen,
   function shortcut(id: WorkspaceToolId) {
     const { label, Icon } = workspaceTool(id);
     const attention = relatedToolAttention(id, dock.isVisible(id), sidebar.relatedWorkspaceTools);
-    const badge = id === "inbox" && count ? count : 0;
-    const reason = [badge ? `${badge} inbox actions` : null, attention].filter(Boolean).join(". ");
+    const badge = id === "inbox" ? (count ?? 0) + openAssignments : id === "team" ? openAssignments : 0;
+    const reason = [id === "inbox" && count ? `${count} inbox actions` : null,
+      badge && openAssignments ? `${openAssignments} open tasks` : null, attention].filter(Boolean).join(". ");
     const description = [label, reason].filter(Boolean).join(". ");
     return <button key={id} type="button" className="desktop-rail-destination"
       data-workspace-shortcut={id} data-pinned={dock.pinned(id) || undefined}

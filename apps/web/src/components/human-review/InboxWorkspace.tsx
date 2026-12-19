@@ -9,6 +9,7 @@ import { skipToken, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack
 import { useCatalogVisible } from "../labs/workspace/catalog-visibility";
 import type { HumanReviewView } from "@openpond/evals/human-review";
 import { WorkspacePanel, useWorkspaceActions, useWorkspaceResourceName } from "../labs/workspace/WorkspacePanel";
+import { TaskShortcut } from "../team-chat/TeamTasks";
 import { humanApi, inboxAccessDenied, inboxQueryScope, type HumanInboxContext } from "./api";
 import { inboxRefreshInterval } from "./InboxControl";
 import "./human-inbox.css";
@@ -115,6 +116,7 @@ export function InboxWorkspace({
   ];
   return <section className="human-inbox" aria-label="Inbox assignments">
     <div className="human-inbox-filters" role="group" aria-label="Assignment filters">
+      <TaskShortcut/>
       <DropdownSelect label="Inbox view" compact floating topLayer value={view} options={filters}
         onChange={value => setView(value as typeof view)} />
       <DropdownSelect label="Project" compact floating topLayer searchable={projects.length > 8} value={projectId}

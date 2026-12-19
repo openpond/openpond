@@ -131,6 +131,7 @@ export async function markOpenedTeamChatThreadRead(
 }
 
 export function useTeamChat(input: {
+  personalTaskWorkspaceId?: string | null;
   connection: ClientConnection | null;
   teamId: string | null;
   currentUserId: string | null;
@@ -491,8 +492,14 @@ export function useTeamChat(input: {
 
   // A notification preference change should not renew the push session.
   const catchUpAfterRenewal = useEffectEvent(catchUpEvents);
+  // Personal tasks use the same user subscription with no Team Chat threads or event cursor.
+  const realtimeTeamId = input.teamId
+    ? realtimeBootstrapTeamId === input.teamId
+      ? input.teamId
+      : null
+    : input.personalTaskWorkspaceId;
   useEffect(() => {
-    if (!input.connection || !input.teamId || realtimeBootstrapTeamId !== input.teamId) {
+    if (!input.connection || !input.currentUserId || !realtimeTeamId) {
       return;
     }
     let cancelled = false;
@@ -500,24 +507,25 @@ export function useTeamChat(input: {
     let renewalTimer: number | null = null;
     const loadSession = async () => {
       try {
-        const session = await api.teamChatRealtimeSession(input.connection!, input.teamId!);
+        const session = await api.teamChatRealtimeSession(input.connection!, realtimeTeamId);
+        if (session.teamId !== realtimeTeamId || session.userId !== input.currentUserId) return;
         if (cancelled) return;
         await catchUpAfterRenewal();
         if (cancelled) return;
         retryDelay = 10_000;
         setRealtimeSession(session);
-        const renewIn = Math.max(
-          30_000,
-          new Date(session.expiresAt).getTime() - Date.now() - 30_000,
-        );
+        const renewIn = Math.max(30_000, new Date(session.expiresAt).getTime() - Date.now() - 30_000);
         renewalTimer = window.setTimeout(() => void loadSession(), renewIn);
       } catch (error) {
         if (!cancelled) {
           // Missing hosted configuration cannot recover by renewing this session.
           // The cursor reader stays active until the next account/team connection.
-          if (error instanceof ApiRequestError && (error.retryable === false ||
+          if (
+            error instanceof ApiRequestError &&
+            (error.retryable === false ||
               error.message === "team_chat_realtime_unconfigured" ||
-              error.message === "team_chat_realtime_auth_unconfigured")) {
+              error.message === "team_chat_realtime_auth_unconfigured")
+          ) {
             setRealtimeSession(null);
             return;
           }
@@ -534,20 +542,27 @@ export function useTeamChat(input: {
       if (renewalTimer !== null) window.clearTimeout(renewalTimer);
       setRealtimeSession(null);
     };
-  }, [input.connection, input.teamId, realtimeBootstrapTeamId]);
+  }, [input.connection, input.currentUserId, input.accountScopeKey, realtimeTeamId]);
 
   const subscribedThreadIds = state.threads
+    .filter((thread) => thread.teamId === input.teamId)
     .map((thread) => thread.id)
     .sort()
     .join(",");
 
   useEffect(() => {
-    if (!realtimeSession) return;
+    if (
+      !realtimeSession ||
+      realtimeSession.teamId !== realtimeTeamId ||
+      realtimeSession.userId !== input.currentUserId
+    )
+      return;
     const realtime = openTeamChatRealtime({
       session: realtimeSession,
       threadIds: subscribedThreadIds ? subscribedThreadIds.split(",") : [],
       onEvent: applyRealtimeEvent,
       onReady: () => {
+        window.dispatchEvent(new CustomEvent("openpond:tasks-updated", { detail: realtimeSession.teamId }));
         void catchUpEvents().catch((error) => {
           setState((current) => ({ ...current, error: errorMessage(error) }));
         });
@@ -559,7 +574,14 @@ export function useTeamChat(input: {
     return () => {
       realtime.close();
     };
-  }, [applyRealtimeEvent, catchUpEvents, realtimeSession, subscribedThreadIds]);
+  }, [
+    applyRealtimeEvent,
+    catchUpEvents,
+    realtimeSession,
+    realtimeTeamId,
+    input.currentUserId,
+    subscribedThreadIds,
+  ]);
 
   useEffect(() => {
     if (!input.connection || !input.teamId || realtimeBootstrapTeamId !== input.teamId) {

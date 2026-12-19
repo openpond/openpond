@@ -27,6 +27,57 @@ export async function handleTeamChatRoutes({
 }: HttpRouteContext): Promise<boolean> {
   if (!requestUrl.pathname.startsWith("/v1/team-chat")) return false;
 
+  if (requestUrl.pathname === "/v1/team-chat/task-library" && request.method === "GET") {
+    const fileId = requestUrl.searchParams.get("fileId") || undefined;
+    if (fileId && !/^[a-zA-Z0-9_-]{1,191}$/.test(fileId)) throw new Error("Invalid file ID.");
+    response.setHeader("Cache-Control", "no-store");
+    sendJson(
+      response,
+      200,
+      await deps.teamChatPayload({
+        type: "task_library",
+        teamId: requiredTeamId(requestUrl),
+        kind: fileId || requestUrl.searchParams.get("kind") === "files" ? "files" : "chats",
+        fileId,
+        cursor: requestUrl.searchParams.get("cursor") || undefined,
+      }),
+    );
+    return true;
+  }
+  if (requestUrl.pathname === "/v1/team-chat/tasks/share-file" && request.method === "POST") {
+    const command = asRecord(await readJson(request));
+    response.setHeader("Cache-Control", "no-store");
+    sendJson(
+      response,
+      200,
+      await deps.teamChatPayload({ type: "task_share", teamId: requiredString(command.teamId), command }),
+    );
+    return true;
+  }
+  if (requestUrl.pathname === "/v1/team-chat/tasks/propose" && request.method === "POST") {
+    const command = asRecord(await readJson(request));
+    response.setHeader("Cache-Control", "no-store");
+    sendJson(
+      response,
+      200,
+      await deps.teamChatPayload({
+        type: "task_proposals",
+        teamId: requiredString(command.teamId),
+        command,
+      }),
+    );
+    return true;
+  }
+  if (
+    requestUrl.pathname === "/v1/team-chat/tasks" &&
+    (request.method === "GET" || request.method === "POST")
+  ) {
+    const command = request.method === "POST" ? asRecord(await readJson(request)) : undefined;
+    const teamId = command ? requiredString(command.teamId) : requiredTeamId(requestUrl);
+    response.setHeader("Cache-Control", "no-store");
+    sendJson(response, 200, await deps.teamChatPayload({ type: "tasks", teamId, command }));
+    return true;
+  }
   if (request.method === "POST" && requestUrl.pathname === "/v1/team-chat/share-pdf" && deps.shareTeamPdf) {
     sendJson(response, 201, await deps.shareTeamPdf(await readJson(request)));
     return true;

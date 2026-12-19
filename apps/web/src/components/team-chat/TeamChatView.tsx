@@ -7,6 +7,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import "../../styles/team-chat/team-chat.css";
+import { TaskShortcut, useTeamTasks } from "./TeamTasks";
 import "../../styles/workspace/git-dialogs.css";
 import type {
   ChatAttachment,
@@ -170,6 +171,7 @@ export function TeamChatProView() {
   return (
     <section className="team-chat-view team-chat-pro-view" aria-label="Team Chat">
       <div className="team-chat-pro-content">
+        <TaskShortcut />
         <p>Create or join a Pro team to chat with teammates and share agents.</p>
       </div>
     </section>
@@ -197,6 +199,7 @@ function TeamChatConversation(props: TeamChatViewProps) {
     updatePrompt(next);
   }
   const [useModel, setUseModel] = useState(false);
+  const tasks = useTeamTasks();
   const [replySelection, setReplySelection] = useState<{
     threadId: string;
     message: TeamChatMessage;
@@ -468,6 +471,7 @@ function TeamChatConversation(props: TeamChatViewProps) {
           )}
         </div>
         <div className="team-chat-composer-shell conversation-composer-shell">
+          {tasks && props.detail && <button type="button" className="task-shortcut assign" onClick={()=>tasks.open({kind:"new",thread:props.detail!.thread,title:prompt.trim(),onCreated:()=>setPrompt(current=>current===prompt?"":current)})}>Assign task</button>}
           {replyTarget && replyAuthorLabel ? (
             <TeamChatComposerReply
               authorLabel={replyAuthorLabel}
@@ -521,6 +525,7 @@ function TeamChatConversation(props: TeamChatViewProps) {
       </div>
       <TeamChatReplyContextMenu
         menu={replyMenu}
+        onCreateTask={tasks && props.detail ? message=>tasks.open({kind:"new",thread:props.detail!.thread,message}):undefined}
         onClose={closeReplyMenu}
         onReply={beginReply}
       />
