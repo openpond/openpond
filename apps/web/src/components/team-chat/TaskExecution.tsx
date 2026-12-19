@@ -40,8 +40,12 @@ export function TaskExecution({
   });
   useErrorToast(inventory.error?.message);
   const agents =
-    inventory.data?.definitions.filter((d) => d.teamId === teamId && d.canRunNow !== false && d.runTarget) ??
-    [];
+    inventory.data?.definitions.filter((d) => {
+      if (d.teamId !== teamId) return false;
+      // Device grants are attached to enabled schedules and cannot run manually.
+      if (d.runTarget === "device") return rules && d.schedules.some((schedule) => schedule.enabled);
+      return d.runTarget === "cloud" && d.canRunNow !== false;
+    }) ?? [];
   const agent = agents.find((d) => d.id === definitionId);
   async function submit() {
     if (!connection || submitLock.current || (!verify && !agent && action === "agent")) return;
@@ -166,6 +170,7 @@ export function TaskExecution({
                 select(value);
               }}
               label="Saved Work"
+              triggerContent={agent ? undefined : "Choose an agent"}
               disabled={!!receipt}
               floating
               topLayer
@@ -185,11 +190,18 @@ export function TaskExecution({
                   </strong>
                   <p className="tt-notes">{agent.prompt}</p>
                 </div>
-                <p>
-                  Includes this task’s title, notes and permitted link metadata. The agent runs with its
-                  configured tools and delivery settings. Model and execution charges may apply. Check
-                  Activity before retrying an uncertain start.
-                </p>
+                <p>Includes this task’s title, notes and permitted link metadata.</p>
+                {agent.runTarget === "device" ? (
+                  <p>
+                    Uses the Desktop and permissions approved for the enabled schedule. The device must
+                    be available. This rule cannot switch to the cloud.
+                  </p>
+                ) : (
+                  <p>
+                    The agent runs with its configured tools and delivery settings. Model and execution
+                    charges may apply. Check Activity before retrying an uncertain start.
+                  </p>
+                )}
               </>
             )}
             {receipt && <small>Run submitted. You can link this receipt without starting another run.</small>}
@@ -221,9 +233,7 @@ export function TaskExecution({
             ? "Authorize automation"
             : receipt
               ? "Link existing run"
-              : agent?.runTarget === "device"
-                ? "Run on Desktop"
-                : "Run in OpenPond Cloud"}
+              : "Run in OpenPond Cloud"}
         </button>
       </fieldset>
     </form>

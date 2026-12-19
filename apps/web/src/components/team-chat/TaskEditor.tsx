@@ -319,6 +319,7 @@ export function TaskEditor({ page, actions: a }: { page: Source | Edit; actions:
           <>
             <DropdownSelect
               label="OpenPond files"
+              triggerContent="Choose a file"
               value=""
               floating
               topLayer
@@ -349,6 +350,7 @@ export function TaskEditor({ page, actions: a }: { page: Source | Edit; actions:
           <>
             <DropdownSelect
               label="Hosted conversation"
+              triggerContent="Choose a hosted conversation"
               value=""
               floating
               topLayer
@@ -412,6 +414,7 @@ export function TaskEditor({ page, actions: a }: { page: Source | Edit; actions:
             />
             <DropdownSelect
               label="Waiting on"
+              triggerContent="Choose a prerequisite"
               value=""
               options={taskOptions.filter((o) => !dependsOn.includes(o.value))}
               floating

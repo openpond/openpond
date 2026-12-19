@@ -1,3 +1,4 @@
+import { streamTeamChatUpdates } from "../../openpond/team-chat-updates.js";
 import { readJson, sendJson } from "../http.js";
 import type { HttpRouteContext } from "../http-route-types.js";
 import { ChatAttachmentSchema } from "@openpond/contracts";
@@ -27,6 +28,10 @@ export async function handleTeamChatRoutes({
 }: HttpRouteContext): Promise<boolean> {
   if (!requestUrl.pathname.startsWith("/v1/team-chat")) return false;
 
+  if (requestUrl.pathname === "/v1/team-chat/updates" && request.method === "GET") {
+    await streamTeamChatUpdates(response, requiredTeamId(requestUrl), requiredString(requestUrl.searchParams.get("actorId")));
+    return true;
+  }
   if (requestUrl.pathname === "/v1/team-chat/task-library" && request.method === "GET") {
     const fileId = requestUrl.searchParams.get("fileId") || undefined;
     if (fileId && !/^[a-zA-Z0-9_-]{1,191}$/.test(fileId)) throw new Error("Invalid file ID.");

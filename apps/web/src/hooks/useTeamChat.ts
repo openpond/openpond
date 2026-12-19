@@ -8,7 +8,6 @@ import type {
   TeamChatEvent,
   TeamChatMessage,
 } from "@openpond/contracts";
-import type { TeamChatRealtimeSession } from "@openpond/contracts";
 import { api, type ClientConnection } from "../api";
 import { ApiRequestError } from "../api/api-client";
 import { openTeamChatRealtime } from "../api/team-chat-realtime";
@@ -171,10 +170,8 @@ export function useTeamChat(input: {
   const eventCursorRef = useRef(0);
   const seenEventIdsRef = useRef(new Set<number>());
   const latestNotifiedEventIdRef = useRef(0);
-  const catchupRunningRef = useRef(false);
   const pendingMessagesRef = useRef(new Map<string, TeamChatMessage>());
   const pendingAttachmentsRef = useRef(new Map<string, PendingAttachmentState>());
-  const [realtimeSession, setRealtimeSession] = useState<TeamChatRealtimeSession | null>(null);
   const [realtimeBootstrapTeamId, setRealtimeBootstrapTeamId] = useState<string | null>(null);
 
   const setNotificationMode = useCallback((mode: TeamChatNotificationMode) => {
@@ -303,7 +300,6 @@ export function useTeamChat(input: {
   useEffect(() => {
     if (!input.connection || !input.teamId || !input.currentUserId) {
       setState(INITIAL_STATE);
-      setRealtimeSession(null);
       setRealtimeBootstrapTeamId(null);
       pendingAttachmentsRef.current.clear();
       pendingMessagesRef.current.clear();
@@ -320,7 +316,6 @@ export function useTeamChat(input: {
     aiConversationIdRef.current = null;
     aiSelectionVersionRef.current += 1;
     threadSelectionVersionRef.current += 1;
-    setRealtimeSession(null);
     setRealtimeBootstrapTeamId(null);
     pendingAttachmentsRef.current.clear();
     pendingMessagesRef.current.clear();
@@ -401,6 +396,10 @@ export function useTeamChat(input: {
         if (typeof oldest === "number") seenEventIdsRef.current.delete(oldest);
       }
       const message = messageFromEvent(event);
+      // Cursor catch-up can deliver the task card before the live user channel is available.
+      if (event.type === "message.updated" || event.type === "message.deleted" || message?.metadata.teamTaskId) {
+        window.dispatchEvent(new CustomEvent("openpond:tasks-updated", { detail: event.teamId }));
+      }
       if (message && event.type === "message.created") {
         const snapshot = stateRef.current;
         const thread = snapshot.threads.find(
@@ -471,127 +470,37 @@ export function useTeamChat(input: {
     ],
   );
 
-  const catchUpEvents = useCallback(async () => {
-    if (!input.connection || !input.teamId || catchupRunningRef.current) return;
-    catchupRunningRef.current = true;
-    try {
-      let hasMore = true;
-      while (hasMore) {
-        const page = await api.teamChatEvents(input.connection, input.teamId, {
-          after: eventCursorRef.current,
-          limit: 250,
-        });
-        for (const event of page.events) applyRealtimeEvent(event);
-        eventCursorRef.current = page.cursor;
-        hasMore = page.hasMore;
-      }
-    } finally {
-      catchupRunningRef.current = false;
-    }
-  }, [applyRealtimeEvent, input.connection, input.teamId]);
-
-  // A notification preference change should not renew the push session.
-  const catchUpAfterRenewal = useEffectEvent(catchUpEvents);
-  // Personal tasks use the same user subscription with no Team Chat threads or event cursor.
+  // Only shared workspaces have a Team Chat cursor. Personal workspaces use the same
+  // user stream for self-task changes without loading threads or polling for events.
   const realtimeTeamId = input.teamId
-    ? realtimeBootstrapTeamId === input.teamId
-      ? input.teamId
-      : null
+    ? realtimeBootstrapTeamId === input.teamId ? input.teamId : null
     : input.personalTaskWorkspaceId;
-  useEffect(() => {
-    if (!input.connection || !input.currentUserId || !realtimeTeamId) {
-      return;
-    }
-    let cancelled = false;
-    let retryDelay = 10_000;
-    let renewalTimer: number | null = null;
-    const loadSession = async () => {
-      try {
-        const session = await api.teamChatRealtimeSession(input.connection!, realtimeTeamId);
-        if (session.teamId !== realtimeTeamId || session.userId !== input.currentUserId) return;
-        if (cancelled) return;
-        await catchUpAfterRenewal();
-        if (cancelled) return;
-        retryDelay = 10_000;
-        setRealtimeSession(session);
-        const renewIn = Math.max(30_000, new Date(session.expiresAt).getTime() - Date.now() - 30_000);
-        renewalTimer = window.setTimeout(() => void loadSession(), renewIn);
-      } catch (error) {
-        if (!cancelled) {
-          // Missing hosted configuration cannot recover by renewing this session.
-          // The cursor reader stays active until the next account/team connection.
-          if (
-            error instanceof ApiRequestError &&
-            (error.retryable === false ||
-              error.message === "team_chat_realtime_unconfigured" ||
-              error.message === "team_chat_realtime_auth_unconfigured")
-          ) {
-            setRealtimeSession(null);
-            return;
-          }
-          // The regular catch-up interval keeps messages current during outages.
-          if (retryDelay === 10_000) void catchUpAfterRenewal().catch(() => undefined);
-          renewalTimer = window.setTimeout(() => void loadSession(), retryDelay);
-          retryDelay = Math.min(60_000, retryDelay * 2);
-        }
+  const catchUpEvents = useEffectEvent(async (signal: AbortSignal) => {
+    if (!input.connection || !input.teamId) return;
+    let hasMore = true;
+    while (hasMore && !signal.aborted) {
+      const page = await api.teamChatEvents(input.connection, input.teamId, {
+        after: eventCursorRef.current,
+        limit: 250,
+        signal,
+      });
+      if (signal.aborted) return;
+      for (const event of page.events) {
+        if (event.teamId === input.teamId) applyRealtimeEvent(event);
       }
-    };
-    void loadSession();
-    return () => {
-      cancelled = true;
-      if (renewalTimer !== null) window.clearTimeout(renewalTimer);
-      setRealtimeSession(null);
-    };
-  }, [input.connection, input.currentUserId, input.accountScopeKey, realtimeTeamId]);
-
-  const subscribedThreadIds = state.threads
-    .filter((thread) => thread.teamId === input.teamId)
-    .map((thread) => thread.id)
-    .sort()
-    .join(",");
-
-  useEffect(() => {
-    if (
-      !realtimeSession ||
-      realtimeSession.teamId !== realtimeTeamId ||
-      realtimeSession.userId !== input.currentUserId
-    )
-      return;
-    const realtime = openTeamChatRealtime({
-      session: realtimeSession,
-      threadIds: subscribedThreadIds ? subscribedThreadIds.split(",") : [],
-      onEvent: applyRealtimeEvent,
-      onReady: () => {
-        window.dispatchEvent(new CustomEvent("openpond:tasks-updated", { detail: realtimeSession.teamId }));
-        void catchUpEvents().catch((error) => {
-          setState((current) => ({ ...current, error: errorMessage(error) }));
-        });
-      },
-      onError: () => {
-        void catchUpEvents().catch(() => undefined);
-      },
-    });
-    return () => {
-      realtime.close();
-    };
-  }, [
-    applyRealtimeEvent,
-    catchUpEvents,
-    realtimeSession,
-    realtimeTeamId,
-    input.currentUserId,
-    subscribedThreadIds,
-  ]);
-
-  useEffect(() => {
-    if (!input.connection || !input.teamId || realtimeBootstrapTeamId !== input.teamId) {
-      return;
+      eventCursorRef.current = page.cursor;
+      hasMore = page.hasMore;
     }
-    const catchupTimer = window.setInterval(() => {
-      void catchUpEvents().catch(() => undefined);
-    }, 15_000);
-    return () => window.clearInterval(catchupTimer);
-  }, [catchUpEvents, input.connection, input.teamId, realtimeBootstrapTeamId]);
+  });
+  useEffect(() => {
+    if (!input.connection || !input.currentUserId || !realtimeTeamId) return;
+    return openTeamChatRealtime({
+      connection: input.connection,
+      actorId: input.currentUserId,
+      teamId: realtimeTeamId,
+      onChatChange: signal => catchUpEvents(signal),
+    });
+  }, [input.connection, input.currentUserId, input.accountScopeKey, realtimeTeamId]);
 
   const selectThread = useCallback(
     async (threadId: string) => {

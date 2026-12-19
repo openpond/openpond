@@ -207,6 +207,7 @@ export function TaskSessions({ task, actions: a }: { task: TeamTaskItem; actions
       {editing ? (
         <DropdownSelect
           label="Private conversation on Desktop"
+          triggerContent="Choose a private conversation"
           searchable
           floating
           topLayer
@@ -293,6 +294,7 @@ export function AttachOutput({ file, actions: a }: { file: FileOutputRef; action
         topLayer
         searchable
         label="Task"
+        triggerContent={target ? undefined : "Choose a task"}
         options={options.map((t) => ({ value: t.id, label: t.title, description: a.name(t.assigneeId) }))}
         value={id}
         onChange={select}
@@ -370,6 +372,7 @@ export function HostedFileAction({
           </strong>
           <DropdownSelect
             label="Recipient"
+            triggerContent={selection ? a.name(selection) : "Choose a teammate"}
             floating
             topLayer
             searchable
@@ -386,6 +389,7 @@ export function HostedFileAction({
           <strong>{page.link.title}</strong>
           <DropdownSelect
             label="Task"
+            triggerContent={target ? undefined : "Choose a task"}
             floating
             topLayer
             searchable
@@ -399,7 +403,7 @@ export function HostedFileAction({
           </button>
         </>
       )}
-      <button className="tt-primary" disabled={!selection} onClick={() => void submit()}>
+      <button className="tt-primary" disabled={page.kind === "share" ? !selection : !target} onClick={() => void submit()}>
         {page.kind === "share"
           ? "Share with " + (selection ? a.name(selection) : "teammate")
           : "Attach to task"}

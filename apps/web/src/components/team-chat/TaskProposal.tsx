@@ -170,6 +170,7 @@ export function TaskProposal({
                   </label>
                   <DropdownSelect
                     label="Assignee"
+                    triggerContent={d.assigneeId ? undefined : "Choose an assignee"}
                     searchable
                     topLayer
                     floating
