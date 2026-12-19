@@ -1,4 +1,6 @@
-import { mailboxRuntimes, selectMailbox, selectedMailbox } from "../../lib/gmail-selection";
+import { RemoteMcpRow } from "./RemoteMcpRow";
+import { workRuntimes } from "../../lib/connected-app-runtimes";
+import { selectMailbox, selectedMailbox } from "../../lib/gmail-selection";
 import { DropdownSelect } from "../DropdownSelect";
 import { CreationDialog } from "../dialogs/CreationDialog";
 import { WorkspaceTabs } from "../workspace/ui/WorkspaceTabs";
@@ -10,7 +12,7 @@ import type {
   ConnectedAppId,
   ConnectedAppStatusRow,
 } from "@openpond/contracts";
-import { buildConnectedAppInstallUrl } from "@openpond/contracts";
+import { buildConnectedAppInstallUrl, remoteMcpSetupUrl } from "@openpond/contracts";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import "../../styles/apps/apps.css";
 import type { ClientConnection } from "../../api";
@@ -91,6 +93,11 @@ export function AppsView({ account, active = true, connection, defaultTeamId, on
     [filter, search, statusRows],
   );
 
+  const showRemote = filter !== "Productivity" && (
+    ["custom mcp", "remote mcp servers", "tools", "developer tools"].some(text => text.includes(search.trim().toLowerCase())) ||
+    status.remoteMcpTools.some(tool => [tool.name, tool.serverName].some(text => text.toLowerCase().includes(search.trim().toLowerCase())))
+  );
+
   function retryStatus() {
     if (retryBusy || retryRequest.current?.owner === owner) return;
     const request = { owner };
@@ -109,6 +116,10 @@ export function AppsView({ account, active = true, connection, defaultTeamId, on
       baseUrl: accountBaseUrl,
       teamId: setupTeamId,
     });
+    openSetup(url);
+  }
+
+  function openSetup(url: string) {
     void openExternalUrl(url).catch((caught) => {
       onToast?.(caught instanceof Error ? caught.message : String(caught), "error");
     });
@@ -137,6 +148,9 @@ export function AppsView({ account, active = true, connection, defaultTeamId, on
       {!canOpenDetails && (status.fetching ? <p role="status">Loading app status…</p>
         : !connection ? <p>Connect to OpenPond to check app status.</p> : null)}
       <div className="connected-apps-list">
+        {showRemote && <RemoteMcpRow key={owner} available={canOpenDetails} tools={status.remoteMcpTools}
+          accountKey={accountScopeKey} teamId={setupTeamId}
+          onManage={() => openSetup(remoteMcpSetupUrl(accountBaseUrl, setupTeamId))} />}
         {filteredApps.map((app) => (
           <ConnectedAppRow
             app={app}
@@ -145,7 +159,7 @@ export function AppsView({ account, active = true, connection, defaultTeamId, on
             onSelect={() => setSelection({ id: app.id, owner })}
           />
         ))}
-        {filteredApps.length === 0 ? <div className="connected-apps-empty">No apps match the current search.</div> : null}
+        {!showRemote && filteredApps.length === 0 ? <div className="connected-apps-empty">No apps match the current search.</div> : null}
       </div>
 
       {selectedApp ? (
@@ -270,7 +284,7 @@ function ConnectedAppInstallDialog({
               {!teamId || !accountKey ? <p>Select an OpenPond workspace first.</p> :
                 activeConnections.length ? <>
                   <p>Allow a runtime to search and read a mailbox in this workspace. Changes apply from the next turn.</p>
-                  {mailboxRuntimes.map(([runtime,label])=>{
+                  {workRuntimes.map(([runtime,label])=>{
                     const options = [{value:"", label:"Off"}, ...activeConnections.flatMap(row =>
                       row.id && row.teamId === teamId ? [{value:row.id,label:row.accountLabel ?? "Gmail account"}] : [])];
                     const saved = selectedMailbox(accountKey, teamId, runtime);

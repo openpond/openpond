@@ -1,10 +1,6 @@
 import type { MentionedConnectedAppRef } from "@openpond/contracts";
 
-export const mailboxRuntimes = [
-  ["openpond", "OpenPond"],
-  ["claude-code", "Claude Code"],
-  ["codex", "Codex"],
-] as const;
+import { workRuntimes } from "./connected-app-runtimes";
 
 function mailboxKey(owner: string, team: string, runtime: string) {
   return JSON.stringify(["openpond.gmail.account", owner, team, runtime]);
@@ -23,7 +19,7 @@ export function selectedMailbox(owner: string, team: string, runtime: string) {
 
 export function mailboxForTurn(owner: string | null, teamId: string | null | undefined,
   runtime: string): MentionedConnectedAppRef | null {
-  if (!owner || !teamId || !mailboxRuntimes.some(([id])=>id===runtime)) return null;
+  if (!owner || !teamId || !workRuntimes.some(([id])=>id===runtime)) return null;
   const id = selectedMailbox(owner, teamId, runtime);
   if (!id) return null;
   return { kind:"integration", provider:"gmail", teamId, appIds:["gmail"],

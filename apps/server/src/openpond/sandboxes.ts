@@ -297,7 +297,7 @@ export async function sandboxRequestPayload(
     };
     if (!explicitTeamId) return { teamId: null, apps: buildConnectedAppStatusRows(), account };
     const result = await client.integrationConnections({ teamId: explicitTeamId, ...query });
-    const { connections, gmailReady } = scopedAppConnections(explicitTeamId, result);
+    const { connections, gmailReady, remoteMcpTools } = scopedAppConnections(explicitTeamId, result);
     const apps = buildConnectedAppStatusRows({ connections }).map(row => {
       if (row.id !== "gmail") return row;
       return {
@@ -306,7 +306,7 @@ export async function sandboxRequestPayload(
         installLabel: row.connected ? "Manage on web" : "Open Gmail setup on web",
       };
     });
-    return {teamId: explicitTeamId, apps, account};
+    return {teamId: explicitTeamId, apps, remoteMcpTools, account};
   }
   if (action.type === "sandbox_runtime_list") {
     return {

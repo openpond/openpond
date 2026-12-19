@@ -57,6 +57,7 @@ export function useConnectedAppStatus(
   const current = deniedAppStatus(status.error) ? undefined : status.data;
   return {
     rows: current?.apps ?? disconnectedRows,
+    remoteMcpTools: current?.remoteMcpTools ?? [],
     teamId: current?.teamId ?? null,
     hasStatus: Boolean(current),
     error: status.error,
