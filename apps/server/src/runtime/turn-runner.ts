@@ -796,15 +796,12 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
       }>;
     } = {}
   ) {
-    if(options.candidateAuthoring)return capabilityCatalogDefinitions(openPondActionCatalog,runtimeEvents,profileSkillRuntime,connectedApps,options);
+    const catalog = capabilityCatalogDefinitions(
+      openPondActionCatalog, runtimeEvents, profileSkillRuntime, connectedApps, options
+    );
+    if (options.candidateAuthoring) return catalog;
     return [
-      ...capabilityCatalogDefinitions(
-      openPondActionCatalog,
-      runtimeEvents,
-      profileSkillRuntime,
-      connectedApps,
-      options
-      ),
+      ...catalog,
       ...(!options.trainingHarness && !options.disableWorkflowDelegationTools ? deps.teamMessaging?.tools ?? [] : []),
       ...ponderTools,
       ...(!options.trainingHarness ? nativeToolLearningTools() : []),

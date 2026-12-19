@@ -17,7 +17,7 @@ import { useThreadNotificationReveal } from "../hooks/useThreadNotificationRevea
 import { connectionQueryScope } from "../lib/query-scope";
 import { hostedModelScope } from "../lib/hosted-model-scope";
 import { sessionBenchmarkDraft } from "../lib/session-benchmark";
-import { TeamPdfContext } from "../components/team-chat/TeamPdf";
+import { TeamPdfContext, useTeamMessageReceipt } from "../components/team-chat/TeamPdf";
 import { AppShellController } from "../components/app-shell/AppControllers";
 import { mainPaneAccountScopeKey } from "../components/app-shell/main-pane-account-scope";
 import type { BenchmarkReviewRequest } from "../hooks/useTrainingSidebarContext";
@@ -921,19 +921,11 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
     setView,
   ]);
 
-  useEffect(() => {
-    function notify(event: Event) {
-      const receipt = (event as CustomEvent).detail;
-      if (!receipt?.sent || receipt.teamId !== teamChatTeamId || receipt.actorId !== teamChat.currentUserId) return;
-      showToast("Sent · " + receipt.destination, "success", {
-        dedupeKey: "team-message:" + receipt.messageId,
-        actionLabel: "Open in Team Chat",
-        onAction: async () => { await openTeamChatFromHeader(); await teamChat.selectThread(receipt.threadId); },
-      });
-    }
-    window.addEventListener("openpond:team-message-sent", notify);
-    return () => window.removeEventListener("openpond:team-message-sent", notify);
-  }, [teamChatTeamId, teamChat.currentUserId, teamChat.selectThread, openTeamChatFromHeader, showToast]);
+  const openTeamThread = useCallback(async (id: string) => {
+    await openTeamChatFromHeader();
+    await teamChat.selectThread(id);
+  }, [openTeamChatFromHeader, teamChat.selectThread]);
+  useTeamMessageReceipt(teamChatTeamId, teamChat.currentUserId, openTeamThread, showToast);
 
   const saveTaskDraft = useTaskDraftActions({
     activeExperience,
@@ -1416,7 +1408,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
         connection, teamId: teamChatTeamId, teamName: teamChatOrganization?.displayName ?? null,
         actorId: teamChat.currentUserId, members: teamChat.members,
         sender: account?.profile?.name || account?.profile?.handle || "You",
-        openThread: id => { void openTeamChatFromHeader().then(() => teamChat.selectThread(id)); },
+        openThread: openTeamThread,
       }}>
       <AppShellController
         className={appShellClassName}
