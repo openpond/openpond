@@ -10,6 +10,7 @@ import type {
   WorkspaceToolResult,
 } from "@openpond/contracts";
 import { lazy, Suspense, type ReactNode } from "react";
+import { DesktopTaskMenu } from "./DesktopTaskMenu";
 import { DesktopNewMenu } from "../chat/DesktopNewMenu";
 import { ArrowLeft, Search, Settings } from "../icons";
 import { useWorkspaceCommands } from "../workspace/ui/workspace-commands";
@@ -164,6 +165,7 @@ export function AppTopBar({
               </button>
             </div>
           )}
+          <DesktopTaskMenu />
           <DesktopNewMenu />
           {commands && <button type="button" className="titlebar-icon app-tooltip" aria-label="Settings" data-tooltip="Settings" data-tooltip-placement="bottom"
             onClick={() => void commands.open({ kind: "route", route: { kind: "settings", section: "account" } })}>

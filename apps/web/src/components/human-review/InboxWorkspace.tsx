@@ -9,7 +9,6 @@ import { skipToken, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack
 import { useCatalogVisible } from "../labs/workspace/catalog-visibility";
 import type { HumanReviewView } from "@openpond/evals/human-review";
 import { WorkspacePanel, useWorkspaceActions, useWorkspaceResourceName } from "../labs/workspace/WorkspacePanel";
-import { TaskShortcut } from "../team-chat/TeamTasks";
 import { humanApi, inboxAccessDenied, inboxQueryScope, type HumanInboxContext } from "./api";
 import { inboxRefreshInterval } from "./InboxControl";
 import "./human-inbox.css";
@@ -86,7 +85,7 @@ export function InboxWorkspace({
   });
   const detailDenied = assignmentUnavailable(detail.error);
   const selected = denied || detailDenied ? null : detail.data ?? items.find(record => record.id === reviewId) ?? null;
-  useWorkspaceResourceName("Inbox");
+  useWorkspaceResourceName("Reviews");
   useWorkspaceActions(selected ? [{ id: "human-review", label: "Assignment", onSelect: () => {} }] : []);
 
   useEffect(() => {
@@ -114,10 +113,9 @@ export function InboxWorkspace({
     { value: "team", label: "Team queue" },
     ...(first?.approvalAvailable ? [{ value: "approval", label: "Needs approval" }] : []),
   ];
-  return <section className="human-inbox" aria-label="Inbox assignments">
+  return <section className="human-inbox" aria-label="Review assignments">
     <div className="human-inbox-filters" role="group" aria-label="Assignment filters">
-      <TaskShortcut/>
-      <DropdownSelect label="Inbox view" compact floating topLayer value={view} options={filters}
+      <DropdownSelect label="Review view" compact floating topLayer value={view} options={filters}
         onChange={value => setView(value as typeof view)} />
       <DropdownSelect label="Project" compact floating topLayer searchable={projects.length > 8} value={projectId}
         options={[{ value: "", label: "All projects" },

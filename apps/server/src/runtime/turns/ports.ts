@@ -325,7 +325,7 @@ export type TurnDispatcherPort = {
 };
 
 export type TurnRunnerDependencies = {
-  teamMessaging?: Pick<ReturnType<typeof import("../../openpond/team-messaging.js").createDesktopTeamMessaging>, "tools" | "setTurnFiles">;
+  teamMessaging?: Pick<ReturnType<typeof import("../../openpond/team-messaging.js").createDesktopTeamMessaging>, "tools" | "setTurnFiles" | "confirm">;
   lookupProjectWorkspaceResources?: ReturnType<typeof import("../../workspace/project-memberships.js").createProjectMemberships>["chatWorkspaceResources"];
   isRemoteAgentModel?: (providerId: string, modelId: string) => Promise<boolean>;
   enclaveChat?: (modelId: string, prompt: string, signal: AbortSignal) => Promise<import("@openpond/contracts/enclave").EnclaveReply>;

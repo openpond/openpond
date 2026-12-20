@@ -206,29 +206,33 @@ export function TaskSessions({ task, actions: a }: { task: TeamTaskItem; actions
         </div>
       ))}
       {editing ? (
-        <DropdownSelect
-          label="Private conversation on Desktop"
-          triggerContent="Choose a private conversation"
-          searchable
-          floating
-          topLayer
-          value=""
-          options={options}
-          onChange={(value) =>
-            change([
-              ...items,
-              {
-                kind: "chat",
-                id: value,
-                sessionId: value,
-                title: options.find((o) => o.value === value)!.label,
-              },
-            ])
-          }
-        />
+        <>
+          <small>Only you can see this link on this Desktop. The chat stays private.</small>
+          <DropdownSelect
+            label="Private conversation on Desktop"
+            triggerContent="Choose a private conversation"
+            searchable
+            floating
+            topLayer
+            value=""
+            options={options}
+            onChange={(value) =>
+              change([
+                ...items,
+                {
+                  kind: "chat",
+                  id: value,
+                  sessionId: value,
+                  title: options.find((o) => o.value === value)!.label,
+                },
+              ])
+            }
+          />
+          <button type="button" className="tt-link" onClick={() => edit(false)}>Cancel</button>
+        </>
       ) : (
         options.length > 0 && (
-          <button className="tt-link" onClick={() => edit(true)}>
+          <button className="tt-link" title="Save a shortcut on this Desktop without sharing the chat" onClick={() => edit(true)}>
             Link private chat
           </button>
         )

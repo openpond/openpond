@@ -422,19 +422,6 @@
   padding: 22px;
 }
 
-.scheduled-automation-creation > form {
-  margin: 0;
-  padding: 22px;
-}
-
-.scheduled-automation-creation .scheduled-detail-header {
-  padding-right: 26px;
-}
-
-.scheduled-automation-creation .scheduled-detail-actions {
-  flex-wrap: wrap;
-}
-
 .scheduled-detail-header {
   display: flex;
   align-items: flex-start;

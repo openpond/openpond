@@ -12,7 +12,11 @@ import { connectionQueryScope } from "../../lib/query-scope";
 export function TaskExecution({
   actions: a,
   page,
+  onSaved,
+  onBusyChange,
 }: {
+  onSaved?: () => void;
+  onBusyChange?: (busy: boolean) => void;
   actions: TaskActions & { board: TeamTaskBoard };
   page: { kind: "run" | "rule"; task: TeamTaskItem; trigger?: TeamTaskRule["trigger"]; message?: boolean };
 }) {
@@ -71,6 +75,7 @@ export function TaskExecution({
       return;
     submitLock.current = true;
     setBusy(true);
+    onBusyChange?.(true);
     try {
       if (rules) {
         const result = await a.save({
@@ -85,7 +90,10 @@ export function TaskExecution({
               ? { definitionId }
               : { message: message.trim() }),
         });
-        if (result) a.open({ kind: "tasks", id: t.id });
+        if (result) {
+          toast?.(draft ? "Private draft prepared." : "Task automation saved.", "success");
+          onSaved?.();
+        }
         return;
       }
       const query = new URLSearchParams({ teamId, actorId: userId });
@@ -121,13 +129,15 @@ export function TaskExecution({
       if (result) {
         localStorage.removeItem(identity);
         toast?.("Run requested. Follow its progress in Activity.", "success");
-        a.open({ kind: "tasks", id: t.id });
+        if (onSaved) onSaved();
+        else a.open({ kind: "tasks", id: t.id });
       }
     } catch (error) {
       toast?.(error instanceof Error ? error.message : "Could not start work.", "error");
     } finally {
       submitLock.current = false;
       setBusy(false);
+      onBusyChange?.(false);
     }
   }
   return (
@@ -137,7 +147,7 @@ export function TaskExecution({
         void submit();
       }}
     >
-      <h3>{t.title}</h3>
+      {!onSaved && <h3>{t.title}</h3>}
       <fieldset disabled={a.saving || busy}>
         {rules && (
           <>

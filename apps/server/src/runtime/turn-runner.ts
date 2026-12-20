@@ -759,6 +759,7 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
     executeOpenPondCommand,
     executeWorkspaceTool,
     executeWebSearch,
+    teamMessaging: deps.teamMessaging,
     createScheduledWork,
     executeProfileAction,
     executeProjectAction,
@@ -1394,15 +1395,11 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
         ? [createChatNextStepTool(executeChatResourceAction)] : [];
       const interactiveToolsEnabled = !nativeEvaluation && !session.systemKind && !candidateAuthoring && !isolatedProfileEvaluation && peerInput?.payload.taskReportingOnly !== true;
       const { browserDefinitions, questionDefinitions, fileDefinitions, projectWorkspaceDefinitions, connectedDefinitions } = nativeInteractiveTools({
-        connectedApps, executeConnectedAppTool,
+        connectedApps, executeConnectedAppTool, createScheduledWork,
+        teamMessaging: !desktopWorkflow(peerInput) && !isTerminalOneShotTurn(turn) ? deps.teamMessaging : undefined,
         enabled: interactiveToolsEnabled, nativeProvider, session, model: turnModelRef?.modelId ?? "", browser: browserToolExecutor,
         appendEvent: appendRuntimeEvent, fileTool: filePreviewTool, workspaceTool: projectWorkspaceTool,
       });
-      if (interactiveToolsEnabled && nativeProvider && !desktopWorkflow(peerInput) &&
-          !isTerminalOneShotTurn(turn) && !session.subagentRunId &&
-          (session.experience === "chat" || session.experience === "work")) {
-        connectedDefinitions.push(...(deps.teamMessaging?.tools ?? []));
-      }
       const subagentDefinitions = interactiveToolsEnabled && nativeProvider && !desktopWorkflow(peerInput) && !isTerminalOneShotTurn(turn)
         && session.experience !== "chat" && appPreferences.subagents.enabled && subagentToolsAvailable()
         ? createOpenPondCapabilityModelToolDefinitions({ ...subagentToolHandlers,

@@ -16,6 +16,7 @@
 @import "./styles/chat/conversation-surface.css";
 @import "./styles/chat/training-model-chat-handoff.css";
 @import "./styles/schedules/scheduled-work.css";
+@import "./styles/schedules/automation-editor.css";
 @import "./styles/outputs/outputs.css";
 @import "./styles/chat/activity.css";
 @import "./styles/chat/work-history.css";

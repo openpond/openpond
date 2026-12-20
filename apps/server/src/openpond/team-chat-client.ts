@@ -222,6 +222,21 @@ export async function teamChatRequestPayload(
   return schemaForAction(action).parse(payload) as TeamChatRequestResult;
 }
 
+const taskPreview = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("read"), text: z.string() }),
+  z.object({
+    kind: z.literal("change"), title: z.string(), detail: z.string(), immediate: z.boolean(),
+    snapshot: z.string(), command: z.record(z.string(), z.unknown()),
+  }),
+]);
+
+export async function previewTaskAction(teamId: string, clientRequestId: string, args: Record<string, unknown>,
+  dependencies: TeamChatClientDependencies, signal: AbortSignal) {
+  return taskPreview.parse(await requestTeamChatApi("/v1/team-chat/tasks/preview", {
+    method: "POST", signal, body: JSON.stringify({ teamId, clientRequestId, args }),
+  }, dependencies, teamId));
+}
+
 async function requestTeamChatApi(
   path: string,
   init: RequestInit = {},

@@ -17,6 +17,7 @@ export { default as BellOff } from "lucide-react/dist/esm/icons/bell-off.js";
 export { default as BookOpenText } from "lucide-react/dist/esm/icons/book-open-text.js";
 export { default as Bookmark } from "lucide-react/dist/esm/icons/bookmark.js";
 export { default as BookmarkX } from "lucide-react/dist/esm/icons/bookmark-x.js";
+export { default as BriefcaseBusiness } from "lucide-react/dist/esm/icons/briefcase-business.js";
 export { default as Bot } from "lucide-react/dist/esm/icons/bot.js";
 export { default as Box } from "lucide-react/dist/esm/icons/box.js";
 export { default as Braces } from "lucide-react/dist/esm/icons/braces.js";

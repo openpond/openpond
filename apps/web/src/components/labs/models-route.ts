@@ -32,7 +32,7 @@ export interface ModelsRoute {
 }
 
 export const MODELS_PAGE_LABELS: Record<ModelsPage, string> = {
-  "get-started": "Get started", home: "Overview", inbox: "Inbox", models: "Models", datasets: "Datasets", graders: "Graders", experiments: "Benchmarks", tasks: "Tasks", tasksets: "Tasksets", labeling: "Labeling", rewards: "Rewards", evaluations: "Runs", runs: "Training", versions: "Versions", serving: "Serving",
+  "get-started": "Get started", home: "Overview", inbox: "Reviews", models: "Models", datasets: "Datasets", graders: "Graders", experiments: "Benchmarks", tasks: "Tasks", tasksets: "Tasksets", labeling: "Labeling", rewards: "Rewards", evaluations: "Runs", runs: "Training", versions: "Versions", serving: "Serving",
 };
 export function isEvaluationInventoryPage(route: Pick<ModelsRoute, "page"> | null): boolean {
   return route?.page === "datasets" || route?.page === "graders" || route?.page === "experiments";
