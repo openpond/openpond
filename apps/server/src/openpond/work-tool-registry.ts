@@ -21,6 +21,64 @@ import {
 
 export { waitForWorkSandboxReady } from "./work-runtime-service.js";
 
+type ScheduleReview = (context: ModelToolExecutionContext, title: string, detail: string, action: string) => Promise<boolean>;
+
+export function scheduledWorkTool(
+  createScheduledWork: (input: CreateHostedSavedWorkRequest) => Promise<Record<string, unknown>>,
+  confirm?: ScheduleReview,
+): ModelToolDefinition {
+  return {
+    name: "schedule_work",
+    description:
+      "Create a durable recurring workflow attached to the current chat when the user directly asks to schedule the current or another task and provides an exact cadence, local date/time, and timezone. Every scheduled run is sent through the attached chat so its output appears in that conversation. Use the conversation context to preserve the task prompt and ask only for genuinely unavailable required scheduling details. The scheduled prompt must describe only the work to perform when the schedule fires, not the scheduling request itself.",
+    parameters: savedWorkScheduleParameters(),
+    enabled: ({ session }) => !session.systemKind && !session.subagentRunId,
+    execute: async (context: ModelToolExecutionContext) => {
+      const input = CreateHostedSavedWorkRequestSchema.parse({
+        ...context.args,
+        clientRequestId: `${context.turnId}:${context.callId}`,
+        sourceTurnId: context.turnId,
+        targetSessionId: context.session.id,
+        modelId:
+          context.provider === "openpond"
+            ? context.model
+            : "openpond-chat",
+      });
+      if (confirm) {
+        const cadence = input.recurrence;
+        const detail = [
+          input.name,
+          "Run in this Desktop conversation. Scheduled runs may use workspace credits and connected tools.",
+          [cadence.kind, cadence.weekdays?.join(", "), cadence.dayOfMonth,
+            cadence.localTime, cadence.timeZone].filter(Boolean).join(" "),
+          "Starts " + cadence.startDate + (cadence.kind === "once" ? "." :
+          cadence.end.kind === "never" ? ". Repeats until disabled." :
+          cadence.end.kind === "on_date" ? ". Ends on " + cadence.end.date + "." :
+          ". Ends after " + cadence.end.occurrences + " runs."),
+          input.prompt,
+        ].join("\n\n");
+        if (!await confirm(context, "Enable scheduled Work?", detail, "schedule_work")) {
+          return { toolCallId: context.callId, name: "schedule_work", ok: false, contentText: "Schedule declined. Do not retry." };
+        }
+      }
+      context.signal.throwIfAborted();
+      const data = await createScheduledWork(input);
+      return {
+        toolCallId: context.callId,
+        name: "schedule_work",
+        ok: true,
+        contentText: JSON.stringify({
+          ok: true,
+          action: "schedule_work",
+          output: `Created scheduled Work: ${input.name}.`,
+          data,
+        }),
+        data,
+      };
+    },
+  };
+}
+
 export function createWorkModelToolDefinitions(deps: {
   executeWorkspaceTool: (
     sessionId: string,
@@ -32,6 +90,7 @@ export function createWorkModelToolDefinitions(deps: {
   ) => Promise<WorkspaceToolResult>;
   inputs?: ReadonlyArray<WorkRuntimeInput>;
   automaticLifecycle?: boolean;
+  confirmSchedule?: ScheduleReview;
   createScheduledWork?: (
     input: CreateHostedSavedWorkRequest
   ) => Promise<Record<string, unknown>>;
@@ -70,37 +129,7 @@ export function createWorkModelToolDefinitions(deps: {
   const definitions: ModelToolDefinition[] = [
     ...(deps.createScheduledWork
       ? [
-          {
-            name: "schedule_work",
-            description:
-              "Create a durable recurring workflow attached to the current chat when the user directly asks to schedule the current or another task and provides an exact cadence, local date/time, and timezone. Every scheduled run is sent through the attached chat so its output appears in that conversation. Use the conversation context to preserve the task prompt and ask only for genuinely unavailable required scheduling details. The scheduled prompt must describe only the work to perform when the schedule fires, not the scheduling request itself.",
-            parameters: savedWorkScheduleParameters(),
-            execute: async (context: ModelToolExecutionContext) => {
-              const input = CreateHostedSavedWorkRequestSchema.parse({
-                ...context.args,
-                clientRequestId: `${context.turnId}:${context.callId}`,
-                sourceTurnId: context.turnId,
-                targetSessionId: context.session.id,
-                modelId:
-                  context.provider === "openpond"
-                    ? context.model
-                    : "openpond-chat",
-              });
-              const data = await deps.createScheduledWork!(input);
-              return {
-                toolCallId: context.callId,
-                name: "schedule_work",
-                ok: true,
-                contentText: JSON.stringify({
-                  ok: true,
-                  action: "schedule_work",
-                  output: `Created scheduled Work: ${input.name}.`,
-                  data,
-                }),
-                data,
-              };
-            },
-          } satisfies ModelToolDefinition,
+          scheduledWorkTool(deps.createScheduledWork, deps.confirmSchedule),
         ]
       : []),
     {

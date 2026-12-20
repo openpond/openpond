@@ -54,7 +54,12 @@ function driveLink(raw: string): TeamTaskLink {
   return { kind: "drive", title: "Google Drive", id, url: u.href };
 }
 
-export function TaskEditor({ page, actions: a }: { page: Source | Edit; actions: Actions }) {
+export function TaskEditor({ page, actions: a, onSaved, onBusyChange }: {
+  page: Source | Edit;
+  actions: Actions;
+  onSaved?: () => void;
+  onBusyChange?: (busy: boolean) => void;
+}) {
   const scope = useContext(TaskScope)!;
   const toast = useAppToast();
   const { teamId, userId, tasks } = a.board;
@@ -124,6 +129,7 @@ export function TaskEditor({ page, actions: a }: { page: Source | Edit; actions:
     if (active.current || !title.trim() || !person || !scope.connection) return;
     active.current = true;
     lock(true);
+    onBusyChange?.(true);
     try {
       let threadId = audience?.id;
       let attachmentIds: string[] | undefined;
@@ -217,7 +223,8 @@ export function TaskEditor({ page, actions: a }: { page: Source | Edit; actions:
               t.title === title.trim() &&
               t.assigneeId === person,
           );
-        a.open({ kind: "tasks", id: created?.id, delegated: person !== userId });
+        if (onSaved) onSaved();
+        else a.open({ kind: "tasks", id: created?.id, delegated: person !== userId });
         toast?.(
           task ? "Task updated." : person === userId ? "Task saved." : "Assigned to " + a.name(person) + ".",
           "success",
@@ -228,6 +235,7 @@ export function TaskEditor({ page, actions: a }: { page: Source | Edit; actions:
     } finally {
       active.current = false;
       lock(false);
+      onBusyChange?.(false);
     }
   }
   return (

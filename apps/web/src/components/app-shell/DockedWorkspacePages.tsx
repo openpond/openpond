@@ -1,7 +1,9 @@
 import { afterWorkspacePaint } from "../../startup/after-workspace-paint";
 import { PanelLoading } from "../common/PanelState";
-import { startTransition, Suspense, useEffect, useState } from "react";
+import { Activity, startTransition, Suspense, useEffect, useState } from "react";
 import { profileStateForRef } from "../../lib/profile-selection";
+import { navigateDesktopRoute } from "../labs/lab-primary-tab-state";
+import { TeamTaskWorkspace, useTeamTasks } from "../team-chat/TeamTasks";
 import { useWorkspaceDock } from "../workspace/dock/workspace-dock-context";
 import { ActivityMonitor } from "../schedules/ActivityMonitor";
 import { DockedMainBody } from "./DockedMainBody";
@@ -33,7 +35,6 @@ export function DockedWorkspacePages({
     view,
     community,
     teamChat,
-    setView,
     scheduledDetailOpen,
     diffPanelExpanded,
     onScheduledDetailOpenChange,
@@ -56,7 +57,14 @@ export function DockedWorkspacePages({
   useEffect(() => {
     if (scheduledVisible && showActivity) setScheduledVisited(true);
   }, [scheduledVisible, showActivity]);
+  const tasks = useTeamTasks();
   const communities = dock.resume["team.section"] === "community";
+  const showTasks = !!tasks && dock.resume["team.section"] === "tasks";
+  const taskWorkspace = (showTasks || tasks?.page) && (
+    <Activity mode={showTasks ? "visible" : "hidden"}>
+      <TeamTaskWorkspace key={accountTeamScopeKey} />
+    </Activity>
+  );
   // Workflow discovery uses the library selection, independent of the current thread.
   const workflowRef = bootstrap?.profileLibrary?.lastUsed;
   const workflowGit =
@@ -66,19 +74,26 @@ export function DockedWorkspacePages({
       <DockedMainBody tool="team" chrome={view === "team" || view === "community"}>
         <Suspense fallback={null}>
           <CollaborationTabs
-            onSelect={(next) => {
-              dock.setResume("team", { section: next });
-              setView(next);
+            tasksEnabled={!!tasks}
+            onSelect={next => {
+              if (next === "tasks") tasks?.open(tasks.page ?? { kind: "tasks" });
+              else void navigateDesktopRoute({ kind: "view", view: next });
             }}
-            view={communities ? "community" : "team"}
+            view={communities ? "community" : showTasks ? "tasks" : "team"}
           />
-          {communities ? (
-            <CommunityView {...community} active={!workspaceHidden && dock.isVisible("team")} />
-          ) : teamChat.teamId ? (
-            <TeamChatView {...teamChat} active={!workspaceHidden && dock.isVisible("team")} />
+          {teamChat.teamId ? (
+            <Activity mode={communities ? "hidden" : "visible"}>
+              <TeamChatView {...teamChat} tasksActive={showTasks} active={!workspaceHidden && dock.isVisible("team")}>
+                {taskWorkspace}
+              </TeamChatView>
+            </Activity>
           ) : (
-            <TeamChatProView />
+            <>
+              {taskWorkspace}
+              {!communities && !showTasks && <TeamChatProView />}
+            </>
           )}
+          {communities && <CommunityView {...community} active={!workspaceHidden && dock.isVisible("team")} />}
         </Suspense>
       </DockedMainBody>
       {showActivity ? <ActivityMonitor pane={pane} scopeKey={accountTeamScopeKey} active={!workspaceHidden} visible={scheduledVisible}>

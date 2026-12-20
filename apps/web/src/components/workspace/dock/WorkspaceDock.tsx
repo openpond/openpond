@@ -234,6 +234,7 @@ export function useWorkspaceDockController({ scope, conversations, onOpenHiddenT
       const target: DockTarget = reopen && (!reopen.neighbor || neighbor)
         ? { position: reopen.position, group: neighbor?.id, index: reopen.index }
         : legacyGroup ? { position: "center", group: legacyGroup.id }
+        : id === "team" && !remembered ? { position: "center", group: defaultTabGroup(view, id) }
         : { position: preferredRailPlacement(id, !reopen && remembered && remembered.position !== "center" ? remembered.position : tool.position), intent: "default" };
       const opposite = oppositeDefaultTarget(view, target);
       if (!applyPlacement(id, target, false, remembered) && !(opposite && applyPlacement(id, opposite, false, remembered)) &&
@@ -724,6 +725,16 @@ export function useWorkspaceDockController({ scope, conversations, onOpenHiddenT
     announcement, destination, focused, toggleFocus, resetLayout, onNewChat, tools, hidden: tools.filter(id => !pins.current.has(id)),
     open,
     reveal: (id: WorkspaceToolId) => reveal(id, false),
+    revealTasks() {
+      const view = api.current;
+      if (view && layouts.ready) {
+        const group = defaultTabGroup(view, "team");
+        // Older layouts opened Team in a narrow split. Reuse the main tab group for the board.
+        if (group && view.getPanel("team")?.group.id !== group &&
+            applyPlacement("team", { position: "center", group }, false)) return;
+      }
+      reveal("team", false);
+    },
     revealTogether: (ids: readonly WorkspaceToolId[]) => revealWorkspaceToolsTogether(ids,
       id => reveal(id, false), id => currentTool(id)?.group, (id, target) => applyPlacement(id, target, false)),
     fileSidebarOpen, setFileSidebarOpen,

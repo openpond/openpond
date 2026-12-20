@@ -1,21 +1,138 @@
-.team-directory .task-brief {
-  height: auto;
-  padding: 9px;
-  margin: 4px 0 10px;
-  text-align: left;
-  overflow-wrap: anywhere;
-  background: var(--surface-panel);
-  color: var(--text-secondary);
-  line-height: 1.5;
+.desktop-task-trigger.workspace-command-trigger {
   font-size: 12px;
-}
-.task-brief strong {
-  display: block;
+  font-weight: 500;
   color: var(--text-primary);
-  margin-bottom: 3px;
+  padding-inline: 8px;
+}
+.desktop-task-trigger[aria-expanded="true"] {
+  background: var(--state-selected);
+}
+.desktop-task-trigger + .workspace-command-menu .workspace-command-label {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.desktop-task-trigger + .workspace-command-menu .workspace-command-row:has(small) button {
+  padding-block: 7px;
+}
+.desktop-task-trigger + .workspace-command-menu .workspace-command-row:has(small) + .workspace-command-row:not(:has(small)) {
+  border-top: 1px solid var(--border-subtle);
+  margin-top: 4px;
+  padding-top: 4px;
+}
+.team-task-workspace {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+  container-type: inline-size;
+  background: var(--surface-page);
+  color: var(--text-primary);
+}
+.team-chat-view > .team-task-workspace {
+  grid-column: 2;
+  grid-row: 1;
+}
+.team-task-workspace .tt-panel {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 24px clamp(12px, 4cqi, 32px) 48px;
+}
+.tt-chief-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent-primary) 7%, var(--surface-panel));
+  overflow-wrap: anywhere;
+}
+.tt-chief-icon {
+  display: grid;
+  flex: 0 0 32px;
+  height: 32px;
+  place-items: center;
+  border-radius: 8px;
+  background: var(--surface-page);
+  color: var(--accent-primary);
+}
+.tt-chief-banner .tt-actions {
+  gap: 3px 10px;
+}
+.tt-panel .tt-chief-banner p {
+  margin-top: 4px;
+}
+.tt-panel .tt-chief-banner .tt-dismiss {
+  margin-left: auto;
+  padding: 6px;
+  color: var(--text-secondary);
+  background: transparent;
+  border: 0;
+}
+.tt-new-actions {
+  display: flex;
+}
+.tt-panel .tt-new-actions button.tt-primary {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+.tt-new-actions .workspace-command-trigger {
+  height: 100%;
+  border-radius: 0 8px 8px 0;
+  border-inline-start: 1px solid color-mix(in srgb, var(--text-on-accent) 30%, transparent);
+}
+.tt-new-actions .workspace-command-trigger,
+.tt-new-actions .workspace-command-trigger:hover:not(:disabled) {
+  color: var(--text-on-accent);
+  background: var(--accent-primary);
+}
+.tt-new-actions .workspace-command-trigger:is(:hover, [aria-expanded="true"]) {
+  filter: brightness(0.95);
+}
+.tt-task-bar {
+  justify-content: space-between;
+}
+.tt-status-actions {
+  margin-inline-start: auto;
+}
+.tt-create {
+  margin-left: auto;
+}
+.team-task-workspace .tt-toolbar {
+  justify-content: space-between;
+}
+.team-task-workspace .tt-segment {
+  flex: 0 1 244px;
+  min-width: min(176px, 100%);
+}
+.team-task-workspace .tt-group {
+  gap: 0;
+}
+.team-task-workspace .tt-group > h3 {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.team-task-workspace .tt-group > .tt-card {
+  border: none;
+  border-radius: 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.team-task-workspace .tt-card button.tt-main:is(:hover, [aria-expanded="true"]) {
+  background: var(--state-hover);
+}
+.team-task-workspace .tt-detail { padding-top: 14px; }
+.team-task-workspace .tt-detail > fieldset { min-width: 0; }
+.team-task-workspace .tt-panel .tt-back { align-self: flex-start; }
+.team-task-workspace .tt-panel h2 { font-size: 17px; margin: 0; }
+@container (max-width: 420px) {
+  .team-task-workspace .tt-toolbar .tt-segment { flex: 1 1 160px; min-width: 0; }
+  .team-task-workspace .tt-toolbar button:not(.dropdown-trigger) { padding-inline: 5px; }
 }
 .task-shortcut,
-.tt-panel button:not(.dropdown-trigger),
+.tt-panel button:where(:not(.dropdown-trigger, .dropdown-menu button, .workspace-action-button, .workspace-command-menu button)),
 .tt-segment button,
 .tt-files button {
   display: inline-flex;
@@ -66,12 +183,6 @@
   font-size: 13px;
   line-height: 1.45;
   scrollbar-width: thin;
-}
-.team-pdf-panel.drawer:has(.tt-panel) {
-  width: min(462px, 100vw);
-}
-.team-pdf-panel.drawer:has(.tt-panel) > header {
-  border-bottom: 1px solid var(--border-default);
 }
 .tt-panel h3,
 .tt-panel p,
@@ -156,6 +267,7 @@
   background: transparent;
   color: var(--text-secondary);
 }
+.tt-segment button[aria-selected="true"],
 .tt-segment button[aria-pressed="true"],
 .tt-panel .tt-segment button[aria-pressed="true"] {
   font-weight: 600;
@@ -171,15 +283,6 @@
 }
 .tt-actions label {
   flex: 1 1 160px;
-}
-.tt-panel button.tt-chief-row {
-  justify-content: flex-start;
-  padding: 10px;
-}
-.tt-chief-row span {
-  margin-left: auto;
-  font-weight: 400;
-  color: var(--text-secondary);
 }
 .tt-panel .tt-group > h3 {
   font-size: 12px;
@@ -250,6 +353,9 @@
 }
 .tt-panel .tt-notes {
   white-space: pre-wrap;
+}
+.tt-panel .tt-links:empty {
+  display: none;
 }
 .tt-panel .tt-links {
   gap: 4px;

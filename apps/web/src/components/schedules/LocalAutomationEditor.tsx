@@ -1,3 +1,5 @@
+import { WorkspaceTabs } from "../workspace/ui/WorkspaceTabs";
+import { TaskAutomationEditor } from "./TaskAutomationEditor";
 import { useTeamTasks } from "../team-chat/TeamTasks";
 import { AutomationMessageDeliverySchema, LocalAutomationPreviewRequestSchema,
   type ChatWorkflow, type LocalAutomationMcpTool, type LocalAutomationPreview, type Session } from "@openpond/contracts";
@@ -51,19 +53,37 @@ function useMcpTools(active: boolean, connection: ClientConnection, sessionId: s
 
 type PanelProps = Omit<ComponentProps<typeof ScheduleDetailPanel>, "children" | "kind" | "label">;
 
-export function LocalAutomationEditor({ active, connection, discardGuard, initialPrompt, sourceSessionId, reuse, hostedAvailable, onHostedCreated, onCreated, workflow, ...panel }: PanelProps & {
+type AutomationProps = PanelProps & {
   active: boolean;
   connection: ClientConnection;
   discardGuard: Ref<() => boolean>;
   initialPrompt?: string;
   reuse?: boolean;
+  taskAutomation?: boolean;
   hostedAvailable: boolean;
   onHostedCreated: (teamId: string, id: string) => Promise<void>;
   sourceSessionId?: string;
   onCreated: (id: string) => Promise<void>;
   workflow?: ChatWorkflow;
-}) {
+  onTaskSaved: () => void;
+};
+
+type Mode = "schedule" | "tasks";
+
+export function LocalAutomationEditor({ taskAutomation, ...props }: AutomationProps) {
+  const [mode, setMode] = useState<Mode>(taskAutomation ? "tasks" : "schedule");
+  return <AutomationForm key={mode} {...props} mode={mode} setMode={setMode} />;
+}
+
+function AutomationForm({
+  active: visible, connection, discardGuard, initialPrompt, sourceSessionId, reuse, hostedAvailable,
+  onHostedCreated, onCreated, workflow, onTaskSaved, mode, setMode, ...panel
+}: AutomationProps & { mode: Mode; setMode: (mode: Mode) => void }) {
   const tasks = useTeamTasks();
+  const [taskDirty, setTaskDirty] = useState(false);
+  const [taskBusy, setTaskBusy] = useState(false);
+  const taskLocked = mode === "tasks" && (taskBusy || !!tasks?.saving);
+  const active = visible && mode === "schedule";
   const { projectKey, scope, workspaceName } = useProjectMemberships();
   const [target, setTarget] = useState<"desktop" | "cloud">("desktop");
   const cloud = target === "cloud";
@@ -137,7 +157,7 @@ export function LocalAutomationEditor({ active, connection, discardGuard, initia
     missing.push(steps.delivery === "email" ? "Enter a valid recipient email address" : "Enter a valid Slack channel ID");
   }
   const localStepsChanged = Boolean(fixture.trim()) || JSON.stringify(steps) !== JSON.stringify(initialSteps(workflow));
-  const dirty = localStepsChanged || JSON.stringify(localPins) !== JSON.stringify(oldPlan?.actions ?? []) ||
+  const dirty = mode === "tasks" ? taskDirty : localStepsChanged || JSON.stringify(localPins) !== JSON.stringify(oldPlan?.actions ?? []) ||
     (cloud ? !saved && Boolean(hosted.selected || cloudPins.length || name.trim() || prompt.trim()) :
     name !== (workflow?.name ?? "") || prompt !== (workflow?.prompt ?? initialPrompt ?? "") ||
     source !== (workflow?.sessionId ?? sourceSessionId ?? "") ||
@@ -145,7 +165,7 @@ export function LocalAutomationEditor({ active, connection, discardGuard, initia
     time !== (workflow?.recurrence.localTime ?? "09:00") || timeZone !== (workflow?.recurrence.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone));
 
   const confirmDiscard = useCallback(() =>
-    busy !== "enable" && busy !== "save" && (!dirty || window.confirm("Discard unsaved changes to this automation?")), [busy, dirty]);
+    !taskLocked && busy !== "enable" && busy !== "save" && (!dirty || window.confirm("Discard unsaved changes to this automation?")), [busy, dirty, taskLocked]);
   useImperativeHandle(discardGuard, () => confirmDiscard, [confirmDiscard]);
   useEffect(() => registerDesktopNavigationGuard((destination, changingProject) => {
     if (changingProject) return confirmDiscard();
@@ -263,20 +283,19 @@ export function LocalAutomationEditor({ active, connection, discardGuard, initia
     }
   }
 
-  const locked = proposing || Boolean(busy);
+  const locked = taskLocked || proposing || Boolean(busy);
   const canPreview = !cloud && !stale && supportsDraft(selected) && Boolean(prompt.trim()) && (Boolean(fixture.trim()) ||
     (steps.check !== "file" || Boolean(steps.file.trim())) && (steps.check !== "mcp" || checkReady));
   const cadence = frequencyOptions.find((option) => option.value === kind)?.label;
   const destination = needsMessage ? steps.destination || "Choose a destination" : deliveryOptions.find((option) => option.value === steps.delivery)?.label;
+  const header = (
+    <div className="scheduled-detail-header"><div className="scheduled-detail-title-row">
+      <h2>{workflow ? name || "Edit local automation" : "New automation"}</h2>
+    </div></div>
+  );
   const form = (
       <form onSubmit={publish}>
-        <div className="scheduled-detail-header"><div className="scheduled-detail-title-row">
-          <h2>{workflow ? name || "Edit local automation" : "New automation"}</h2>
-        </div></div>
-        {!workflow && tasks && !dirty && !projectKey && <DetailSection title="Team Chat">
-          <button className="task-shortcut" type="button" disabled={locked} onClick={()=>{panel.onClose();tasks.open({kind:"workflow"});}}>Create task automation</button>
-          <p>Assign work, wait for approval, run an agent or send a reviewed message.</p>
-        </DetailSection>}
+        {workflow && header}
         {!workflow ? <DetailSection title="Run on">
           <DropdownSelect label="Run on" floating topLayer disabled={locked}
             value={target} options={[
@@ -358,10 +377,38 @@ export function LocalAutomationEditor({ active, connection, discardGuard, initia
   );
   return workflow ? (
     <ScheduleDetailPanel {...panel} kind="workflow" label="Edit local automation">{form}</ScheduleDetailPanel>
-  ) : active ? (
+  ) : visible ? (
     <CreationDialog ariaLabel="New automation" className="scheduled-automation-creation" dismissDisabled={locked} onClose={panel.onClose}>
       <button type="button" className="git-dialog-close" aria-label="Close new automation" disabled={locked} onClick={panel.onClose}><X size={16} /></button>
-      {form}
+      {header}
+      {!projectKey && !initialPrompt && (tasks || mode === "tasks") && (
+        <WorkspaceTabs<Mode>
+          className="tt-segment"
+          label="Automation type"
+          value={mode}
+          tabs={[{ value: "schedule", label: "Schedule" }, { value: "tasks", label: "Tasks" }]}
+          onSelect={(next) => {
+            if (next !== mode && !locked && confirmDiscard()) setMode(next);
+          }}
+        />
+      )}
+      {mode === "schedule" ? form : tasks?.board ? (
+        <TaskAutomationEditor
+          key={JSON.stringify([tasks.board.teamId, tasks.board.userId])}
+          actions={{ ...tasks, board: tasks.board }}
+          locked={locked}
+          confirmDiscard={confirmDiscard}
+          onDirtyChange={setTaskDirty}
+          onBusyChange={setTaskBusy}
+          onSaved={onTaskSaved}
+        />
+      ) : (
+        <div className="tt-panel">
+          {tasks?.pending ? <p role="status">Loading tasks…</p> : tasks ?
+            <button type="button" onClick={tasks.refresh}>Retry loading tasks</button> :
+            <p>Sign in to a workspace to use task automations.</p>}
+        </div>
+      )}
     </CreationDialog>
   ) : null;
 }

@@ -138,7 +138,7 @@ export function TaskProposal({
                 rekey(crypto.randomUUID());
                 change(e.target.value);
               }}
-              placeholder="Ask Adam for the prospect list by Friday and Sam for pricing by noon."
+              placeholder="Describe what needs doing, who should do it, and when it’s due."
             />
           </label>
           {toast && (

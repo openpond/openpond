@@ -16,7 +16,8 @@ import {
 } from "@openpond/contracts";
 import { z } from "zod";
 import { event, now } from "../utils.js";
-import { teamChatRequestPayload } from "./team-chat-client.js";
+import { taskAgentTool } from "./task-agent-tool.js";
+import { previewTaskAction, teamChatRequestPayload } from "./team-chat-client.js";
 import type { ModelToolDefinition, ModelToolExecutionContext } from "./model-tool-registry.js";
 
 const identifier = z.string().trim().min(1).max(191);
@@ -125,13 +126,13 @@ type Dependencies = {
   upsertApproval(value: Approval): Promise<void>;
   appendRuntimeEvent(value: RuntimeEvent): Promise<void>;
 };
-type Pending = { approval: Approval; finish: (accepted: boolean) => void };
+type Pending = { action: string; approval: Approval; finish: (accepted: boolean) => void };
 
 export function createDesktopTeamMessaging(deps: Dependencies) {
   const pending = new Map<string, Pending>();
   const inputs = new Map<string, Attachment[]>();
 
-  async function capture() {
+  async function capture(forTasks = false) {
     const [account, selected] = await Promise.all([
       (deps.authenticatedAccount ?? loadAuthenticatedOpenPondAccountContext)(),
       deps.defaultTeam(),
@@ -146,11 +147,11 @@ export function createDesktopTeamMessaging(deps: Dependencies) {
         baseUrl: account.apiBaseUrl,
       }).listOrganizations()
     ).filter(
-      (item) => item.status === "active" && openPondOrganizationWorkspaceKind(item) === "shared",
+      (item) => item.status === "active" && (forTasks || openPondOrganizationWorkspaceKind(item) === "shared"),
     );
     const team =
-      teams.find((item) => item.teamId === selected) ?? (teams.length === 1 ? teams[0] : null);
-    if (!team) throw new Error("Choose a shared workspace for Team Chat.");
+      teams.find((item) => item.teamId === selected) ?? ((!forTasks || !selected) && teams.length === 1 ? teams[0] : null);
+    if (!team) throw new Error(forTasks ? "Choose a workspace for tasks." : "Choose a shared workspace for Team Chat.");
     const teamId = team.teamId;
     const client = { loadAccountContext: async () => account };
     const members = async () => {
@@ -185,6 +186,20 @@ export function createDesktopTeamMessaging(deps: Dependencies) {
       }
       throw new Error("This destination is unavailable. Choose another teammate or channel.");
     }
+    async function check(signal?: AbortSignal) {
+      const [current, selection] = await Promise.all([
+        (deps.currentAccount ?? loadOpenPondAccountContext)(),
+        deps.defaultTeam(),
+      ]);
+      if (
+        selection !== selected ||
+        current.apiBaseUrl !== account.apiBaseUrl ||
+        current.token !== token
+      ) {
+        throw new Error("The account or workspace changed. Review the action again.");
+      }
+      signal?.throwIfAborted();
+    }
     async function deliver(
       kind: "member" | "channel",
       id: string,
@@ -194,24 +209,10 @@ export function createDesktopTeamMessaging(deps: Dependencies) {
       file?: ChatAttachment,
       signal?: AbortSignal,
     ) {
-      const check = async () => {
-        const [current, selection] = await Promise.all([
-          (deps.currentAccount ?? loadOpenPondAccountContext)(),
-          deps.defaultTeam(),
-        ]);
-        if (
-          selection !== selected ||
-          current.apiBaseUrl !== account.apiBaseUrl ||
-          current.token !== token
-        ) {
-          throw new Error("The account or workspace changed. Review the send again.");
-        }
-        signal?.throwIfAborted();
-      };
       if (file && kind !== "member") throw new Error("Send a PDF to one teammate.");
       if ((await destination(kind, id)) !== expected)
         throw new Error("The recipient changed. Review the send again.");
-      await check();
+      await check(signal);
       const threadId =
         kind === "channel"
           ? id
@@ -222,7 +223,7 @@ export function createDesktopTeamMessaging(deps: Dependencies) {
             ).thread.id;
       const attachmentIds: string[] = [];
       if (file) {
-        await check();
+        await check(signal);
         const uploaded = (await teamChatRequestPayload(
           { type: "attachment_upload", teamId, threadId, attachment: file },
           client,
@@ -230,7 +231,7 @@ export function createDesktopTeamMessaging(deps: Dependencies) {
         attachmentIds.push(uploaded.id);
       }
       const post = async () => {
-        await check();
+        await check(signal);
         return (await teamChatRequestPayload(
           {
             type: "message_send",
@@ -252,6 +253,7 @@ export function createDesktopTeamMessaging(deps: Dependencies) {
     }
     return {
       actorId: actor.id,
+      client, check,
       teamId,
       members,
       channels,
@@ -276,7 +278,7 @@ export function createDesktopTeamMessaging(deps: Dependencies) {
           turnId: approval.turnId ?? undefined,
           name: "approval.resolved",
           source: "server",
-          action: "send_team_message",
+          action: entry.action,
           status: accepted ? "completed" : "failed",
           output: approval.title,
           data: { approvalId: id, decision, status: approval.status },
@@ -290,7 +292,7 @@ export function createDesktopTeamMessaging(deps: Dependencies) {
     return approval;
   }
 
-  async function confirm(ctx: ModelToolExecutionContext, title: string, detail: string) {
+  async function confirm(ctx: ModelToolExecutionContext, title: string, detail: string, action = "send_team_message") {
     const { signal, session, turnId } = ctx;
     signal.throwIfAborted();
     const id = "approval_" + randomUUID();
@@ -298,7 +300,7 @@ export function createDesktopTeamMessaging(deps: Dependencies) {
       id,
       sessionId: session.id,
       turnId,
-      providerRequestId: "team-message:" + ctx.callId,
+      providerRequestId: (action === "send_team_message" ? "team-message:" : "team-task:") + ctx.callId,
       kind: "permissions",
       title,
       detail,
@@ -309,7 +311,7 @@ export function createDesktopTeamMessaging(deps: Dependencies) {
     const decision = new Promise<boolean>((resolve) => {
       finish = resolve;
     });
-    pending.set(id, { approval, finish });
+    pending.set(id, { action, approval, finish });
     const cancel = () => {
       void resolveApproval(id, { decision: "decline" }).catch(() => finish(false));
     };
@@ -321,7 +323,7 @@ export function createDesktopTeamMessaging(deps: Dependencies) {
           turnId,
           name: "approval.requested",
           source: "server",
-          action: "send_team_message",
+          action,
           appId: session.appId,
           status: "pending",
           output: title,
@@ -410,6 +412,43 @@ export function createDesktopTeamMessaging(deps: Dependencies) {
       (session.experience === "chat" || session.experience === "work")
     );
   }
+  const taskTool: ModelToolDefinition = {
+    ...taskAgentTool,
+    enabled: ({ session }) => eligible(session),
+    async execute(ctx) {
+      const receipt = { toolCallId: ctx.callId, name: taskAgentTool.name };
+      try {
+        if (!eligible(ctx.session)) throw new Error("An interactive conversation is required.");
+        const active = await capture(true);
+        const { teamId, client } = active;
+        if (ctx.session.cloudTeamId && ctx.session.cloudTeamId !== teamId)
+          throw new Error("Select the conversation’s workspace first.");
+        const key = createHash("sha256").update(JSON.stringify([ctx.session.id, ctx.turnId, Object.entries(ctx.args).sort(([a], [b]) => a.localeCompare(b))])).digest("hex");
+        const preview = () => previewTaskAction(teamId, "agent-task:" + key, ctx.args, client, ctx.signal);
+        const plan = await preview();
+        await active.check(ctx.signal);
+        if (plan.kind === "read") return { ...receipt, ok: true, contentText: plan.text };
+        if (!plan.immediate) {
+          if (!await confirm(ctx, plan.title + "?", active.label + "\n" + plan.detail, taskAgentTool.name))
+            return { ...receipt, ok: false, contentText: "Declined or expired. Nothing changed. Do not retry." };
+          await active.check(ctx.signal);
+          const current = await preview();
+          if (current.kind !== "change" || current.snapshot !== plan.snapshot || current.immediate)
+            throw new Error("The task or its inputs changed. Request a fresh review.");
+          await active.check(ctx.signal);
+        }
+        await teamChatRequestPayload({ type: "tasks", teamId, command: plan.command }, client);
+        await deps.appendRuntimeEvent(event({
+          sessionId: ctx.session.id, turnId: ctx.turnId, name: "workspace_action_result",
+          source: "server", action: taskAgentTool.name, status: "completed",
+          output: plan.title, data: { teamId, actorId: active.actorId },
+        })).catch(() => undefined);
+        return { ...receipt, ok: true, contentText: "Confirmed: " + plan.title + "." };
+      } catch (error) {
+        return { ...receipt, ok: false, contentText: error instanceof Error ? error.message : "Task action unavailable." };
+      }
+    },
+  };
   const tools: ModelToolDefinition[] = [
     {
       name: "search_team_members",
@@ -449,7 +488,19 @@ export function createDesktopTeamMessaging(deps: Dependencies) {
     },
   }));
   return {
-    tools,
+    tools: [...tools, taskTool],
+    async confirm(ctx: ModelToolExecutionContext, title: string, detail: string, action: string) {
+      if (!eligible(ctx.session)) throw new Error("An interactive conversation is required.");
+      const account = deps.currentAccount ?? loadOpenPondAccountContext;
+      const [before, workspace] = await Promise.all([account(), deps.defaultTeam()]);
+      if (ctx.session.cloudTeamId && ctx.session.cloudTeamId !== workspace)
+        throw new Error("Select the conversation’s workspace first.");
+      if (!await confirm(ctx, title, detail, action)) return false;
+      const [after, selected] = await Promise.all([account(), deps.defaultTeam()]);
+      if (selected !== workspace || before.token !== after.token || before.apiBaseUrl !== after.apiBaseUrl)
+        throw new Error("The account or workspace changed. Review the schedule again.");
+      return true;
+    },
     setTurnFiles(turnId: string, files: Attachment[]) {
       const pdfs = files.filter(
         (file) =>

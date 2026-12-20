@@ -30,7 +30,8 @@ export function ApprovalRequestCard({ approval, onResolve, connection, showToast
   if (!approval || approval.kind === "create_plan") return null;
 
   const teamSend = String(approval.providerRequestId).startsWith("team-message:");
-  const detail = teamSend ? approval.detail : formatApprovalDetail(approval.detail);
+  const taskChange = String(approval.providerRequestId).startsWith("team-task:");
+  const detail = teamSend || taskChange ? approval.detail : formatApprovalDetail(approval.detail);
   const native =
     typeof approval.providerRequestId === "string" &&
     approval.providerRequestId.startsWith("native-agent:");
@@ -61,7 +62,7 @@ export function ApprovalRequestCard({ approval, onResolve, connection, showToast
   );
   const supportsSessionApproval = native
     ? choices.some((option) => option.kind === "allow_always")
-    : !teamSend && approval.kind !== "subagent_patch_apply";
+    : !teamSend && !taskChange && approval.kind !== "subagent_patch_apply";
   const nativeAlwaysName = choices.find((option) => option.kind === "allow_always")?.name;
 
   async function resolve(decision: ApprovalDecision) {
@@ -94,7 +95,7 @@ export function ApprovalRequestCard({ approval, onResolve, connection, showToast
             <span>
               {plan !== null
                 ? "Plan review"
-                : teamSend ? "Review Team Chat message" : approvalKindLabel(approval.kind)}
+                : taskChange ? "Review task or automation" : teamSend ? "Review Team Chat message" : approvalKindLabel(approval.kind)}
             </span>
           </div>
           {plan === null ? (
@@ -102,8 +103,8 @@ export function ApprovalRequestCard({ approval, onResolve, connection, showToast
               {approval.title}
             </code>
           ) : null}
-          {teamSend && <pre className="team-send-review">{detail}</pre>}
-          {!teamSend && plan === null && detail && detail !== approval.title && (
+          {(teamSend || taskChange) && <pre className="team-send-review">{detail}</pre>}
+          {!teamSend && !taskChange && plan === null && detail && detail !== approval.title && (
             <details className="approval-request-details">
               <summary>Details</summary>
               <pre>{detail}</pre>

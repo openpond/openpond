@@ -11,7 +11,8 @@ export type DesktopRoute =
   | { kind: "settings"; section: SettingsSection; returnTo?: string }
   | { kind: "chat"; sessionId: string | null }
   | ProjectsDesktopRoute
-  | { kind: "view"; view: "apps" | "outputs" | "scheduled" | "team" | "community" };
+  | { kind: "view"; view: "team"; section?: "tasks" }
+  | { kind: "view"; view: "apps" | "outputs" | "scheduled" | "community" };
 type NavigationMode = "push" | "replace";
 type NavigationGuard = (destination: string, changingProject?: boolean) => boolean | Promise<boolean>;
 const guards = new Set<NavigationGuard>();
@@ -46,6 +47,7 @@ export function desktopRouteFromLocation(input: { pathname: string; search?: str
     try { return parts[1] ? { kind: "view", view: "projects", projectId: decodeURIComponent(parts[1]) } : { kind: "view", view: "projects" }; }
     catch { return null; }
   }
+  if (input.pathname === "/team/tasks") return { kind: "view", view: "team", section: "tasks" };
   const view = (Object.keys(viewPaths) as Array<keyof typeof viewPaths>).find((key) => viewPaths[key] === input.pathname);
   return view ? { kind: "view", view } : null;
 }
@@ -59,6 +61,7 @@ export function desktopPath(route: DesktopRoute): string {
   }
   if (route.kind === "chat") return route.sessionId ? `/chat/${encodeURIComponent(route.sessionId)}` : "/chat/new";
   if (route.view === "projects" && route.projectId) return `/projects/${encodeURIComponent(route.projectId)}`;
+  if (route.view === "team" && route.section === "tasks") return "/team/tasks";
   return viewPaths[route.view];
 }
 

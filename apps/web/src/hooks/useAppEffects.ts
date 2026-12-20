@@ -219,6 +219,11 @@ export function useRuntimeEvents({
       }
       for (const entry of nextEvents) {
         if (entry.name === "workspace_action_result" && entry.source === "server" &&
+            entry.status === "completed" && entry.action === "manage_team_tasks") {
+          const teamId = (entry.data as { teamId?: string } | undefined)?.teamId;
+          if (teamId) window.dispatchEvent(new CustomEvent("openpond:tasks-updated", { detail: teamId }));
+        }
+        if (entry.name === "workspace_action_result" && entry.source === "server" &&
             entry.status === "completed" && entry.action === "send_team_message") {
           window.dispatchEvent(new CustomEvent("openpond:team-message-sent", { detail: entry.data }));
         }

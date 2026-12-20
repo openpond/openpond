@@ -58,8 +58,8 @@
 
 [data-workspace-panel="team"] > :is(.team-chat-view, .community-view, .community-empty-page) { grid-column: 1 / -1; }
 
-.workspace-tabs.collaboration-tabs button { flex: 1 1 0; justify-content: center; padding: 0 3px; min-width: 0; }
-@container (max-width: 226px) {
-  .collaboration-tabs button svg { display: none; }
+.workspace-tabs.collaboration-tabs button { flex: 1 1 auto; justify-content: center; padding: 0 3px; min-width: 0; }
+@container (max-width: 358px) {
+  .collaboration-tabs button span[aria-hidden] { display: none; }
   .collaboration-tabs button { font-size: 11px; }
 }
