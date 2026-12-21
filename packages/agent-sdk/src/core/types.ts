@@ -60,6 +60,9 @@ export type RunState = {
 };
 
 export type ExecuteActionOptions = {
+  /** IDs the current caller may invoke, including the entry action. */
+  allowedActionIds?: readonly string[];
+  managedChat?: import("../index").ManagedChatHandler;
   timeoutMs?: number;
   signal?: AbortSignal;
   automation?: import("../automation").AutomationRuntimeBindings;

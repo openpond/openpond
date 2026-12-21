@@ -17,7 +17,13 @@ export function scheduledRows(
   definitions: DesktopHostedSavedWorkResponse["definitions"]
 ): ScheduledRow[] {
   return definitions.flatMap((definition) =>
-    definition.schedules.map((schedule) => ({ definition, schedule }))
+    definition.schedules.map((schedule) => {
+      const pin = schedule.pinnedDefinition;
+      if (!pin) return { definition, schedule };
+      // Timing edits keep the original action. Edit the current prompt from the agent.
+      return { definition: { ...definition, ...pin, canRunNow: definition.canRunNow !== false && pin.canRunNow,
+        draftEditable: false, requiresDraftForSettings: true }, schedule };
+    })
   );
 }
 

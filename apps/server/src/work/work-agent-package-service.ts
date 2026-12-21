@@ -57,6 +57,7 @@ export function createWorkAgentPackageService(input: {
     const sandboxId = requireWorkSandbox(request.session);
     const directory = normalizeAgentDirectory(request.directory);
     const archive = await input.loadAgentSdkArchive();
+    const sdkPath = path.posix.relative("work/" + directory, "inputs/openpond-agent-sdk.tgz");
     await sandboxRequest({
       type: "upload_file",
       sandboxId,
@@ -69,7 +70,11 @@ export function createWorkAgentPackageService(input: {
       "cd work",
       "npm install --ignore-scripts --no-audit --no-fund --no-package-lock --no-save ../inputs/openpond-agent-sdk.tgz",
       `npx openpond-agent init ${request.template} --cwd ${directory}`,
-      `pnpm --dir ${directory} install --ignore-scripts --no-frozen-lockfile`,
+      // The portable template pins a registry version. Work must use the exact
+      // reviewed archive for the generated project as well as its initializer.
+      `npm --prefix ./${directory} pkg set dependencies.openpond-agent-sdk=file:${sdkPath}`,
+      `cd ./${directory}`,
+      "pnpm install --ignore-scripts --no-frozen-lockfile",
     ].join(" && ");
     const result = await sandboxRequest({
       type: "exec",

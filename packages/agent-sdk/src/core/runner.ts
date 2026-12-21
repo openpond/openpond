@@ -22,6 +22,12 @@ export function createRunState(): RunState {
   return { artifacts: [], assertions: [], commands: [], events: [] };
 }
 
+function resolveAction(project: AgentProjectDefinition, name: string) {
+  const matches = project.actions.filter(action => actionId(action) === name || action.name === name);
+  if (matches.length > 1) throw new Error(`Ambiguous action name or ID: ${name}`);
+  return matches[0];
+}
+
 export async function executeAction(
   project: AgentProjectDefinition,
   actionName: string,
@@ -29,15 +35,18 @@ export async function executeAction(
   state: RunState,
   options: ExecuteActionOptions = {},
 ): Promise<AgentChatResult> {
-  const action = project.actions.find((candidate) => actionId(candidate) === actionName || candidate.name === actionName);
+  const action = resolveAction(project, actionName);
   if (!action) throw new Error(`Unknown action: ${actionName}`);
   const selectedActionId = actionId(action);
+  if (options.allowedActionIds && !options.allowedActionIds.includes(selectedActionId)) {
+    throw new Error(`Action is outside the authorized catalog: ${selectedActionId}`);
+  }
   state.events.push(traceEvent("action.started", { action: selectedActionId, requestedAction: actionName }));
   try {
     throwIfAborted(options.signal);
-    const ctx = createAgentContext(project, state, options);
+    const ctx = createAgentContext(project, state, options, action.target.kind === "chat" ? action.target.allowedActions : undefined);
     const actionInput = action.target.kind === "chat" ? normalizeInput(input) : input;
-    const run = () => executeActionTarget(project, ctx, action, actionInput as AgentChatInput, state);
+    const run = () => executeActionTarget(project, ctx, action, actionInput as AgentChatInput, state, options);
     const result = await withExecutionGuards(
       run,
       {
@@ -46,6 +55,17 @@ export async function executeAction(
         timeoutMs: options.timeoutMs ?? timeoutSecondsToMs(action.timeoutSeconds),
       },
     );
+    if (result.proposal) {
+      const {actionId: proposed, schedule} = result.proposal;
+      const target = project.actions.find(candidate => actionId(candidate) === proposed);
+      const delegated = action.target.kind === "chat" ? action.target.allowedActions : undefined;
+      if (!target || proposed === selectedActionId || (delegated && !delegated.includes(proposed)) ||
+          (options.allowedActionIds && !options.allowedActionIds.includes(proposed))) {
+        throw new Error("Chat proposed an action outside its allowed catalog.");
+      }
+      if (schedule ? target.schedule?.enabled !== true : target.schedule?.allowAdHoc === false)
+        throw new Error("Proposed action does not support the requested trigger.");
+    }
     state.events.push(traceEvent("action.completed", { action: selectedActionId, intent: result.intent }));
     return result;
   } catch (error) {
@@ -61,7 +81,11 @@ export async function runAction(
   options: ExecuteActionOptions = {},
 ): Promise<{ result: AgentChatResult; state: RunState; actionCatalog: ActionCatalogEntry[] }> {
   const state = createRunState();
-  const actionCatalog = inspectActions(project);
+  const entry = resolveAction(project, actionName);
+  const allowed = entry?.target.kind === "chat" ? entry.target.allowedActions : undefined;
+  const actionCatalog = inspectActions(project).filter(item =>
+    (!options.allowedActionIds || options.allowedActionIds.includes(item.id)) &&
+    (!allowed || item.id === actionId(entry!) || allowed.includes(item.id)));
   state.events.push(traceEvent("action.catalog.available", {
     actions: actionCatalog.map((action) => action.id),
   }));
@@ -207,7 +231,7 @@ function traceEntry(kind: "event" | "artifact" | "command", value: object) {
   };
 }
 
-function createAgentContext(project: AgentProjectDefinition, state: RunState, options: ExecuteActionOptions): AgentContext {
+function createAgentContext(project: AgentProjectDefinition, state: RunState, options: ExecuteActionOptions, allowedActions?: string[]): AgentContext {
   const ctx: AgentContext = {
     automation: options.automation,
     trace: {
@@ -232,6 +256,10 @@ function createAgentContext(project: AgentProjectDefinition, state: RunState, op
       return tracedSpan(state, "tool", name, run);
     },
     action(name, run) {
+      if ((allowedActions && !allowedActions.includes(name)) ||
+        (options.allowedActionIds && !options.allowedActionIds.includes(name))) {
+        throw new Error(`Nested action is outside the authorized catalog: ${name}`);
+      }
       return tracedSpan(state, "action", name, run);
     },
     async loadSkill(name) {
@@ -325,24 +353,34 @@ async function executeActionTarget(
   action: AgentProjectDefinition["actions"][number],
   input: AgentChatInput,
   state: RunState,
+  options: ExecuteActionOptions,
 ): Promise<AgentChatResult> {
   if (action.target.kind === "chat") {
-    const actionCatalog = inspectActions(project).filter((entry) => entry.id !== actionId(action));
+    const { allowedActions, instructions, run } = action.target;
+    const actionCatalog = inspectActions(project).filter((entry) =>
+      entry.id !== actionId(action) && (!allowedActions || allowedActions.includes(entry.id)) &&
+      (!options.allowedActionIds || options.allowedActionIds.includes(entry.id)));
+    const ids = actionCatalog.map(entry => entry.id);
+    const model = action.model ?? project.model ?? { provider: "openpond-managed" as const };
     state.events.push(traceEvent("chat.action.started", {
       action: actionId(action),
-      allowedActions: action.target.allowedActions ?? actionCatalog.map((entry) => entry.id),
+      allowedActions: ids,
     }));
-    if (!action.target.run) {
+    if (!run && !options.managedChat) {
       return {
         text: "",
         intent: "chat",
         metadata: {
           actionCatalog,
-          modelPolicy: action.model ?? project.model ?? { provider: "openpond-managed" },
+          modelPolicy: model,
+          requiresManagedChat: true,
         },
       };
     }
-    return action.target.run(ctx, input, actionCatalog);
+    return run ? run(ctx, input, actionCatalog) : options.managedChat!({
+      input, instructions: instructions ?? project.instructions, model,
+      actions: actionCatalog, signal: options.signal,
+    });
   }
   if (action.target.kind === "workflow") {
     return executeWorkflowTarget(ctx, action.target.workflow, input);

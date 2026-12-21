@@ -25,8 +25,24 @@ export type AgentChatInput = {
   context?: Record<string, unknown>;
 };
 
+/** A suggested operation. The host independently authorizes any execution. */
+export type AgentActionProposal = {
+  actionId: string;
+  input: Record<string, unknown>;
+  schedule?: { recurrence: string; timeZone: string };
+};
+
+export type ManagedChatHandler = (turn: {
+  input: AgentChatInput;
+  instructions?: InstructionsDefinition | string;
+  model: AgentModelPolicyDefinition;
+  actions: readonly ActionCatalogEntry[];
+  signal?: AbortSignal;
+}) => Promise<AgentChatResult>;
+
 export type AgentChatResult = {
   text: string;
+  proposal?: AgentActionProposal;
   intent?: string;
   needsUserInput?: boolean;
   files?: AgentFileRef[];
