@@ -1,3 +1,4 @@
+import { useWorkDraft } from "../../lib/work-draft";
 import { ConfirmDialog, useConfirmDialog } from "../common/ConfirmDialog";
 import { useState, useContext, useRef } from "react";
 import type { TeamTaskBoard, TeamTaskItem, TeamTaskRule } from "@openpond/contracts";
@@ -43,20 +44,14 @@ export function TaskExecution({
   const { confirmAction, confirmDialog, resolveConfirmDialog } = useConfirmDialog();
   const [busy, setBusy] = useState(false);
   const [receipt, saved] = useState<TaskRunReceipt | null>(null);
-  const identity = JSON.stringify(["openpond:task-run", teamId, userId, t.id, t.revision]);
-  const [pending, remember] = useState<{
+  const [stored, remember] = useWorkDraft<{
     id: string;
     afterRunId?: string;
     definitionId: string;
     outputIds: string[];
     includeNotes: boolean;
-  } | null>(() => {
-    try {
-      return rules ? null : JSON.parse(localStorage.getItem(identity) ?? "null");
-    } catch {
-      return null;
-    }
-  });
+  }>(["task-run", teamId, userId, t.id, t.revision]);
+  const pending = rules ? null : stored;
   const [selected, choose] = useState(pending?.definitionId ?? "");
   const definitionId = pending?.definitionId ?? selected;
   const draft = trigger === "assigned";
@@ -132,7 +127,6 @@ export function TaskExecution({
       }
       const query = new URLSearchParams({ teamId, actorId: userId });
       const request = pending ?? { id: crypto.randomUUID(), definitionId, outputIds, includeNotes, afterRunId: priorRuns.at(-1)?.id };
-      localStorage.setItem(identity, JSON.stringify(request));
       remember(request);
       const run = await apiFetch<TaskRunReceipt>(
           connection,
@@ -156,7 +150,7 @@ export function TaskExecution({
       saved(run);
       if (run.linked) {
         a.refresh();
-        localStorage.removeItem(identity);
+        remember(null);
         toast?.("Run requested. Follow its progress in Activity.", "success");
         if (onSaved) onSaved();
         else a.open({ kind: "tasks", id: t.id });

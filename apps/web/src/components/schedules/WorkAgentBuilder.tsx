@@ -1,3 +1,4 @@
+import { useWorkDraft } from "../../lib/work-draft";
 import { useState, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { connectionQueryScope } from "../../lib/query-scope";
@@ -54,13 +55,6 @@ function start(role?: Role): Draft {
     action: role?.actions[0] ?? "", notes: "", files: [], pins: [], requestId: crypto.randomUUID(),
   };
 }
-function restore(key: string, role?: Role) {
-  const value = localStorage.getItem(key);
-  if (value) {
-    try { return JSON.parse(value) as Draft; } catch { /* Leave unreadable storage untouched until the next edit. */ }
-  }
-  return start(role);
-}
 
 export function WorkAgentBuilder({ context, directory, initial, agent, done, createAction, origin, initialFiles }: {
   context: AgentContext; directory: Directory; initial?: Role; agent?: WorkAgent;
@@ -69,12 +63,11 @@ export function WorkAgentBuilder({ context, directory, initial, agent, done, cre
   origin?: { id: string; revision: number; title: string };
   initialFiles?: FilePin[];
 }) {
-  const key = JSON.stringify(["work-agent-draft", connectionQueryScope(context.connection), context.owner, origin?.id, origin?.revision, initialFiles, agent?.definitionId ?? initial?.id ?? "custom"]);
-  const [draft, update] = useState(() => {
-    const value = restore(key, initial);
-    if (initialFiles && !value.files.length && !localStorage.getItem(key)) value.files = initialFiles;
-    return value;
-  });
+  const [stored, update] = useWorkDraft<Draft>([
+    "agent", context.owner.teamId, context.owner.actorId, origin?.id, origin?.revision,
+    initialFiles?.map(({ id, version }) => [id, version]), agent?.definitionId ?? initial?.id ?? "custom",
+  ]);
+  const draft = stored ?? { ...start(initial), files: initialFiles ?? [] };
   const [busy, saving] = useState(false);
   const [preview, show] = useState<Role>();
   const { confirmDialog, resolveConfirmDialog, confirmAction } = useConfirmDialog();
@@ -110,8 +103,6 @@ export function WorkAgentBuilder({ context, directory, initial, agent, done, cre
   function set(change: Partial<Draft>) {
     const next = { ...draft, ...change, requestId: crypto.randomUUID() };
     update(next);
-    try { localStorage.setItem(key, JSON.stringify(next)); }
-    catch { toast?.("The draft could not be stored on this device.", "error"); }
   }
   const title = agent?.name ?? draft.name.trim();
   const canSave = !!agent || (!!title && !!draft.instructions.trim() && prompt.length <= 20000 && !catalog.stale &&
@@ -130,6 +121,7 @@ export function WorkAgentBuilder({ context, directory, initial, agent, done, cre
         confirmLabel: "Create task and run",
       })) return;
       saving(true);
+      update(draft);
       const saved = agent ? { id: agent.definitionId } : await agentRequest<{ id: string }>(context, "agents", {
         name: title, instructions: prompt, templateId: role?.id, templateVersion: role?.version, tool: draft.tool, github: draft.github,
         templateAction: draft.action || undefined, actions: draft.pins.length ? draft.pins : undefined,
@@ -144,8 +136,7 @@ export function WorkAgentBuilder({ context, directory, initial, agent, done, cre
         toast?.("Run started. Retry to attach the existing receipt.", "error");
         return;
       }
-      localStorage.removeItem(key);
-      update(start());
+      update(null);
       await done(saved.id, receipt?.conversationId);
     } catch (error) { toast?.(error instanceof Error ? error.message : "Unable to save work.", "error"); }
     finally { lock.current = false; saving(false); }
