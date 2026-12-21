@@ -1,6 +1,6 @@
 {
   "name": "@openpond/workspace",
-  "version": "0.2.93",
+  "version": "0.2.94",
   "private": true,
   "openpondReleaseVersioned": true,
   "type": "module",
