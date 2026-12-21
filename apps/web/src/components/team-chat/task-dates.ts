@@ -20,7 +20,7 @@ function group(t: TeamTaskItem, now: Date, days: Map<string, string>) {
 export function dueLabel(t: TeamTaskItem) {
   if (!t.dueAt) return "No due date";
   return dateOnly.test(t.dueAt)
-    ? t.dueAt + " (" + t.timeZone + ")"
+    ? t.dueAt
     : new Date(t.dueAt).toLocaleString(undefined, {
         month: "short",
         day: "numeric",

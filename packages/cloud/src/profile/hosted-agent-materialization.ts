@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import path from "node:path";
 
 import {
@@ -62,6 +63,7 @@ export async function materializeHostedProfileAgentSource(input: {
   localHead: string | null;
   hostedHead: string | null;
   projectId?: string | null;
+  memberProfile?: boolean;
   verifyUpload?: (source: Awaited<ReturnType<typeof prepareHostedProfileAgentSource>>) => void;
 }): Promise<
   NonNullable<
@@ -75,6 +77,7 @@ export async function materializeHostedProfileAgentSource(input: {
     client: input.client,
     teamId: input.teamId,
     projectId: input.projectId ?? null,
+    memberProfile: input.memberProfile,
     profileProjectId: input.profileProjectId,
     profileName: input.profileName,
     agentId: input.agentId,
@@ -100,15 +103,18 @@ export async function materializeHostedProfileAgentSource(input: {
     sandboxProjectSourceRef(syncedProject) ??
     sandboxProjectSourceRef(uploadedProject) ??
     input.sourceRef;
-  const runtimeAgentExternalId = `openpond-profile-agent:${input.profileProjectId}:${input.profileName}:${input.agentId}`;
+  const scope = createHash("sha256").update(JSON.stringify([input.profileProjectId, input.profileName, input.agentId])).digest("hex").slice(0, 32);
+  const runtimeAgentExternalId = input.memberProfile ? "member-agent:" + scope : `openpond-profile-agent:${input.profileProjectId}:${input.profileName}:${input.agentId}`;
   const existingRuntimeAgent = (await input.client.agents.list({
     teamId: input.teamId,
   })).find((candidate) => candidate.externalId === runtimeAgentExternalId);
+  if (existingRuntimeAgent && existingRuntimeAgent.projectId !== syncedProject.id)
+    throw new Error("The hosted agent belongs to another package. Review the source again.");
   const runtimeAgent = await input.client.agents.upsert({
     teamId: input.teamId,
     projectId: syncedProject.id,
-    name: agent.name || input.agentId,
-    slug: hostedRuntimeAgentSlug(input.profileName, input.agentId),
+    name: (agent.name || input.agentId).slice(0, 120),
+    slug: existingRuntimeAgent?.slug ?? (input.memberProfile ? "profile-" + scope : hostedRuntimeAgentSlug(input.profileName, input.agentId)),
     selectedEntrypoint: hostedEntrypointForProfileAgent(
       input.state,
       input.agentId,
@@ -121,6 +127,7 @@ export async function materializeHostedProfileAgentSource(input: {
     },
     metadata: {
       ...existingRuntimeAgent?.metadata,
+      ...(input.memberProfile && { memberProfile: true }),
       source: "openpond_profile_agent_materialization",
       profileProjectId: input.profileProjectId,
       profileName: input.profileName,
@@ -167,6 +174,7 @@ async function getOrCreateHostedSourceProject(input: {
   client: OpenPondSandboxClient;
   teamId: string;
   projectId: string | null;
+  memberProfile?: boolean;
   profileProjectId: string;
   profileName: string;
   agentId: string;
@@ -174,21 +182,22 @@ async function getOrCreateHostedSourceProject(input: {
   hostedHead: string | null;
 }) {
   if (input.projectId) {
-    try {
-      return await input.client.projects.get(input.projectId, {
-        teamId: input.teamId,
-      });
-    } catch {
-      // Recreate a materialization project that was removed remotely.
-    }
+    const existing = await input.client.projects.get(input.projectId, { teamId: input.teamId });
+    const metadata = existing.metadata;
+    if (existing.teamId !== input.teamId || metadata.source !== "openpond_profile_agent_materialization" ||
+        metadata.profileProjectId !== input.profileProjectId || metadata.profileName !== input.profileName ||
+        metadata.profileAgentId !== input.agentId || !!metadata.memberProfile !== !!input.memberProfile)
+      throw new Error("The selected package belongs to a different Profile.");
+    return existing;
   }
   return input.client.projects.upsert({
     teamId: input.teamId,
-    name: `OpenPond profile ${input.profileName} ${input.agentId}`,
+    name: `OpenPond profile ${input.profileName} ${input.agentId}`.slice(0, 120),
     sourceType: "manual",
-    externalId: `openpond-profile:${input.profileProjectId}:${input.profileName}:${input.agentId}`,
+    ...(!input.memberProfile && { externalId: `openpond-profile:${input.profileProjectId}:${input.profileName}:${input.agentId}` }),
     description: `Materialized OpenPond profile agent ${input.agentId} for hosted Team execution.`,
     metadata: {
+      ...(input.memberProfile && { memberProfile: true }),
       source: "openpond_profile_agent_materialization",
       profileProjectId: input.profileProjectId,
       profileName: input.profileName,

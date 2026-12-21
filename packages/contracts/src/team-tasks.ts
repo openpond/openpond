@@ -95,6 +95,7 @@ export const TeamTaskBoardSchema = deferredObject(() => ({
   userId: z.string(),
   tasks: z.array(Task),
   chief: Settings,
+  chiefConfigured: z.boolean().optional(),
   briefing: z.object({ summary: z.string(), createdAt: z.string(), partial: z.boolean() }).nullable(),
   rules: z.array(Rule),
   workflows: z.array(Workflow).optional(),
@@ -136,7 +137,7 @@ export type TeamTaskOperation =
       status?: TeamTaskItem["status"];
     } & Partial<Fields>)
   | { action: "settings"; settings: Omit<TeamChiefSettings, "nextRunAt"> }
-  | { action: "review" }
+  | { action: "review"; once?: boolean; timeZone?: string }
   | { action: "approve"; taskId: string; revision: number; outputId: string; version: string }
   | ({ action: "rule"; revision: number } & Omit<TeamTaskRule, "id" | "status" | "draft" | "receipt">)
   | Omit<Extract<z.infer<typeof Workflow>, { action: "prepare" }>, "id">

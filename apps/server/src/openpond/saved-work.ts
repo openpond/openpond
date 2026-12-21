@@ -61,6 +61,7 @@ export function createDesktopSavedWork(defaultTeam: () => Promise<string | null>
   return {
     async draftRequest(scope: { teamId: string; actorId: string }, request: {
       path: string; method?: "GET" | "POST" | "PATCH"; body?: Record<string, unknown>;
+      idempotencyKey?: string;
     }) {
       const access = await capture(loadAuthenticatedOpenPondAccountContext);
       if (!access.teams.has(scope.teamId) || access.context.accountState.profile?.id !== scope.actorId) {

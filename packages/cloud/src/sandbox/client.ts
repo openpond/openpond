@@ -305,20 +305,35 @@ export class OpenPondSandboxClient extends OpenPondSandboxInstanceClient {
 
   getHostedProfile(input: {
     teamId: string;
+    audience?: "member";
+    projectId?: string;
   }): Promise<OpenPondHostedProfileSummary | null> {
     const query = new URLSearchParams({ teamId: input.teamId });
+    if (input.audience) query.set("audience", input.audience);
+    if (input.projectId) {
+      if (!input.audience) throw new Error("Choose the member Profile before selecting its project.");
+      query.set("projectId", input.projectId);
+    }
     return this.requestApiRoot<OpenPondHostedProfileResponse>(
-      `/profile?${query.toString()}`
+      `/profile?${query.toString()}`,
+      { headers: { "X-OpenPond-Team-Id": input.teamId } }
     ).then((payload) => payload.profile);
   }
 
   ensureHostedProfile(input: {
     teamId: string;
+    audience?: "member";
+    projectId?: string;
   }): Promise<OpenPondHostedProfileSummary> {
     const query = new URLSearchParams({ teamId: input.teamId });
+    if (input.audience) query.set("audience", input.audience);
+    if (input.projectId) {
+      if (!input.audience) throw new Error("Choose the member Profile before selecting its project.");
+      query.set("projectId", input.projectId);
+    }
     return this.requestApiRoot<OpenPondHostedProfileResponse>(
       `/profile/ensure?${query.toString()}`,
-      { method: "POST" }
+      { method: "POST", headers: { "X-OpenPond-Team-Id": input.teamId } }
     ).then((payload) => {
       if (!payload.profile) {
         throw new Error("hosted_profile_missing");
