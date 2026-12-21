@@ -5,9 +5,10 @@ import {
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
+  type ReactNode,
 } from "react";
 import "../../styles/team-chat/team-chat.css";
-import { TaskShortcut, useTeamTasks } from "./TeamTasks";
+import { useTeamTasks } from "./TeamTasks";
 import "../../styles/workspace/git-dialogs.css";
 import type {
   ChatAttachment,
@@ -171,19 +172,21 @@ export function TeamChatProView() {
   return (
     <section className="team-chat-view team-chat-pro-view" aria-label="Team Chat">
       <div className="team-chat-pro-content">
-        <TaskShortcut />
         <p>Create or join a Pro team to chat with teammates and share agents.</p>
       </div>
     </section>
   );
 }
 
-export function TeamChatView(props: TeamChatViewProps) {
+export function TeamChatView({ tasksActive, children, ...props }: TeamChatViewProps & { tasksActive: boolean; children: ReactNode }) {
   useErrorToast(props.error);
   return (
     <section className="team-chat-view">
-      <TeamDirectory {...props} />
-      <TeamChatConversation key={JSON.stringify([props.teamId, props.currentUserId, props.selectedThreadId])} {...props} />
+      <TeamDirectory {...props} tasksActive={tasksActive} />
+      {children}
+      {!tasksActive && (
+        <TeamChatConversation key={JSON.stringify([props.teamId, props.currentUserId, props.selectedThreadId])} {...props} />
+      )}
     </section>
   );
 }

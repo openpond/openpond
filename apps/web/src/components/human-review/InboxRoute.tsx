@@ -33,7 +33,7 @@ export function InboxRoute({ connection, teamId, actorId, route, projectName, on
     queryFn: ({ signal, pageParam }) => api!.request<Inventory["projects"]>("projects", pageParam ? { cursor: pageParam } : {}, signal),
     getNextPageParam: page => page.nextCursor ?? undefined,
   });
-  if (!connection || !teamId || !actorId) return <p role="status">Sign in and select a workspace to open Inbox.</p>;
+  if (!connection || !teamId || !actorId) return <p role="status">Sign in and select a workspace to open Reviews.</p>;
   const projectOptions = inboxAccessDenied(projects.error) ? [] : projects.data?.pages.flatMap(page => page.projects).filter(project => !project.archived)
     .map(project => ({ id: project.id, name: project.content.name })) ?? [];
   if (route.projectId && projectName && !projectOptions.some(project => project.id === route.projectId)) {

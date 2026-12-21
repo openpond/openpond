@@ -8,7 +8,7 @@ export type RailArrangement = "Chat" | "Research" | "Develop";
  * Console tools (Terminal and Logs) are not listed because they always show.
  */
 export const arrangementRailTools: Record<RailArrangement, ReadonlySet<WorkspaceToolId>> = {
-  Chat: new Set<WorkspaceToolId>(["chat", "conversations", "agents", "team", "inbox", "browser"]),
+  Chat: new Set<WorkspaceToolId>(["chat", "conversations", "agents", "team", "browser"]),
   Research: new Set<WorkspaceToolId>(["chat", "conversations", "agents", "inbox", "models", "benchmarks", "datasets", "graders", "results", "architecture"]),
   Develop: new Set<WorkspaceToolId>(["chat", "conversations", "agents", "editor", "browser", "details"]),
 };

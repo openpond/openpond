@@ -1,17 +1,23 @@
+import { categories, dueLabel, taskGroups } from "./task-dates";
 import { AssignmentRecovery } from "./TaskRecovery";
-import { TaskWorkflow } from "./TaskWorkflow";
 import { useContext, useState, useRef, useEffect } from "react";
 import type { TeamTaskBoard, TeamTaskItem } from "@openpond/contracts";
 import { useAppToast } from "../../app/AppToastContext";
 import { DropdownSelect } from "../DropdownSelect";
 import { TaskScope } from "./TeamTasks";
-import { openTask, taskStatus, type TaskActions, type TaskPage } from "./TeamTasks";
+import { openTask, pageTitle, taskStatus, type TaskActions, type TaskPage } from "./TeamTasks";
 import { TaskProposal } from "./TaskProposal";
 import { HostedFileAction } from "./TaskFiles";
 import { dateFields, TaskEditor } from "./TaskEditor";
 import { TaskExecution } from "./TaskExecution";
 import { AttachOutput, TaskFiles, TaskSessions } from "./TaskFiles";
-import { ArrowRight, CheckCircle2, ChevronDown, ChevronRight, Plus, Sparkles } from "../icons";
+import {
+  ArrowRight, Ban, Bot, BriefcaseBusiness, CheckCircle2, ChevronDown, ChevronRight, ListChecks,
+  MessageCircle, MessagesSquare, Monitor, MoreHorizontal, Pause, Pencil, Plus, Workflow, X,
+} from "../icons";
+import { WorkspaceActionButton, WorkspaceCommandMenu, type ToolbarAction } from "../workspace/ui/WorkspaceFrame";
+import { openTaskAutomationDraft } from "../../lib/automation-draft-intent";
+import { useProjectMemberships } from "../../hooks/useProjectMemberships";
 
 type Loaded = TaskActions & { board: TeamTaskBoard };
 
@@ -33,13 +39,16 @@ export default function TaskPanel({ page, actions }: { page: TaskPage; actions: 
   return (
     <div className="tt-panel">
       {page.kind !== "tasks" && (
-        <button
-          disabled={actions.saving}
-          className="tt-link"
-          onClick={() => actions.open({ kind: "tasks", id: "task" in page ? page.task.id : undefined })}
-        >
-          ‹ Back to tasks
-        </button>
+        <>
+          <button
+            disabled={actions.saving}
+            className="tt-link tt-back"
+            onClick={() => actions.open({ kind: "tasks", id: "task" in page ? page.task.id : undefined })}
+          >
+            ‹ Back to tasks
+          </button>
+          <h2>{pageTitle[page.kind]}</h2>
+        </>
       )}
       {stale ? (
         <p role="status">
@@ -51,8 +60,6 @@ export default function TaskPanel({ page, actions }: { page: TaskPage; actions: 
         <TaskProposal actions={current} initial={page.text} />
       ) : page.kind === "share" || page.kind === "link" ? (
         <HostedFileAction actions={current} page={page} />
-      ) : page.kind === "workflow" ? (
-        <TaskWorkflow actions={current} />
       ) : page.kind === "chief" ? (
         <ChiefForm actions={current} />
       ) : page.kind === "attach" ? (
@@ -66,34 +73,66 @@ export default function TaskPanel({ page, actions }: { page: TaskPage; actions: 
   );
 }
 
-const categories = ["Overdue", "Today", "Upcoming", "No due date", "Completed", "Cancelled"];
-const dateOnly = /^\d{4}-\d\d-\d\d$/;
-function group(t: TeamTaskItem) {
-  if (t.status === "done") return 4;
-  if (t.status === "cancelled") return 5;
-  if (!t.dueAt) return 3;
-  if (dateOnly.test(t.dueAt)) {
-    const today = new Intl.DateTimeFormat("sv-SE", { timeZone: t.timeZone }).format(new Date());
-    return t.dueAt < today ? 0 : t.dueAt === today ? 1 : 2;
-  }
-  const date = new Date(t.dueAt);
-  return date.getTime() < Date.now() ? 0 : date.toDateString() === new Date().toDateString() ? 1 : 2;
-}
-function dueLabel(t: TeamTaskItem) {
-  if (!t.dueAt) return "No due date";
-  return dateOnly.test(t.dueAt)
-    ? t.dueAt + " (" + t.timeZone + ")"
-    : new Date(t.dueAt).toLocaleString(undefined, {
-        month: "short",
-        day: "numeric",
-        hour: "numeric",
-        minute: "2-digit",
-        timeZoneName: "short",
-      });
+function ChiefBanner({ board, onSetup }: { board: TeamTaskBoard; onSetup(): void }) {
+  const { chief, briefing, reviewStatus } = board;
+  const dismissalKey = JSON.stringify(["chief.setup.dismissed", board.teamId, board.userId]);
+  const [dismissed, setDismissed] = useState(() => {
+    try {
+      return localStorage.getItem(dismissalKey) === "1";
+    } catch {
+      return false;
+    }
+  });
+  if (briefing || (!chief.enabled && dismissed)) return null;
+  const formatTime = (value: string) => new Date(value).toLocaleString(undefined, {
+    month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
+  });
+  const nextReview = chief.nextRunAt ? "Next review " + formatTime(chief.nextRunAt) : "No briefing yet";
+  return (
+    <div className="tt-chief-banner">
+      <span className="tt-chief-icon" aria-hidden><BriefcaseBusiness size={18} /></span>
+      {chief.enabled ? (
+        <div>
+          <div className="tt-actions">
+            <strong>Chief of Staff</strong>
+            {reviewStatus === "pending" && <small role="status">Review in progress</small>}
+            {reviewStatus === "failed" && <small>Last review failed</small>}
+          </div>
+          {reviewStatus !== "pending" && <p>{nextReview}</p>}
+        </div>
+      ) : (
+        <>
+          <button type="button" className="tt-link" onClick={onSetup}>Set up Chief of Staff</button>
+          <button type="button" className="tt-dismiss" aria-label="Dismiss Chief setup" onClick={() => {
+            setDismissed(true);
+            try {
+              localStorage.setItem(dismissalKey, "1");
+            } catch {
+              // The prompt stays dismissed for this visit if storage is unavailable.
+            }
+          }}><X size={15} /></button>
+        </>
+      )}
+    </div>
+  );
 }
 
 function TaskList({ actions: a, page }: { actions: Loaded; page: Extract<TaskPage, { kind: "tasks" }> }) {
-  const { tasks, userId, chief, reviewStatus } = a.board;
+  const { tasks, userId, chief } = a.board;
+  const { projectKey } = useProjectMemberships();
+  const toast = useAppToast();
+  const newOptions: ToolbarAction[] = [
+    { id: "propose", label: "Propose tasks", icon: <ListChecks />, action: () => a.open({ kind: "propose" }) },
+  ];
+  if (!projectKey) newOptions.push({
+    id: "automation",
+    label: "Task automations",
+    icon: <Workflow />,
+    action: () => {
+      void openTaskAutomationDraft().catch(() => toast?.("Could not open the automation editor.", "error"));
+    },
+  });
+  const openChief = () => a.open({ kind: "chief" });
   const selected = tasks.find((t) => t.id === page.id);
   const delegated = selected
     ? selected.requesterId === userId && selected.assigneeId !== userId
@@ -102,12 +141,11 @@ function TaskList({ actions: a, page }: { actions: Loaded; page: Extract<TaskPag
     delegated ? t.requesterId === userId && t.assigneeId !== userId : t.assigneeId === userId,
   );
   if (selected && !all.includes(selected)) all.unshift(selected);
-  const list = all.sort((x, y) =>
-    openTask(x) ? (x.dueAt ?? "").localeCompare(y.dueAt ?? "") : y.updatedAt.localeCompare(x.updatedAt),
-  );
+  const groups = taskGroups(all);
   return (
     <>
-      <div className="tt-actions">
+      <ChiefBanner key={JSON.stringify([a.board.teamId, userId])} board={a.board} onSetup={openChief} />
+      <div className="tt-actions tt-toolbar">
         <div className="tt-segment">
           {["My tasks", "Delegated"].map((label, j) => (
             <button
@@ -119,38 +157,25 @@ function TaskList({ actions: a, page }: { actions: Loaded; page: Extract<TaskPag
             </button>
           ))}
         </div>
-        <button onClick={() => a.open({ kind: "new" })}>
-          <Plus size={15} />
-          New task
-        </button>
+        <div className="tt-actions tt-create">
+          <button type="button" onClick={openChief} title={chief.enabled ? "Chief settings" : "Set up Chief"}>
+            <BriefcaseBusiness size={15} /> Chief
+          </button>
+          <div className="tt-new-actions">
+            <button className="tt-primary" onClick={() => a.open({ kind: "new" })}>
+              <Plus size={15} /> New task
+            </button>
+            <WorkspaceCommandMenu label="New task options" icon={<ChevronDown />} actions={newOptions} />
+          </div>
+        </div>
       </div>
-      <button className="tt-link" onClick={() => a.open({ kind: "propose" })}>
-        <Sparkles size={15} />
-        Propose tasks from a request
-      </button>
-      <button className="tt-link" onClick={() => a.open({ kind: "workflow" })}>
-        Task automations
-      </button>
-      <button className="tt-chief-row" onClick={() => a.open({ kind: "chief" })}>
-        <Sparkles size={16} /> Chief{" "}
-        <span>
-          {!chief.enabled
-            ? "Set up daily review"
-            : reviewStatus === "pending"
-              ? "Review pending"
-              : reviewStatus === "failed"
-                ? "Review failed"
-                : chief.time + " " + chief.timeZone}
-        </span>
-        <ChevronRight size={15} />
-      </button>
       <AssignmentRecovery actions={a} />
       {page.id && !selected && <p role="status">This task is no longer available.</p>}
-      {!list.length && (
+      {!all.length && (
         <p>{delegated ? "Tasks you assign to teammates appear here." : "No tasks assigned to you."}</p>
       )}
-      {categories.map((label, j) => {
-        const entries = list.filter((t) => group(t) === j);
+      {groups.map((entries, j) => {
+        const label = categories[j];
         if (!entries.length) return null;
         return (
           <section className="tt-group" key={label}>
@@ -207,6 +232,15 @@ function TaskDetail({ t, a }: { t: TeamTaskItem; a: Loaded }) {
     owner = t.requesterId === self,
     person = mine ? t.requesterId : t.assigneeId;
   const waiting = t.dependsOn.some((id) => a.board.tasks.find((row) => row.id === id)?.status !== "done");
+  const canEdit = mine || owner;
+  const open = openTask(t);
+  const more: ToolbarAction[] = [];
+  if (canEdit && open && t.status !== "blocked") {
+    more.push({ id: "block", label: "Block task", icon: <Pause />, action: () => block(true) });
+  }
+  if (owner && open) {
+    more.push({ id: "cancel", label: "Cancel task", icon: <Ban />, action: () => void change("cancelled") });
+  }
   async function change(status: TeamTaskItem["status"]) {
     await a.save({
       action: "update",
@@ -233,12 +267,6 @@ function TaskDetail({ t, a }: { t: TeamTaskItem; a: Loaded }) {
           </button>
         ) : null;
       })}
-      {t.review && a.board.chief.enabled && (
-        <div className="tt-review">
-          <strong>Chief’s review</strong>
-          <p>{t.review}</p>
-        </div>
-      )}
       <TaskFiles task={t} actions={a} />
       {t.approvedOutput && <small>Approved result / v{t.approvedOutput.version}</small>}
       {owner && t.status === "done" && !t.approvedOutput && (
@@ -262,43 +290,9 @@ function TaskDetail({ t, a }: { t: TeamTaskItem; a: Loaded }) {
               </button>
             ))}
           <small>Approval releases any authorized follow-up for this result.</small>
-          <button onClick={() => a.open({ kind: "rule", task: t, trigger: "approved" })}>
-            Add approval follow-up
-          </button>
         </fieldset>
       )}
       <TaskSessions task={t} actions={a} />
-      <div className="tt-actions">
-        <button
-          onClick={() => {
-            a.close();
-            a.openChat(t, true);
-          }}
-        >
-          Ask Chief
-        </button>
-        {t.threadId && (
-          <button
-            onClick={() => {
-              a.close();
-              scope.openThread(t.threadId!);
-            }}
-          >
-            Discussion
-          </button>
-        )}
-        {person !== self && (
-          <button
-            onClick={() => {
-              a.close();
-              void a.openDm(person, t);
-            }}
-          >
-            Message {a.name(person)}
-          </button>
-        )}
-        {(owner || mine) && <button onClick={() => a.open({ kind: "edit", task: t })}>Edit task</button>}
-      </div>
       {a.board.rules
         .filter((r) => r.taskId === t.id)
         .map((r) => (
@@ -340,61 +334,76 @@ function TaskDetail({ t, a }: { t: TeamTaskItem; a: Loaded }) {
             )}
           </div>
         ))}
-      {(mine || owner) && (
-        <fieldset disabled={a.saving}>
-          {openTask(t) ? (
-            <>
-              {waiting && <small>Waiting on prerequisites</small>}
-              <div className="tt-actions">
-                {!waiting && (
-                  <button
-                    onClick={() => {
-                      a.close();
-                      a.openChat(t, false);
-                    }}
-                  >
-                    Prepare on Desktop
+      <fieldset className="tt-task-controls" disabled={a.saving} aria-label="Task actions">
+        {canEdit && open && waiting && <small>Waiting on prerequisites</small>}
+        <div className="tt-actions tt-task-bar">
+          <div className="tt-actions tt-shortcuts">
+            <WorkspaceActionButton label="Ask Chief" icon={<BriefcaseBusiness />} action={() => {
+              a.close();
+              a.openChat(t, true);
+            }} />
+            {t.threadId && (
+              <WorkspaceActionButton label="Open discussion" icon={<MessagesSquare />} action={() => {
+                a.close();
+                scope.openThread(t.threadId!);
+              }} />
+            )}
+            {person !== self && (
+              <WorkspaceActionButton label={"Message " + a.name(person)} icon={<MessageCircle />} action={() => {
+                a.close();
+                void a.openDm(person, t);
+              }} />
+            )}
+            {canEdit && (
+              <WorkspaceActionButton label="Edit task" icon={<Pencil />} action={() => a.open({ kind: "edit", task: t })} />
+            )}
+            {canEdit && open && !waiting && (
+              <>
+                <WorkspaceActionButton label="Prepare on Desktop" icon={<Monitor />} action={() => {
+                  a.close();
+                  a.openChat(t, false);
+                }} />
+                <WorkspaceActionButton label="Run with agent" icon={<Bot />} action={() => a.open({ kind: "run", task: t })} />
+              </>
+            )}
+            {!!more.length && (
+              <WorkspaceCommandMenu label="More task actions" icon={<MoreHorizontal />} actions={more} />
+            )}
+          </div>
+          {canEdit && !blocking && (
+            <div className="tt-actions tt-status-actions">
+              {open ? (
+                <>
+                  {t.status !== "in_progress" && (
+                    <button onClick={() => void change("in_progress")}>
+                      {t.status === "blocked" ? "Unblock" : "Start"}
+                    </button>
+                  )}
+                  <button className="tt-primary" disabled={waiting} onClick={() => void change("done")}>
+                    <CheckCircle2 size={14} /> Mark complete
                   </button>
-                )}
-                {!waiting && <button onClick={() => a.open({ kind: "run", task: t })}>Run with agent</button>}
-                <button onClick={() => a.open({ kind: "rule", task: t })}>Automate</button>
-                {mine && !owner && t.status === "assigned" && (
-                  <button onClick={() => a.open({ kind: "rule", task: t, trigger: "assigned" })}>
-                    Prepare private draft
-                  </button>
-                )}
-              </div>
-              {blocking && (
-                <label>
-                  What’s blocking this?
-                  <textarea maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} />
-                </label>
+                </>
+              ) : (
+                <button onClick={() => void change("assigned")}>Reopen task</button>
               )}
-              <div className="tt-actions">
-                {t.status !== "in_progress" && (
-                  <button onClick={() => void change("in_progress")}>
-                    {t.status === "blocked" ? "Unblock" : "Start"}
-                  </button>
-                )}
-                {t.status !== "blocked" && (
-                  <button
-                    disabled={blocking && !reason.trim()}
-                    onClick={() => (blocking ? void change("blocked") : block(true))}
-                  >
-                    {blocking ? "Save blocker" : "Block"}
-                  </button>
-                )}
-                {owner && <button onClick={() => void change("cancelled")}>Cancel task</button>}
-                <button className="tt-primary" disabled={waiting} onClick={() => void change("done")}>
-                  Mark complete
-                </button>
-              </div>
-            </>
-          ) : (
-            <button onClick={() => void change("assigned")}>Reopen task</button>
+            </div>
           )}
-        </fieldset>
-      )}
+        </div>
+        {blocking && (
+          <>
+            <label>
+              What’s blocking this?
+              <textarea autoFocus maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} />
+            </label>
+            <div className="tt-actions">
+              <button onClick={() => { block(false); setReason(""); }}>Back</button>
+              <button className="tt-primary" disabled={!reason.trim()} onClick={() => void change("blocked")}>
+                Save blocker
+              </button>
+            </div>
+          </>
+        )}
+      </fieldset>
     </div>
   );
 }
@@ -440,6 +449,18 @@ function ChiefForm({ actions: a }: { actions: Loaded }) {
     >
       <fieldset disabled={a.saving}>
         <h3>{scope.teamName || "Current workspace"}</h3>
+        {settings.enabled && a.board.briefing && (
+          <section>
+            <h4>Latest briefing</h4>
+            <small>
+              {new Date(a.board.briefing.createdAt).toLocaleString()}
+              {a.board.briefing.partial && " / Partial review"}
+            </small>
+            <p>{a.board.briefing.summary}</p>
+            {a.board.reviewStatus === "pending" && <small role="status">Review in progress</small>}
+            {a.board.reviewStatus === "failed" && <small>Last review failed</small>}
+          </section>
+        )}
         {checkbox("enabled", "Daily Chief review")}
         {a.board.reviewUsage && (
           <details>

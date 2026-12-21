@@ -43,6 +43,7 @@ export function createCapabilityCatalogRuntime(deps: {
   executeWorkspaceTool: TurnRunnerDependencies["executeWorkspaceTool"];
   executeWebSearch: TurnRunnerDependencies["executeWebSearch"];
   createScheduledWork: TurnRunnerDependencies["createScheduledWork"];
+  teamMessaging: TurnRunnerDependencies["teamMessaging"];
   executeProfileAction: TurnRunnerDependencies["executeProfileAction"];
   executeProjectAction: TurnRunnerDependencies["executeProjectAction"];
   loadOpenPondProfileStateForRef: TurnRunnerDependencies["loadOpenPondProfileStateForRef"];
@@ -141,7 +142,8 @@ export function createCapabilityCatalogRuntime(deps: {
         executeWorkspaceTool: deps.executeWorkspaceTool,
         inputs: options.workInputs,
         automaticLifecycle: true,
-        createScheduledWork: deps.createScheduledWork,
+        createScheduledWork: options.disableWorkflowDelegationTools ? undefined : deps.createScheduledWork,
+        confirmSchedule: deps.teamMessaging?.confirm,
       })
     );
     definitions.push(

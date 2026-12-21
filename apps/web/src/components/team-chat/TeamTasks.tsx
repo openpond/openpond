@@ -22,8 +22,9 @@ import type {
 import { apiFetch } from "../../api/api-client";
 import { connectionQueryScope } from "../../lib/query-scope";
 import { useAppToast } from "../../app/AppToastContext";
-import { TeamPdfContext, TeamSidePanel } from "./TeamPdf";
-import { CheckCircle2, Sparkles } from "../icons";
+import { TeamPdfContext } from "./TeamPdf";
+import { navigateDesktopRoute } from "../labs/lab-primary-tab-state";
+import { BriefcaseBusiness, CheckCircle2 } from "../icons";
 import "./team-tasks.css";
 
 const TaskPanel = lazy(() => import("./TaskPanel"));
@@ -33,7 +34,6 @@ export type TaskPage =
   | { kind: "tasks"; id?: string; delegated?: boolean }
   | {
       kind: "new";
-      requestApproval?: boolean;
       thread?: TeamChatThread;
       message?: TeamChatMessage;
       title?: string;
@@ -42,13 +42,7 @@ export type TaskPage =
       link?: import("@openpond/contracts").TeamTaskLink;
     }
   | { kind: "edit"; task: TeamTaskItem }
-  | {
-      kind: "rule" | "run";
-      task: TeamTaskItem;
-      trigger?: import("@openpond/contracts").TeamTaskRule["trigger"];
-      message?: boolean;
-    }
-  | { kind: "workflow" }
+  | { kind: "run"; task: TeamTaskItem }
   | { kind: "chief" }
   | { kind: "propose"; text?: string }
   | { kind: "share"; id: string; revision: number; name: string }
@@ -57,6 +51,8 @@ export type TaskPage =
 
 export type TaskActions = {
   board?: TeamTaskBoard;
+  page: TaskPage | null;
+  editorKey: number;
   threads: readonly TeamChatThread[];
   current(): boolean;
   pending: boolean;
@@ -108,7 +104,7 @@ export function TeamTaskProvider({
   const owner = JSON.stringify(key);
   const active = useRef(owner);
   active.current = owner;
-  const [state, setState] = useState<{ owner: string; page: TaskPage } | null>(null);
+  const [state, setState] = useState<{ owner: string; page: TaskPage; editorKey: number } | null>(null);
   const page = state?.owner === owner && enabled ? state.page : null;
   const [busy, setBusy] = useState<string | null>(null);
   const saving = useRef<string | null>(null);
@@ -158,9 +154,16 @@ export function TeamTaskProvider({
     };
   }, [teamId, key, cache, enabled]);
 
-  function open(next: TaskPage) {
-    if (active.current !== owner) return;
-    setState({ owner, page: next });
+  async function open(next: TaskPage) {
+    const current = () => active.current === owner;
+    if (!await navigateDesktopRoute({ kind: "view", view: "team", section: "tasks" }, "push", current) || !current()) return;
+    setState(last => ({
+      owner,
+      page: next,
+      // Reopening a tab retains its draft. A fresh request gets a fresh editor, even of the same kind.
+      editorKey: last?.page === next || (last?.page.kind === "tasks" && next.kind === "tasks")
+        ? last.editorKey : (last?.editorKey ?? 0) + 1,
+    }));
     if (!page) void cache.invalidateQueries({ queryKey: key });
   }
   function close() {
@@ -208,6 +211,8 @@ export function TeamTaskProvider({
   const names = new Map(scope?.members.map((m) => [m.userId, m.name || m.handle]));
   const actions: TaskActions = {
     board,
+    page,
+    editorKey: state?.editorKey ?? 0,
     threads,
     current: () => active.current === owner,
     pending: query.isFetching,
@@ -226,25 +231,16 @@ export function TeamTaskProvider({
     <TaskScope.Provider value={scope}>
       <TaskContext.Provider value={enabled ? actions : null}>
         {children}
-        {page && (
-          <TeamSidePanel title={pageTitle[page.kind]} drawer locked={actions.saving} close={close}>
-            <Suspense fallback={<p role="status">Loading tasks…</p>}>
-              <TaskPanel key={owner} page={page} actions={actions} />
-            </Suspense>
-          </TeamSidePanel>
-        )}
       </TaskContext.Provider>
     </TaskScope.Provider>
   );
 }
 
-const pageTitle: Record<TaskPage["kind"], string> = {
+export const pageTitle: Record<TaskPage["kind"], string> = {
   tasks: "Tasks",
   new: "New task",
   edit: "Edit task",
   chief: "Chief schedule",
-  workflow: "Task automation",
-  rule: "Task automation",
   run: "Run with agent",
   attach: "Attach file to task",
   propose: "Propose assignments",
@@ -259,43 +255,26 @@ export const taskStatus = {
   cancelled: "Cancelled",
 };
 export const openTask = (task: TeamTaskItem) => task.status !== "done" && task.status !== "cancelled";
-export function TaskShortcut({
-  expanded = true,
-  dismiss,
-  settings = false,
-  className = "task-shortcut",
-}: {
-  expanded?: boolean;
-  dismiss?: () => void;
-  settings?: boolean;
-  className?: string;
-}) {
+export function TeamTaskWorkspace() {
+  const actions = useTeamTasks();
+  if (!actions) return null;
+  const page = actions.page ?? { kind: "tasks" };
+  return (
+    <section key={actions.editorKey} className="team-task-workspace" aria-label={pageTitle[page.kind]}>
+      <Suspense fallback={<p role="status">Loading tasks…</p>}>
+        <TaskPanel page={page} actions={actions} />
+      </Suspense>
+    </section>
+  );
+}
+
+export function ChiefScheduleShortcut() {
   const tasks = useTeamTasks();
   if (!tasks) return null;
-  const board = tasks.board;
-  const count = board?.tasks.filter((item) => item.assigneeId === board.userId && openTask(item)).length;
-  const label = settings ? "Chief schedule" : "My tasks";
-  const summary = board?.chief.enabled ? board.briefing : null;
-  function show() {
-    dismiss?.();
-    tasks!.open({ kind: settings ? "chief" : "tasks" });
-  }
   return (
-    <>
-      <button className={className} type="button" title={label} aria-label={label} onClick={show}>
-        {settings ? <Sparkles size={15} /> : <CheckCircle2 size={15} />}
-        {expanded && label}
-        {!settings && !!count && <b aria-label={count + " open tasks"}>{expanded ? count : null}</b>}
-      </button>
-      {expanded && dismiss && summary && (
-        <button className="task-brief" type="button" onClick={show}>
-          <span>
-            <strong>Chief{summary.partial ? " (partial)" : ""}</strong>
-            {summary.summary}
-          </span>
-        </button>
-      )}
-    </>
+    <button className="task-shortcut" type="button" onClick={() => tasks.open({ kind: "chief" })}>
+      <BriefcaseBusiness size={15} /> Chief schedule
+    </button>
   );
 }
 

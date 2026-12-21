@@ -1,0 +1,33 @@
+.scheduled-automation-creation > form,
+.scheduled-automation-creation > .tt-panel {
+  flex: none;
+  margin: 0;
+  padding: 0 22px 22px;
+}
+
+.scheduled-automation-creation > .tt-panel {
+  padding-top: 20px;
+  overflow: visible;
+}
+
+.scheduled-automation-creation > .scheduled-detail-header {
+  padding: 22px 48px 0 22px;
+}
+
+.scheduled-automation-creation > .tt-segment {
+  flex: none;
+  align-self: flex-start;
+  min-height: 0;
+  margin: 18px 22px 0;
+}
+
+.scheduled-automation-creation > form p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.scheduled-automation-creation .scheduled-detail-actions {
+  flex-wrap: wrap;
+}

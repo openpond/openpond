@@ -1,5 +1,5 @@
 import { WorkflowHistory } from "../team-chat/TaskWorkflow";
-import { TaskShortcut } from "../team-chat/TeamTasks";
+import { ChiefScheduleShortcut } from "../team-chat/TeamTasks";
 import { WorkspaceCommandMenu, type ToolbarAction } from "../workspace/ui/WorkspaceFrame";
 import { PanelHeaderMenu, PanelHeaderSlot } from "../workspace/dock/PanelHeaderMenu";
 import { DropdownSelect } from "../DropdownSelect";
@@ -366,8 +366,8 @@ export function ScheduledWorkPage({
             key={JSON.stringify([owner, projectKey])} /></Suspense>
         </PanelHeaderSlot>}
         <div className="scheduled-work-content">
-          {scheduled && <TaskShortcut settings/>}
-          {!scheduled && view==="all" && !projectKey && <WorkflowHistory/>}
+          {scheduled && <ChiefScheduleShortcut />}
+          {(scheduled || view === "all") && !projectKey && <WorkflowHistory />}
           {inventory.unavailable.length > 0 && <p className="activity-note">Unavailable sources — {inventory.unavailable.join(", ")}</p>}
           <section aria-busy={busy} className="scheduled-list">
             {!connection ? <EmptyMessage>Connect to OpenPond to view activity.</EmptyMessage>
@@ -398,8 +398,13 @@ export function ScheduledWorkPage({
           active={active}
           connection={connection}
           discardGuard={discardGuard}
+          taskAutomation={creatingDraft && !projectKey && authoring?.taskAutomation}
           reuse={creatingDraft && authoring?.reuse}
           hostedAvailable={hostedAvailable}
+          onTaskSaved={() => {
+            setSelectedScheduleKey(null);
+            onDetailOpenChange(false);
+          }}
           onHostedCreated={async (teamId, id) => {
             await savedWork.invalidate();
             dock.setResume("agents", { section: "scheduled", filter: "all" });

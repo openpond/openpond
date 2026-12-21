@@ -34,6 +34,7 @@ import {
   type CSSProperties,
 } from "react";
 import { Sidebar } from "../sidebar/Sidebar";
+import { useTeamTasks } from "../team-chat/TeamTasks";
 import { DesktopNavigationRail } from "../navigation/DesktopNavigationRail";
 import { RenderCommitBoundary } from "../../lib/render-commit-metrics";
 import { AppLazyPanels, AppSettingsRoute } from "./AppLazyPanels";
@@ -100,6 +101,10 @@ function DesktopShell({
   className, style, sidebar, topBar, mainPane, layoutScope, resetHome, trail, workspaceHidden, deviceLogConnection, logScope, logSession, settings, researchRequest, cloudSetup, projectConfirm, lazyPanels, toast,
 }: AppShellControllerProps & { logSession: LogWorkspaceSession }) {
   const route = useDesktopRoute();
+  // Selecting another dock tab can leave /team/tasks in the address bar.
+  // A new task selection must reveal Team even when the URL is unchanged.
+  const tasks = useTeamTasks();
+  const taskPage = route?.kind === "view" && route.view === "team" && route.section === "tasks" ? tasks?.page : undefined;
   const destination = toolForRoute(route);
   const selected = destination;
   const [modelRoutes, rememberRoutes] = useState<Partial<Record<WorkspaceToolId, ModelsRoute>>>({});
@@ -270,11 +275,16 @@ function DesktopShell({
       dock.setResume("chat", chatResumeReference(route.sessionId));
     }
     if (dock.ready && route?.kind === "view") {
-      if (route.view === "community" || route.view === "team") dock.setResume("team", {section:route.view});
+      if (route.view === "team" && route.section === "tasks") {
+        dock.setResume("team", { section: "tasks" });
+        dock.revealTasks();
+        return;
+      }
+      if (route.view === "community" || route.view === "team") dock.setResume("team", { section: route.view });
       if (route.view === "scheduled") dock.setResume("agents", {section:"scheduled"});
     }
     if (selected) dock.reveal(selected);
-  }, [route, selected, dock.ready]);
+  }, [route, selected, dock.ready, taskPage]);
 
   const sideIntent = sideTool ? `${sideTool}:${sideRequest?.id ?? ""}:${sideRequest?.tab ?? ""}` : null;
   const lastSideIntent = useRef(sideIntent);
