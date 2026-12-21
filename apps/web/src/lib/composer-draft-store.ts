@@ -23,6 +23,7 @@ export type ComposerDraftStore = {
   setSetupPreview: (key: string | null) => void;
   setHostedProjectDraft: (key: string | null) => void;
   getSnapshot: () => string;
+  getForScope: (key: string) => string;
   getDrafts: () => Record<string, StoredComposerDraft>;
   restoreDrafts: (drafts: Record<string, StoredComposerDraft>) => void;
   resourceContexts: Map<string, TaskResourceContext[]>;
@@ -130,6 +131,7 @@ export function createComposerDraftStore(
       if (selection.hostedProjectDraftKey !== hostedProjectDraftKey) select({ hostedProjectDraftKey });
     },
     getSnapshot: () => value,
+    getForScope: key => key === draftKey(selection) ? value : drafts.get(key) ?? "",
     restoreDrafts: entries => {
       loadDrafts(entries);
       publish(drafts.get(draftKey(selection)) ?? "", true);
@@ -181,8 +183,7 @@ export function createComposerDraftStore(
     },
     setForScope(scopeKey, next) {
       const activeScopeKey = draftKey(selection);
-      const current =
-        scopeKey === activeScopeKey ? value : (drafts.get(scopeKey) ?? "");
+      const current = store.getForScope(scopeKey);
       const resolved = typeof next === "function" ? next(current) : next;
       if (!resolved.trim()) resourceContexts.delete(scopeKey);
       if (Object.is(current, resolved)) return;

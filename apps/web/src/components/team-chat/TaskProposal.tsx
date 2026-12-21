@@ -1,4 +1,5 @@
 import { rememberAssignments } from "./TaskRecovery";
+import { zoneLabel } from "../schedules/scheduledWorkFormatting";
 import { useContext, useRef, useState } from "react";
 import type { TeamTaskBoard } from "@openpond/contracts";
 import { useAppToast } from "../../app/AppToastContext";
@@ -165,7 +166,7 @@ export function TaskProposal({
       ) : (
         <>
           <p>
-            {scope.teamName} / {zone}. Each teammate receives a separate DM. Tasks for yourself remain
+            {scope.teamName}. Each teammate receives a separate DM. Tasks for yourself remain
             private.
           </p>
           {drafts.map((d) => (
@@ -206,7 +207,7 @@ export function TaskProposal({
                       <input type="date" value={d.date} onChange={(e) => edit(d, { date: e.target.value })} />
                     </label>
                     <label>
-                      Time
+                      Time ({zoneLabel(zone, d.date && d.date + "T" + (d.time || "12:00"))})
                       <input
                         disabled={!d.date}
                         type="time"

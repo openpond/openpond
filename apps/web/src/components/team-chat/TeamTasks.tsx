@@ -43,6 +43,7 @@ export type TaskPage =
     }
   | { kind: "edit"; task: TeamTaskItem }
   | { kind: "run"; task: TeamTaskItem }
+  | { kind: "rule"; task: TeamTaskItem; trigger?: "done" | "approved" }
   | { kind: "chief" }
   | { kind: "propose"; text?: string }
   | { kind: "share"; id: string; revision: number; name: string }
@@ -242,6 +243,7 @@ export const pageTitle: Record<TaskPage["kind"], string> = {
   edit: "Edit task",
   chief: "Chief schedule",
   run: "Run with agent",
+  rule: "Follow up once",
   attach: "Attach file to task",
   propose: "Propose assignments",
   share: "Share file",

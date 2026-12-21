@@ -67,6 +67,7 @@ import {
 import type { SkillSourceDocument } from "../components/app-shell/skill-source-document";
 import type { SkillPackageSourceSelection } from "../components/app-shell/skill-package-source";
 import type { MainPaneProps } from "../components/app-shell/main-pane-types";
+import { WorkDraftContext } from "../lib/work-draft";
 import { AppToastProvider } from "./AppToastContext";
 import { composerSkillsForProfile } from "../lib/profile-selection";
 import { buildExperienceHandoffMetadata } from "../lib/experience-handoff";
@@ -1383,6 +1384,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
 
   return (
     <AppToastProvider showToast={showToast}>
+      <WorkDraftContext.Provider value={composerDraftStore}>
       <ProjectMembershipProvider connection={connection} scope={membershipScope}
         workspaceName={organizations.find(item => item.teamId === membershipScope?.teamId && item.status === "active")?.displayName ?? null}
         projectKey={workspaceSelection.projectKey} trainingFolders={hostedFolders}
@@ -1984,6 +1986,7 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
       </HostedModelServingStatusProvider>
       </DesktopNewContext.Provider>
       </ProjectMembershipProvider>
+      </WorkDraftContext.Provider>
     </AppToastProvider>
   );
 }

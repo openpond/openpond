@@ -2,15 +2,16 @@ import { createHash } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
-import { loadOpenPondProfileLibrary } from "@openpond/cloud";
+import { createOpenPondSandboxClient, loadOpenPondProfileLibrary, openPondOrganizationWorkspaceKind } from "@openpond/cloud";
 import { OpenPondProfileRefSchema } from "@openpond/contracts";
 import {
   materializeHostedProfileAgentSource, prepareHostedProfileAgentSource,
 } from "@openpond/cloud/profile/hosted-agent-materialization";
-import { resolveOpenPondSandboxClient } from "./sandboxes.js";
+import { loadAuthenticatedOpenPondAccountContext } from "@openpond/runtime";
 
 const request = z.object({
   teamId: z.string().trim().min(1),
+  audience: z.enum(["member", "team"]).default("member"),
   ref: OpenPondProfileRefSchema,
   agentId: z.string().min(1),
   actionId: z.string().min(1).optional(),
@@ -21,7 +22,7 @@ const publishing = new Set<string>();
 
 // Publish one Agent package without syncing other agents, workflows or datasets.
 export async function activityPublication(payload: unknown) {
-  const { teamId, ref, agentId, actionId, digest } = request.parse(payload);
+  const { teamId, ref, agentId, actionId, digest, audience } = request.parse(payload);
   const library = await loadOpenPondProfileLibrary();
   const matches = (other: typeof ref | null | undefined) => other?.repositoryId === ref.repositoryId &&
     other.profileId === ref.profileId && other.source === ref.source;
@@ -37,29 +38,48 @@ export async function activityPublication(payload: unknown) {
   }
   const actions = profile.actionCatalog.filter(item => item.agentId === agentId);
   if (actionId && !actions.some(item => item.id === actionId)) throw new Error("The selected action changed. Refresh Activity.");
-  const client = await resolveOpenPondSandboxClient();
-  const team = (await client.listOrganizations()).find(item => item.teamId === teamId);
-  if (!team) throw new Error("Select a workspace you can access before publishing.");
-  const teamName = team.displayName || team.name;
-  const key = JSON.stringify([teamId, ref.profileId, agentId]);
+  const context = await loadAuthenticatedOpenPondAccountContext();
+  const actorId = context.accountState.profile?.id;
+  if (!actorId || !context.token || context.accountState.state !== "signed_in") throw new Error("Sign in to publish an agent.");
+  const client = createOpenPondSandboxClient({ apiKey: context.token, baseUrl: context.apiBaseUrl });
+  const team = (await client.listOrganizations()).find(item => item.teamId === teamId && item.status === "active");
+  const workspaceKind = openPondOrganizationWorkspaceKind(team);
+  if (!team || !workspaceKind) throw new Error("Select a workspace you can access before publishing.");
+  const memberProfile = workspaceKind === "shared" && audience === "member";
+  if (audience === "team" && (team.role === "member" || workspaceKind !== "shared"))
+    throw new Error("Only a team owner or admin can publish to a shared team Profile.");
+  const scope = memberProfile ? { teamId, audience: "member" as const } : { teamId };
+  const existing = await client.profile.get(scope);
+  const teamName = audience === "team" ? team.displayName || team.name : "My Profile in " + (team.displayName || team.name);
+  const key = JSON.stringify([actorId, teamId, audience, ref.profileId, agentId]);
   if (publishing.has(key)) throw new Error("This agent is already being prepared or published.");
   publishing.add(key);
   try {
     const review = ({ upload, agentSdk }: Awaited<ReturnType<typeof prepareHostedProfileAgentSource>>) => {
       if (!agentSdk.generatedManifestPath) throw new Error("Choose an Agent SDK package with a generated manifest.");
-      const hash = createHash("sha256").update(JSON.stringify([teamId, teamName, ref, agentId, agent.name, actionId]));
+      const hash = createHash("sha256").update(JSON.stringify([context.apiBaseUrl, actorId, teamId, teamName, audience, existing?.project.id, ref, agentId, agent.name, actionId]));
       for (const entry of upload.entries) hash.update(entry.path).update("\0").update(entry.contentsBase64).update("\0");
       return {
-        digest: hash.digest("hex"), teamName, agentName: agent.name,
+        digest: hash.digest("hex"), audience, teamName, agentName: agent.name,
         actions: actions.map(action => action.id), mcp: actions.some(action => action.mcp?.enabled),
         files: upload.entries.map(entry => entry.path), bytes: upload.totalBytes,
       };
     };
-    if (!digest) return review(await prepareHostedProfileAgentSource({ state: profile, agentId }));
-    const hosted = await client.profile.get({ teamId }) ?? await client.profile.ensureHosted({ teamId });
-    if (hosted.project.teamId !== teamId) throw new Error("The cloud profile belongs to a different workspace.");
+    const preview = review(await prepareHostedProfileAgentSource({ state: profile, agentId }));
+    if (!digest) return preview;
+    if (digest !== preview.digest) throw new Error("The package or destination changed. Review it again.");
+    const hosted = existing ?? await client.profile.ensureHosted(scope);
+    if (hosted.project.teamId !== teamId || (memberProfile && (hosted.project.createdByUserId !== actorId ||
+        !hosted.project.normalizedSourceIdentity.startsWith("openpond-member-profile:"))))
+      throw new Error("The selected Profile is unavailable. Nothing was uploaded.");
+    if (memberProfile) {
+      const pinned = { ...scope, projectId: hosted.project.id };
+      const current = await client.profile.get(pinned);
+      if (current?.project.id !== pinned.projectId || current.project.createdByUserId !== actorId)
+        throw new Error("The private Profile changed. Review the destination again.");
+    }
     const materialized = await materializeHostedProfileAgentSource({
-      client, teamId, profileProjectId: hosted.project.id, profileName: ref.profileId,
+      client, teamId, memberProfile, profileProjectId: hosted.project.id, profileName: ref.profileId,
       state: profile, agentId, sourceRef: profile.git?.branch || "main",
       localHead: profile.git?.dirty ? null : profile.git?.head ?? null,
       hostedHead: hosted.sourceUpload?.sourceCommitSha ?? null,

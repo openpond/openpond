@@ -1,13 +1,19 @@
+import { useWorkDraft } from "../../lib/work-draft";
+import { ConfirmDialog, useConfirmDialog } from "../common/ConfirmDialog";
 import { useState, useContext, useRef } from "react";
 import type { TeamTaskBoard, TeamTaskItem, TeamTaskRule } from "@openpond/contracts";
-import { useQuery } from "@tanstack/react-query";
-import { api } from "../../api";
+import { createPortal } from "react-dom";
+import { WorkAgentBuilder } from "../schedules/WorkAgentBuilder";
+import { AgentSetupDialogFrame } from "../chat/AgentSetupDialogs";
 import { apiFetch } from "../../api/api-client";
-import { useAppToast, useErrorToast } from "../../app/AppToastContext";
+import { useAppToast } from "../../app/AppToastContext";
 import { DropdownSelect } from "../DropdownSelect";
 import { TaskScope } from "./TeamTasks";
 import type { TaskActions } from "./TeamTasks";
-import { connectionQueryScope } from "../../lib/query-scope";
+import { LinkButton } from "./TaskFiles";
+import { agentRequest, useAgentDirectory } from "../schedules/work-agent-directory";
+
+type TaskRunReceipt = { runId: string; conversationId: string; linked?: boolean };
 
 export function TaskExecution({
   actions: a,
@@ -23,6 +29,7 @@ export function TaskExecution({
   const { connection } = useContext(TaskScope)!;
   const { teamId, userId } = a.board;
   const t = page.task;
+  const priorRuns = t.links.filter((link) => link.kind === "run");
   const rules = page.kind === "rule";
   const [action, setAction] = useState(page.message ? "message" : "agent");
   const [section, setSection] = useState("");
@@ -34,41 +41,42 @@ export function TaskExecution({
   const [trigger, setTrigger] = useState<TeamTaskRule["trigger"]>(page.trigger ?? "done");
   const [expiresAt, expire] = useState("");
   const verify = trigger === "verified_output";
+  const { confirmAction, confirmDialog, resolveConfirmDialog } = useConfirmDialog();
   const [busy, setBusy] = useState(false);
-  const [receipt, saved] = useState<{ runId: string; conversationId: string } | null>(null);
-  const identity = JSON.stringify(["openpond:task-run", teamId, userId, t.id, t.revision]);
-  const [pending, remember] = useState<{
+  const [receipt, saved] = useState<TaskRunReceipt | null>(null);
+  const [stored, remember] = useWorkDraft<{
     id: string;
+    afterRunId?: string;
     definitionId: string;
     outputIds: string[];
     includeNotes: boolean;
-  } | null>(() => {
-    try {
-      return rules ? null : JSON.parse(localStorage.getItem(identity) ?? "null");
-    } catch {
-      return null;
-    }
-  });
+  }>(["task-run", teamId, userId, t.id, t.revision]);
+  const pending = rules ? null : stored;
   const [selected, choose] = useState(pending?.definitionId ?? "");
   const definitionId = pending?.definitionId ?? selected;
   const draft = trigger === "assigned";
   const submitLock = useRef(false);
   const toast = useAppToast();
-  const inventory = useQuery({
-    queryKey: ["task-agents", connectionQueryScope(connection), teamId, userId],
-    queryFn: ({ signal }) => api.hostedSavedWork(connection!, signal),
-    retry: false,
-    enabled: !verify && action === "agent",
-  });
-  useErrorToast(inventory.error?.message);
-  const agents =
-    inventory.data?.definitions.filter((d) => {
-      if (d.teamId !== teamId) return false;
-      // Device grants are attached to enabled schedules and cannot run manually.
-      if (d.runTarget === "device")
-        return rules && d.schedules.filter((schedule) => schedule.enabled).length === 1;
-      return d.runTarget === "cloud" && d.canRunNow !== false;
-    }) ?? [];
+  const [building, build] = useState(false);
+  const context = connection ? { connection, owner: { actorId: userId, teamId } } : null;
+  const directory = useAgentDirectory(context, !verify && action === "agent");
+  const invitations = directory.data?.canRun ? directory.data.sharedAgents : [];
+  async function selectAgent(id: string) {
+    if (!context || !id.startsWith("share:")) { choose(id); return; }
+    setBusy(true);
+    try {
+      const binding = await agentRequest<{ id: string }>(context, "agents/" + id.slice(6) + "/use", {});
+      await directory.refetch();
+      if (a.current()) choose(binding.id);
+    } catch (error) { toast?.(error instanceof Error ? error.message : "Agent unavailable.", "error"); }
+    finally { setBusy(false); }
+  }
+  const agents = (directory.data?.executionChoices ?? []).filter(d => {
+    if (d.access !== "creator" && d.access !== "agent") return false;
+    if (!rules) return d.isAgent && d.canRunNow && d.runTarget === "cloud";
+    if (!d.supportsTaskRule) return false;
+    return d.runTarget === "device" ? d.schedules.filter(s => s.enabled).length === 1 : d.canRunNow;
+  }).map(d => ({ ...d, id: d.definitionId }));
   const agent = agents.find((d) => d.id === definitionId);
   async function submit() {
     if (!connection || !a.current() || submitLock.current || (!verify && !agent && action === "agent"))
@@ -78,12 +86,32 @@ export function TaskExecution({
     onBusyChange?.(true);
     try {
       if (rules) {
+        const expiry = new Date(expiresAt);
+        if (!(expiry.getTime() > Date.now())) {
+          toast?.("Choose an expiry in the future.", "error");
+          return;
+        }
+        const when = {
+          done: "When completed", ready: "When prerequisites are complete", blocked: "When blocked",
+          approved: "After file approval", assigned: "On assignment", verified_output: "After file verification",
+        }[trigger];
+        const step = verify ? "complete with " + outputTitle.trim()
+          : action === "message" ? "send to the original discussion — " + message.trim()
+          : draft ? "prepare a private draft with " + agent!.name
+          : "run " + agent!.name + " on " + (agent!.runTarget === "device" ? "Desktop" : "OpenPond Cloud") + " using approved tools and workspace credits";
+        const scope = action === "agent" && !verify && !draft && trigger !== "approved"
+          ? files.map((file) => file.title + " v" + file.version).join(", ") : "";
+        if (!await confirmAction({
+          title: "Authorize a one-time follow-up?",
+          body: [t.title, when + ", " + step + ".", scope, "Expires " + expiry.toLocaleString()].filter(Boolean).join("\n"),
+          confirmLabel: draft ? "Prepare draft" : "Authorize once",
+        }) || !a.current()) return;
         const result = await a.save({
           action: "rule",
           taskId: t.id,
           revision: t.revision,
           trigger,
-          expiresAt: new Date(expiresAt).toISOString(),
+          expiresAt: expiry.toISOString(),
           ...(verify
             ? { outputTitle: outputTitle.trim(), requiredSection: section.trim() || undefined }
             : action === "agent"
@@ -92,23 +120,23 @@ export function TaskExecution({
         });
         if (result) {
           toast?.(draft ? "Private draft prepared." : "Task automation saved.", "success");
-          onSaved?.();
+          if (onSaved) onSaved();
+          else a.open({ kind: "tasks", id: t.id });
         }
         return;
       }
       const query = new URLSearchParams({ teamId, actorId: userId });
-      const request = pending ?? { id: crypto.randomUUID(), definitionId, outputIds, includeNotes };
-      localStorage.setItem(identity, JSON.stringify(request));
+      const request = pending ?? { id: crypto.randomUUID(), definitionId, outputIds, includeNotes, afterRunId: priorRuns.at(-1)?.id };
       remember(request);
-      const run =
-        receipt ??
-        (await apiFetch<{ runId: string; conversationId: string }>(
+      const run = await apiFetch<TaskRunReceipt>(
           connection,
           "/v1/saved-work/definitions/" + encodeURIComponent(definitionId) + "/run?" + query,
           {
             method: "POST",
             body: JSON.stringify({
               clientRequestId: request.id,
+              afterRunId: request.afterRunId,
+              linkRun: true,
               teamTask: {
                 id: t.id,
                 revision: t.revision,
@@ -117,17 +145,12 @@ export function TaskExecution({
               },
             }),
           },
-        ));
+        );
       if (!a.current()) return;
       saved(run);
-      const result = await a.save({
-        action: "update",
-        taskId: t.id,
-        revision: t.revision,
-        links: [...t.links, { kind: "run", id: run.runId, title: agent!.name }],
-      });
-      if (result) {
-        localStorage.removeItem(identity);
+      if (run.linked) {
+        a.refresh();
+        remember(null);
         toast?.("Run requested. Follow its progress in Activity.", "success");
         if (onSaved) onSaved();
         else a.open({ kind: "tasks", id: t.id });
@@ -147,7 +170,23 @@ export function TaskExecution({
         void submit();
       }}
     >
+      {building && context && directory.data && createPortal(
+        <AgentSetupDialogFrame busy={false} error={null} title="New agent" onClose={() => build(false)}>
+          <WorkAgentBuilder context={context} directory={directory.data}
+            origin={{ id: t.id, revision: t.revision, title: t.title }}
+            done={async id => {
+              await directory.refetch();
+              if (a.current()) { choose(id); build(false); }
+            }} />
+        </AgentSetupDialogFrame>, document.body)}
+      <ConfirmDialog state={confirmDialog} onResolve={resolveConfirmDialog} />
       {!onSaved && <h3>{t.title}</h3>}
+      {!rules && priorRuns.length > 0 && (
+        <div className="tt-actions">
+          <small>Existing runs</small>
+          {priorRuns.map((link) => <LinkButton key={link.id} link={link} />)}
+        </div>
+      )}
       <fieldset disabled={a.saving || busy}>
         {rules && (
           <>
@@ -220,20 +259,23 @@ export function TaskExecution({
           <>
             <DropdownSelect
               value={definitionId}
-              onChange={choose}
+              onChange={value => void selectAgent(value)}
               label="Saved Work"
               triggerContent={agent ? undefined : "Choose an agent"}
               disabled={!!pending}
               floating
               topLayer
               searchable
-              options={agents.map((d) => ({
+              options={[...agents.map((d) => ({
                 value: d.id,
                 label: d.name,
                 description: (d.runTarget === "device" ? "Desktop" : "OpenPond Cloud") + " / v" + d.version,
-              }))}
+              })), ...invitations.map(d => ({
+                value: "share:" + d.id, label: d.name, description: "Shared by " + a.name(d.ownerUserId) + " / v" + d.version,
+              }))]}
             />
-            {!agents.length && !inventory.isFetching && <p>No eligible saved agents in this workspace.</p>}
+            {!agents.length && !invitations.length && !directory.isFetching && <p>No eligible saved agents in this workspace.</p>}
+            {!pending && directory.data && <button type="button" onClick={() => build(true)}>+ New agent</button>}
             {agent && (
               <>
                 <div className="tt-review">
@@ -331,12 +373,12 @@ export function TaskExecution({
           {rules
             ? draft
               ? "Prepare draft"
-              : "Authorize automation"
+              : "Review follow-up"
             : receipt
               ? "Link existing run"
               : pending
                 ? "Retry with the same request"
-                : "Run in OpenPond Cloud"}
+                : priorRuns.length ? "Run again in OpenPond Cloud" : "Run in OpenPond Cloud"}
         </button>
       </fieldset>
     </form>

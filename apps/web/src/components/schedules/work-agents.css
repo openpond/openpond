@@ -1,0 +1,21 @@
+.work-agent-directory { margin-bottom: 16px; border-bottom: 1px solid var(--border-subtle); padding-bottom: 12px; }
+.work-agent-directory > header { display: flex; align-items: center; gap: 8px; padding-inline: 6px; font-size: var(--ui-label); }
+.work-agent-directory > header > strong { margin-right: auto; }
+.work-agent-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(205px, 100%), 1fr)); gap: 4px; }
+.work-agent-list > button {
+  display: flex; align-items: center; min-width: 0; text-align: left; padding: 8px;
+  gap: 10px; color: var(--text-primary); font-size: var(--ui-label); border: none;
+  background: transparent; border-radius: 8px; cursor: pointer;
+}
+.work-agent-list > button:hover { background: var(--state-hover); }
+.work-agent-list span, .work-agent-list small { display: block; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+.work-agent-list small { margin-top: 3px; color: var(--text-muted); }
+.work-agent-form { border: none; margin: 0; padding: 0; min-width: 0; display: grid; gap: 12px; }
+.work-agent-form summary, .scheduled-detail-section details summary { font-size: var(--ui-label); cursor: pointer; padding: 6px 0; }
+.work-agent-form textarea { resize: vertical; }
+.agent-setup-fields .work-agent-form { gap: 9px; }
+.work-agent-form .scheduled-field textarea { min-height: 76px; }
+.work-agent-form .scheduled-field textarea[rows="6"] { min-height: 106px; }
+.work-agent-form .scheduled-detail-actions { flex-wrap: wrap; }
+.work-agent-form > details > summary { font-size: var(--ui-label); }
+.work-agent-prompt { white-space: pre-wrap; overflow-wrap: anywhere; }

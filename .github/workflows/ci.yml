@@ -264,6 +264,7 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: verified-build-${{ github.sha }}
+          retention-days: 7
           path: |
             apps/server/dist
             apps/web/dist
@@ -297,6 +298,7 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: test-runtime-${{ github.sha }}
+          retention-days: 7
           path: |
             apps/server/dist
             packages/*/dist

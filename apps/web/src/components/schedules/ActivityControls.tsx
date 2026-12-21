@@ -6,7 +6,7 @@ import { useActivity } from "./ActivityMonitor";
 import { running, type ActivityRow } from "./activity-records";
 
 type Preview = {
-  digest: string; teamName: string; agentName: string; files: string[];
+  audience: "member" | "team"; digest: string; teamName: string; agentName: string; files: string[];
   bytes: number; actions: string[]; mcp: boolean;
 };
 
@@ -27,14 +27,14 @@ export function ActivityControls({ row, connection, onClose }: {
   if (!canPublish && !canDelete) return null;
   const kind = row.source === "action" ? "action" : "agent";
   const archiveSession = row.source === "worker" && !row.agent.session.metadata?.nativeWorker;
-  async function publish(review?: Preview) {
+  async function publish(review?: Preview, audience: Preview["audience"] = review?.audience ?? "member") {
     if (!agentId || !teamId || !profileRef || busy) return;
     setBusy(review ? "publishing" : "checking");
     try {
       const result = await apiFetch<Preview | { publishedAt: string; teamName: string; sourceCommitSha: string }>(
         connection, "/v1/profile/agent-publications", {
           method: "POST",
-          body: JSON.stringify({ ref: profileRef, teamId, agentId,
+          body: JSON.stringify({ ref: profileRef, teamId, agentId, audience,
             actionId: row.source === "action" ? row.action.id : undefined, digest: review?.digest }),
         });
       if ("digest" in result) {
@@ -80,8 +80,9 @@ export function ActivityControls({ row, connection, onClose }: {
     {published && <p>Published to {published}</p>}
     {preview && <>
       <strong>Publish to {preview.teamName}?</strong>
-      <p>This shares the {preview.agentName} package and its actions with the workspace.
-        Cloud validation can incur charges. No schedule will be created.</p>
+      <p>{preview.audience === "member"
+        ? "Only you can use this package. Other agents and files stay on this device."
+        : "This shares the package and its actions with the workspace."} Cloud validation can incur charges. No schedule will be created.</p>
       <p>Actions include {preview.actions.join(", ")}. MCP export is {preview.mcp ? "enabled for one or more actions" : "off"}.</p>
       <details><summary>{preview.files.length} files ({(preview.bytes / 1048576).toFixed(1)} MB)</summary>
         <ul>{preview.files.map(file => <li key={file}>{file}</li>)}</ul>
@@ -94,8 +95,10 @@ export function ActivityControls({ row, connection, onClose }: {
       {canPublish && !confirmDelete && <button type="button" className="training-button" disabled={!!busy}
         onClick={() => void publish(preview ?? undefined)}>
         {busy ? <LoaderCircle size={14} aria-hidden /> : <CloudUpload size={14} aria-hidden />}
-        {busy === "checking" ? "Checking package…" : busy === "publishing" ? "Publishing…" : preview ? "Confirm publish" : "Publish to cloud"}
+        {busy === "checking" ? "Checking package…" : busy === "publishing" ? "Publishing…" : preview ? "Confirm publish" : "Publish privately"}
       </button>}
+      {canPublish && !preview && !confirmDelete && <button type="button" className="training-button secondary"
+        disabled={!!busy} onClick={() => void publish(undefined, "team")}>Publish to team</button>}
       {canDelete && !preview && <button type="button" className="training-button secondary activity-delete" disabled={!!busy}
         onClick={() => confirmDelete ? void remove() : setConfirmDelete(true)}>
         <Trash2 size={14} aria-hidden />{confirmDelete ? "Confirm delete" : "Delete " + kind}
