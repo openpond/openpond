@@ -55,7 +55,7 @@
   flex: 0 0 32px;
   height: 32px;
   place-items: center;
-  border-radius: 8px;
+  border-radius: 50%;
   background: var(--surface-page);
   color: var(--accent-primary);
 }
@@ -298,17 +298,39 @@
   background: var(--surface-page);
   border-radius: 12px;
 }
+.tt-row {
+  display: flex;
+  align-items: center;
+}
+.tt-row:has(.tt-main[aria-expanded="true"]) {
+  background: var(--state-hover);
+}
+.tt-panel .tt-row .tt-complete {
+  display: grid;
+  flex: 0 0 40px;
+  height: 40px;
+  place-items: center;
+  background: transparent;
+  border: 0;
+  color: var(--text-secondary);
+}
+.tt-panel .tt-row button.tt-complete:hover:not(:disabled) {
+  color: var(--accent-primary);
+  background: var(--state-hover);
+  border-radius: 50%;
+}
 .tt-panel .tt-card .tt-main {
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   text-align: left;
   gap: 10px;
   background: transparent;
   border: 0;
   justify-content: flex-start;
-  padding: 13px;
+  padding: 13px 13px 13px 2px;
   font-size: 13px;
 }
-.tt-main > span:nth-child(2) {
+.tt-main > span:first-child {
   flex: 1;
   min-width: 0;
 }
@@ -317,20 +339,6 @@
 }
 .tt-main small {
   margin-top: 4px;
-}
-.tt-dot {
-  width: 15px;
-  height: 15px;
-  border: 1.5px solid var(--text-muted);
-  border-radius: 50%;
-}
-.tt-dot[data-state="in_progress"] {
-  background: var(--accent-primary);
-  border: 3px solid var(--surface-page);
-  outline: 1px solid var(--accent-primary);
-}
-.tt-dot[data-state="blocked"] {
-  border-color: var(--status-danger);
 }
 .tt-detail {
   padding: 0 13px 14px;

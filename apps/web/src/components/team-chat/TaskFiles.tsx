@@ -1,3 +1,7 @@
+import { createPortal } from "react-dom";
+import { AgentSetupDialogFrame } from "../chat/AgentSetupDialogs";
+import { useAgentDirectory } from "../schedules/work-agent-directory";
+import { WorkAgentBuilder, type FilePin } from "../schedules/WorkAgentBuilder";
 import { ConfirmTransfer, SharePins } from "./TaskTransfer";
 import { useContext, useState, useMemo, useEffect } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
@@ -56,7 +60,7 @@ async function external(value: string) {
   } else window.open(url.href, "_blank", "noopener,noreferrer");
 }
 
-function LinkButton({ link, label }: { link: TeamTaskLink; label?: string }) {
+export function LinkButton({ link, label }: { link: TeamTaskLink; label?: string }) {
   const { teamId, connection } = useContext(TaskScope)!;
   const toast = useAppToast();
   const [busy, setBusy] = useState(false);
@@ -436,6 +440,14 @@ export function HostedFiles({ shared, active }: { shared: boolean; active: boole
   const a = useTeamTasks();
   const scope = useContext(TaskScope);
   const files = useTaskLibrary("files", active && !!a);
+  const [pin, setFile] = useState<FilePin & { owner: string; team: string }>();
+  const [selected, choose] = useState("");
+  const context = a?.board && scope?.connection && pin?.team === a.board.teamId && pin.owner === a.board.userId
+    ? { connection: scope.connection, owner: { teamId: pin.team, actorId: pin.owner } } : null;
+  const directory = useAgentDirectory(context, active && !!context);
+  const agents = directory.data?.tasks.filter(d => (d.access === "creator" || d.access === "agent") && d.canRunNow) ?? [];
+  const executor = agents.find(d => d.definitionId === selected);
+  const toast = useAppToast();
   if (!a) return null;
   const entries = files.items.filter((f) => f.shared === shared);
   const attachments = shared
@@ -447,6 +459,19 @@ export function HostedFiles({ shared, active }: { shared: boolean; active: boole
     : [];
   return (
     <div className="tt-files">
+      {active && context && pin && directory.data && createPortal(
+        <AgentSetupDialogFrame title={pin.name} busy={false} error={null} onClose={() => setFile(undefined)}>
+          <DropdownSelect label="Use with agent" floating topLayer searchable value={selected}
+            options={[{ value: "", label: "New agent" }, ...agents.map(agent => ({ value: agent.definitionId, label: agent.name }))]}
+            onChange={choose} />
+          {(!selected || executor) && <WorkAgentBuilder key={selected} context={context} directory={directory.data}
+            initialFiles={[{ id: pin.id, name: pin.name, version: pin.version }]} agent={executor}
+            done={async (_id, conversationId) => {
+              setFile(undefined);
+              a.refresh();
+              toast?.(conversationId ? "Run requested. Follow it in Activity." : "Agent saved in Activity.", "success");
+            }} />}
+        </AgentSetupDialogFrame>, document.body)}
       {files.isLoading && <p>Loading files…</p>}
       {shared && !entries.length && !attachments.length && !files.isLoading && (
         <p>No shared files on this page.</p>
@@ -466,6 +491,10 @@ export function HostedFiles({ shared, active }: { shared: boolean; active: boole
             <LinkButton link={link} />
             <small>OpenPond / {new Date(f.createdAt).toLocaleDateString()}</small>
             <div className="tt-actions">
+              {f.revision && a.board && <button type="button" onClick={() => {
+                choose("");
+                setFile({ id: f.id, name: f.name, version: String(f.revision), owner: a.board!.userId, team: a.board!.teamId });
+              }}>Use with agent</button>}
               {f.conversationID && (
                 <LinkButton link={{ kind: "conversation", id: f.conversationID, title: "View chat" }} />
               )}

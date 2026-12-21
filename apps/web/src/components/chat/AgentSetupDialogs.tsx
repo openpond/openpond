@@ -172,7 +172,7 @@ export function ConfirmAgentSetupDialog({
   );
 }
 
-function AgentSetupDialogFrame({
+export function AgentSetupDialogFrame({
   busy,
   children,
   error,

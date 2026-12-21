@@ -34,12 +34,25 @@ type DraftRequest = {
   publish?: boolean;
   definitionId?: string;
   actions?: boolean;
+  agentRoute?: string;
+  requestId?: string;
   payload?: unknown;
 };
 
 async function automationDraftPayload(input: DraftRequest,
   scopedRequest: ReturnType<typeof createDesktopSavedWork>["draftRequest"]) {
   const { scope } = input;
+  if (input.agentRoute) {
+    if (!scope?.teamId || !scope.actorId) throw new Error("Choose a workspace for this agent.");
+    return scopedRequest(scope, {
+      method: input.method,
+      path: "/" + input.agentRoute + "?" + new URLSearchParams({ teamId: scope.teamId }),
+      ...(input.method === "POST" ? {
+        idempotencyKey: z.string().uuid().parse(input.requestId),
+        body: z.record(z.string(), z.unknown()).parse(input.payload),
+      } : {}),
+    });
+  }
   const request = (params: Parameters<typeof scopedRequest>[1]) =>
     scope ? scopedRequest(scope, params) : requestOpenPondPublicApi(params);
   if (input.actions && scope) return scopedRequest(scope, { path: "/saved-work/actions" });
@@ -47,6 +60,8 @@ async function automationDraftPayload(input: DraftRequest,
     const body = z
       .object({
         clientRequestId: z.string().uuid(),
+        linkRun: z.boolean().optional(),
+        afterRunId: z.string().min(1).max(191).optional(),
         teamTask: z
           .object({ id: z.string().min(1).max(191), revision: z.number().int().positive(),
             outputIds: z.array(z.string().min(1).max(191)).max(40).optional(),

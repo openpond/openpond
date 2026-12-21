@@ -11,6 +11,19 @@ export async function handleSavedWorkRoutes({
   requestUrl,
   response,
 }: HttpRouteContext): Promise<boolean> {
+  const agentRoute = /^\/v1\/workflows\/(activity(?:\/[\w-]+)?|agents(?:\/(?:visibility|connections|suggestions)|\/[\w-]+\/(?:run|shares|use))?)$/.exec(requestUrl.pathname);
+  const agentAction = /^\/v1\/(work-inputs(?:\/[\w-]+\/(?:finalize|import))?|saved-work\/drafts\/[\w-]+\/turn)$/.exec(requestUrl.pathname);
+  if ((agentRoute && request.method === "GET") || ((agentRoute || agentAction) && request.method === "POST")) {
+    const search = requestUrl.searchParams;
+    sendJson(response, 200, await deps.automationDraftPayload({
+      method: request.method,
+      scope: { teamId: search.get("teamId") ?? "", actorId: search.get("actorId") ?? "" },
+      agentRoute: agentRoute ? "workflows/" + agentRoute[1] : agentAction![1],
+      requestId: search.get("requestId") ?? undefined,
+      payload: request.method === "POST" ? await readJson(request) : undefined,
+    }));
+    return true;
+  }
   if (requestUrl.pathname === "/v1/saved-work") {
     if (request.method === "GET") {
       sendJson(response, 200, await deps.listHostedSavedWorkPayload());

@@ -1,3 +1,5 @@
+import { ConfirmDialog, useConfirmDialog } from "../common/ConfirmDialog";
+import { zoneLabel } from "../schedules/scheduledWorkFormatting";
 import { categories, dueLabel, taskGroups } from "./task-dates";
 import { AssignmentRecovery } from "./TaskRecovery";
 import { useContext, useState, useRef, useEffect } from "react";
@@ -12,7 +14,7 @@ import { dateFields, TaskEditor } from "./TaskEditor";
 import { TaskExecution } from "./TaskExecution";
 import { AttachOutput, TaskFiles, TaskSessions } from "./TaskFiles";
 import {
-  ArrowRight, Ban, Bot, BriefcaseBusiness, CheckCircle2, ChevronDown, ChevronRight, ListChecks,
+  ArrowRight, Ban, Bot, BriefcaseBusiness, CheckCircle2, Circle, UserCircle, ChevronDown, ChevronRight, ListChecks,
   MessageCircle, MessagesSquare, Monitor, MoreHorizontal, Pause, Pencil, Plus, Workflow, X,
 } from "../icons";
 import { WorkspaceActionButton, WorkspaceCommandMenu, type ToolbarAction } from "../workspace/ui/WorkspaceFrame";
@@ -182,19 +184,30 @@ function TaskList({ actions: a, page }: { actions: Loaded; page: Extract<TaskPag
             <h3>{label}</h3>
             {entries.map((t) => {
               const active = selected === t;
+              const mine = t.assigneeId === userId;
+              const waiting = t.dependsOn.some((id) => tasks.find((row) => row.id === id)?.status !== "done");
+              const complete = () => a.save({ action: "update", taskId: t.id, revision: t.revision, status: "done" });
               return (
                 <article className="tt-card" key={t.id}>
+                  <div className="tt-row">
+                    {mine && openTask(t) ? (
+                      <button type="button" className="tt-complete"
+                        disabled={a.saving || waiting}
+                        title={waiting ? "Complete the required tasks first" : "Mark complete"}
+                        aria-label={"Complete " + t.title} onClick={() => void complete()}>
+                        <Circle size={17} />
+                      </button>
+                    ) : (
+                      <span className="tt-complete">
+                        {t.status === "done" ? <CheckCircle2 size={17} /> : <UserCircle size={17} />}
+                      </span>
+                    )}
                   <button
                     type="button"
                     className="tt-main"
                     aria-expanded={active}
                     onClick={() => a.open({ kind: "tasks", id: active ? undefined : t.id, delegated })}
                   >
-                    {t.status === "done" ? (
-                      <CheckCircle2 size={16} />
-                    ) : (
-                      <span className="tt-dot" data-state={t.status} />
-                    )}
                     <span>
                       <strong>{t.title}</strong>
                       <small>
@@ -208,6 +221,7 @@ function TaskList({ actions: a, page }: { actions: Loaded; page: Extract<TaskPag
                     </span>
                     {active ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
                   </button>
+                  </div>
                   {active && <TaskDetail key={t.revision} t={t} a={a} />}
                 </article>
               );
@@ -234,12 +248,30 @@ function TaskDetail({ t, a }: { t: TeamTaskItem; a: Loaded }) {
   const waiting = t.dependsOn.some((id) => a.board.tasks.find((row) => row.id === id)?.status !== "done");
   const canEdit = mine || owner;
   const open = openTask(t);
+  const { confirmAction, confirmDialog, resolveConfirmDialog } = useConfirmDialog();
   const more: ToolbarAction[] = [];
+  const followUp = canEdit && (open || (owner && t.status === "done" && !t.approvedOutput));
+  const openRule = () => a.open({ kind: "rule", task: t, trigger: open ? "done" : "approved" });
+  if (canEdit && !open) {
+    more.push({ id: "reopen", label: "Reopen task", action: async () => {
+      if (await confirmAction({ title: "Reopen task?", body: t.title, confirmLabel: "Reopen" })) await change("assigned");
+    } });
+  }
+  if (owner && open && !mine) {
+    more.push({ id: "done", label: "Mark complete", icon: <CheckCircle2 />, disabled: waiting, action: async () => {
+      if (await confirmAction({ title: "Complete task for " + a.name(t.assigneeId) + "?", body: t.title, confirmLabel: "Mark complete" })) await change("done");
+    } });
+  }
+  if (canEdit && open && t.status !== "in_progress") {
+    more.push({ id: "start", label: t.status === "blocked" ? "Unblock" : "Start work", action: () => void change("in_progress") });
+  }
   if (canEdit && open && t.status !== "blocked") {
     more.push({ id: "block", label: "Block task", icon: <Pause />, action: () => block(true) });
   }
   if (owner && open) {
-    more.push({ id: "cancel", label: "Cancel task", icon: <Ban />, action: () => void change("cancelled") });
+    more.push({ id: "cancel", label: "Cancel task", icon: <Ban />, action: async () => {
+      if (await confirmAction({ title: "Cancel task?", body: t.title, confirmLabel: "Cancel task", cancelLabel: "Keep task", tone: "danger" })) await change("cancelled");
+    } });
   }
   async function change(status: TeamTaskItem["status"]) {
     await a.save({
@@ -252,6 +284,7 @@ function TaskDetail({ t, a }: { t: TeamTaskItem; a: Loaded }) {
   }
   return (
     <div className="tt-detail" ref={detail}>
+      <ConfirmDialog state={confirmDialog} onResolve={resolveConfirmDialog} />
       {t.sourceAgent && <small>Requested via {t.sourceAgent}</small>}
       {t.notes && <p className="tt-notes">{t.notes}</p>}
       {t.blocker && (
@@ -324,10 +357,18 @@ function TaskDetail({ t, a }: { t: TeamTaskItem; a: Loaded }) {
                 </button>
               </details>
             )}
-            {["waiting", "pending"].includes(r.status) && (
+            {(["waiting", "pending"].includes(r.status) || (r.status === "started" && r.definitionId)) && (
               <button
                 disabled={a.saving}
-                onClick={() => void a.save({ action: "cancel_rule", ruleId: r.id })}
+                onClick={async () => {
+                  if (await confirmAction({
+                    title: "Cancel follow-up?",
+                    body: "Work already sent for “" + t.title + "” cannot be undone.",
+                    confirmLabel: "Cancel follow-up", cancelLabel: "Keep follow-up", tone: "danger",
+                  })) {
+                    void a.save({ action: "cancel_rule", ruleId: r.id });
+                  }
+                }}
               >
                 Cancel rule
               </button>
@@ -338,10 +379,6 @@ function TaskDetail({ t, a }: { t: TeamTaskItem; a: Loaded }) {
         {canEdit && open && waiting && <small>Waiting on prerequisites</small>}
         <div className="tt-actions tt-task-bar">
           <div className="tt-actions tt-shortcuts">
-            <WorkspaceActionButton label="Ask Chief" icon={<BriefcaseBusiness />} action={() => {
-              a.close();
-              a.openChat(t, true);
-            }} />
             {t.threadId && (
               <WorkspaceActionButton label="Open discussion" icon={<MessagesSquare />} action={() => {
                 a.close();
@@ -366,28 +403,13 @@ function TaskDetail({ t, a }: { t: TeamTaskItem; a: Loaded }) {
                 <WorkspaceActionButton label="Run with agent" icon={<Bot />} action={() => a.open({ kind: "run", task: t })} />
               </>
             )}
+            {followUp && (
+              <WorkspaceActionButton label="Follow up once" icon={<Workflow />} action={openRule} />
+            )}
             {!!more.length && (
               <WorkspaceCommandMenu label="More task actions" icon={<MoreHorizontal />} actions={more} />
             )}
           </div>
-          {canEdit && !blocking && (
-            <div className="tt-actions tt-status-actions">
-              {open ? (
-                <>
-                  {t.status !== "in_progress" && (
-                    <button onClick={() => void change("in_progress")}>
-                      {t.status === "blocked" ? "Unblock" : "Start"}
-                    </button>
-                  )}
-                  <button className="tt-primary" disabled={waiting} onClick={() => void change("done")}>
-                    <CheckCircle2 size={14} /> Mark complete
-                  </button>
-                </>
-              ) : (
-                <button onClick={() => void change("assigned")}>Reopen task</button>
-              )}
-            </div>
-          )}
         </div>
         {blocking && (
           <>
@@ -420,6 +442,7 @@ function ChiefForm({ actions: a }: { actions: Loaded }) {
   const scope = useContext(TaskScope)!;
   const toast = useAppToast();
   const { nextRunAt, ...settings } = a.board.chief;
+  if (a.board.chiefConfigured === false) settings.timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const [form, set] = useState(settings);
   const [confirm, ask] = useState(false);
   const dirty = JSON.stringify(form) !== JSON.stringify(settings);
@@ -449,7 +472,7 @@ function ChiefForm({ actions: a }: { actions: Loaded }) {
     >
       <fieldset disabled={a.saving}>
         <h3>{scope.teamName || "Current workspace"}</h3>
-        {settings.enabled && a.board.briefing && (
+        {a.board.briefing && (
           <section>
             <h4>Latest briefing</h4>
             <small>
@@ -491,7 +514,7 @@ function ChiefForm({ actions: a }: { actions: Loaded }) {
               floating
               topLayer
               searchable
-              options={zones.map((value) => ({ value, label: value }))}
+              options={zones.map((value) => ({ value, label: zoneLabel(value, nextRunAt) }))}
               value={form.timeZone}
               onChange={(timeZone) => set({ ...form, timeZone })}
             />
@@ -560,7 +583,7 @@ function ChiefForm({ actions: a }: { actions: Loaded }) {
           <button className="tt-primary" type="submit" disabled={!dirty}>
             Save schedule
           </button>
-          {form.enabled && !dirty && (
+          {!dirty && (
             <button
               type="button"
               disabled={a.board.reviewStatus === "pending"}
@@ -570,7 +593,7 @@ function ChiefForm({ actions: a }: { actions: Loaded }) {
                   return;
                 }
                 ask(false);
-                if (await a.save({ action: "review" })) {
+                if (await a.save({ action: "review", once: !form.enabled, timeZone: form.timeZone })) {
                   toast?.("Chief review requested.", "success");
                   a.open({ kind: "tasks" });
                 }
@@ -580,7 +603,7 @@ function ChiefForm({ actions: a }: { actions: Loaded }) {
                 ? "Review pending"
                 : confirm
                   ? "Confirm using workspace credits"
-                  : "Review now"}
+                  : form.enabled ? "Review now" : "Review once"}
               <ArrowRight size={14} />
             </button>
           )}

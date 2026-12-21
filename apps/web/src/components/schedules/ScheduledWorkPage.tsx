@@ -1,4 +1,8 @@
 import { WorkflowHistory } from "../team-chat/TaskWorkflow";
+import { createPortal } from "react-dom";
+import { AgentSetupDialogFrame } from "../chat/AgentSetupDialogs";
+import { WorkAgentDirectory, WorkAgentDetail } from "./WorkAgentDirectory";
+import { useAgentDirectory } from "./work-agent-directory";
 import { ChiefScheduleShortcut } from "../team-chat/TeamTasks";
 import { WorkspaceCommandMenu, type ToolbarAction } from "../workspace/ui/WorkspaceFrame";
 import { PanelHeaderMenu, PanelHeaderSlot } from "../workspace/dock/PanelHeaderMenu";
@@ -41,6 +45,7 @@ import {
 } from "../../lib/scheduled-work-view-preference";
 import {
   CirclePlus,
+  Settings,
   ExternalLink,
   ListFilter,
   Pause,
@@ -74,6 +79,7 @@ import {
 } from "./scheduleRowLogic";
 import {
   capitalize,
+  zoneLabel,
   formatScheduledRunAt,
 } from "./scheduledWorkFormatting";
 export { formatScheduledRunAt } from "./scheduledWorkFormatting";
@@ -188,7 +194,18 @@ export function ScheduledWorkPage({
   const [authoring, setAuthoring] = useState<DraftIntent | null>(null);
   const discardGuard = useRef<(() => boolean) | null>(null);
   const previousProject = useRef(projectKey);
+  const pane = useRef<HTMLElement>(null);
+  const [compactAgent, setCompactAgent] = useState(false);
   const selectionInScope = previousProject.current === projectKey && inventory.enabled ? selectedScheduleKey : null;
+  const agentSelection = selectionInScope?.startsWith("work-agent:") ? selectionInScope.slice(11) : null;
+  const agentContext = connection && !projectKey && hostedAvailable && scope?.actorId && scope.teamId
+    ? { connection, owner: { actorId: scope.actorId, teamId: scope.teamId } } : null;
+  const directoryVisible = view === "agents" && (filter === "all" || filter === "catalog");
+  const agentDirectory = useAgentDirectory(agentContext, active && inventory.enabled && (directoryVisible || !!agentSelection));
+  const agentPage = agentDirectory.isError ? undefined : agentDirectory.data;
+  async function refreshAgents() {
+    await Promise.all([agentDirectory.refetch(), savedWork.invalidate()]);
+  }
   const rows = useMemo(() => scheduledRows(savedWork.definitions), [savedWork.definitions]);
   const selectedActivity = selectionInScope?.startsWith("apps:")
     ? inventory.scheduled.find(row => row.key === selectionInScope.slice(5))
@@ -236,8 +253,8 @@ export function ScheduledWorkPage({
   }, [onDetailOpenChange, projectKey]);
 
   useEffect(() => {
-    if (!creatingDraft && !detailOpen && selectedScheduleKey) setSelectedScheduleKey(null);
-  }, [creatingDraft, detailOpen, selectedScheduleKey]);
+    if (!creatingDraft && !detailOpen && selectedScheduleKey && !compactAgent) setSelectedScheduleKey(null);
+  }, [creatingDraft, detailOpen, selectedScheduleKey, compactAgent]);
 
   useEffect(() => {
     if (priorRecovery.current === recovery) return;
@@ -269,8 +286,10 @@ export function ScheduledWorkPage({
     void requestDesktopViewChange(() => {
       if (discardGuard.current?.() === false) return;
       if (key === "new-draft") setAuthoring(null);
+      const compact = key.startsWith("work-agent:") && (pane.current?.clientHeight ?? 0) < 480;
+      setCompactAgent(compact);
       setSelectedScheduleKey(key);
-      onDetailOpenChange(key !== "new-draft");
+      onDetailOpenChange(key !== "new-draft" && !compact);
     });
   }
 
@@ -317,7 +336,9 @@ export function ScheduledWorkPage({
   const newActions: ToolbarAction[] = [
     { id: "automation", label: "New automation", disabled: cannotCreate, action: () => selectSchedule("new-draft") },
     { id: "action", label: "New action", disabled: cannotCreate, action: () => onAuthor("action") },
-    { id: "agent", label: "New agent", disabled: cannotCreate, action: () => onAuthor("agent") },
+    { id: "agent", label: "New agent", disabled: cannotCreate,
+      action: () => agentContext ? selectSchedule("work-agent:new") : onAuthor("agent") },
+    ...(agentContext ? [{ id: "profile-agent", label: "Create Profile agent in Work", disabled: cannotCreate, action: () => onAuthor("agent") }] : []),
   ];
   const viewActions: ToolbarAction[] = [
     ...activityViews.map(item => ({
@@ -351,10 +372,18 @@ export function ScheduledWorkPage({
       icon: <RefreshCw size={15} />, disabled: manualRefreshing || !connection || busy, action: () => void refreshSchedules() },
   ];
 
+  const agentBody = agentSelection && agentContext && (agentPage ?
+    <WorkAgentDetail key={JSON.stringify([agentContext.owner, agentSelection])} context={agentContext}
+      select={selectSchedule} selection={agentSelection} directory={agentPage} runs={savedWork.runs}
+      refresh={refreshAgents} discardGuard={discardGuard}
+      createAction={() => { closeDetail(); onAuthor("action"); }}
+      open={id => { if (savedWork.webBaseUrl) void openExternalUrl(hostedConversationUrl(savedWork.webBaseUrl, id), id); }} />
+    : agentDirectory.isError ? <button type="button" className="training-button secondary" onClick={() => void refreshAgents()}>Retry agents</button>
+    : <LoadingMessage label="Loading agents" />);
   return (
-    <section
+    <section ref={pane}
       aria-label={heading}
-      className={`scheduled-work-view${selectedActivity || selectedHosted || selectedLocal || selectedChat || selectedProfile || editingLocal ? " detail-open" : ""}${detailExpanded ? " detail-expanded" : ""}`}
+      className={`scheduled-work-view${(agentSelection && !compactAgent) || selectedActivity || selectedHosted || selectedLocal || selectedChat || selectedProfile || editingLocal ? " detail-open" : ""}${detailExpanded ? " detail-expanded" : ""}`}
     >
       <div className="scheduled-work-scroll">
         <PanelHeaderSlot>
@@ -366,6 +395,8 @@ export function ScheduledWorkPage({
             key={JSON.stringify([owner, projectKey])} /></Suspense>
         </PanelHeaderSlot>}
         <div className="scheduled-work-content">
+          {directoryVisible && agentContext && agentPage && <WorkAgentDirectory context={agentContext}
+            directory={agentPage} refresh={refreshAgents} select={selectSchedule} />}
           {scheduled && <ChiefScheduleShortcut />}
           {(scheduled || view === "all") && !projectKey && <WorkflowHistory />}
           {inventory.unavailable.length > 0 && <p className="activity-note">Unavailable sources — {inventory.unavailable.join(", ")}</p>}
@@ -387,6 +418,15 @@ export function ScheduledWorkPage({
         </div>
       </div>
       <Suspense fallback={<LoadingMessage label="Loading details" />}>
+      {agentBody && compactAgent && active && createPortal(
+        <AgentSetupDialogFrame busy={false} error={null} title="Work agent" onClose={closeDetail}>
+          {agentBody}
+        </AgentSetupDialogFrame>, document.body)}
+      {agentBody && !compactAgent && <ScheduleDetailPanel kind="activity" label="Work agent"
+        detailExpanded={detailExpanded} onClose={closeDetail} onDetailResizeStart={onDetailResizeStart}
+        onToggleDetailExpanded={onToggleDetailExpanded}>
+        {agentBody}
+      </ScheduleDetailPanel>}
       {selectedActivity && connection && <ActivityDetail key={selectedActivity.key} connection={connection}
         scopeKey={scopeKey} row={selectedActivity} select={selectSchedule} openChat={onOpenSession}
         openHosted={savedWork.webBaseUrl ? id => void openExternalUrl(hostedConversationUrl(savedWork.webBaseUrl!, id), id) : undefined}
@@ -446,7 +486,7 @@ export function ScheduledWorkPage({
               owner={{ actorId: scope.actorId, teamId: selectedHosted.definition.teamId }}
               refresh={savedWork.invalidate} />
           ) : null}
-          key={`${hostedScheduleKey(selectedHosted)}:${selectedHosted.definition.version}:${selectedHosted.schedule.configurationVersion}`}
+          key={hostedScheduleKey(selectedHosted)}
           onClose={closeDetail}
           onDelete={async () => {
             await savedWork.remove(selectedHosted.definition.teamId, selectedHosted.schedule.id);
@@ -655,7 +695,14 @@ function ScheduleDetail({
   runs: HostedSavedWorkRun[];
   webBaseUrl: string | null;
 }) {
-  const recurrence = recurrenceForEditor(row.schedule);
+  const [base, setBase] = useState(row);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const recurrence = recurrenceForEditor(base.schedule);
+  const stale = row.schedule.configurationVersion !== base.schedule.configurationVersion ||
+    row.definition.version !== base.definition.version;
+  const zones = useMemo(() => Array.from(new Set([
+    row.schedule.timeZone, localTimeZone(), "UTC", ...Intl.supportedValuesOf("timeZone"),
+  ])).map((value) => ({ value, label: zoneLabel(value, row.schedule.nextRunAt) })), [row.schedule.timeZone, row.schedule.nextRunAt]);
   const [name, setName] = useState(row.definition.name);
   const [prompt, setPrompt] = useState(row.definition.prompt);
   const [frequency, setFrequency] = useState<Frequency | "custom">(recurrence.kind);
@@ -674,8 +721,8 @@ function ScheduleDetail({
     ? hostedConversationUrl(webBaseUrl, latestConversationId)
     : null;
   const dirty =
-    name !== row.definition.name ||
-    prompt !== row.definition.prompt ||
+    name !== base.definition.name ||
+    prompt !== base.definition.prompt ||
     frequency !== recurrence.kind ||
     timeZone !== recurrence.timeZone ||
     startDate !== recurrence.startDate ||
@@ -683,9 +730,30 @@ function ScheduleDetail({
     weekday !== (recurrence.weekdays?.[0] ?? "monday") ||
     dayOfMonth !== (recurrence.dayOfMonth ?? 1);
 
+  function reloadTiming() {
+    const next = recurrenceForEditor(row.schedule);
+    setBase(row);
+    setName(row.definition.name);
+    setPrompt(row.definition.prompt);
+    setFrequency(next.kind);
+    setTimeZone(next.timeZone);
+    setStartDate(next.startDate);
+    setLocalTime(next.localTime);
+    setWeekday(next.weekdays?.[0] ?? "monday");
+    setDayOfMonth(next.dayOfMonth ?? 1);
+  }
+  useEffect(() => {
+    if (!stale || pending) return;
+    const next = recurrenceForEditor(row.schedule);
+    if (!dirty || (name === row.definition.name && prompt === row.definition.prompt &&
+        frequency === next.kind && timeZone === next.timeZone && startDate === next.startDate &&
+        localTime === next.localTime && (frequency !== "weekly" || weekday === next.weekdays?.[0]) &&
+        (frequency !== "monthly" || dayOfMonth === next.dayOfMonth))) reloadTiming();
+  }, [row, stale, dirty, pending]);
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!canEditSchedule || frequency === "custom") return;
+    if (!canEditSchedule || stale || frequency === "custom") return;
     await onSave({
       ...(canEditSettings ? { name, prompt } : {}),
       recurrence: {
@@ -720,6 +788,10 @@ function ScheduleDetail({
             </div>
           </div>
           <div className="scheduled-detail-header-controls">
+            <button className="scheduled-icon-button" type="button" aria-label="Agent settings"
+              aria-expanded={settingsOpen} onClick={() => setSettingsOpen(!settingsOpen)}>
+              <Settings size={16} />
+            </button>
             <button
               aria-label="Delete schedule"
               className="scheduled-icon-button"
@@ -733,7 +805,8 @@ function ScheduleDetail({
           </div>
         </div>
 
-        <DetailSection title="Task">
+        <div hidden={!settingsOpen}>
+        <DetailSection title="Agent settings">
           <dl className="scheduled-detail-fields">
             <DetailField label="Workspace" value={row.definition.workspaceName} />
             <DetailField label="Target" value={row.definition.runTarget ? capitalize(row.definition.runTarget) : "Unknown"} />
@@ -761,11 +834,15 @@ function ScheduleDetail({
         </DetailSection>
 
         {promptEditor}
+        </div>
         <DetailSection title="Schedule">
+          {stale && dirty && !pending && (
+            <button type="button" onClick={reloadTiming}>Discard my edits and reload the changed schedule</button>
+          )}
           {expression ? (
             <dl className="scheduled-detail-fields">
               <DetailField label="Custom schedule" value={expression} />
-              <DetailField label="Timezone" value={recurrence.timeZone} />
+              <DetailField label="Time zone" value={zoneLabel(recurrence.timeZone, row.schedule.nextRunAt)} />
             </dl>
           ) : <fieldset className="scheduled-field-grid" disabled={!canEditSchedule}>
             <DropdownSelect label="Repeat" value={frequency} options={frequencyOptions}
@@ -804,14 +881,8 @@ function ScheduleDetail({
                 value={localTime}
               />
             </label>
-            <label className="scheduled-field scheduled-field-wide">
-              <span>Timezone</span>
-              <input
-                onChange={(event) => setTimeZone(event.target.value)}
-                required
-                value={timeZone}
-              />
-            </label>
+            <DropdownSelect label="Time zone" value={timeZone} options={zones}
+              disabled={!canEditSchedule} onChange={setTimeZone} searchable floating topLayer />
           </fieldset>}
           <p className="scheduled-next-run">
             Next run: {formatScheduledRunAt(row.schedule.nextRunAt, recurrence.timeZone)}
@@ -820,7 +891,7 @@ function ScheduleDetail({
 
         <div className="scheduled-detail-actions">
           {canEditSchedule && dirty ? (
-            <button disabled={pending} type="submit">
+            <button disabled={pending || stale} type="submit">
               <Save size={15} />
               <span>Save</span>
             </button>

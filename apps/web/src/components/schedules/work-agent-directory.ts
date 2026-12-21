@@ -1,0 +1,53 @@
+import { useQuery } from "@tanstack/react-query";
+import type { AutomationOwner, ClientConnection } from "../../api";
+import { apiFetch } from "../../api/api-client";
+import { useErrorToast } from "../../app/AppToastContext";
+import { connectionQueryScope } from "../../lib/query-scope";
+
+export type AgentContext = { connection: ClientConnection; owner: AutomationOwner };
+export type Role = {
+  id: string; name: string; version: number; category: string; starter: boolean;
+  example: string; actions: string[]; instructions: string;
+};
+export type AgentInvitation = {
+  id: string; name: string; version: number; ownerUserId: string;
+  templateId?: string; templateAction?: string; actions: string[];
+};
+export type WorkAgent = AgentInvitation & {
+  definitionId: string; prompt: string; sharedDefinitionId?: string;
+  modelId: string; runTarget: string; supportsTaskRule: boolean;
+  access: string; canRunNow: boolean; isAgent: boolean;
+  latest?: { conversationId: string; createdAt: string; status: string; resultPreview?: string };
+  schedules: Array<{ id: string; enabled: boolean; timeZone: string; nextRunAt?: string }>;
+};
+export type Directory = {
+  teamId: string; canRun: boolean; tasks: WorkAgent[]; sharedAgents: AgentInvitation[];
+  templates: Role[]; hiddenRoles: string[];
+};
+
+export function agentRequest<T>({ connection, owner }: AgentContext, path: string, body?: object,
+  requestId: string = crypto.randomUUID(), signal?: AbortSignal) {
+  const query = new URLSearchParams({ teamId: owner.teamId, actorId: owner.actorId });
+  if (body) query.set("requestId", requestId);
+  const route = path.startsWith("work-inputs") || path.startsWith("saved-work/") ? path : "workflows/" + path;
+  return apiFetch<T>(connection, "/v1/" + route + "?" + query,
+    { signal, ...(body ? { method: "POST", body: JSON.stringify(body) } : {}) });
+}
+
+export function useAgentDirectory(context: AgentContext | null, active: boolean) {
+  const query = useQuery({
+    queryKey: ["work-agents", connectionQueryScope(context?.connection ?? null), context?.owner],
+    enabled: !!context && active, retry: false, gcTime: 0, refetchInterval: active ? 20000 : false,
+    queryFn: async ({ signal }) => {
+      const page = await agentRequest<Directory>(context!, "activity", undefined, undefined, signal);
+      if (page.teamId !== context!.owner.teamId) throw new Error("The agent workspace changed.");
+      const bound = new Set(page.tasks.map(task => task.sharedDefinitionId));
+      return {
+        ...page, executionChoices: page.tasks, tasks: page.tasks.filter(task => task.isAgent),
+        sharedAgents: (page.sharedAgents ?? []).filter(agent => !bound.has(agent.id)),
+      };
+    },
+  });
+  useErrorToast(query.error, { enabled: active, prefix: "Work agents" });
+  return query;
+}

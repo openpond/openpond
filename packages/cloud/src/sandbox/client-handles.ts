@@ -114,16 +114,18 @@ export function createSandboxProjectNamespace(client: OpenPondSandboxClient) {
   };
 }
 
+type HostedProfileScope = { teamId: string; audience?: "member"; projectId?: string };
+
 export function createSandboxProfileNamespace(client: OpenPondSandboxClient): {
-  get(input: { teamId: string }): Promise<OpenPondHostedProfileSummary | null>;
-  status(input: { teamId: string }): Promise<OpenPondHostedProfileSummary | null>;
-  ensureHosted(input: { teamId: string }): Promise<OpenPondHostedProfileSummary>;
+  get(input: HostedProfileScope): Promise<OpenPondHostedProfileSummary | null>;
+  status(input: HostedProfileScope): Promise<OpenPondHostedProfileSummary | null>;
+  ensureHosted(input: HostedProfileScope): Promise<OpenPondHostedProfileSummary>;
   push(input: OpenPondHostedProfilePushInput): Promise<OpenPondHostedProfilePushResponse>;
 } {
   return {
-    get: (input: { teamId: string }) => client.getHostedProfile(input),
-    status: (input: { teamId: string }) => client.getHostedProfile(input),
-    ensureHosted: (input: { teamId: string }) =>
+    get: (input: HostedProfileScope) => client.getHostedProfile(input),
+    status: (input: HostedProfileScope) => client.getHostedProfile(input),
+    ensureHosted: (input: HostedProfileScope) =>
       client.ensureHostedProfile(input),
     push: (input: OpenPondHostedProfilePushInput) =>
       client.pushHostedProfile(input),
