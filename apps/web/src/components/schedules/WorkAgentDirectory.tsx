@@ -2,12 +2,12 @@ import { AgentConversation } from "./AgentConversation";
 import { useState, useRef, type Ref } from "react";
 import { useAppToast } from "../../app/AppToastContext";
 import { useTeamTasks } from "../team-chat/TeamTasks";
-import { Settings, CirclePlus } from "../icons";
+import { Settings, CirclePlus, Play, Pencil } from "../icons";
 import { DropdownSelect } from "../DropdownSelect";
 import { DetailSection, ScheduleRunRow } from "./ScheduledWorkDetailParts";
 import { HostedPromptRevision } from "./HostedPromptRevision";
 import { formatScheduledRunAt } from "./scheduledWorkFormatting";
-import { WorkAgentBuilder, AgentFilePicker, type FilePin } from "./WorkAgentBuilder";
+import { WorkAgentBuilder, AgentFilePicker, type SetupSection, type FilePin } from "./WorkAgentBuilder";
 import { AgentSuggestions } from "./AgentSuggestions";
 import { AgentSharing } from "./AgentSharing";
 import { type DesktopHostedSavedWorkResponse } from "@openpond/contracts";
@@ -61,8 +61,7 @@ export function WorkAgentDirectory({ context, directory, select, refresh }: Prop
     <div className="work-agent-list">
       {starters.filter(role => !hidden.has(role.id) && !agents.some(a => a.access === "creator" && a.templateId === role.id))
         .map(role => <button key={role.id} type="button" disabled={busy}
-          onClick={() => role.id === "chief" && tasks?.board?.teamId === context.owner.teamId && tasks.board.chief.enabled
-            ? void change("agents/chief/inbox", {}) : select("work-agent:role:" + role.id)}>
+          onClick={() => select("work-agent:role:" + role.id)}>
           <Avatar role={role.id} /><span>{role.name}<small>{role.actions[0]}</small></span>
         </button>)}
       {agents.map(a => <button key={a.id} type="button" onClick={() => select("work-agent:" + a.definitionId)}>
@@ -77,7 +76,8 @@ export function WorkAgentDirectory({ context, directory, select, refresh }: Prop
   </section>;
 }
 
-function AddSchedule({ agent, context, refresh }: { agent: WorkAgent; context: AgentContext; refresh(): Promise<void> }) {
+function AddSchedule({ agent, context, refresh, close }: { agent: WorkAgent; context: AgentContext; refresh(): Promise<void>; close(): void }) {
+  const [importing, setImporting] = useState(false);
   const [files, setFiles] = useState<FilePin[]>([]);
   const [time, setTime] = useState("09:00");
   const [actionId, setActionId] = useState(agent.actionCatalog?.find(a => a.label === agent.templateAction)?.id ?? agent.actionCatalog?.[0]?.id);
@@ -100,10 +100,12 @@ function AddSchedule({ agent, context, refresh }: { agent: WorkAgent; context: A
       request.current = crypto.randomUUID();
       setFiles([]);
       toast?.("Schedule added.", "success");
+      close();
     } catch (e) { toast?.(e instanceof Error ? e.message : "Unable to schedule.", "error"); }
     finally { saving(false); }
   }
-  return <details><summary>Add schedule</summary>
+  return <DetailSection title="New schedule">
+    <div className="work-agent-form">
     {agent.actionCatalog && agent.actionCatalog.length > 1 && <DropdownSelect label="Action" floating topLayer
       value={actionId ?? ""} disabled={busy} options={agent.actionCatalog.map(a => ({value: a.id, label: a.label}))}
       onChange={value => { setActionId(value); request.current = crypto.randomUUID(); }} />}
@@ -112,19 +114,24 @@ function AddSchedule({ agent, context, refresh }: { agent: WorkAgent; context: A
         ({ value: value.toLowerCase(), label: value }))} onChange={value => { setDay(value); request.current = crypto.randomUUID(); }} />
     <label className="scheduled-field"><span>Time ({label})</span><input type="time" disabled={busy} value={time}
       onChange={e => { setTime(e.target.value); request.current = crypto.randomUUID(); }} /></label>
-    <fieldset disabled={busy} className="work-agent-form"><AgentFilePicker context={context} files={files} change={next => {
+    <fieldset disabled={busy} className="work-agent-form"><AgentFilePicker onPending={setImporting} context={context} files={files} change={next => {
       request.current = crypto.randomUUID(); setFiles(next);
     }} /></fieldset>
-    <p>{agent.name} v{agent.version} creates one private task per run using workspace credits. {agent.modelLimitLabel} {files.length > 0 && "Only these file versions can be used. If access changes, the run stops."}</p>
-    <button className="training-button secondary" disabled={busy || !time} type="button" onClick={() => void schedule()}>Schedule</button>
-  </details>;
+    {agent.setup?.files.map(f => <small key={f.id}>Agent file {f.name} v{f.version}</small>)}
+    <p>{agent.name} v{agent.version} creates one private task per run using workspace credits. {agent.modelLimitLabel} {files.length > 0 && "These additional versions apply to this schedule only."}</p>
+    <button className="training-button secondary" disabled={busy || importing || !time || agent.setup?.files.some(f => f.unavailable)} type="button" onClick={() => void schedule()}>Approve schedule</button>
+    </div>
+  </DetailSection>;
 }
 
 export function WorkAgentDetail({ context, directory, select, refresh, selection, runs, open, createAction, discardGuard }: Props & {
   selection: string; runs: DesktopHostedSavedWorkResponse["runs"]; open(id: string): void;
   createAction(): void; discardGuard: Ref<() => boolean>;
 }) {
-  const [settings, show] = useState(false);
+  type Panel = "overview" | "settings" | "chat" | "run" | "schedule" | "edit";
+  const [panel, show] = useState<Panel>("overview");
+  const [focus, setFocus] = useState<SetupSection>();
+  const [actionId, choose] = useState<string>();
   const tasks = useTeamTasks();
   const toast = useAppToast();
   const [updating, setUpdating] = useState(false);
@@ -132,6 +139,7 @@ export function WorkAgentDetail({ context, directory, select, refresh, selection
     setUpdating(true);
     try {
       await agentRequest(context, "activity/" + item.id, {action: "setAgentEnabled", enabled: !item.agentEnabled});
+      if (panel === "run" || panel === "schedule" || panel === "chat") show("overview");
       await refresh();
     } catch (error) { toast?.(error instanceof Error ? error.message : "Could not change agent status.", "error"); }
     finally { setUpdating(false); }
@@ -139,54 +147,97 @@ export function WorkAgentDetail({ context, directory, select, refresh, selection
   const agent = directory.tasks.find(a => a.definitionId === selection);
   const prior = runs.filter(r => r.teamId === context.owner.teamId &&
     (r.definitionId === selection || (agent && r.taskId === agent.id)));
-  async function done(id: string, conversation?: string) {
+  const runKey = (id: string) => "hosted-run:" + JSON.stringify([context.owner.teamId, id]);
+  async function done(id: string, runId?: string) {
     await refresh();
-    select("work-agent:" + id);
-    if (conversation) open(conversation);
+    show("overview");
+    if (runId) toast?.("Private task started. Follow its progress in Activity.", "success");
+    select(runId ? runKey(runId) : "work-agent:" + id);
   }
   const props = { context, directory, done, createAction };
   if (selection === "new" || selection.startsWith("role:")) return <DetailSection title="New agent">
     <WorkAgentBuilder key={selection} {...props} initial={directory.templates.find(role => "role:" + role.id === selection)} />
   </DetailSection>;
   if (!agent) return <p>This agent is no longer available.</p>;
+  const owner = agent.access === "creator";
+  const available = agent.agentEnabled !== false && !updating;
+  const missing = agent.setup?.files.some(f => f.unavailable);
+  const canRun = available && agent.canRunNow && !missing;
+  const openPanel = (next: Panel, action?: string, focus?: SetupSection) => {
+    if (panel === "settings" && discardGuard && typeof discardGuard !== "function" &&
+        discardGuard.current?.() === false) return;
+    setFocus(focus);
+    choose(action);
+    show(next === panel && !action ? "overview" : next);
+  };
   return <>
-    <div className="scheduled-detail-header">
+    <div className="scheduled-detail-header agent-identity">
       <div className="scheduled-detail-title-row"><Avatar role={agent.templateId} /><h2>{agent.name}</h2></div>
-      {agent.access === "creator" && agent.agentEnabled !== undefined && <label><input type="checkbox" role="switch"
-        checked={agent.agentEnabled} onChange={() => void toggle(agent)} disabled={updating} /> On</label>}
-      <button type="button" className="scheduled-icon-button" aria-label="Agent settings" aria-pressed={settings}
-        onClick={() => show(!settings)}><Settings size={16} /></button>
+      {owner && agent.agentEnabled !== undefined && <label className="agent-switch"><input type="checkbox" role="switch"
+        aria-label={"Enable " + agent.name} checked={agent.agentEnabled} onChange={() => void toggle(agent)} disabled={updating} />
+        {agent.agentEnabled ? "On" : "Off"}</label>}
+      <button type="button" className="scheduled-icon-button" aria-label="Agent settings" aria-pressed={panel === "settings"}
+        onClick={() => openPanel("settings")}><Settings size={16} /></button>
     </div>
-    {settings ? <>
-      {agent.templateId === "chief" && tasks && <button type="button" className="training-button secondary"
+    <div className="scheduled-detail-actions agent-controls">
+      {panel !== "overview" && <button type="button" className="training-button secondary" onClick={() => openPanel("overview")}>Details</button>}
+      <button type="button" className="training-button secondary" aria-pressed={panel === "chat"} disabled={!available}
+        onClick={() => openPanel("chat")}>Chat</button>
+      <button type="button" className="training-button secondary" aria-pressed={panel === "run"} disabled={!canRun}
+        onClick={() => openPanel("run")}><Play size={14} />Run</button>
+      <button type="button" className="training-button secondary" aria-pressed={panel === "schedule"} disabled={!canRun}
+        onClick={() => openPanel("schedule")}>Schedule</button>
+    </div>
+    {agent.agentEnabled === false && <p>Off. New tasks and schedules are paused.</p>}
+    {missing && <p>Update unavailable files in Access before running.</p>}
+    {panel === "settings" && <>
+      {owner && agent.templateId === "chief" && tasks && <button type="button" className="training-button secondary"
         onClick={() => tasks.open({kind:"chief"})}>Daily briefing settings</button>}
-      <DetailSection title={"Instructions / v" + agent.version}>
-        <p className="work-agent-prompt">{agent.prompt}</p>
-        {agent.actions.map(action => <code key={action}>{action}</code>)}
-        {agent.access === "creator" && <HostedPromptRevision connection={context.connection} owner={context.owner}
+      {owner && <DetailSection title={"Prompt revisions / v" + agent.version}>
+        <HostedPromptRevision connection={context.connection} owner={context.owner}
           row={{ definition: { taskId: agent.id, version: agent.version } }} openChat={open}
-          published={id => select("work-agent:" + id)} discardGuard={discardGuard} refresh={refresh} />}
+          published={id => select("work-agent:" + id)} discardGuard={discardGuard} refresh={refresh} />
+      </DetailSection>}
+      {owner ? <AgentSharing context={context} agent={agent} /> : <p>Your tasks and conversation are private. The creator manages this agent.</p>}
+    </>}
+    {panel === "edit" && owner && agent.setup && <WorkAgentBuilder {...props} editing={agent} focus={focus} />}
+    {panel === "chat" && available && <AgentConversation agent={agent} context={context} open={open} refresh={refresh} />}
+    {panel === "run" && canRun && <WorkAgentBuilder key={actionId} {...props} agent={agent} actionId={actionId} />}
+    {panel === "schedule" && canRun && <AddSchedule context={context} agent={agent} refresh={refresh} close={() => show("overview")} />}
+    {panel === "overview" && <>
+      {owner && <DetailSection title="Prompt">
+        <p className="work-agent-prompt">{agent.prompt}</p>
+        {agent.setup && <button className="agent-inline-action" type="button" onClick={() => openPanel("edit")}><Pencil size={14} />Edit agent</button>}
+      </DetailSection>}
+      <DetailSection title="Actions">
+        {agent.actionCatalog?.map(action => <button key={action.id} className="agent-action-row" type="button"
+          disabled={!canRun} onClick={() => openPanel("run", action.id)}>
+          <span>{action.label}<small>{action.description}</small></span><Play size={14} /></button>)}
+        {agent.actions.map(action => <div key={action} className="agent-action-row">{action}<small>Approved tool</small></div>)}
+        {owner && agent.setup && <button type="button" className="agent-inline-action" onClick={() => openPanel("edit", undefined, "actions")}><CirclePlus size={14} />Add action</button>}
       </DetailSection>
-      {agent.access === "creator" && <AgentSharing context={context} agent={agent} />}
-    </> : <AgentConversation key={JSON.stringify([context.owner, agent.definitionId])}
-      agent={agent} context={context} open={open} refresh={refresh} />}
-    {settings && <>
-      <DetailSection title="Latest run">
-        {agent.latest ? <><button type="button" className="scheduled-open-chat" onClick={() => open(agent.latest!.conversationId)}>
-          {agent.latest.status} / {formatScheduledRunAt(agent.latest.createdAt, null)}</button>
-          <p>{agent.latest.resultPreview}</p></> : <p>{agent.templateAction ?? "No runs yet"}</p>}
-      </DetailSection>
-      {agent.canRunNow && <WorkAgentBuilder {...props} agent={agent} />}
+      {owner && agent.setup && <DetailSection title="Access">
+        <button type="button" className="agent-action-row" onClick={() => openPanel("edit", undefined, "apps")}>Apps &amp; MCP<small>{agent.setup.tool?.capability ?? "Connect"}</small></button>
+        {agent.setup.github && <p>GitHub pull request #{agent.setup.github.pull}</p>}
+        <button type="button" className="agent-action-row" onClick={() => openPanel("edit", undefined, "files")}>Files &amp; briefs<small>{agent.setup.files.length || "Add"}</small></button>
+        {agent.setup.files.map(f => <small key={f.id}>{f.name} v{f.version}{f.unavailable && " (select again)"}</small>)}
+      </DetailSection>}
       <DetailSection title="Schedules">
-        {agent.schedules.map(item => <button key={item.id} className="scheduled-open-chat" type="button"
+        {agent.schedules.map(item => <button key={item.id} className="agent-inline-action" type="button"
           onClick={() => select("hosted:" + JSON.stringify([context.owner.teamId, item.id]))}>
           {item.definitionVersion && "v" + item.definitionVersion + " / "}
           {item.actionId && (agent.actionCatalog?.find(a => a.id === item.actionId)?.label ?? item.actionId) + " / "}
           {!item.enabled ? "Paused" : agent.agentEnabled === false ? "Agent off" : formatScheduledRunAt(item.nextRunAt, item.timeZone)}</button>)}
-        {agent.canRunNow && <AddSchedule key={agent.definitionId} context={context} agent={agent} refresh={refresh} />}
+        {!agent.schedules.length && <p>No schedules yet</p>}
       </DetailSection>
-      <DetailSection title="Runs">{prior.map(run =>
-        <ScheduleRunRow key={run.id} run={run} onOpen={() => open(run.conversationId)} />)}</DetailSection>
+      <DetailSection title="Latest run">
+        {agent.latest ? <>
+          <button type="button" className="agent-inline-action" onClick={() => select(runKey(agent.latest!.runId))}>
+            {agent.latest.status} / {formatScheduledRunAt(agent.latest.createdAt, null)}</button>
+          <p>{agent.latest.resultPreview}</p></> : <p>No runs yet</p>}
+      </DetailSection>
+      {!!prior.length && <DetailSection title="Runs">{prior.map(run =>
+        <ScheduleRunRow key={run.id} run={run} onOpen={() => select(runKey(run.id))} />)}</DetailSection>}
     </>}
   </>;
 }

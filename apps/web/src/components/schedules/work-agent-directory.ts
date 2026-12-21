@@ -1,3 +1,4 @@
+import type { AutomationActionPin } from "@openpond/contracts";
 import { useQuery } from "@tanstack/react-query";
 import type { AutomationOwner, ClientConnection } from "../../api";
 import { apiFetch } from "../../api/api-client";
@@ -13,14 +14,17 @@ export type AgentInvitation = {
   id: string; name: string; version: number; ownerUserId: string;
   templateId?: string; templateAction?: string; actions: string[];
 };
+export type ConnectedRead = { protocol: "mcp" | "integration"; connectionId: string; capability: string; arguments: string };
+export type AgentFilePin = { id: string; version: string; name: string; unavailable?: boolean };
 export type WorkAgent = AgentInvitation & {
+  setup?: { files: AgentFilePin[]; actions: AutomationActionPin[]; tool?: ConnectedRead; github?: { projectId: string; pull: number } };
   inbox?: { profileAgentId: string; conversationId: string; unread: number };
-  actionCatalog?: {id: string; label: string}[];
+  actionCatalog?: {id: string; label: string; description?: string}[];
   modelLimitLabel?: string; maxModelMicroUsd?: number;
   agentEnabled?: boolean; definitionId: string; prompt: string; sharedDefinitionId?: string;
   modelId: string; runTarget: string; supportsTaskRule: boolean;
   access: string; canRunNow: boolean; isAgent: boolean;
-  latest?: { conversationId: string; createdAt: string; status: string; resultPreview?: string };
+  latest?: { runId: string; conversationId: string; createdAt: string; status: string; resultPreview?: string };
   schedules: Array<{ id: string; enabled: boolean; timeZone: string; nextRunAt?: string;
     definitionVersion?: number; actionId?: string }>;
 };
