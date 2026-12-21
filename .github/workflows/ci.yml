@@ -111,7 +111,11 @@ jobs:
           timeout 5m sudo env DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Use-Pty=0 install -y --no-install-recommends imagemagick
 
       - name: Build runtime for affected tests
-        if: needs.scope.outputs.affected_tests == 'true' || needs.scope.outputs.node_contracts == 'true' || needs.scope.outputs.build == 'true'
+        # The desktop staging check imports the server store and its compiled workspace dependencies.
+        if: >-
+          needs.scope.outputs.affected_tests == 'true' || needs.scope.outputs.node_contracts == 'true' ||
+          needs.scope.outputs.build == 'true' || needs.scope.outputs.release == 'true' ||
+          needs.scope.outputs.workflow == 'true'
         run: |
           pnpm run build:sdk
           node scripts/run-typescript.mjs tsgo -b apps/server
