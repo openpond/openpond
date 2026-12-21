@@ -14,13 +14,18 @@ export type AgentInvitation = {
   templateId?: string; templateAction?: string; actions: string[];
 };
 export type WorkAgent = AgentInvitation & {
-  definitionId: string; prompt: string; sharedDefinitionId?: string;
+  inbox?: { profileAgentId: string; conversationId: string; unread: number };
+  actionCatalog?: {id: string; label: string}[];
+  modelLimitLabel?: string; maxModelMicroUsd?: number;
+  agentEnabled?: boolean; definitionId: string; prompt: string; sharedDefinitionId?: string;
   modelId: string; runTarget: string; supportsTaskRule: boolean;
   access: string; canRunNow: boolean; isAgent: boolean;
   latest?: { conversationId: string; createdAt: string; status: string; resultPreview?: string };
-  schedules: Array<{ id: string; enabled: boolean; timeZone: string; nextRunAt?: string }>;
+  schedules: Array<{ id: string; enabled: boolean; timeZone: string; nextRunAt?: string;
+    definitionVersion?: number; actionId?: string }>;
 };
 export type Directory = {
+  defaultModelLimit?: { modelLimitLabel: string; maxModelMicroUsd: number };
   teamId: string; canRun: boolean; tasks: WorkAgent[]; sharedAgents: AgentInvitation[];
   templates: Role[]; hiddenRoles: string[];
 };
@@ -29,7 +34,7 @@ export function agentRequest<T>({ connection, owner }: AgentContext, path: strin
   requestId: string = crypto.randomUUID(), signal?: AbortSignal) {
   const query = new URLSearchParams({ teamId: owner.teamId, actorId: owner.actorId });
   if (body) query.set("requestId", requestId);
-  const route = path.startsWith("work-inputs") || path.startsWith("saved-work/") ? path : "workflows/" + path;
+  const route = path.startsWith("agent-chat/") || path.startsWith("work-inputs") || path.startsWith("saved-work/") ? path : "workflows/" + path;
   return apiFetch<T>(connection, "/v1/" + route + "?" + query,
     { signal, ...(body ? { method: "POST", body: JSON.stringify(body) } : {}) });
 }

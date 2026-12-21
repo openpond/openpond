@@ -47,7 +47,7 @@ type Draft = {
   tool?: ConnectedRead;
   github?: { projectId: string; pull: number };
   roleId?: string; roleVersion?: number; name: string; instructions: string; action: string;
-  notes: string; files: FilePin[]; pins: AutomationActionPin[]; requestId: string;
+  actionId?: string; notes: string; files: FilePin[]; pins: AutomationActionPin[]; requestId: string;
 };
 function start(role?: Role): Draft {
   return {
@@ -74,7 +74,7 @@ export function WorkAgentBuilder({ context, directory, initial, agent, done, cre
   const toast = useAppToast();
   const lock = useRef(false);
   const role = directory.templates.find(item => item.id === draft.roleId);
-  const templates = directory.templates.filter(item => item.id !== "chief");
+  const templates = directory.templates;
   const catalog = useAutomationActions(context.connection, !agent, context.owner, "", draft.pins);
   const [appsOpen, expandApps] = useState(false);
   const apps = useQuery({
@@ -113,11 +113,17 @@ export function WorkAgentBuilder({ context, directory, initial, agent, done, cre
     if (lock.current || !canSave) return;
     lock.current = true;
     try {
-      const jobTitle = draft.action || agent?.templateAction || title;
+      if (!run && (draft.files.length || draft.notes.trim()) && !await confirmAction({
+        title: "Open chat without starting a task?",
+        body: "Your one-time instructions and file selections will be cleared. Imported files stay in My files.",
+        confirmLabel: "Open chat",
+      })) return;
+      const jobTitle = agent?.actionCatalog?.find(a => a.id === draft.actionId)?.label || draft.action || agent?.templateAction || title;
+      const limit = agent ?? directory.defaultModelLimit;
       if (run && !await confirmAction({
         title: "Run " + title + " once?",
         body: [jobTitle, draft.notes, project && project.repo + " #" + pull, account && account.description + " / " + account.label, ...draft.files.map(file => file.name + " v" + file.version),
-          "Create a private task in OpenPond Cloud using workspace credits and the selected actions."].filter(Boolean).join("\n"),
+          "Create a private task in OpenPond Cloud using workspace credits and the selected actions.", limit?.modelLimitLabel].filter(Boolean).join("\n"),
         confirmLabel: "Create task and run",
       })) return;
       saving(true);
@@ -128,6 +134,8 @@ export function WorkAgentBuilder({ context, directory, initial, agent, done, cre
       }, draft.requestId);
       const receipt = run ? await agentRequest<{ conversationId: string; linked: boolean }>(
         context, "agents/" + saved.id + "/run", {
+          actionId: draft.actionId,
+          maxModelMicroUsd: limit?.maxModelMicroUsd,
           activate: !!role && !agent,
           job: { title: jobTitle, notes: draft.notes, files: draft.files.map(({ id, version }) => ({ id, version })) },
         }, draft.requestId,
@@ -156,15 +164,19 @@ export function WorkAgentBuilder({ context, directory, initial, agent, done, cre
     <ConfirmDialog state={confirmDialog} onResolve={resolveConfirmDialog} />
     <fieldset className="work-agent-form" disabled={busy}>
       {!agent && <>
-        <label className="scheduled-field"><span>What should this agent do?</span>
+        <div className="scheduled-detail-actions">
+          <label className="scheduled-field"><span>Name</span><input maxLength={180} value={draft.name}
+          onChange={event => set({ name: event.target.value })} /></label>
+          {role && !origin && <label><input type="checkbox" role="switch" checked={busy} disabled={!canSave}
+            onChange={() => void save(false)} /> Activate</label>}
+        </div>
+        <label className="scheduled-field"><span>Prompt</span>
           <textarea placeholder="Compare my invoices with a payment export" rows={6} value={draft.instructions}
             onChange={event => set({ instructions: event.target.value })} maxLength={20000} /></label>
-        <label className="scheduled-field"><span>Name</span><input maxLength={180} value={draft.name}
-          onChange={event => set({ name: event.target.value })} /></label>
-        <DropdownSelect label="Templates" searchable floating topLayer value={preview?.id ?? role?.id ?? ""}
+        {!initial && <DropdownSelect label="Templates" searchable floating topLayer value={preview?.id ?? role?.id ?? ""}
           options={[{ value: "", label: "Browse templates" }, ...templates.map(item =>
             ({ value: item.id, label: item.name, description: item.category }))]}
-          onChange={id => show(templates.find(item => item.id === id))} />
+          onChange={id => show(templates.find(item => item.id === id))} />}
         {preview && <DetailSection title={preview.name}>
           <p>{preview.example}</p><p>{preview.instructions}</p>
           <button type="button" className="training-button secondary" onClick={() => void apply(preview)}>Use template</button>
@@ -202,14 +214,17 @@ export function WorkAgentBuilder({ context, directory, initial, agent, done, cre
         </details>
       </>}
       {origin ? <p>Save and return to “{origin.title}” to review its inputs before running.</p> : <>
-      <label className="scheduled-field"><span>{agent ? "New request" : "First request (optional)"}</span>
+      {agent?.actionCatalog && agent.actionCatalog.length > 1 && <DropdownSelect label="Action" floating topLayer
+        value={draft.actionId ?? agent.actionCatalog.find(a => a.label === agent.templateAction)?.id ?? ""}
+        options={agent.actionCatalog.map(a => ({value: a.id, label: a.label}))} onChange={actionId => set({actionId})} />}
+      <label className="scheduled-field"><span>{agent ? "New request" : "Run once (optional)"}</span>
         <textarea rows={3} maxLength={16000} value={draft.notes} onChange={event => set({ notes: event.target.value })} />
       </label>
       <AgentFilePicker context={context} files={draft.files} change={files => set({ files })} />
       </>}
       {!!lines.length && !agent && <p>{lines.join(" ")}</p>}
       <div className="scheduled-detail-actions">
-        {!agent && <button type="button" className="training-button" disabled={!canSave} onClick={() => void save(false)}>Save agent</button>}
+        {!agent && (!role || origin) && <button type="button" className="training-button" disabled={!canSave} onClick={() => void save(false)}>{origin ? "Save agent" : "Activate and open chat"}</button>}
         {!origin && <button type="button" className="training-button secondary"
           disabled={!directory.canRun || !canSave || !(draft.notes.trim() || draft.files.length || draft.github)} onClick={() => void save(true)}>
           {agent ? "Review and run" : "Activate and run once"}</button>}

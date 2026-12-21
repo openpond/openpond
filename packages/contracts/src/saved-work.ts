@@ -65,6 +65,10 @@ const hostedRecurrence = z.union([
 
 export const HostedSavedWorkScheduleSchema = deferredObject(() => ({
   id: z.string(),
+  pinnedDefinition: z.object({
+    id: z.string(), version: z.number().int(), name: z.string(), prompt: z.string(),
+    modelId: z.string(), canRunNow: z.boolean(), runTarget: z.enum(["cloud", "device"]),
+  }).optional(),
   expression: z.string().nullable(),
   timeZone: z.string(),
   recurrence: hostedRecurrence.nullable(),

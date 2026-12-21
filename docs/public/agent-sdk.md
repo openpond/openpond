@@ -86,6 +86,17 @@ The tools accept an exact enabled Profile Agent ID and re-resolve it beneath the
 
 ## Public Runtime Surface
 
+For an action with a `chat` target, pass a `managedChat` handler to
+`runChatAction` to supply your host's model implementation. A custom
+`target.run` takes precedence. Without either handler, the SDK returns
+`metadata.requiresManagedChat` and the action catalog for inspection.
+Limit the caller with `allowedActionIds`, including the entry action.
+The handler sees the intersection with the chat action's `allowedActions`.
+Schedule proposals require `schedule.enabled: true` on the target action.
+Set `schedule.allowAdHoc: false` to exclude one-off proposals.
+A proposal identifies a possible action and input. Validate and authorize it
+in the host before starting a job. Keep history and credentials in the host.
+
 Actions are the public runtime surface. Workflows, local agents, remote-agent refs, tools, channels, integrations, and schedules stay behind those actions so web UI, chat, MCP, evals, and hosted runs can all call the same action catalog.
 
 ## Opt a Project Action into organization MCP
