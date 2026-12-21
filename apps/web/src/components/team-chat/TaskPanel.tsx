@@ -83,7 +83,7 @@ function ChiefBanner({ board, onSetup }: { board: TeamTaskBoard; onSetup(): void
       return false;
     }
   });
-  if (!chief.enabled && dismissed) return null;
+  if (briefing || (!chief.enabled && dismissed)) return null;
   const formatTime = (value: string) => new Date(value).toLocaleString(undefined, {
     month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
   });
@@ -95,11 +95,10 @@ function ChiefBanner({ board, onSetup }: { board: TeamTaskBoard; onSetup(): void
         <div>
           <div className="tt-actions">
             <strong>Chief of Staff</strong>
-            {briefing && <small>{formatTime(briefing.createdAt)}{briefing.partial && " / Partial review"}</small>}
             {reviewStatus === "pending" && <small role="status">Review in progress</small>}
             {reviewStatus === "failed" && <small>Last review failed</small>}
           </div>
-          {briefing ? <p>{briefing.summary}</p> : reviewStatus !== "pending" && <p>{nextReview}</p>}
+          {reviewStatus !== "pending" && <p>{nextReview}</p>}
         </div>
       ) : (
         <>
@@ -450,6 +449,18 @@ function ChiefForm({ actions: a }: { actions: Loaded }) {
     >
       <fieldset disabled={a.saving}>
         <h3>{scope.teamName || "Current workspace"}</h3>
+        {settings.enabled && a.board.briefing && (
+          <section>
+            <h4>Latest briefing</h4>
+            <small>
+              {new Date(a.board.briefing.createdAt).toLocaleString()}
+              {a.board.briefing.partial && " / Partial review"}
+            </small>
+            <p>{a.board.briefing.summary}</p>
+            {a.board.reviewStatus === "pending" && <small role="status">Review in progress</small>}
+            {a.board.reviewStatus === "failed" && <small>Last review failed</small>}
+          </section>
+        )}
         {checkbox("enabled", "Daily Chief review")}
         {a.board.reviewUsage && (
           <details>
