@@ -293,6 +293,7 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: compiled-source
+          retention-days: 7
           path: release-source-artifacts
           if-no-files-found: error
 
@@ -340,6 +341,7 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: release-source-artifacts
+          retention-days: 7
           path: release-source-artifacts
           if-no-files-found: error
 
@@ -533,6 +535,7 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: desktop-${{ matrix.name }}
+          retention-days: 7
           path: release-publish/*
           if-no-files-found: error
 
