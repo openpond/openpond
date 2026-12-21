@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useEffect, useState, useRef } from "react";
 import { useErrorToast } from "../../app/AppToastContext";
 import { agentRequest, type AgentContext } from "./work-agent-directory";
 import type { FilePin } from "./WorkAgentBuilder";
@@ -6,8 +6,9 @@ import type { FilePin } from "./WorkAgentBuilder";
 type Entry = { index: number; name: string; size: number; eligible: boolean };
 type Upload = { input: { id: string }; upload: { url: string; method: string; headers: Record<string, string> } };
 
-export function AgentFileImport({ context, files, change, scheduleId }: {
+export function AgentFileImport({ context, files, change, scheduleId, onPending }: {
   scheduleId?: string;
+  onPending?(value: boolean): void;
   context: AgentContext; files: FilePin[]; change(files: FilePin[]): void;
 }) {
   const [pending, show] = useState<{ id: string; entries: Entry[] }>();
@@ -18,6 +19,9 @@ export function AgentFileImport({ context, files, change, scheduleId }: {
   const [title, rename] = useState("");
   const picker = useRef<HTMLInputElement>(null);
   useErrorToast(error, { prefix: "Import" });
+
+  const unfinished = busy || !!pending || !!note.trim();
+  useEffect(() => { onPending?.(unfinished); }, [unfinished, onPending]);
 
   async function transfer(file?: File) {
     if (busy) return;
@@ -45,6 +49,8 @@ export function AgentFileImport({ context, files, change, scheduleId }: {
           "work-inputs/" + encodeURIComponent(pending.id) + "/import", { selection, scheduleId });
         change([...files, ...result.files.filter(pin => !files.some(f => f.id === pin.id))]);
         show(undefined);
+        edit("");
+        rename("");
       }
     } catch (cause) { report(cause); }
     finally { setBusy(false); }
@@ -65,7 +71,7 @@ export function AgentFileImport({ context, files, change, scheduleId }: {
         Review and save in My files
       </button>
     </details>}
-    {!pending ? <button type="button" className="training-button secondary" disabled={files.length >= 39}
+    {!pending ? <button type="button" className="training-button secondary" disabled={files.length >= 39 || !!note.trim()}
       onClick={() => picker.current?.click()}>{busy ? "Uploading…" : "Upload file or ZIP for private review"}</button> : <>
       <p>Choose what to save in My files. Up to 10 MB expanded.</p>
       {pending.entries.map(entry => <label key={entry.index}>

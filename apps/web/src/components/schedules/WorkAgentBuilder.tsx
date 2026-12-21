@@ -1,5 +1,5 @@
 import { useWorkDraft } from "../../lib/work-draft";
-import { useState, useRef } from "react";
+import { useEffect, useState, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { connectionQueryScope } from "../../lib/query-scope";
 import type { AutomationActionPin } from "@openpond/contracts";
@@ -10,16 +10,17 @@ import { useTaskLibrary } from "../team-chat/TaskFiles";
 import { AgentFileImport } from "./AgentFileImport";
 import { AutomationActionPicker, useAutomationActions } from "./AutomationActionPicker";
 import { DetailSection } from "./ScheduledWorkDetailParts";
-import { agentRequest, type AgentContext, type Directory, type Role, type WorkAgent } from "./work-agent-directory";
+import { agentRequest, type AgentFilePin, type ConnectedRead, type AgentContext, type Directory, type Role, type WorkAgent } from "./work-agent-directory";
 
-export type FilePin = { id: string; version: string; name: string };
-export function AgentFilePicker({ files, change, context }: { files: FilePin[]; change(files: FilePin[]): void; context: AgentContext }) {
-  const [filesOpen, browse] = useState(false);
+export type FilePin = AgentFilePin;
+export function AgentFilePicker({ files, change, context, expanded, onPending }: {
+  expanded?: boolean; onPending?(value: boolean): void; files: FilePin[]; change(files: FilePin[]): void; context: AgentContext }) {
+  const [filesOpen, browse] = useState(!!expanded);
   const library = useTaskLibrary("files", filesOpen);
   return <>
       <details open={filesOpen} onToggle={event => browse(event.currentTarget.open)}>
-        <summary>Files &amp; ZIPs ({files.length})</summary>
-        <AgentFileImport context={context} files={files} change={change} />
+        <summary>Files &amp; briefs ({files.length})</summary>
+        <AgentFileImport onPending={onPending} context={context} files={files} change={change} />
         {filesOpen && <DropdownSelect label="Select a file" floating topLayer searchable value=""
           disabled={files.length >= 39} options={[{ value: "", label: "Choose from Files" },
           ...library.items.filter(f => f.revision && !files.some(file => file.id === f.id))
@@ -30,12 +31,12 @@ export function AgentFilePicker({ files, change, context }: { files: FilePin[]; 
           }} />}
         {library.hasNextPage && <button type="button" onClick={() => void library.fetchNextPage()}>More files</button>}
       </details>
-      {files.map(file => <div className="scheduled-detail-actions" key={file.id}>{file.name} v{file.version}
+      {files.map(file => <div className="scheduled-detail-actions" key={file.id}>{file.name} v{file.version}{file.unavailable && " (select again)"}
         <button type="button" onClick={() => change(files.filter(item => item.id !== file.id))}>Remove</button></div>)}
   </>;
 }
 
-type ConnectedRead = { protocol: "mcp" | "integration"; connectionId: string; capability: string; arguments: string };
+
 type App = { protocol: ConnectedRead["protocol"]; id: string; name: string | null; provider: string; capabilities: string[] };
 function validArguments(raw: string) {
   try {
@@ -46,37 +47,47 @@ function validArguments(raw: string) {
 type Draft = {
   tool?: ConnectedRead;
   github?: { projectId: string; pull: number };
-  roleId?: string; roleVersion?: number; name: string; instructions: string; action: string;
+  roleId?: string; roleVersion?: number; name: string; instructions: string;
   actionId?: string; notes: string; files: FilePin[]; pins: AutomationActionPin[]; requestId: string;
 };
 function start(role?: Role): Draft {
   return {
     roleId: role?.id, roleVersion: role?.version, name: role?.name ?? "", instructions: role?.instructions ?? "",
-    action: role?.actions[0] ?? "", notes: "", files: [], pins: [], requestId: crypto.randomUUID(),
+    notes: "", files: [], pins: [], requestId: crypto.randomUUID(),
   };
 }
 
-export function WorkAgentBuilder({ context, directory, initial, agent, done, createAction, origin, initialFiles }: {
+export type SetupSection = "actions" | "apps" | "files";
+export function WorkAgentBuilder({ context, focus, directory, initial, agent, editing, actionId, done, createAction, origin, initialFiles }: {
   context: AgentContext; directory: Directory; initial?: Role; agent?: WorkAgent;
-  done(id: string, conversationId?: string): Promise<void>;
+  editing?: WorkAgent; actionId?: string; focus?: SetupSection;
+  done(id: string, runId?: string): Promise<void>;
   createAction?(): void;
   origin?: { id: string; revision: number; title: string };
   initialFiles?: FilePin[];
 }) {
   const [stored, update] = useWorkDraft<Draft>([
-    "agent", context.owner.teamId, context.owner.actorId, origin?.id, origin?.revision,
+    agent ? "agent-run" : "agent-setup", editing?.definitionId, actionId, context.owner.teamId, context.owner.actorId, origin?.id, origin?.revision,
     initialFiles?.map(({ id, version }) => [id, version]), agent?.definitionId ?? initial?.id ?? "custom",
   ]);
-  const draft = stored ?? { ...start(initial), files: initialFiles ?? [] };
+  const oneTime = !!agent || !!initialFiles;
+  const draft: Draft = stored ?? (editing ? {
+    ...start(), name: editing.name, instructions: editing.prompt,
+    tool: editing.setup?.tool, github: editing.setup?.github,
+    files: editing.setup?.files ?? [], pins: editing.setup?.actions ?? [],
+  } : { ...start(initial), files: initialFiles ?? [], actionId });
   const [busy, saving] = useState(false);
   const [preview, show] = useState<Role>();
   const { confirmDialog, resolveConfirmDialog, confirmAction } = useConfirmDialog();
   const toast = useAppToast();
   const lock = useRef(false);
-  const role = directory.templates.find(item => item.id === draft.roleId);
+  const role = directory.templates.find(item => item.id === (draft.roleId ?? editing?.templateId));
   const templates = directory.templates;
   const catalog = useAutomationActions(context.connection, !agent, context.owner, "", draft.pins);
-  const [appsOpen, expandApps] = useState(false);
+  const [appsOpen, expandApps] = useState(focus === "apps");
+  const [importing, setImporting] = useState(false);
+  const target = useRef<HTMLDivElement>(null);
+  useEffect(() => { target.current?.scrollIntoView({ block: "nearest" }); }, [focus]);
   const apps = useQuery({
     queryKey: ["agent-reads", connectionQueryScope(context.connection), context.owner],
     queryFn: ({ signal }) => agentRequest<{ connections: App[]; projects: { id: string; name: string; repo: string }[] }>(context, "agents/connections", undefined, undefined, signal),
@@ -92,49 +103,46 @@ export function WorkAgentBuilder({ context, directory, initial, agent, done, cre
   const projects = apps.data?.projects ?? [];
   const project = projects.find(p => p.id === draft.github?.projectId);
   const pull = draft.github?.pull ?? 0;
-  const lines = [
-    draft.github && "Review the selected GitHub pull request. Cite changed paths and the exact commit.",
-    draft.action && "Default action — " + draft.action + ".",
-    draft.tool && "Use the approved " + draft.tool.capability + " read only for the selected resources.",
-    draft.files.length > 0 && "Use only the file revisions selected for this job.",
-    ...draft.pins.map(pin => "Available action — " + pin.actionName + "."),
-  ].filter(Boolean);
-  const prompt = [draft.instructions.trim(), ...lines].join("\n\n");
+  const prompt = draft.instructions.trim();
+  const chosen = agent?.actionCatalog?.find(a => a.id === draft.actionId) ??
+    agent?.actionCatalog?.find(a => a.label === agent.templateAction) ?? agent?.actionCatalog?.[0];
   function set(change: Partial<Draft>) {
     const next = { ...draft, ...change, requestId: crypto.randomUUID() };
     update(next);
   }
   const title = agent?.name ?? draft.name.trim();
-  const canSave = !!agent || (!!title && !!draft.instructions.trim() && prompt.length <= 20000 && !catalog.stale &&
+  const canSave = !importing && !draft.files.some(file => file.unavailable) && (!!agent || (!!title && !!draft.instructions.trim() && prompt.length <= 20000 && !catalog.stale &&
     (!draft.tool || (!!account && !apps.isError && validArguments(draft.tool.arguments))) &&
     (!draft.github || (!!project && !apps.isError && Number.isSafeInteger(pull) && pull > 0 && pull <= 2147483647)) &&
-    (!draft.roleId || role?.version === draft.roleVersion));
+    (!draft.roleId || role?.version === draft.roleVersion)));
   async function save(run: boolean) {
     if (lock.current || !canSave) return;
     lock.current = true;
     try {
-      if (!run && (draft.files.length || draft.notes.trim()) && !await confirmAction({
-        title: "Open chat without starting a task?",
-        body: "Your one-time instructions and file selections will be cleared. Imported files stay in My files.",
-        confirmLabel: "Open chat",
+      const jobTitle = (agent?.actionCatalog?.length ?? 0) > 1 ? chosen?.label ?? title : role?.actions[0] ?? title;
+      if (editing && !await confirmAction({
+        title: "Save a new version of " + title + "?",
+        body: "New tasks use these settings. Existing schedules keep their approved version. Removing an agent file stops runs that require it.",
+        confirmLabel: "Save changes",
       })) return;
-      const jobTitle = agent?.actionCatalog?.find(a => a.id === draft.actionId)?.label || draft.action || agent?.templateAction || title;
       const limit = agent ?? directory.defaultModelLimit;
       if (run && !await confirmAction({
-        title: "Run " + title + " once?",
-        body: [jobTitle, draft.notes, project && project.repo + " #" + pull, account && account.description + " / " + account.label, ...draft.files.map(file => file.name + " v" + file.version),
+        title: "Run a private task with " + title + "?",
+        body: [jobTitle, draft.notes, project && project.repo + " #" + pull, account && account.description + " / " + account.label, ...(agent?.setup?.files ?? []).map(file => "Agent file " + file.name + " v" + file.version), ...draft.files.map(file => "Task file " + file.name + " v" + file.version),
           "Create a private task in OpenPond Cloud using workspace credits and the selected actions.", limit?.modelLimitLabel].filter(Boolean).join("\n"),
         confirmLabel: "Create task and run",
       })) return;
       saving(true);
       update(draft);
       const saved = agent ? { id: agent.definitionId } : await agentRequest<{ id: string }>(context, "agents", {
-        name: title, instructions: prompt, templateId: role?.id, templateVersion: role?.version, tool: draft.tool, github: draft.github,
-        templateAction: draft.action || undefined, actions: draft.pins.length ? draft.pins : undefined,
+        name: title, instructions: prompt, tool: draft.tool, github: draft.github,
+        ...(editing ? { editTaskId: editing.id, expectedDefinitionId: editing.definitionId }
+          : { templateId: role?.id, templateVersion: role?.version }),
+        actions: draft.pins, files: oneTime ? [] : draft.files.map(({id, version}) => ({id, version})),
       }, draft.requestId);
-      const receipt = run ? await agentRequest<{ conversationId: string; linked: boolean }>(
+      const receipt = run ? await agentRequest<{ runId: string; linked: boolean }>(
         context, "agents/" + saved.id + "/run", {
-          actionId: draft.actionId,
+          actionId: chosen?.id,
           maxModelMicroUsd: limit?.maxModelMicroUsd,
           activate: !!role && !agent,
           job: { title: jobTitle, notes: draft.notes, files: draft.files.map(({ id, version }) => ({ id, version })) },
@@ -145,7 +153,7 @@ export function WorkAgentBuilder({ context, directory, initial, agent, done, cre
         return;
       }
       update(null);
-      await done(saved.id, receipt?.conversationId);
+      await done(saved.id, receipt?.runId);
     } catch (error) { toast?.(error instanceof Error ? error.message : "Unable to save work.", "error"); }
     finally { lock.current = false; saving(false); }
   }
@@ -157,7 +165,7 @@ export function WorkAgentBuilder({ context, directory, initial, agent, done, cre
     const existing = directory.tasks.find(task => task.access === "creator" && task.templateId === template.id);
     if (existing) { await done(existing.definitionId); return; }
     set({ roleId: template.id, roleVersion: template.version, name: template.name,
-      action: template.actions[0] ?? "", instructions: template.instructions });
+      instructions: template.instructions });
     show(undefined);
   }
   return <>
@@ -165,15 +173,16 @@ export function WorkAgentBuilder({ context, directory, initial, agent, done, cre
     <fieldset className="work-agent-form" disabled={busy}>
       {!agent && <>
         <div className="scheduled-detail-actions">
+          {!editing && <img alt="" width={30} height={30} src={"./agents/" + (role?.id ?? "researcher") + ".svg"} />}
           <label className="scheduled-field"><span>Name</span><input maxLength={180} value={draft.name}
           onChange={event => set({ name: event.target.value })} /></label>
-          {role && !origin && <label><input type="checkbox" role="switch" checked={busy} disabled={!canSave}
-            onChange={() => void save(false)} /> Activate</label>}
+          {!editing && !origin && !oneTime && <label className="agent-switch"><input type="checkbox" role="switch" checked={busy} disabled={!canSave}
+            onChange={() => void save(false)} /> Turn on</label>}
         </div>
         <label className="scheduled-field"><span>Prompt</span>
           <textarea placeholder="Compare my invoices with a payment export" rows={6} value={draft.instructions}
             onChange={event => set({ instructions: event.target.value })} maxLength={20000} /></label>
-        {!initial && <DropdownSelect label="Templates" searchable floating topLayer value={preview?.id ?? role?.id ?? ""}
+        {!initial && !editing && <DropdownSelect label="Templates" searchable floating topLayer value={preview?.id ?? role?.id ?? ""}
           options={[{ value: "", label: "Browse templates" }, ...templates.map(item =>
             ({ value: item.id, label: item.name, description: item.category }))]}
           onChange={id => show(templates.find(item => item.id === id))} />}
@@ -181,10 +190,15 @@ export function WorkAgentBuilder({ context, directory, initial, agent, done, cre
           <p>{preview.example}</p><p>{preview.instructions}</p>
           <button type="button" className="training-button secondary" onClick={() => void apply(preview)}>Use template</button>
         </DetailSection>}
-        {role && <DropdownSelect label="Default action" floating topLayer value={draft.action}
-          options={role.actions.map(action => ({ value: action, label: action }))} onChange={action => set({ action })} />}
+        <div ref={focus === "actions" ? target : undefined}><DetailSection title="Actions">
+          {(editing?.actionCatalog?.map(a => a.label) ?? role?.actions)?.map(label => <div className="agent-action-row" key={label}>{label}</div>)}
+          <AutomationActionPicker catalog={catalog} change={pins => set({ pins })} disabled={busy} />
+          {createAction && <button className="training-button secondary" type="button" onClick={createAction}>Create action in Work</button>}
+        </DetailSection></div>
+        <strong>Access</strong>
+        <div ref={focus === "apps" ? target : undefined}>
         <details open={appsOpen} onToggle={e => expandApps(e.currentTarget.open)}>
-          <summary>Connected apps{draft.tool ? " / " + draft.tool.capability : ""}</summary>
+          <summary>Apps &amp; MCP{draft.tool ? " / " + draft.tool.capability : ""}</summary>
           {(projects.length > 0 || draft.github) && <>
             <DropdownSelect label="GitHub project" searchable floating topLayer value={draft.github?.projectId ?? ""}
               options={[{ value: "", label: "No project" }, ...projects.map(p => ({ value: p.id, label: p.name, description: p.repo }))]}
@@ -207,27 +221,32 @@ export function WorkAgentBuilder({ context, directory, initial, agent, done, cre
                 onChange={e => set({ tool: { ...draft.tool!, arguments: e.target.value } })} /></label>
             <button type="button" onClick={() => set({ tool: undefined })}>Remove connection</button>
           </>}
-        </details>
-        <details><summary>Actions</summary>
-          <AutomationActionPicker catalog={catalog} change={pins => set({ pins })} disabled={busy} />
-          {createAction && <button className="training-button secondary" type="button" onClick={createAction}>Create action in Work</button>}
-        </details>
+        </details></div>
+        {!oneTime && <div ref={focus === "files" ? target : undefined}>
+          <AgentFilePicker expanded={focus === "files"} onPending={setImporting} context={context} files={draft.files} change={files => set({ files })} />
+          <small>These file versions are available to this agent on future tasks. Removing a file here keeps it in My files.</small>
+        </div>}
       </>}
-      {origin ? <p>Save and return to “{origin.title}” to review its inputs before running.</p> : <>
-      {agent?.actionCatalog && agent.actionCatalog.length > 1 && <DropdownSelect label="Action" floating topLayer
-        value={draft.actionId ?? agent.actionCatalog.find(a => a.label === agent.templateAction)?.id ?? ""}
-        options={agent.actionCatalog.map(a => ({value: a.id, label: a.label}))} onChange={actionId => set({actionId})} />}
-      <label className="scheduled-field"><span>{agent ? "New request" : "Run once (optional)"}</span>
-        <textarea rows={3} maxLength={16000} value={draft.notes} onChange={event => set({ notes: event.target.value })} />
-      </label>
-      <AgentFilePicker context={context} files={draft.files} change={files => set({ files })} />
+      {origin && <p>Save and return to “{origin.title}” to review its inputs before running.</p>}
+      {oneTime && <>
+        {agent?.actionCatalog && agent.actionCatalog.length > 1 && <DropdownSelect label="Action" floating topLayer
+          value={chosen?.id ?? ""} options={agent.actionCatalog.map(a => ({value: a.id, label: a.label}))}
+          onChange={actionId => set({actionId})} />}
+        {agent?.setup?.files.map(f => <small key={f.id}>Agent file {f.name} v{f.version}</small>)}
+        {chosen?.description && <small>{chosen.description}</small>}
+        <label className="scheduled-field"><span>Task instructions (optional)</span>
+          <textarea rows={3} maxLength={16000} value={draft.notes} onChange={event => set({ notes: event.target.value })} />
+        </label>
+        <AgentFilePicker expanded={focus === "files"} onPending={setImporting} context={context} files={draft.files} change={files => set({ files })} />
+        <small>These selections are only for this task.</small>
       </>}
-      {!!lines.length && !agent && <p>{lines.join(" ")}</p>}
       <div className="scheduled-detail-actions">
-        {!agent && (!role || origin) && <button type="button" className="training-button" disabled={!canSave} onClick={() => void save(false)}>{origin ? "Save agent" : "Activate and open chat"}</button>}
-        {!origin && <button type="button" className="training-button secondary"
-          disabled={!directory.canRun || !canSave || !(draft.notes.trim() || draft.files.length || draft.github)} onClick={() => void save(true)}>
-          {agent ? "Review and run" : "Activate and run once"}</button>}
+        {importing && <small>Finish importing or clear the brief to continue.</small>}
+        {(!oneTime || origin) && (editing || origin) && <button type="button" className="training-button" disabled={!canSave}
+          onClick={() => void save(false)}>{editing ? "Save changes" : "Save agent"}</button>}
+        {!oneTime && !editing && !origin && <small>Turn on to save privately. Run and schedule tasks separately.</small>}
+        {oneTime && <button type="button" className="training-button" disabled={!directory.canRun || !canSave || !!agent?.setup?.files.some(f => f.unavailable)}
+          onClick={() => void save(true)}>{agent ? "Review task" : "Review and run with new agent"}</button>}
       </div>
     </fieldset>
   </>;
