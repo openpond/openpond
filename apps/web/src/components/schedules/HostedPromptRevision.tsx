@@ -26,6 +26,8 @@ export function HostedPromptRevision({ connection, owner, row, refresh, discardG
   const [pins, setPins] = useState<AutomationActionPin[]>([]);
   const [instruction, setInstruction] = useState("");
   const [turn, setTurn] = useState(() => crypto.randomUUID());
+  const [example, setExample] = useState("");
+  const [testTurn, setTestTurn] = useState(() => crypto.randomUUID());
   const catalog = useAutomationActions(connection, !!draft, owner, "", pins);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
@@ -35,7 +37,7 @@ export function HostedPromptRevision({ connection, owner, row, refresh, discardG
   const valid = Boolean(name.trim() && prompt.trim()) && !catalog.stale;
   useImperativeHandle(discardGuard, () => () => !busy && (!dirty || window.confirm("Discard unsaved prompt changes?")), [busy, dirty]);
 
-  async function perform(action: "open" | "save" | "publish" | "author") {
+  async function perform(action: "open" | "save" | "publish" | "author" | "test") {
     const taskId = row.definition.taskId;
     if (busy || !taskId) return;
     setBusy(true);
@@ -51,6 +53,8 @@ export function HostedPromptRevision({ connection, owner, row, refresh, discardG
         }
         setPins(draftActions(current.source));
         setDraft(current);
+        setTestTurn(crypto.randomUUID());
+        setTurn(crypto.randomUUID());
         setName(current.source.name);
         setPrompt(current.source.markdown);
       } else if (draft && valid) {
@@ -61,17 +65,27 @@ export function HostedPromptRevision({ connection, owner, row, refresh, discardG
               options: { ...draft.source.options, actions: pins } },
           });
           setDraft(result.draft);
+          setTestTurn(crypto.randomUUID());
+          setTurn(crypto.randomUUID());
         } else if (action === "publish" && draft.hasUnpublishedChanges && !dirty) {
           const result = await api.publishAutomationDraft(connection, owner, taskId, revision);
           setDraft(undefined);
           await refresh();
           published?.(result.definitionId);
-        } else if (action === "author" && openChat && instruction.trim() && !dirty) {
+        } else if ((action === "author" || action === "test") && openChat && !dirty) {
+          const prompt = action === "test" ? example : instruction;
+          if (!prompt.trim()) return;
+          const clientRequestId = action === "test" ? testTurn : turn;
           const result = await agentRequest<{ conversationId: string }>({ connection, owner },
             "saved-work/drafts/" + taskId + "/turn",
-            { ...revision, prompt: instruction, mode: "author", clientRequestId: turn }, turn);
-          setInstruction("");
-          setTurn(crypto.randomUUID());
+            { ...revision, prompt, mode: action, clientRequestId }, clientRequestId);
+          if (action === "test") {
+            setExample("");
+            setTestTurn(crypto.randomUUID());
+          } else {
+            setInstruction("");
+            setTurn(crypto.randomUUID());
+          }
           openChat(result.conversationId);
         }
       }
@@ -100,6 +114,13 @@ export function HostedPromptRevision({ connection, owner, row, refresh, discardG
       </label>
       <button type="button" className="training-button secondary" disabled={busy || dirty || !instruction.trim()}
         onClick={() => void perform("author")}>Send to Chat</button>
+      <label className="scheduled-field"><span>Sample input</span>
+        <textarea maxLength={24000} disabled={busy} value={example}
+          onChange={event => { setExample(event.target.value); setTestTurn(crypto.randomUUID()); }} />
+      </label>
+      <p>Test the saved draft using only this example. Connected actions and delivery stay off.</p>
+      <button type="button" className="training-button secondary" disabled={busy || dirty || !valid || !example.trim()}
+        onClick={() => void perform("test")}>Test in Chat</button>
     </details>}
     {catalog.stale && !catalog.loading && <p>Remove or reattach unavailable actions before publishing.</p>}
     {!dirty && draft.hasUnpublishedChanges && <p role="status">Draft saved. The previous prompt is still active.</p>}
