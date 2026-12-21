@@ -18,4 +18,8 @@
 .work-agent-form .scheduled-field textarea[rows="6"] { min-height: 106px; }
 .work-agent-form .scheduled-detail-actions { flex-wrap: wrap; }
 .work-agent-form > details > summary { font-size: var(--ui-label); }
-.work-agent-prompt { white-space: pre-wrap; overflow-wrap: anywhere; }
+.work-agent-prompt { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 6lh; overflow-y: auto; }
+.agent-conversation { display: grid; gap: 12px; min-width: 0; }
+.agent-conversation [role="log"] { max-height: 48vh; overflow: auto; }
+.agent-conversation p { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+.agent-conversation form button { justify-self: end; }

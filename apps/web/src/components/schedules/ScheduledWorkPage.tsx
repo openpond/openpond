@@ -397,6 +397,8 @@ export function ScheduledWorkPage({
             key={JSON.stringify([owner, projectKey])} /></Suspense>
         </PanelHeaderSlot>}
         <div className="scheduled-work-content">
+          {directoryVisible && agentContext && agentDirectory.isError && !agentSelection && <button type="button"
+            className="training-button secondary" onClick={() => void refreshAgents()}>Retry agents</button>}
           {directoryVisible && agentContext && agentPage && <WorkAgentDirectory context={agentContext}
             directory={agentPage} refresh={refreshAgents} select={selectSchedule} />}
           {scheduled && <ChiefScheduleShortcut />}
@@ -811,6 +813,7 @@ function ScheduleDetail({
         <DetailSection title="Agent settings">
           <dl className="scheduled-detail-fields">
             <DetailField label="Workspace" value={row.definition.workspaceName} />
+            {row.schedule.pinnedDefinition && <DetailField label="Scheduled version" value={"v" + row.definition.version} />}
             <DetailField label="Target" value={row.definition.runTarget ? capitalize(row.definition.runTarget) : "Unknown"} />
             <DetailField label="Model" value={row.definition.modelId} />
           </dl>

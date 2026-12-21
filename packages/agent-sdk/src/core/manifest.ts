@@ -651,6 +651,7 @@ function serializeActionTarget(action: ActionDefinition) {
     return {
       kind: "chat",
       allowedActions: action.target.allowedActions ?? [],
+      usesDefaultCatalog: action.target.allowedActions === undefined,
       hasRuntime: Boolean(action.target.run),
     };
   }
@@ -687,7 +688,9 @@ function serializeChatRouter(project: AgentProjectDefinition) {
       return {
         schema: ARTIFACT_SCHEMAS.intentRouter,
         kind: "chat-action",
-        allowedActions: defaultAction.target.allowedActions ?? [],
+        allowedActions: defaultAction.target.allowedActions ??
+          project.actions.map(actionId).filter(id => id !== actionId(defaultAction)),
+        hasRuntime: Boolean(defaultAction.target.run),
       };
     }
     return null;

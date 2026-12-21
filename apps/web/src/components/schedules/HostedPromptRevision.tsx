@@ -97,12 +97,13 @@ export function HostedPromptRevision({ connection, owner, row, refresh, discardG
     disabled={busy} onClick={() => void perform("open")}>Edit cloud prompt</button>;
 
   return <DetailSection title="Cloud draft">
-    <p>Publishing updates the prompt and actions for all schedules using this automation. Timing stays unchanged.</p>
+    <p>{published ? "Publishing updates future conversations and new requests. Existing schedules and shared versions keep their original instructions."
+      : "Publishing updates the active instructions. Agent schedules keep their approved version. Timing stays unchanged."}</p>
     <label className="scheduled-field"><span>Draft name</span>
       <input disabled={busy} value={name} maxLength={180} onChange={event => setName(event.target.value)} />
     </label>
     <label className="scheduled-field"><span>Draft instructions</span>
-      <textarea disabled={busy} value={prompt} maxLength={200_000} onChange={event => setPrompt(event.target.value)} />
+      <textarea rows={6} disabled={busy} value={prompt} maxLength={200_000} onChange={event => setPrompt(event.target.value)} />
     </label>
     <AutomationActionPicker catalog={catalog} change={setPins} disabled={busy} />
     {openChat && <details>

@@ -13,6 +13,8 @@ export type {
   ActionCatalogEntry,
   AgentChatInput,
   AgentChatResult,
+  AgentActionProposal,
+  ManagedChatHandler,
   AgentContext,
   AgentFileRef,
   AgentTraceArtifact,

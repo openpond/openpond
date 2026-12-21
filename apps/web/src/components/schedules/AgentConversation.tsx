@@ -1,0 +1,146 @@
+import { AgentFilePicker, type FilePin } from "./WorkAgentBuilder";
+import { useEffect, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useAppToast, useErrorToast } from "../../app/AppToastContext";
+import { connectionQueryScope } from "../../lib/query-scope";
+import { agentRequest, type AgentContext, type WorkAgent } from "./work-agent-directory";
+
+type Contact = { conversationId: string; profileAgentId: string; definitionId: string };
+type Pending = { id: string; kind: string; title: string; detail?: string; options?: string[] };
+type Decision = { decision: "accepted" | "declined" } | { value: string };
+function WaitForm({ wait, busy, send }: { wait: Pending; busy: boolean; send(value: Decision): void }) {
+  const [answer, reply] = useState("");
+  return <fieldset className="work-agent-form" disabled={busy}>
+    <legend>{wait.title}</legend>{wait.detail && <p>{wait.detail}</p>}
+    {wait.kind === "approval" ? <div className="scheduled-detail-actions">
+      <button type="button" className="training-button" onClick={() => send({decision:"accepted"})}>Approve</button>
+      <button type="button" className="training-button secondary" onClick={() => send({decision:"declined"})}>Decline</button>
+    </div> : wait.options?.length ? wait.options.map(option =>
+      <button key={option} type="button" className="training-button secondary" onClick={() => send({value: option})}>{option}</button>
+    ) : <><textarea aria-label={"Reply to " + wait.title} value={answer} onChange={e => reply(e.target.value)} />
+      <button type="button" className="training-button" disabled={!answer.trim()} onClick={() => send({value: answer})}>Reply</button></>}
+  </fieldset>;
+}
+type Transcript = {
+  id: string; agentDefinitionId: string; profileAgentId: string; agentEnabled?: boolean; cursor?: string;
+  messages: { id: string; role: string; text: string }[];
+  activeTurn?: { id: string; status: string; errorText?: string;
+    wait?: Pending };
+  agentRuns?: { turnId: string; wait?: Pending; id: string; name: string; taskTitle?: string; actionId: string; actionLabel?: string; conversationId: string; status: string; needsReview?: boolean }[];
+};
+
+export function AgentConversation({ agent, context, open, refresh }: {
+  agent: Pick<WorkAgent, "definitionId" | "name" | "agentEnabled">; context: AgentContext; open(id: string): void; refresh(): Promise<void>;
+}) {
+  const toast = useAppToast();
+  const [files, setFiles] = useState<FilePin[]>([]);
+  const [prompt, edit] = useState("");
+  const [busy, sending] = useState(false);
+  const request = useRef(crypto.randomUUID());
+  const lock = useRef(false);
+  const log = useRef<HTMLDivElement>(null);
+  const scope = [connectionQueryScope(context.connection), context.owner, agent.definitionId];
+  const binding = useQuery({
+    queryKey: ["agent-inbox", ...scope], retry: false, gcTime: 0, staleTime: Infinity,
+    queryFn: ({ signal }) => agentRequest<Contact>(context, "agents/" + agent.definitionId + "/inbox", {}, undefined, signal),
+  });
+  const contact = binding.data;
+  const path = "agent-chat/conversations/" + contact?.conversationId;
+  const transcript = useQuery<Transcript>({
+    queryKey: ["agent-chat", ...scope, contact?.conversationId], enabled: !!contact, gcTime: 0, retry: false,
+    refetchInterval: query => {
+      if (query.state.error) return 12000;
+      const turn = query.state.data?.activeTurn;
+      return turn && ["queued", "running", "retry_scheduled"].includes(turn.status) ? 1600 : 12000;
+    },
+    queryFn: async ({signal}) => {
+      const data = await agentRequest<Transcript>(context, path, undefined, undefined, signal);
+      if (data.profileAgentId !== contact?.profileAgentId || data.agentDefinitionId !== contact?.definitionId || data.id !== contact?.conversationId)
+        throw new Error("Reopen this agent to continue.");
+      return data;
+    },
+  });
+  useErrorToast(binding.error ?? transcript.error, { prefix: "Agent chat" });
+  const data = transcript.data;
+  const turn = data?.activeTurn;
+  const wait = turn?.wait;
+  const paused = (data?.agentEnabled ?? agent.agentEnabled) === false;
+  const read = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!data?.cursor || read.current === data.cursor || transcript.error) return;
+    const markRead = () => {
+      if (document.visibilityState !== "visible" || read.current === data.cursor) return;
+      read.current = data.cursor;
+      void agentRequest(context, "agents/" + data.agentDefinitionId + "/inbox",
+        { conversationId: data.id, readThrough: data.cursor }).catch(() => {
+          if (read.current === data.cursor) read.current = undefined;
+        });
+    };
+    markRead();
+    document.addEventListener("visibilitychange", markRead);
+    return () => document.removeEventListener("visibilitychange", markRead);
+  }, [context, data, transcript.error, transcript.dataUpdatedAt]);
+  useEffect(() => {
+    if (log.current) log.current.scrollTop = log.current.scrollHeight;
+  }, [data?.messages.length, wait?.id]);
+  async function submit(response?: { turnId: string; waitId: string; body: Decision }) {
+    if (lock.current || !data) return;
+    lock.current = true;
+    sending(true);
+    try {
+      if (response) {
+        await agentRequest(context, "agent-chat/turns/" + response.turnId + "/waits/" + response.waitId + "/resolve",
+          response.body);
+        void refresh().catch(() => toast?.("Refresh Activity for the latest status.", "error"));
+      } else if (prompt.trim() && !paused && !wait) {
+        await agentRequest(context, path + "/turns", { prompt: prompt.trim(),
+          expectedAgentDefinitionId: data.agentDefinitionId,
+          agentTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          agentFiles: files.map(({id, version}) => ({id, version})),
+        }, request.current);
+        setFiles([]);
+        edit("");
+        request.current = crypto.randomUUID();
+      }
+      await transcript.refetch();
+    } catch (error) {
+      toast?.(error instanceof Error ? error.message : "Could not send. Try again.", "error");
+    } finally { lock.current = false; sending(false); }
+  }
+  if (binding.error || transcript.error) return <button type="button" className="training-button secondary"
+    onClick={() => void (binding.error ? binding : transcript).refetch()}>Reload conversation</button>;
+  if (!data) return <p role="status">Opening conversation…</p>;
+  return <section className="agent-conversation" aria-label={agent.name + " conversation"}>
+    <div ref={log} role="log" aria-live="polite">
+      {data.messages.map(message => <p key={message.id}><strong>{message.role === "user" ? "You" : agent.name}</strong>
+        {"\n"}{message.text}</p>)}
+      {turn?.status === "failed" && <p role="alert">{turn.errorText || "The last request failed."}</p>}
+      {turn && ["queued","running","retry_scheduled"].includes(turn.status) && <p role="status">Working…</p>}
+    </div>
+    {data.agentRuns?.filter((run, index) => index < 5 || run.wait).map(run => <div key={run.id}>
+      <button type="button" className="scheduled-open-chat"
+        onClick={() => open(run.conversationId)}>{run.name} / {run.taskTitle || run.actionLabel || run.actionId} / {run.needsReview ? "Needs review" : run.status.replaceAll("_"," ")} →</button>
+      {run.wait && <WaitForm key={run.wait.id} wait={run.wait} busy={busy}
+        send={body => void submit({turnId: run.turnId, waitId: run.wait!.id, body})} />}
+    </div>)}
+    {wait && turn && <WaitForm key={wait.id} wait={wait} busy={busy}
+      send={body => void submit({turnId: turn.id, waitId: wait.id, body})} />}
+    <fieldset disabled={busy || paused || !!wait} className="work-agent-form">
+      <AgentFilePicker context={context} files={files} change={next => {
+        request.current = crypto.randomUUID(); setFiles(next);
+      }} />
+    </fieldset>
+    <form className="scheduled-field" onSubmit={e => { e.preventDefault(); void submit(); }}>
+      <textarea rows={3} aria-label={"Message " + agent.name} placeholder={"Message " + agent.name}
+        value={prompt} disabled={busy || paused || !!wait} onChange={e => {
+          request.current = crypto.randomUUID(); edit(e.target.value);
+        }} onKeyDown={e => {
+          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+            e.preventDefault(); e.currentTarget.form?.requestSubmit();
+          }
+        }} />
+      <button type="submit" className="training-button" disabled={busy || !prompt.trim() || paused || !!wait}>
+        {paused ? "Paused" : "Send"}</button>
+    </form>
+  </section>;
+}

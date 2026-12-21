@@ -65,6 +65,23 @@ export function validateAgentProject(project: AgentProjectDefinition, cwd: strin
     validateActionExposure(action, issues);
   }
 
+  for (const action of project.actions ?? []) {
+    if (action.name !== actionId(action) && actionIds.has(action.name)) addIssue(issues, {
+      code: "action_alias_ambiguous",
+      severity: "error",
+      path: `actions.${action.name}`,
+      message: "An action name cannot be another action's ID.",
+    });
+    if (action.target.kind !== "chat") continue;
+    for (const id of action.target.allowedActions ?? []) {
+      if (!actionIds.has(id) || id === actionId(action)) addIssue(issues, {
+        code: "invalid_chat_action",
+        severity: "error",
+        path: `actions.${actionId(action)}.allowedActions`,
+        message: `Chat must reference another declared action by ID: ${id}`,
+      });
+    }
+  }
   const defaultAction = project.defaultAction ?? (project.actions[0] ? actionId(project.actions[0]) : undefined);
   if (defaultAction && !actionNames.has(defaultAction) && !actionIds.has(defaultAction)) {
     addIssue(issues, {
