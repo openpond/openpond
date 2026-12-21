@@ -466,10 +466,10 @@ export function HostedFiles({ shared, active }: { shared: boolean; active: boole
             onChange={choose} />
           {(!selected || executor) && <WorkAgentBuilder key={selected} context={context} directory={directory.data}
             initialFiles={[{ id: pin.id, name: pin.name, version: pin.version }]} agent={executor}
-            done={async (_id, conversationId) => {
+            done={async (_id, runId) => {
               setFile(undefined);
               a.refresh();
-              toast?.(conversationId ? "Run requested. Follow it in Activity." : "Agent saved in Activity.", "success");
+              toast?.(runId ? "Run requested. Follow it in Activity." : "Agent saved in Activity.", "success");
             }} />}
         </AgentSetupDialogFrame>, document.body)}
       {files.isLoading && <p>Loading files…</p>}

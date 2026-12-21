@@ -1,3 +1,4 @@
+import type { AutomationActionPin } from "@openpond/contracts";
 import { useQuery } from "@tanstack/react-query";
 import type { AutomationOwner, ClientConnection } from "../../api";
 import { apiFetch } from "../../api/api-client";
@@ -13,14 +14,17 @@ export type AgentInvitation = {
   id: string; name: string; version: number; ownerUserId: string;
   templateId?: string; templateAction?: string; actions: string[];
 };
+export type ConnectedRead = { protocol: "mcp" | "integration"; connectionId: string; capability: string; arguments: string };
+export type AgentFilePin = { id: string; version: string; name: string; unavailable?: boolean };
 export type WorkAgent = AgentInvitation & {
+  setup?: { files: AgentFilePin[]; actions: AutomationActionPin[]; tool?: ConnectedRead; github?: { projectId: string; pull: number } };
   inbox?: { profileAgentId: string; conversationId: string; unread: number };
-  actionCatalog?: {id: string; label: string}[];
+  actionCatalog?: {id: string; label: string; description?: string}[];
   modelLimitLabel?: string; maxModelMicroUsd?: number;
   agentEnabled?: boolean; definitionId: string; prompt: string; sharedDefinitionId?: string;
   modelId: string; runTarget: string; supportsTaskRule: boolean;
   access: string; canRunNow: boolean; isAgent: boolean;
-  latest?: { conversationId: string; createdAt: string; status: string; resultPreview?: string };
+  latest?: { runId: string; conversationId: string; createdAt: string; status: string; resultPreview?: string };
   schedules: Array<{ id: string; enabled: boolean; timeZone: string; nextRunAt?: string;
     definitionVersion?: number; actionId?: string }>;
 };
@@ -36,7 +40,13 @@ export function agentRequest<T>({ connection, owner }: AgentContext, path: strin
   if (body) query.set("requestId", requestId);
   const route = path.startsWith("agent-chat/") || path.startsWith("work-inputs") || path.startsWith("saved-work/") ? path : "workflows/" + path;
   return apiFetch<T>(connection, "/v1/" + route + "?" + query,
-    { signal, ...(body ? { method: "POST", body: JSON.stringify(body) } : {}) });
+    { signal, ...(body ? { method: "POST", body: JSON.stringify(body) } : {}) }).catch((error: unknown) => {
+      if (error instanceof Error && error.message === "task_files_unavailable")
+        throw new Error("A selected file changed or is unavailable. Remove it or choose it again from My files.");
+      if (error instanceof Error && error.message === "saved_work_draft_conflict")
+        throw new Error("The saved version or draft changed. Reopen it and review the latest instructions before saving.");
+      throw error;
+    });
 }
 
 export function useAgentDirectory(context: AgentContext | null, active: boolean) {

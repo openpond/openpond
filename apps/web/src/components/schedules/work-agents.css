@@ -23,3 +23,40 @@
 .agent-conversation [role="log"] { max-height: 48vh; overflow: auto; }
 .agent-conversation p { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
 .agent-conversation form button { justify-self: end; }
+
+.agent-switch, .agent-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.agent-controls .training-button[aria-pressed="true"] { background: var(--state-hover); color: var(--text-primary); }
+.agent-action-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 10px 4px; width: 100%; text-align: left; background: transparent;
+  border: 0; border-bottom: 1px solid var(--border-subtle); color: var(--text-primary);
+  overflow-wrap: anywhere; font-size: var(--ui-label);
+}
+button.agent-action-row:enabled { cursor: pointer; }
+button.agent-action-row:enabled:hover { background: var(--state-hover); }
+.agent-action-row small { display: block; color: var(--text-muted); margin-top: 3px; line-height: 1.4; }
+.agent-action-row svg { flex-shrink: 0; }
+.work-agent-form .scheduled-field textarea[rows="6"] { max-height: 6lh; overflow-y: auto; }
+
+.agent-switch input[role="switch"] {
+  appearance: none; margin: 0; width: 32px; height: 19px; padding: 3px; border-radius: 12px;
+  background: var(--text-muted); cursor: pointer;
+}
+.agent-switch input[role="switch"]::before {
+  content: ""; display: block; width: 13px; height: 13px; border-radius: 50%; background: var(--surface-panel);
+}
+.agent-switch input[role="switch"]:checked { background: var(--text-primary); }
+.agent-switch input[role="switch"]:checked::before { transform: translateX(13px); }
+.agent-switch input:disabled { opacity: .5; cursor: default; }
+.agent-action-row span small { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+.scheduled-detail-header.agent-identity { align-items: center; }
+.agent-identity .agent-switch { margin-left: auto; }
+.agent-controls { margin-bottom: 16px; }
+.agent-inline-action {
+  display: inline-flex; align-items: center; justify-self: start; gap: 6px;
+  background: transparent; border: 0; padding: 4px 0; cursor: pointer;
+  color: var(--text-secondary); font-size: var(--ui-label);
+}
+.agent-inline-action:hover { color: var(--text-primary); }
+.work-agent-prompt { margin: 0; font-size: var(--ui-label); line-height: 1.5; }
