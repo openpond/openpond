@@ -22,7 +22,6 @@ import {
 } from "react";
 import type {
   HostedSavedWorkRun,
-  HostedSavedWorkSchedule,
   LocalAgentSchedule,
   SavedWorkRecurrence,
   SavedWorkWeekday,
@@ -81,6 +80,9 @@ import {
   capitalize,
   zoneLabel,
   formatScheduledRunAt,
+  localTimeZone,
+  recurrenceForEditor,
+  localScheduleInput,
 } from "./scheduledWorkFormatting";
 export { formatScheduledRunAt } from "./scheduledWorkFormatting";
 
@@ -944,29 +946,6 @@ function ScheduleDetail({
   );
 }
 
-function recurrenceForEditor(
-  schedule: HostedSavedWorkSchedule
-): NonNullable<HostedSavedWorkSchedule["recurrence"]> {
-  return (
-    schedule.recurrence ?? {
-      version: 1,
-      kind: "daily",
-      timeZone: schedule.timeZone || localTimeZone(),
-      startDate: todayDate(),
-      localTime: "08:00",
-      end: { kind: "never" },
-    }
-  );
-}
-
-function localScheduleInput(schedule: LocalAgentSchedule): string {
-  const prompt = schedule.input.prompt;
-  if (typeof prompt === "string" && prompt.trim()) return prompt.trim();
-  return Object.keys(schedule.input).length > 0
-    ? JSON.stringify(schedule.input, null, 2)
-    : "No task input configured.";
-}
-
 export function hostedConversationUrl(
   webBaseUrl: string,
   conversationId: string | null
@@ -993,12 +972,4 @@ async function openExternalUrl(
     if (result.ok) return;
   }
   window.open(url, "_blank", "noopener,noreferrer");
-}
-
-function todayDate(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
-function localTimeZone(): string {
-  return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 }
