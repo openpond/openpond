@@ -1,4 +1,5 @@
 import { DeadlineProposal } from "./DeadlineProposal";
+import { zoneLabel } from "../schedules/scheduledWorkFormatting";
 import { LocalFilePicker, SharePins } from "./TaskTransfer";
 import { ApprovalRequest } from "./TaskWorkflow";
 import { useContext, useState, useRef } from "react";
@@ -319,7 +320,7 @@ export function TaskEditor({ page, actions: a, onSaved, onBusyChange }: {
             <input type="date" value={date} disabled={!owner} onChange={(e) => setDate(e.target.value)} />
           </label>
           <label>
-            Time ({tz})
+            Time ({zoneLabel(tz, date && date + "T" + (time || "12:00"))})
             <input
               type="time"
               value={time}

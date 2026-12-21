@@ -1,4 +1,5 @@
 import { useContext, useState } from "react";
+import { formatScheduledRunAt } from "../schedules/scheduledWorkFormatting";
 import type { TeamTaskBoard, TeamTaskOperation } from "@openpond/contracts";
 import { TaskScope, type TaskActions } from "./TeamTasks";
 
@@ -52,7 +53,7 @@ export function AssignmentRecovery({ actions: a }: { actions: TaskActions & { bo
                 <strong>{o.title}</strong>
                 <p className="tt-notes">{o.notes}</p>
                 <small>
-                  {o.dueAt ?? "No deadline"} / {o.timeZone}
+                  {o.dueAt?.includes("T") ? formatScheduledRunAt(o.dueAt, o.timeZone ?? null) : o.dueAt ?? "No deadline"}
                 </small>
                 {o.links?.map((l) => (
                   <small key={l.kind + l.id}>
