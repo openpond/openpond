@@ -70,6 +70,13 @@ export function createDesktopSavedWork(defaultTeam: () => Promise<string | null>
       await access.assertCurrent();
       const result = await access.client(scope.teamId).request({ ...request, redirect: "error" });
       await access.assertCurrent();
+      if (request.path.startsWith("/workflows/agents/connections?") && result && typeof result === "object") {
+        const base = access.context.accountState.baseUrl ?? access.context.apiBaseUrl;
+        const url=base && URL.canParse(base)?new URL(base):null;
+        const webBaseUrl=url?.hostname==="staging-api.openpond.ai" ? "https://staging.openpond.ai" :
+          url?.hostname==="api.openpond.ai" ? "https://openpond.ai" : url?.origin ?? hostedWebBaseUrl();
+        return { ...result, webBaseUrl };
+      }
       return result;
     },
     async list(): Promise<DesktopHostedSavedWorkResponse> {

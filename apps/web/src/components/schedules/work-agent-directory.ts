@@ -8,6 +8,7 @@ import { connectionQueryScope } from "../../lib/query-scope";
 export type AgentContext = { connection: ClientConnection; owner: AutomationOwner };
 export type Role = {
   id: string; name: string; version: number; category: string; starter: boolean;
+  actionIds?: string[]; suggestedProviders?: string[];
   example: string; actions: string[]; instructions: string;
 };
 export type AgentInvitation = {
@@ -15,20 +16,25 @@ export type AgentInvitation = {
   templateId?: string; templateAction?: string; actions: string[];
 };
 export type ConnectedRead = { protocol: "mcp" | "integration"; connectionId: string; capability: string; arguments: string };
+export type AgentRead = ConnectedRead & {
+  id: string; revision: string; actionIds: string[]; unattended: boolean;
+  account?: string; summary?: string; unavailable?: boolean;
+};
 export type AgentFilePin = { id: string; version: string; name: string; unavailable?: boolean };
 export type WorkAgent = AgentInvitation & {
-  setup?: { files: AgentFilePin[]; actions: AutomationActionPin[]; tool?: ConnectedRead; github?: { projectId: string; pull: number } };
+  setup?: { readVersion?: number; reads?: AgentRead[]; files: AgentFilePin[]; actions: AutomationActionPin[]; tool?: ConnectedRead; github?: { projectId: string; pull: number } };
   inbox?: { profileAgentId: string; conversationId: string; unread: number };
-  actionCatalog?: {id: string; label: string; description?: string}[];
+  actionCatalog?: {id: string; label: string; readDigest?: string; description?: string}[];
   modelLimitLabel?: string; maxModelMicroUsd?: number;
   agentEnabled?: boolean; definitionId: string; prompt: string; sharedDefinitionId?: string;
   modelId: string; runTarget: string; supportsTaskRule: boolean;
   access: string; canRunNow: boolean; isAgent: boolean;
   latest?: { runId: string; conversationId: string; createdAt: string; status: string; resultPreview?: string };
   schedules: Array<{ id: string; enabled: boolean; timeZone: string; nextRunAt?: string;
-    definitionVersion?: number; actionId?: string }>;
+    definitionVersion?: number; approvedSources?:string[]; reviewAccess?:boolean; actionId?: string }>;
 };
 export type Directory = {
+  readVersion?: number;
   defaultModelLimit?: { modelLimitLabel: string; maxModelMicroUsd: number };
   teamId: string; canRun: boolean; tasks: WorkAgent[]; sharedAgents: AgentInvitation[];
   templates: Role[]; hiddenRoles: string[];
@@ -41,6 +47,8 @@ export function agentRequest<T>({ connection, owner }: AgentContext, path: strin
   const route = path.startsWith("agent-chat/") || path.startsWith("work-inputs") || path.startsWith("saved-work/") ? path : "workflows/" + path;
   return apiFetch<T>(connection, "/v1/" + route + "?" + query,
     { signal, ...(body ? { method: "POST", body: JSON.stringify(body) } : {}) }).catch((error: unknown) => {
+      if (error instanceof Error && error.message.startsWith("agent_read_"))
+        throw new Error("Review Apps & MCP. A source, its permissions or the approved action changed.");
       if (error instanceof Error && error.message === "task_files_unavailable")
         throw new Error("A selected file changed or is unavailable. Remove it or choose it again from My files.");
       if (error instanceof Error && error.message === "saved_work_draft_conflict")
