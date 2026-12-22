@@ -1,9 +1,7 @@
-import { AgentConnections, ResourcePicker, asSource, describeRead, validSources, wireRead, type Sources } from "./AgentConnections";
+import { AgentConnections, ResourcePicker, asSource, describeRead, validSources, wireRead, useServiceDirectory } from "./AgentConnections";
 import type { AgentRead } from "./work-agent-directory";
 import { useWorkDraft } from "../../lib/work-draft";
 import { useEffect, useState, useRef } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { connectionQueryScope } from "../../lib/query-scope";
 import type { AutomationActionPin } from "@openpond/contracts";
 import { useAppToast, useErrorToast } from "../../app/AppToastContext";
 import { DropdownSelect } from "../DropdownSelect";
@@ -90,12 +88,9 @@ export function WorkAgentBuilder({ context, focus, directory, initial, agent, ed
   const [importing, setImporting] = useState(false);
   const target = useRef<HTMLDivElement>(null);
   useEffect(() => { target.current?.scrollIntoView({ block: "nearest" }); }, [focus]);
-  const apps = useQuery({
-    queryKey: ["agent-reads", connectionQueryScope(context.connection), context.owner],
-    queryFn: ({ signal }) => agentRequest<Sources>(context, "agents/connections", undefined, undefined, signal),
-    enabled: !agent && (appsOpen || !!draft.reads?.length || !!draft.tool || !!draft.github), refetchOnWindowFocus: "always", retry: false, gcTime: 0,
-  });
-  useErrorToast(apps.error, { prefix: "Connected apps" });
+  const [service,setService]=useState("");
+  const apps=useServiceDirectory(context,!agent && (appsOpen || !!draft.reads?.length || !!draft.tool || !!draft.github));
+  useErrorToast(apps.error, {prefix:"Connections"});
   const actions = editing?.actionCatalog ?? role?.actionIds?.map((id,i)=>({id,label:role.actions[i] ?? id})) ?? [{id:"run",label:"Run"}];
   const legacyId = useRef(crypto.randomUUID());
   const reads = draft.reads ?? (draft.tool && apps.data ? [asSource(draft.tool,apps.data,actions,legacyId.current)] : []);
@@ -207,11 +202,11 @@ export function WorkAgentBuilder({ context, focus, directory, initial, agent, ed
         <strong>Access</strong>
         <div ref={focus === "apps" ? target : undefined}>
         <details open={appsOpen} onToggle={e => expandApps(e.currentTarget.open)}>
-          <summary>Apps &amp; MCP ({reads.length})</summary>
-          {multi && apps.data && <AgentConnections sources={apps.data} reads={reads} actions={actions}
+          <summary>Connections ({reads.length + Number(!!draft.github)})</summary>
+          {multi && apps.data && <AgentConnections onService={setService} sources={apps.data} reads={reads} actions={actions}
             suggestions={role?.suggestedProviders} context={context} change={reads=>set({reads,tool:undefined})} refresh={()=>void apps.refetch()}/>}
-          {multi && !projects.length && <small>Install the GitHub App for a repository and link it to a project. Your organization may require admin approval.</small>}
-          {(projects.length > 0 || draft.github) && <>
+          {multi && service==="github" && !projects.length && <small>Install the GitHub App for a repository and link it to a project. Your organization may require admin approval.</small>}
+          {((projects.length > 0 && (!multi || service==="github")) || draft.github) && <>
             <DropdownSelect label="Repository" searchable floating topLayer value={project?.repo ?? repo}
               options={[{value:"",label:"All repositories"},...Array.from(new Set(projects.map(p=>p.repo))).map(value=>({label:value,value}))]}
               onChange={value=>{chooseRepo(value);set({github:undefined});}}/>

@@ -221,7 +221,7 @@ export function WorkAgentDetail({ context, directory, select, refresh, selection
         {owner && agent.setup && <button type="button" className="agent-inline-action" onClick={() => openPanel("edit", undefined, "actions")}><CirclePlus size={14} />Add action</button>}
       </DetailSection>
       {owner && agent.setup && <DetailSection title="Access">
-        <button type="button" className="agent-action-row" onClick={() => openPanel("edit", undefined, "apps")}>Apps &amp; MCP<small>{agent.setup.reads?.length || agent.setup.tool?.capability || "Connect"}</small></button>
+        <button type="button" className="agent-action-row" onClick={() => openPanel("edit", undefined, "apps")}>Connections<small>{agent.setup.reads?.length || agent.setup.tool?.capability || "Connect"}</small></button>
         {agent.setup.reads?.map(r=><small key={r.id}>{describeRead(r)}{r.unavailable && " (reconnect)"}</small>)}
         {agent.setup.github && <p>GitHub pull request #{agent.setup.github.pull}</p>}
         <button type="button" className="agent-action-row" onClick={() => openPanel("edit", undefined, "files")}>Files &amp; briefs<small>{agent.setup.files.length || "Add"}</small></button>

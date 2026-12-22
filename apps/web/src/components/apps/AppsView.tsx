@@ -1,3 +1,4 @@
+import { connectionUrl, useServiceDirectory } from "../schedules/AgentConnections";
 import { RemoteMcpRow } from "./RemoteMcpRow";
 import { workRuntimes } from "../../lib/connected-app-runtimes";
 import { selectAccount, selectedAccount } from "../../lib/personal-google-selection";
@@ -86,24 +87,92 @@ export function AppsView({ account, active = true, connection, defaultTeamId, on
   const accountBaseUrl = account?.baseUrl ?? account?.activeProfile?.baseUrl ?? null;
   const profileScope = desktopProfileScope(payload, defaultTeamId ?? payload?.preferences.defaultTeamId ?? null);
   const setupTeamId = connectedAppSetupTeamId(defaultTeamId, status.teamId);
+  const actorId = account?.profile?.id;
+  const directory = useServiceDirectory(
+    connection && actorId && setupTeamId ? { connection, owner: { actorId, teamId: setupTeamId } } : null,
+    active && page === "apps" && status.hasStatus,
+  );
+  useErrorToast(directory.error, { enabled: active && page === "apps", prefix: "Connections" });
   const filteredApps = useMemo(
-    () =>
-      statusRows.filter((app) => appMatchesFilter(app, filter)).filter((app) =>
-        appMatchesSearch(app, search),
-      ),
+    () => statusRows.filter((app) => appMatchesFilter(app, filter)).filter((app) => appMatchesSearch(app, search)),
     [filter, search, statusRows],
   );
 
-  const showRemote = filter !== "Productivity" && (
-    ["custom mcp", "remote mcp servers", "tools", "developer tools"].some(text => text.includes(search.trim().toLowerCase())) ||
-    status.remoteMcpTools.some(tool => [tool.name, tool.serverName].some(text => text.toLowerCase().includes(search.trim().toLowerCase())))
-  );
+  const term = search.trim().toLowerCase();
+  const settingsBase = remoteMcpSetupUrl(accountBaseUrl, setupTeamId);
+  const services = directory.data?.providers ?? [];
+  const accounts = directory.data?.connections ?? [];
+  const serviceByAccount = new Map(accounts.map((row) => [row.id, row.serviceId ?? row.provider]));
+  const rows = filteredApps.map((app) => ({
+    id: app.id as string,
+    label: app.label,
+    connected: app.connected,
+    view: (
+      <ConnectedAppRow
+        app={app}
+        key={app.id}
+        available={canOpenDetails}
+        onSelect={() => setSelection({ id: app.id, owner })}
+      />
+    ),
+  }));
+  // Work permissions stay scoped to the original grant. Use the full set when
+  // editing one service, so saving cannot clear another service's selections.
+  const additional = services.filter((item) => !statusRows.some((row) => row.id === item.id));
+  for (const tool of status.remoteMcpTools) {
+    if (!serviceByAccount.has(tool.connectionId)) {
+      const id = "custom:" + tool.connectionId;
+      serviceByAccount.set(tool.connectionId, id);
+      additional.push({
+        id,
+        name: tool.serverName,
+        connected: true,
+        setupPath: "",
+        permission: "Manage approved read tools",
+      });
+    }
+  }
+  for (const item of additional) {
+    if (filter === "Featured") continue;
+    const developer = item.id === "sentry" || item.id.startsWith("custom:");
+    if ((filter === "Productivity" && developer) || (filter === "Developer tools" && !developer)) continue;
+    const tools = status.remoteMcpTools.filter((tool) => serviceByAccount.get(tool.connectionId) === item.id);
+    const linked = accounts.filter((row) => row.serviceId === item.id);
+    if (
+      ![item.name, item.permission, ...linked.map((c) => c.name), ...tools.map((t) => t.name)].some((value) =>
+        value?.toLowerCase().includes(term),
+      )
+    )
+      continue;
+    rows.push({
+      id: item.id,
+      label: item.name,
+      connected: !!item.connected,
+      view: (
+        <RemoteMcpRow
+          key={owner + item.id}
+          label={item.name}
+          description={item.permission ?? "Choose read tools"}
+          connected={!!item.connected}
+          available={canOpenDetails}
+          tools={tools}
+          allTools={status.remoteMcpTools}
+          accountKey={accountScopeKey}
+          teamId={setupTeamId}
+          onManage={(server) => openSetup(connectionUrl(settingsBase, setupTeamId, item.id, false, server))}
+        />
+      ),
+    });
+  }
+  rows.sort((a, b) => Number(b.connected) - Number(a.connected) || a.label.localeCompare(b.label));
+  const showCustom = filter !== "Productivity" && filter !== "Featured" && "add custom mcp server".includes(term);
 
   function retryStatus() {
     if (retryBusy || retryRequest.current?.owner === owner) return;
     const request = { owner };
     retryRequest.current = request;
     setRetryingOwner(owner);
+    if(directory.isEnabled)void directory.refetch();
     void status.refresh({ cancelRefetch: false }).finally(() => {
       if (retryRequest.current !== request) return;
       retryRequest.current = null;
@@ -112,6 +181,10 @@ export function AppsView({ account, active = true, connection, defaultTeamId, on
   }
 
   function openInstallUrl(app: ConnectedAppStatusRow) {
+    if (app.id==="slack"||app.id==="microsoft_teams") {
+      openSetup(connectionUrl(remoteMcpSetupUrl(accountBaseUrl,setupTeamId),setupTeamId,app.id));
+      return;
+    }
     const url = buildConnectedAppInstallUrl({
       appId: app.id,
       baseUrl: accountBaseUrl,
@@ -129,19 +202,19 @@ export function AppsView({ account, active = true, connection, defaultTeamId, on
   return (
     <div className="apps-workspace-view">
       <WorkspaceTabs label="Apps pages" idPrefix={tabsId} className="apps-page-tabs" value={page} onSelect={setPage}
-        tabs={[{ value: "apps", label: "Apps" }, { value: "agents", label: "Fix-it" }]} />
+        tabs={[{ value: "apps", label: "Services" }, { value: "agents", label: "Fix-it" }]} />
       <div role="tabpanel" id={`${tabsId}-${page}-panel`} aria-labelledby={`${tabsId}-${page}`}>
-      {page === "agents" ? <ConnectedAgentsView key={JSON.stringify([connectionQueryScope(connection), profileScope])} connection={connection} payload={payload} scope={profileScope} active={active} onPayload={onPayload} onToast={onToast} /> : <section className="connected-apps-view" aria-label="Apps">
-      <div className="connected-apps-toolbar" role="group" aria-label="Find apps">
+      {page === "agents" ? <ConnectedAgentsView key={JSON.stringify([connectionQueryScope(connection), profileScope])} connection={connection} payload={payload} scope={profileScope} active={active} onPayload={onPayload} onToast={onToast} /> : <section className="connected-apps-view" aria-label="Connections">
+      <div className="connected-apps-toolbar" role="group" aria-label="Find connections">
         <label className="connected-apps-search">
           <Search size={15} aria-hidden="true" />
-          <input ref={searchRef} aria-label="Search apps" onChange={event => setSearch(event.target.value)}
-            placeholder="Search apps" type="search" value={search} />
+          <input ref={searchRef} aria-label="Search connections" onChange={event => setSearch(event.target.value)}
+            placeholder="Search connections" type="search" value={search} />
         </label>
         <DropdownSelect label="App category" value={filter} compact floating topLayer
           options={APP_FILTERS.map(value => ({ value, label: value }))}
           onChange={value => setFilter(value as AppFilter)} />
-        {showRetry && <button key={owner} ref={retryRef} type="button" className="training-text-button" aria-disabled={retryBusy}
+        {(showRetry || directory.isError) && <button key={owner} ref={retryRef} type="button" className="training-text-button" aria-disabled={retryBusy}
           onFocus={() => { retryFocusOwner.current = owner; }} onBlur={() => { retryFocusOwner.current = null; }}
           onClick={retryStatus}>Retry app status</button>}
       </div>
@@ -149,18 +222,11 @@ export function AppsView({ account, active = true, connection, defaultTeamId, on
       {!canOpenDetails && (status.fetching ? <p role="status">Loading app status…</p>
         : !connection ? <p>Connect to OpenPond to check app status.</p> : null)}
       <div className="connected-apps-list">
-        {showRemote && <RemoteMcpRow key={owner} available={canOpenDetails} tools={status.remoteMcpTools}
-          accountKey={accountScopeKey} teamId={setupTeamId}
-          onManage={() => openSetup(remoteMcpSetupUrl(accountBaseUrl, setupTeamId))} />}
-        {filteredApps.map((app) => (
-          <ConnectedAppRow
-            app={app}
-            key={app.id}
-            available={canOpenDetails}
-            onSelect={() => setSelection({ id: app.id, owner })}
-          />
-        ))}
-        {!showRemote && filteredApps.length === 0 ? <div className="connected-apps-empty">No apps match the current search.</div> : null}
+        {rows.map(row=>row.view)}
+        {showCustom && <button type="button" className="connected-app-row" disabled={!canOpenDetails}
+          onClick={()=>openSetup(connectionUrl(settingsBase,setupTeamId,"custom"))}>
+          Add custom MCP server <ExternalLink size={15}/></button>}
+        {!showCustom && rows.length===0 && <div className="connected-apps-empty">No matching connections.</div>}
       </div>
 
       {selectedApp ? (
@@ -205,8 +271,6 @@ export function ConnectedAppRow({
             <strong>{app.label}</strong>
             <span>
               {app.shortLabel !== app.label ? app.shortLabel : app.category}
-              {" / "}
-              {app.setupSurfaceLabel}
             </span>
           </span>
           <span>{app.description}</span>
@@ -263,7 +327,7 @@ function ConnectedAppInstallDialog({
         </div>
         <div className="connected-app-dialog-body">
           {!personal && <section>
-            <h3>{app.setupSurfaceLabel}</h3>
+            <h3>Account access</h3>
             <p>
               The web flow shows the provider account, workspace, and requested access before anything is connected.
             </p>
@@ -308,17 +372,10 @@ function ConnectedAppInstallDialog({
                   })}
                 </> : <p>Open {app.label} setup on the web. Once you connect an account, choose each agent’s access here.</p>}
             </section>
-          ) : <section>
-            <h3>Sandbox lease policy</h3>
-            <p>
-              {app.leasePolicy.leaseable
-                ? `Leaseable for ${app.leasePolicy.defaultTtlSeconds ?? 0} seconds with scoped proxy access.`
-                : "Managed as setup or tool discovery; no OAuth lease is required."}
-            </p>
-          </section>}
+          ) : null}
         </div>
         <button className="connected-app-dialog-primary" type="button" onClick={onInstall}>
-          <span>{app.installLabel}</span>
+          <span>{app.connected ? "Manage on web" : app.installLabel}</span>
           <ExternalLink size={15} />
         </button>
     </CreationDialog>
