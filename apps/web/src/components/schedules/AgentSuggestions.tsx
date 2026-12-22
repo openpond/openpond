@@ -49,7 +49,7 @@ export function AgentSuggestions({ context, directory, refresh }: {
     <details className="work-agent-form" open={data.suggestions.length > 0 || undefined}>
       <summary>Suggestions and upload rules ({data.suggestions.length})</summary>
       {data.suggestions.map(item => <div key={item.id}>
-        <p>{item.connection ? item.connection + " has an approved read. Choose the operation in Connected apps." :
+        <p>{item.connection ? item.connection + " has an approved read. Choose the operation in Connections." :
           item.files.map(f => f.name).join(", ") + " — review with Data Analyst?"}</p>
         <div className="scheduled-detail-actions">
           <button type="button" disabled={busy} onClick={() => open(item)}>{item.connection ? "Set up agent" : "Review once"}</button>
