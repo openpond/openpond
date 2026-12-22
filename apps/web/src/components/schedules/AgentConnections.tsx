@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { connectionQueryScope } from "../../lib/query-scope";
 import { CirclePlus, RefreshCw, Trash2 } from "lucide-react";
 import { useAppToast } from "../../app/AppToastContext";
 import { DropdownSelect } from "../DropdownSelect";
@@ -22,6 +24,7 @@ type Account = {
   id: string;
   name: string;
   provider: string;
+  serviceId?: string;
   protocol: ConnectedRead["protocol"];
   operations?: Operation[];
   capabilities: string[];
@@ -35,12 +38,55 @@ export type Sources = {
     name: string;
     setupPath: string;
     connected?: boolean;
+    ready?: boolean;
+    sources?: { connectionId: string; capabilities: string[] }[];
     canConnect?: boolean;
     permission?: string;
   }[];
   connections: Account[];
   projects: { id: string; name: string; repo: string }[];
 };
+export function useServiceDirectory(
+  context: AgentContext | null,
+  active: boolean,
+) {
+  return useQuery({
+    queryKey: [
+      "agent-reads",
+      connectionQueryScope(context?.connection ?? null),
+      context?.owner,
+    ],
+    queryFn: ({ signal }) =>
+      agentRequest<Sources>(
+        context!,
+        "agents/connections",
+        undefined,
+        undefined,
+        signal,
+      ),
+    enabled: active && !!context,
+    refetchOnWindowFocus: "always",
+    retry: false,
+    gcTime: 0,
+  });
+}
+
+export function connectionUrl(
+  base: string,
+  team: string | null,
+  id: string,
+  agent = false,
+  account?: string,
+) {
+  const url = new URL("/sandboxes/apps", base);
+  if (team) url.searchParams.set("teamId", team);
+  if (id)
+    url.searchParams.set("app", id === "custom" ? "custom" : "service:" + id);
+  if (agent) url.searchParams.set("agent", "1");
+  if (account) url.searchParams.set("server", account);
+  return url.href;
+}
+
 type Action = { id: string; label: string };
 function inputs(raw: string): Record<string, unknown> | undefined {
   try {
@@ -409,6 +455,7 @@ export function AgentConnections({
   reads,
   change,
   refresh,
+  onService,
 }: {
   sources: Sources;
   context: AgentContext;
@@ -417,31 +464,49 @@ export function AgentConnections({
   reads: AgentRead[];
   change(reads: AgentRead[]): void;
   refresh(): void;
+  onService(id: string): void;
 }) {
   const toast = useAppToast();
   const [editing, edit] = useState<string>();
   const [provider, choose] = useState("");
   const [accountId, select] = useState("");
+  const rank = (id: string) => {
+    const index = suggestions?.indexOf(id) ?? -1;
+    return index < 0 ? Number.MAX_SAFE_INTEGER : index;
+  };
   const providers = [...(sources.providers ?? [])].sort(
-    (a, b) => Number(!!b.connected) - Number(!!a.connected),
+    (a, b) =>
+      Number(!!b.connected) - Number(!!a.connected) ||
+      rank(a.id) - rank(b.id) ||
+      a.name.localeCompare(b.name),
   );
+  const app = providers.find((p) => p.id === provider);
   const accounts = sources.connections.filter(
     (c) =>
-      !provider ||
-      c.provider === provider ||
-      (provider === "remote-mcp" && c.protocol === "mcp"),
+      app?.sources?.some((s) => s.connectionId === c.id) ??
+      (c.serviceId ?? c.provider) === provider,
   );
-  const selected = accounts.find((c) => c.id === accountId);
-  const app = providers.find((p) => p.id === provider);
+  const selected =
+    accounts.find((c) => c.id === accountId) ??
+    (!accountId && accounts.length === 1 ? accounts[0] : undefined);
+  const approved = app?.sources?.find((s) => s.connectionId === selected?.id);
+  const operations = (selected?.operations ?? []).filter(
+    (op) => !approved || approved.capabilities.includes(op.capability),
+  );
   const available = reads.length < (sources.maxReads ?? 0);
-  async function connect(id: string) {
+  async function connect(id: string, account?: string) {
     try {
       if (!sources.webBaseUrl)
         throw new Error("Update desktop to connect from this agent.");
-      const url = new URL("/sandboxes/apps", sources.webBaseUrl);
-      url.searchParams.set("app", id === "remote-mcp" ? id : "oauth:" + id);
-      url.searchParams.set("teamId", context.owner.teamId);
-      url.searchParams.set("agent", "1");
+      const url = new URL(
+        connectionUrl(
+          sources.webBaseUrl,
+          context.owner.teamId,
+          id,
+          true,
+          account,
+        ),
+      );
       const browser = window.openpond?.browser;
       if (!browser?.openExternal)
         window.open(url.href, "_blank", "noopener,noreferrer");
@@ -453,25 +518,23 @@ export function AgentConnections({
           })
         ).ok
       )
-        throw new Error("Could not open Connected Apps.");
+        throw new Error("Could not open Connections.");
     } catch (error) {
       toast?.(
-        error instanceof Error
-          ? error.message
-          : "Could not open Connected Apps.",
+        error instanceof Error ? error.message : "Could not open Connections.",
         "error",
       );
     }
   }
   function pick(id: string) {
-    const matching = sources.connections.filter((c) => c.provider === id);
+    const matching = sources.connections.filter(
+      (c) => (c.serviceId ?? c.provider) === id,
+    );
     choose(id);
-    select(matching.length === 1 ? matching[0]!.id : "");
-    if (
-      id &&
-      !matching.length &&
-      !providers.find((p) => p.id === id)?.connected
-    )
+    onService(id);
+    select("");
+    const item = providers.find((p) => p.id === id);
+    if (item?.canConnect && !item.connected && !matching.length)
       void connect(id);
   }
   function add(capability: string) {
@@ -509,6 +572,7 @@ export function AgentConnections({
     edit(item.id);
     select("");
     choose("");
+    onService("");
   }
   return (
     <>
@@ -598,10 +662,11 @@ export function AgentConnections({
                     className="agent-inline-action"
                     onClick={() =>
                       void connect(
-                        read.protocol === "mcp"
-                          ? "remote-mcp"
-                          : (current?.provider ??
-                              read.capability.split(".")[0]!),
+                        current?.serviceId ??
+                          (read.protocol === "mcp"
+                            ? ""
+                            : read.capability.split(".")[0]!),
+                        current?.protocol === "mcp" ? current.id : undefined,
                       )
                     }
                   >
@@ -680,41 +745,32 @@ export function AgentConnections({
       )}
       {available && (
         <>
-          {!reads.length &&
-            suggestions?.slice(0, 3).map((id) => {
-              const app = providers.find((p) => p.id === id);
-              return (
-                app && (
-                  <button
-                    key={id}
-                    type="button"
-                    className="agent-action-row"
-                    onClick={() => pick(id)}
-                  >
-                    <CirclePlus size={16} />
-                    {app.name}
-                    <small>{app.connected ? "Choose source" : "Connect"}</small>
-                  </button>
-                )
-              );
-            })}
           <DropdownSelect
-            label="Browse apps"
+            label="Connections"
             searchable
             floating
             topLayer
             value={provider}
             options={[
-              { value: "", label: "All connected accounts" },
+              { value: "", label: "Choose a connection" },
               ...providers.map((p) => ({
                 value: p.id,
                 label: p.name,
-                description: p.permission,
+                description: [
+                  p.connected
+                    ? p.ready === false
+                      ? "Review access"
+                      : "Connected"
+                    : "Connect",
+                  p.permission,
+                ]
+                  .filter(Boolean)
+                  .join(" / "),
               })),
             ]}
             onChange={pick}
           />
-          {accounts.length > 0 && (
+          {accounts.length > 1 && (
             <DropdownSelect
               label="Account"
               searchable
@@ -726,13 +782,15 @@ export function AgentConnections({
                 ...accounts.map((a) => ({
                   value: a.id,
                   label: a.name,
-                  description: a.provider,
+                  description:
+                    a.operations?.map((o) => o.label).join(", ") ||
+                    "Review access",
                 })),
               ]}
               onChange={select}
             />
           )}
-          {selected && (
+          {selected && operations.length > 0 && (
             <DropdownSelect
               label="Choose source"
               searchable
@@ -741,7 +799,7 @@ export function AgentConnections({
               value=""
               options={[
                 { value: "", label: "Choose a read" },
-                ...(selected.operations ?? []).map((o) => ({
+                ...operations.map((o) => ({
                   value: o.capability,
                   label: o.label,
                 })),
@@ -750,29 +808,35 @@ export function AgentConnections({
             />
           )}
           {app && <small>{app.permission}</small>}
-          {app?.canConnect && (
+          {selected && accounts.length === 1 && selected.name !== app?.name && (
+            <small>{selected.name}</small>
+          )}
+          {selected?.protocol === "mcp" && (
             <button
               type="button"
               className="agent-inline-action"
-              onClick={() => void connect(provider)}
+              onClick={() => void connect(provider, selected.id)}
             >
-              Connect {app.name}
+              {selected.capabilities.length
+                ? "Manage " + app?.name
+                : "Choose tools"}
+            </button>
+          )}
+          {app?.canConnect && selected?.protocol !== "mcp" && (
+            <button
+              type="button"
+              className="agent-inline-action"
+              onClick={() => void connect(selected?.serviceId ?? provider)}
+            >
+              {app.connected ? "Manage" : "Connect"} {app.name}
             </button>
           )}
           <button
             type="button"
             className="agent-inline-action"
-            onClick={() => void connect("remote-mcp")}
+            onClick={() => void connect("custom")}
           >
-            <CirclePlus size={14} />
-            Add MCP server
-          </button>
-          <button
-            type="button"
-            className="agent-inline-action"
-            onClick={() => void connect("github")}
-          >
-            Connect GitHub
+            <CirclePlus size={14} /> Add custom MCP server
           </button>
         </>
       )}

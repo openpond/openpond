@@ -48,7 +48,7 @@ export function agentRequest<T>({ connection, owner }: AgentContext, path: strin
   return apiFetch<T>(connection, "/v1/" + route + "?" + query,
     { signal, ...(body ? { method: "POST", body: JSON.stringify(body) } : {}) }).catch((error: unknown) => {
       if (error instanceof Error && error.message.startsWith("agent_read_"))
-        throw new Error("Review Apps & MCP. A source, its permissions or the approved action changed.");
+        throw new Error("Review Connections. A source, its permissions or the approved action changed.");
       if (error instanceof Error && error.message === "task_files_unavailable")
         throw new Error("A selected file changed or is unavailable. Remove it or choose it again from My files.");
       if (error instanceof Error && error.message === "saved_work_draft_conflict")
