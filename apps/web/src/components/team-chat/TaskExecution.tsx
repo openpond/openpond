@@ -11,6 +11,7 @@ import { DropdownSelect } from "../DropdownSelect";
 import { TaskScope } from "./TeamTasks";
 import type { TaskActions } from "./TeamTasks";
 import { LinkButton } from "./TaskFiles";
+import { describeRead } from "../schedules/AgentConnections";
 import { agentRequest, useAgentDirectory } from "../schedules/work-agent-directory";
 
 type TaskRunReceipt = { runId: string; conversationId: string; linked?: boolean };
@@ -78,6 +79,8 @@ export function TaskExecution({
     return d.runTarget === "device" ? d.schedules.filter(s => s.enabled).length === 1 : d.canRunNow;
   }).map(d => ({ ...d, id: d.definitionId }));
   const agent = agents.find((d) => d.id === definitionId);
+  const defaultAction=agent?.actionCatalog?.find(item=>item.label===agent.templateAction) ?? agent?.actionCatalog?.[0];
+  const reads=agent?.setup?.reads?.filter(r=>defaultAction && r.actionIds.includes(defaultAction.id)) ?? [];
   async function submit() {
     if (!connection || !a.current() || submitLock.current || (!verify && !agent && action === "agent"))
       return;
@@ -115,7 +118,7 @@ export function TaskExecution({
           ...(verify
             ? { outputTitle: outputTitle.trim(), requiredSection: section.trim() || undefined }
             : action === "agent"
-              ? { definitionId }
+              ? { definitionId, readDigest:defaultAction?.readDigest }
               : { message: message.trim() }),
         });
         if (result) {
@@ -135,6 +138,7 @@ export function TaskExecution({
             method: "POST",
             body: JSON.stringify({
               clientRequestId: request.id,
+              readDigest: defaultAction?.readDigest,
               afterRunId: request.afterRunId,
               linkRun: true,
               teamTask: {
@@ -283,6 +287,8 @@ export function TaskExecution({
                     {agent.runTarget === "device" ? "Desktop" : "OpenPond Cloud"} / {agent.modelId}
                   </strong>
                   <p className="tt-notes">{agent.prompt}</p>
+                  {!draft && reads.map(read=><small key={read.id}>{describeRead(read)}</small>)}
+                  {!draft && agent.setup?.files.map(file=><small key={file.id}>{file.name} v{file.version}</small>)}
                 </div>
                 {draft ? (
                   <p>

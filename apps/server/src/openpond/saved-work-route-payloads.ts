@@ -60,6 +60,7 @@ async function automationDraftPayload(input: DraftRequest,
     const body = z
       .object({
         clientRequestId: z.string().uuid(),
+        readDigest: z.string().length(64).optional(),
         linkRun: z.boolean().optional(),
         afterRunId: z.string().min(1).max(191).optional(),
         teamTask: z
@@ -74,7 +75,8 @@ async function automationDraftPayload(input: DraftRequest,
     if (body.teamTask && !scope) throw new Error("Choose a workspace to run this task.");
     return request({
       method: "POST",
-      path: `/saved-work/definitions/${encodeURIComponent(input.definitionId)}/run`,
+      path: `/saved-work/definitions/${encodeURIComponent(input.definitionId)}/run` +
+        (scope ? "?" + new URLSearchParams({ teamId: scope.teamId }) : ""),
       body,
     });
   }

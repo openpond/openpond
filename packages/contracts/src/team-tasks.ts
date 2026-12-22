@@ -139,7 +139,7 @@ export type TeamTaskOperation =
   | { action: "settings"; settings: Omit<TeamChiefSettings, "nextRunAt"> }
   | { action: "review"; once?: boolean; timeZone?: string }
   | { action: "approve"; taskId: string; revision: number; outputId: string; version: string }
-  | ({ action: "rule"; revision: number } & Omit<TeamTaskRule, "id" | "status" | "draft" | "receipt">)
+  | ({ action: "rule"; revision: number; readDigest?: string } & Omit<TeamTaskRule, "id" | "status" | "draft" | "receipt">)
   | Omit<Extract<z.infer<typeof Workflow>, { action: "prepare" }>, "id">
   | Omit<Extract<z.infer<typeof Workflow>, { action: "schedule_task" }>, "id">
   | { action: "cancel_workflow"; workflowId: string }

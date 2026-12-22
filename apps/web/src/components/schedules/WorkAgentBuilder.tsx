@@ -1,3 +1,5 @@
+import { AgentConnections, ResourcePicker, asSource, describeRead, validSources, wireRead, type Sources } from "./AgentConnections";
+import type { AgentRead } from "./work-agent-directory";
 import { useWorkDraft } from "../../lib/work-draft";
 import { useEffect, useState, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -37,7 +39,6 @@ export function AgentFilePicker({ files, change, context, expanded, onPending }:
 }
 
 
-type App = { protocol: ConnectedRead["protocol"]; id: string; name: string | null; provider: string; capabilities: string[] };
 function validArguments(raw: string) {
   try {
     const value: unknown = JSON.parse(raw);
@@ -46,6 +47,7 @@ function validArguments(raw: string) {
 }
 type Draft = {
   tool?: ConnectedRead;
+  reads?: AgentRead[];
   github?: { projectId: string; pull: number };
   roleId?: string; roleVersion?: number; name: string; instructions: string;
   actionId?: string; notes: string; files: FilePin[]; pins: AutomationActionPin[]; requestId: string;
@@ -73,7 +75,7 @@ export function WorkAgentBuilder({ context, focus, directory, initial, agent, ed
   const oneTime = !!agent || !!initialFiles;
   const draft: Draft = stored ?? (editing ? {
     ...start(), name: editing.name, instructions: editing.prompt,
-    tool: editing.setup?.tool, github: editing.setup?.github,
+    tool: editing.setup?.tool, reads: editing.setup?.tool ? undefined : editing.setup?.reads, github: editing.setup?.github,
     files: editing.setup?.files ?? [], pins: editing.setup?.actions ?? [],
   } : { ...start(initial), files: initialFiles ?? [], actionId });
   const [busy, saving] = useState(false);
@@ -90,10 +92,14 @@ export function WorkAgentBuilder({ context, focus, directory, initial, agent, ed
   useEffect(() => { target.current?.scrollIntoView({ block: "nearest" }); }, [focus]);
   const apps = useQuery({
     queryKey: ["agent-reads", connectionQueryScope(context.connection), context.owner],
-    queryFn: ({ signal }) => agentRequest<{ connections: App[]; projects: { id: string; name: string; repo: string }[] }>(context, "agents/connections", undefined, undefined, signal),
-    enabled: !agent && (appsOpen || !!draft.tool || !!draft.github), retry: false, gcTime: 0,
+    queryFn: ({ signal }) => agentRequest<Sources>(context, "agents/connections", undefined, undefined, signal),
+    enabled: !agent && (appsOpen || !!draft.reads?.length || !!draft.tool || !!draft.github), refetchOnWindowFocus: "always", retry: false, gcTime: 0,
   });
   useErrorToast(apps.error, { prefix: "Connected apps" });
+  const actions = editing?.actionCatalog ?? role?.actionIds?.map((id,i)=>({id,label:role.actions[i] ?? id})) ?? [{id:"run",label:"Run"}];
+  const legacyId = useRef(crypto.randomUUID());
+  const reads = draft.reads ?? (draft.tool && apps.data ? [asSource(draft.tool,apps.data,actions,legacyId.current)] : []);
+  const multi = directory.readVersion===1 && apps.data?.readVersion===1;
   const choices = apps.data?.connections.flatMap(app => app.capabilities.map(capability => ({
     value: app.id + "/" + capability, label: capability, description: app.name || app.provider,
     tool: { protocol: app.protocol, connectionId: app.id, capability, arguments: "{}" },
@@ -101,18 +107,20 @@ export function WorkAgentBuilder({ context, focus, directory, initial, agent, ed
   const selected = draft.tool ? draft.tool.connectionId + "/" + draft.tool.capability : "";
   const account = choices.find(c => c.value === selected);
   const projects = apps.data?.projects ?? [];
+  const [repo,chooseRepo] = useState("");
   const project = projects.find(p => p.id === draft.github?.projectId);
   const pull = draft.github?.pull ?? 0;
   const prompt = draft.instructions.trim();
   const chosen = agent?.actionCatalog?.find(a => a.id === draft.actionId) ??
     agent?.actionCatalog?.find(a => a.label === agent.templateAction) ?? agent?.actionCatalog?.[0];
+  const reviewed = (agent?.setup?.reads ?? reads).filter(r=>r.actionIds.includes(chosen?.id ?? actions[0]?.id ?? "run"));
   function set(change: Partial<Draft>) {
     const next = { ...draft, ...change, requestId: crypto.randomUUID() };
     update(next);
   }
   const title = agent?.name ?? draft.name.trim();
-  const canSave = !importing && !draft.files.some(file => file.unavailable) && (!!agent || (!!title && !!draft.instructions.trim() && prompt.length <= 20000 && !catalog.stale &&
-    (!draft.tool || (!!account && !apps.isError && validArguments(draft.tool.arguments))) &&
+  const canSave = !reviewed.some(r=>r.unavailable) && !importing && !draft.files.some(file => file.unavailable) && (!!agent || (!!title && !!draft.instructions.trim() && prompt.length <= 20000 && !catalog.stale &&
+    validSources(draft.reads ?? [],actions,apps.data) && (!draft.tool || (!!account && !apps.isError && validArguments(draft.tool.arguments))) &&
     (!draft.github || (!!project && !apps.isError && Number.isSafeInteger(pull) && pull > 0 && pull <= 2147483647)) &&
     (!draft.roleId || role?.version === draft.roleVersion)));
   async function save(run: boolean) {
@@ -128,21 +136,22 @@ export function WorkAgentBuilder({ context, focus, directory, initial, agent, ed
       const limit = agent ?? directory.defaultModelLimit;
       if (run && !await confirmAction({
         title: "Run a private task with " + title + "?",
-        body: [jobTitle, draft.notes, project && project.repo + " #" + pull, account && account.description + " / " + account.label, ...(agent?.setup?.files ?? []).map(file => "Agent file " + file.name + " v" + file.version), ...draft.files.map(file => "Task file " + file.name + " v" + file.version),
+        body: [jobTitle, draft.notes, project && project.repo + " #" + pull, ...reviewed.map(describeRead), agent?.setup?.tool && describeRead(agent.setup.tool), ...(agent?.setup?.files ?? []).map(file => "Agent file " + file.name + " v" + file.version), ...draft.files.map(file => "Task file " + file.name + " v" + file.version),
           "Create a private task in OpenPond Cloud using workspace credits and the selected actions.", limit?.modelLimitLabel].filter(Boolean).join("\n"),
         confirmLabel: "Create task and run",
       })) return;
       saving(true);
       update(draft);
-      const saved = agent ? { id: agent.definitionId } : await agentRequest<{ id: string }>(context, "agents", {
-        name: title, instructions: prompt, tool: draft.tool, github: draft.github,
+      const saved = agent ? { id: agent.definitionId,readDigest:chosen?.readDigest } : await agentRequest<{ id: string; readDigest?: string }>(context, "agents", {
+        name: title, instructions: prompt, github: draft.github,
+        ...(directory.readVersion===1 ? {readVersion:1,reads:draft.reads?.map(wireRead)} : {tool:draft.tool}),
         ...(editing ? { editTaskId: editing.id, expectedDefinitionId: editing.definitionId }
           : { templateId: role?.id, templateVersion: role?.version }),
         actions: draft.pins, files: oneTime ? [] : draft.files.map(({id, version}) => ({id, version})),
       }, draft.requestId);
       const receipt = run ? await agentRequest<{ runId: string; linked: boolean }>(
         context, "agents/" + saved.id + "/run", {
-          actionId: chosen?.id,
+          actionId: chosen?.id, readDigest: agent ? chosen?.readDigest : saved.readDigest,
           maxModelMicroUsd: limit?.maxModelMicroUsd,
           activate: !!role && !agent,
           job: { title: jobTitle, notes: draft.notes, files: draft.files.map(({ id, version }) => ({ id, version })) },
@@ -165,7 +174,7 @@ export function WorkAgentBuilder({ context, focus, directory, initial, agent, ed
     const existing = directory.tasks.find(task => task.access === "creator" && task.templateId === template.id);
     if (existing) { await done(existing.definitionId); return; }
     set({ roleId: template.id, roleVersion: template.version, name: template.name,
-      instructions: template.instructions });
+      instructions: template.instructions, reads:draft.reads?.map(r=>({...r,actionIds:[]})) });
     show(undefined);
   }
   return <>
@@ -198,18 +207,31 @@ export function WorkAgentBuilder({ context, focus, directory, initial, agent, ed
         <strong>Access</strong>
         <div ref={focus === "apps" ? target : undefined}>
         <details open={appsOpen} onToggle={e => expandApps(e.currentTarget.open)}>
-          <summary>Apps &amp; MCP{draft.tool ? " / " + draft.tool.capability : ""}</summary>
+          <summary>Apps &amp; MCP ({reads.length})</summary>
+          {multi && apps.data && <AgentConnections sources={apps.data} reads={reads} actions={actions}
+            suggestions={role?.suggestedProviders} context={context} change={reads=>set({reads,tool:undefined})} refresh={()=>void apps.refetch()}/>}
+          {multi && !projects.length && <small>Install the GitHub App for a repository and link it to a project. Your organization may require admin approval.</small>}
           {(projects.length > 0 || draft.github) && <>
+            <DropdownSelect label="Repository" searchable floating topLayer value={project?.repo ?? repo}
+              options={[{value:"",label:"All repositories"},...Array.from(new Set(projects.map(p=>p.repo))).map(value=>({label:value,value}))]}
+              onChange={value=>{chooseRepo(value);set({github:undefined});}}/>
             <DropdownSelect label="GitHub project" searchable floating topLayer value={draft.github?.projectId ?? ""}
-              options={[{ value: "", label: "No project" }, ...projects.map(p => ({ value: p.id, label: p.name, description: p.repo }))]}
+              options={[{ value: "", label: "No project" }, ...projects.filter(p=>!repo || p.repo===repo).map(p => ({ value: p.id, label: p.name, description: p.repo }))]}
               onChange={projectId => set({ github: projectId ? { projectId, pull: 0 } : undefined })} />
-            {draft.github && <label className="scheduled-field"><span>Pull request number</span>
-              <input type="number" min={1} max={2147483647} value={pull || ""}
-                onChange={event => set({ github: { projectId: draft.github!.projectId, pull: Number(event.target.value) } })} />
+            {project && multi && <ResourcePicker key={project.id} context={context} field="pull" projectId={project.id}
+              onPick={choice=>set({github:{projectId:project.id,pull:Number(choice.value)}})}/>}
+            {draft.github && <label className="scheduled-field"><span>Pull request number or URL</span>
+              <input type="text" value={pull || ""} onChange={event=>{
+                const value=event.target.value.trim();
+                const prefix="https://github.com/"+project?.repo+"/pull/";
+                const number=value.startsWith(prefix)?value.slice(prefix.length).split(/[?#/]/)[0]:value;
+                if(number && !/^\d+$/.test(number))toast?.("Paste a pull request from the selected repository.","error");
+                set({github:{projectId:draft.github!.projectId,pull:Number(number)||0}});
+              }}/>
               <small>Each run reads the current diff for this pull request. Results stay private.</small>
             </label>}
           </>}
-          <p>Choose one approved read for this agent. The account stays private.</p>
+          {!multi && !apps.isLoading && <>
           {apps.isError ? <button type="button" onClick={() => void apps.refetch()}>Retry connections</button> : !choices.length && !apps.isLoading &&
             <p>No automation reads approved. Connect an app in Settings or use Files.</p>}
           <DropdownSelect label="Read operation" searchable floating topLayer value={selected}
@@ -220,6 +242,7 @@ export function WorkAgentBuilder({ context, focus, directory, initial, agent, ed
               <textarea rows={3} maxLength={16384} value={draft.tool.arguments}
                 onChange={e => set({ tool: { ...draft.tool!, arguments: e.target.value } })} /></label>
             <button type="button" onClick={() => set({ tool: undefined })}>Remove connection</button>
+          </>}
           </>}
         </details></div>
         {!oneTime && <div ref={focus === "files" ? target : undefined}>
@@ -232,6 +255,7 @@ export function WorkAgentBuilder({ context, focus, directory, initial, agent, ed
         {agent?.actionCatalog && agent.actionCatalog.length > 1 && <DropdownSelect label="Action" floating topLayer
           value={chosen?.id ?? ""} options={agent.actionCatalog.map(a => ({value: a.id, label: a.label}))}
           onChange={actionId => set({actionId})} />}
+        {reviewed.map(r=><small key={r.id}>{describeRead(r)}{r.unavailable && " (reconnect)"}</small>)}
         {agent?.setup?.files.map(f => <small key={f.id}>Agent file {f.name} v{f.version}</small>)}
         {chosen?.description && <small>{chosen.description}</small>}
         <label className="scheduled-field"><span>Task instructions (optional)</span>

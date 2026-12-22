@@ -60,3 +60,8 @@ button.agent-action-row:enabled:hover { background: var(--state-hover); }
 }
 .agent-inline-action:hover { color: var(--text-primary); }
 .work-agent-prompt { margin: 0; font-size: var(--ui-label); line-height: 1.5; }
+.agent-source { display: grid; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.agent-source > .agent-action-row b {
+  display: grid; place-items: center; width: 28px; height: 28px; flex: none;
+  border-radius: 50%; background: var(--state-hover); color: var(--text-primary);
+}

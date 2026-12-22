@@ -13,7 +13,7 @@ type Rule = { id: string; name: string; active: boolean; count: number; maxBatch
   company: string; period: string; maxUsd: number; reservedUsd: number };
 type Page = {
   muted: string[]; suggestions: Suggestion[]; rules: Rule[];
-  comparison: { id: string; name: string; version: number; prompt: string; callUsd: number; read?: string; modelId: string } | null;
+  comparison: { id: string; name: string; version: number; prompt: string; callUsd: number; read?: string; readDigest?: string; modelId: string } | null;
 };
 
 export function AgentSuggestions({ context, directory, refresh }: {
@@ -101,7 +101,7 @@ function RuleForm({ agent, event, busy, approve }: {
   return <form className="work-agent-form" onChange={() => reset(crypto.randomUUID())} onSubmit={e => {
     e.preventDefault();
     const fields = new FormData(e.currentTarget);
-    void approve({ action: "watch", definitionId: agent.id, name: fields.get("name"), company: fields.get("company"),
+    void approve({ action: "watch", definitionId: agent.id, readDigest:agent.readDigest, name: fields.get("name"), company: fields.get("company"),
       period: fields.get("period"), expiresAt: new Date(String(fields.get("expires"))).toISOString(),
       maxBatches: Number(fields.get("batches")), maxUsd: Number(fields.get("usd")), includeEvent: include ? event?.id : undefined }, key);
   }}>

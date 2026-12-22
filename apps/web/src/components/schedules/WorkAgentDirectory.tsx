@@ -6,6 +6,7 @@ import { Settings, CirclePlus, Play, Pencil } from "../icons";
 import { DropdownSelect } from "../DropdownSelect";
 import { DetailSection, ScheduleRunRow } from "./ScheduledWorkDetailParts";
 import { HostedPromptRevision } from "./HostedPromptRevision";
+import { describeRead } from "./AgentConnections";
 import { formatScheduledRunAt } from "./scheduledWorkFormatting";
 import { WorkAgentBuilder, AgentFilePicker, type SetupSection, type FilePin } from "./WorkAgentBuilder";
 import { AgentSuggestions } from "./AgentSuggestions";
@@ -87,11 +88,12 @@ function AddSchedule({ agent, context, refresh, close }: { agent: WorkAgent; con
   const toast = useAppToast();
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const label = Intl.DateTimeFormat(undefined, { timeZoneName: "short" }).formatToParts().find(p => p.type === "timeZoneName")?.value;
+  const reads = agent.setup?.reads?.filter(r=>actionId && r.actionIds.includes(actionId)) ?? [];
   async function schedule() {
     saving(true);
     try {
       await agentRequest(context, "activity/" + agent.id, {
-        action: "schedule", expectedAgentDefinitionId: agent.definitionId, actionId, timeZone: zone, localTime: time, trackTask: true,
+        action: "schedule", expectedAgentDefinitionId: agent.definitionId, actionId, readDigest:agent.actionCatalog?.find(a=>a.id===actionId)?.readDigest, timeZone: zone, localTime: time, trackTask: true,
         maxModelMicroUsd: agent.maxModelMicroUsd,
         files: files.map(({ id, version }) => ({ id, version })),
         cadence: day === "daily" ? "daily" : "weekly", weekdays: day === "daily" ? undefined : [day],
@@ -117,9 +119,11 @@ function AddSchedule({ agent, context, refresh, close }: { agent: WorkAgent; con
     <fieldset disabled={busy} className="work-agent-form"><AgentFilePicker onPending={setImporting} context={context} files={files} change={next => {
       request.current = crypto.randomUUID(); setFiles(next);
     }} /></fieldset>
+    {reads.map(r=><small key={r.id}>{describeRead(r)}{r.unavailable && " (reconnect)"}</small>)}
+    {agent.setup?.tool && <small>{describeRead(agent.setup.tool)}</small>}
     {agent.setup?.files.map(f => <small key={f.id}>Agent file {f.name} v{f.version}</small>)}
     <p>{agent.name} v{agent.version} creates one private task per run using workspace credits. {agent.modelLimitLabel} {files.length > 0 && "These additional versions apply to this schedule only."}</p>
-    <button className="training-button secondary" disabled={busy || importing || !time || agent.setup?.files.some(f => f.unavailable)} type="button" onClick={() => void schedule()}>Approve schedule</button>
+    <button className="training-button secondary" disabled={busy || importing || reads.some(r=>!r.unattended || r.unavailable) || !time || agent.setup?.files.some(f => f.unavailable)} type="button" onClick={() => void schedule()}>Approve schedule</button>
     </div>
   </DetailSection>;
 }
@@ -217,17 +221,22 @@ export function WorkAgentDetail({ context, directory, select, refresh, selection
         {owner && agent.setup && <button type="button" className="agent-inline-action" onClick={() => openPanel("edit", undefined, "actions")}><CirclePlus size={14} />Add action</button>}
       </DetailSection>
       {owner && agent.setup && <DetailSection title="Access">
-        <button type="button" className="agent-action-row" onClick={() => openPanel("edit", undefined, "apps")}>Apps &amp; MCP<small>{agent.setup.tool?.capability ?? "Connect"}</small></button>
+        <button type="button" className="agent-action-row" onClick={() => openPanel("edit", undefined, "apps")}>Apps &amp; MCP<small>{agent.setup.reads?.length || agent.setup.tool?.capability || "Connect"}</small></button>
+        {agent.setup.reads?.map(r=><small key={r.id}>{describeRead(r)}{r.unavailable && " (reconnect)"}</small>)}
         {agent.setup.github && <p>GitHub pull request #{agent.setup.github.pull}</p>}
         <button type="button" className="agent-action-row" onClick={() => openPanel("edit", undefined, "files")}>Files &amp; briefs<small>{agent.setup.files.length || "Add"}</small></button>
         {agent.setup.files.map(f => <small key={f.id}>{f.name} v{f.version}{f.unavailable && " (select again)"}</small>)}
       </DetailSection>}
       <DetailSection title="Schedules">
-        {agent.schedules.map(item => <button key={item.id} className="agent-inline-action" type="button"
+        {agent.schedules.map(item => <div key={item.id}><button className="agent-inline-action" type="button"
           onClick={() => select("hosted:" + JSON.stringify([context.owner.teamId, item.id]))}>
           {item.definitionVersion && "v" + item.definitionVersion + " / "}
           {item.actionId && (agent.actionCatalog?.find(a => a.id === item.actionId)?.label ?? item.actionId) + " / "}
-          {!item.enabled ? "Paused" : agent.agentEnabled === false ? "Agent off" : formatScheduledRunAt(item.nextRunAt, item.timeZone)}</button>)}
+          {!item.enabled ? "Paused" : agent.agentEnabled === false ? "Agent off" : formatScheduledRunAt(item.nextRunAt, item.timeZone)}</button>
+          {item.approvedSources?.length ? <details><summary>Review access{item.reviewAccess && " / Changes detected"}</summary>
+            {item.approvedSources.map(source=><p key={source}>{source}</p>)}
+            {item.reviewAccess && <small>This schedule keeps its approved sources. Removed access stops the run. Pause it before approving a replacement.</small>}
+          </details> : null}</div>)}
         {!agent.schedules.length && <p>No schedules yet</p>}
       </DetailSection>
       <DetailSection title="Latest run">
