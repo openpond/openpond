@@ -24,6 +24,8 @@ OpenPond agent projects should import from public package subpaths only. Do not 
 - `openpond-agent-sdk/manifest`: action catalog, manifest, action-registry, runtime-bridge, artifact-index, and schema compatibility helpers.
 - `openpond-agent-sdk/schemas`: `ARTIFACT_SCHEMAS` and `SDK_SCHEMA_VERSION`.
 
+`runChatAction` requires one `openpond_chat` channel with `enabledByDefault: true`. Point it at a visible action by ID with `target.kind` set to `"chat"` and an explicit `allowedActions` list. Use `[]` for conversation without delegated actions. The handler must run without approval and the caller’s `allowedActionIds` still applies. Package defaults never select a chat handler. Use `runAction` for an explicitly selected workflow or intent router.
+
 ## Source Of Truth
 
 New TypeScript projects use `agent/agent.ts` with `manifestMode: "typescript"`. Portable or non-TypeScript projects can use `openpond.yaml`. TypeScript projects that intentionally extend an existing manifest must set `manifestMode: "extends-openpond-yaml"` and `extendsManifest`.

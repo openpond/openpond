@@ -98,7 +98,31 @@ export async function runChatAction(
   input?: Record<string, unknown>,
   options: ExecuteActionOptions = {},
 ): Promise<{ result: AgentChatResult; state: RunState; actionCatalog: ActionCatalogEntry[] }> {
-  return runAction(project, project.defaultAction ?? "chat", input, options);
+  // A package default may perform work. Resolve the channel by ID and check
+  // the executable target as well as any separately declared implementation.
+  const channels = project.channels?.filter(channel => channel.id === "openpond_chat");
+  const channel = channels?.length === 1 ? channels[0] : undefined;
+  if (channel?.enabledByDefault !== true) throw new Error("An enabled OpenPond chat channel is required.");
+  const id = channel.target.action;
+  const entry = resolveAction(project, id);
+  if (!entry || actionId(entry) !== id || entry.target.kind !== "chat" ||
+      entry.visibility === "debug" || entry.visibility === "internal" ||
+      (entry.approval && entry.approval.mode !== "never")) {
+    throw new Error("OpenPond chat requires a visible chat handler that can run without approval.");
+  }
+  const allowed = entry.target.allowedActions;
+  if (!Array.isArray(allowed) || allowed.some(candidate => {
+    const action = resolveAction(project, candidate);
+    return typeof candidate !== "string" || candidate === id || !action || actionId(action) !== candidate ||
+      action.visibility === "internal" || action.visibility === "debug";
+  })) throw new Error("OpenPond chat requires an explicit list of visible action IDs.");
+  const implementation = entry.implementation;
+  if (implementation && (implementation.type !== "chat" ||
+      !Array.isArray(implementation.allowedActionIds) ||
+      allowed.some(candidate => !implementation.allowedActionIds?.includes(candidate)))) {
+    throw new Error("OpenPond chat exceeds the declared implementation permissions.");
+  }
+  return runAction(project, id, input, options);
 }
 
 export async function runEval(
