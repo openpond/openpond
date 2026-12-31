@@ -1,6 +1,9 @@
 import { useState, type ComponentProps } from "react";
 import { OPENPOND_ICON_URL } from "../../lib/public-assets";
 import { Menu, Search, Settings } from "../icons";
+import { chatSetupUrl } from "../app-shell/CollaborationHome";
+import { useTeamTasks } from "../team-chat/TeamTasks";
+import { workspaceTools } from "../workspace/dock/workspace-tools";
 import { useWorkspaceDock } from "../workspace/dock/workspace-dock-context";
 import { navigateDesktopRoute } from "../labs/lab-primary-tab-state";
 import { AccountMenu } from "./AccountMenu";
@@ -24,6 +27,9 @@ export function DesktopWorkspaceMenus({
   const toolActions = useDesktopToolActions(sidebar.relatedWorkspaceTools);
   const { actions: editActions, remember: rememberEditTarget } = useDesktopEditActions();
   const commands = useWorkspaceCommands();
+  const board = useTeamTasks()?.board;
+  const reviews = board?.home?.decisions.length;
+  const inboxUrl = board?.home && chatSetupUrl(sidebar.account?.baseUrl, board.teamId, "inbox");
   if (!commands) return null;
   const settings = () => void commands.open({ kind: "route", route: { kind: "settings", section: "account" } });
   const showAbout = window.openpond?.getDesktopRuntimeInfo ? () => setAboutOpen(true) : undefined;
@@ -49,6 +55,15 @@ export function DesktopWorkspaceMenus({
         { id: "forward", label: "Forward", action: () => window.history.forward() },
         { id: "search", label: "Search chats and projects", icon: <Search size={16} />, action: topBar.onOpenSearch },
         { id: "conversations", label: "Conversations", active: dock.isOpen("conversations"), action: () => dock.toggle("conversations") },
+        { id: "inbox", label: reviews ? `Inbox (${reviews})` : "Inbox", action: () => {
+          if (inboxUrl) window.open(inboxUrl, "_blank", "noopener,noreferrer");
+          else void commands.open({ kind: "route", route: workspaceTools.inbox.route });
+        } },
+        { id: "agents", label: "Agents", action: () => {
+          dock.setResume("agents", { section: "agents", filter: "catalog" });
+          dock.reveal("agents");
+        } },
+        { id: "console", label: "Console", action: () => void commands.open({ kind: "route", route: workspaceTools.models.route }) },
         { id: "focus", label: dock.focused ? "Exit focus mode" : "Focus active panel", action: () => dock.toggleFocus() },
         ...(topBar.scopeActions ?? []),
       ] },

@@ -1,5 +1,6 @@
 import { useCallback, useRef, type ReactNode } from "react";
 import { api } from "../api";
+import { ViewerPhoto } from "../components/navigation/MemberAvatar";
 import { TeamTaskProvider } from "../components/team-chat/TeamTasks";
 import { TeamPdfContext, useTeamMessageReceipt } from "../components/team-chat/TeamPdf";
 import type { AppPrimaryRuntime } from "./useAppPrimaryRuntime";
@@ -69,6 +70,10 @@ export function TeamWorkspace({
     [openTeamChatFromHeader, teamChat.selectThread],
   );
   useTeamMessageReceipt(teamChatTeamId, teamChat.currentUserId, openTeamThread, showToast);
+
+  const viewer = teamChatTeamId && account?.state === "signed_in"
+    ? teamChat.members.find(member => member.userId === teamChat.currentUserId)
+    : null;
 
   return (
     <TeamPdfContext.Provider
@@ -155,7 +160,7 @@ export function TeamWorkspace({
           }
         }}
       >
-        {children}
+        <ViewerPhoto.Provider value={viewer ?? null}>{children}</ViewerPhoto.Provider>
       </TeamTaskProvider>
     </TeamPdfContext.Provider>
   );

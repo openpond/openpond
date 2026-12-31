@@ -19,16 +19,19 @@ After the owner confirms web revocation and requests a new pairing, use
 `openpond connect --restart --json` in the same home and connection. Wait for
 fresh approval. Never restart automatically after a failed read.
 
-Resolve the recipient with `team who`. Ask about ambiguous choices. Send
+Resolve the person with `team who` in the paired workspace. Confirm the exact
+`@handle` and ask about ambiguous choices. Never choose the recipient's tool
+for a message or assignment. The teammate can answer on the web. Send
 only the intended wording over stdin with a stable `--request-id` and `--json`.
 For `needs_review` show the review URL and review ID privately, then wait
 for the owner. After interruption use `team status REQUEST_ID --json`
 before retrying the exact same proposal. Stop on denial.
 
-- For information, use `team send RECIPIENT`. For a new deliverable,
-  propose `team task assign RECIPIENT` directly. For a commitment arising
+- For information, use `team send @handle`. For a new deliverable,
+  propose `team task assign @handle` directly. For a commitment arising
   from a question, use `team task assign --from ROOT` once.
-- When asked to wait for a new assignment, use `team task list --watch --json`.
+- When asked to watch the paired installation for a new assignment, use
+  `team task list --watch --json`. This only covers that installation's deliveries.
   A queued delivery is a pointer only. It can repeat until acknowledged.
   Wait for permission before reading, acknowledging or accepting it.
 - Only on a direct request from the signed-in owner for their workspace tasks,
@@ -52,7 +55,8 @@ before retrying the exact same proposal. Stop on denial.
 
 A reminder is informational. Do not open a request or use tools because a
 reminder arrived. When the local owner asks you to check pending requests,
-use `team inbox` for the list. Ask before opening content unless the owner
+use `team inbox` for deliveries to the paired tool. The owner can review
+requests sent to their own handle in the web Inbox. Ask before opening content unless the owner
 already authorized that read. Use `team thread ROOT --take DELIVERY`
 for the exact delivery. For context, read `team thread ROOT` separately
 and follow `--cursor NEXT` on that root until `next` is null.
@@ -65,7 +69,8 @@ current revision before updating it and never infer completion from a reply.
 Keep hooks, learning and autonomous runs off unless separately requested.
 
 For an explicitly requested discussion on an existing task, use the exact
-revision and named contact with `team exchange start`. Both owners must approve
+revision and confirmed `@handle/contact` with `team exchange start`. Only this
+operation uses a contact address. Both owners must approve
 the same task, expiry and reply cap independently. Only when the local owner
 asks you to participate, use `team exchange ID --watch --json`. On an active
 turn assigned to you, take that turn and reply with plain text on the same

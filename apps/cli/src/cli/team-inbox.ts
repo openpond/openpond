@@ -12,6 +12,7 @@ import {
   claudeWake,
   hint,
   markPending,
+  morePages,
   notice,
   pendingReminders,
   sameBinding,
@@ -23,6 +24,8 @@ import {
   InboxChallengeSchema,
   InboxConnectionSchema,
   InboxPageSchema,
+  InboxMemberSchema,
+  InboxRecipientSchema,
   InboxReceiptSchema,
   InboxIntentSchema,
 } from "@openpond/contracts";
@@ -261,7 +264,16 @@ async function team(
     return { v: 1, state: "bound", client: info.client, delivery: "manual", hook: "available" };
   }
   if (verb === "impacts") return arg ? request("impacts/" + id.parse(arg)) : page("impacts");
-  if (verb === "who") return page("contacts", arg);
+  if (verb === "who") {
+    const result = await page("contacts", arg);
+    // A mixed directory page can contain only contact entries. Preserve
+    // its cursor so the caller can continue to the next page of people.
+    const members = z.array(InboxMemberSchema).safeParse(
+      result.items.filter((item) => item.type === "member"),
+    );
+    if (!members.success) throw new InboxFailure("invalid_directory_response", 6);
+    return { ...result, items: members.data };
+  }
   if (verb === "inbox" && !arg && !o.watch) return page("inbox");
   if (verb === "task" && arg === "list" && !value) return page("tasks");
   if (verb === "task" && arg === "show") return request("tasks/" + id.parse(value));
@@ -530,6 +542,29 @@ async function privateReview(
   }
 }
 
+function checkRecipient({ rest, options }: CliCommandContext) {
+  const [verb, arg, target] = rest;
+  const assign = verb === "task" && arg === "assign";
+  if (verb !== "who" && verb !== "send" && !assign) return;
+  if (
+    rest.length > (assign ? 3 : 2) ||
+    options.to !== undefined ||
+    (options.from !== undefined && (!assign || target !== undefined))
+  )
+    throw new InboxFailure("ambiguous_target", 2);
+  if (verb === "who") {
+    if (arg && (arg.length > 191 || arg.includes("/")))
+      throw new InboxFailure("invalid_recipient", 2);
+    return;
+  }
+  if (assign && options.from !== undefined) {
+    id.parse(options.from);
+    return;
+  }
+  if (!InboxRecipientSchema.safeParse(assign ? target : arg).success)
+    throw new InboxFailure("invalid_recipient", 2);
+}
+
 export async function runInbox(ctx: CliCommandContext) {
   const { options: o } = ctx;
   try {
@@ -559,6 +594,7 @@ export async function runInbox(ctx: CliCommandContext) {
       console.log(o.json ? JSON.stringify({ v: 1, guide }) : guide);
       return;
     }
+    if (ctx.command === "team") checkRecipient(ctx);
     const api = resolveApiBaseUrlOption(o) ?? resolvePublicApiBaseUrl();
     const web =
       resolveBaseUrlOption(o) ??
@@ -731,13 +767,18 @@ export async function runInbox(ctx: CliCommandContext) {
           ? new InboxFailure("invalid_input", 2)
           : new InboxFailure("service_unavailable", 6);
     process.exitCode = error.exitCode;
-    const guidance =
-      error.code === "task_revision_conflict"
-        ? refreshTask
-        : error.code === "access_unavailable" &&
-            (ctx.command === "connect" || ctx.rest[0] === "disconnect")
-          ? "Access unavailable. Check the tool in Agents. After confirming revocation, run openpond connect --restart with the same connection settings."
-          : undefined;
+    let guidance: string | undefined;
+    if (error.code === "check_more_inbox_pages") guidance = morePages;
+    if (error.code === "task_revision_conflict") guidance = refreshTask;
+    if (error.code === "invalid_recipient" || error.code === "select_one_recipient")
+      guidance = "Use openpond team who to confirm a teammate and enter their exact @handle. For a previous request, use openpond team status REQUEST_ID.";
+    if (error.code === "ambiguous_target")
+      guidance = "Supply one teammate @handle. To assign an existing question, use only --from ROOT.";
+    if (
+      error.code === "access_unavailable" &&
+      (ctx.command === "connect" || ctx.rest[0] === "disconnect")
+    )
+      guidance = "Access unavailable. Check the tool under Settings → Connected apps. After confirming revocation, run openpond connect --restart with the same connection settings.";
     if (o.json)
       console.log(
         JSON.stringify({

@@ -7,16 +7,14 @@ import { usePonderWork } from "../ponder/usePonderWork";
 import { SidebarSectionList } from "./SidebarSectionList";
 import { useNativeConversationHistory } from "./NativeConversationSources";
 import { ErrorToast } from "../common/ErrorToast";
-import { Bot, Inbox, Layers3, ListChecks, Plus, Search, Settings, Users } from "../icons";
-import { useTeamTasks } from "../team-chat/TeamTasks";
+import { Plus, Search } from "../icons";
 import type { SidebarProps } from "./Sidebar.types";
 import { navigateDesktopRoute } from "../labs/lab-primary-tab-state";
 import { useWorkspaceDock } from "../workspace/dock/workspace-dock-context";
 
 export function Sidebar(props: SidebarProps & {
-  startChat(): void; search(): void; inbox(): void; showAgents(): void; showConsole(): void; accountSettings(): void;
+  startChat(): void; search(): void;
 }) {
-  const tasks = useTeamTasks();
   const dock = useWorkspaceDock();
   const visible = dock.isVisible("conversations");
 
@@ -86,17 +84,10 @@ export function Sidebar(props: SidebarProps & {
           <PanelHeaderSlot>{threadControls}</PanelHeaderSlot>
         </div>
         <div className="sidebar-scroll">
-          {productArea === "chat" && <nav aria-label="Workspace" className="chat-navigation">
+          {productArea === "chat" && <nav aria-label="Conversations" className="chat-navigation">
             <button type="button" className="sidebar-row" onClick={props.startChat}><Plus size={16}/> New chat</button>
             <button type="button" className="sidebar-row" onClick={props.search}><Search size={16}/> Search</button>
-            <button type="button" className="sidebar-row" onClick={props.inbox}><Inbox size={16}/> Inbox
-              {!!tasks?.board?.home?.decisions.length && <span>{tasks.board.home.decisions.length}</span>}
-            </button>
-            <button type="button" className="sidebar-row" disabled={!tasks} onClick={() => tasks?.open({kind:"tasks"})}><ListChecks size={16}/> Tasks</button>
-            <button type="button" className="sidebar-row" onClick={props.showAgents}><Bot size={16}/> Agents</button>
-            <button type="button" className="sidebar-row" onClick={props.onOpenTeamChat}><Users size={16}/> Team Chat</button>
           </nav>}
-          {productArea==="chat" && <h3 className="chat-nav-space">My Space</h3>}
           {splitChats.length ? <div className="sidebar-open-chats" role="group" aria-label="Split chats">
             <h3>Split chats</h3>
             {splitChats.map(chat => <div key={chat.id} className="sidebar-row" data-active={chat.active || undefined}>
@@ -106,10 +97,6 @@ export function Sidebar(props: SidebarProps & {
           {sections}
           {productArea === "chat" && view === "chat" ? <ErrorToast error={nativeHistory.error} /> : null}
         </div>
-        {productArea === "chat" && <footer className="chat-navigation">
-          <button type="button" className="sidebar-row" onClick={props.showConsole}><Layers3 size={16}/> Console</button>
-          <button type="button" className="sidebar-row" onClick={props.accountSettings}><Settings size={16}/> Account</button>
-        </footer>}
       </WorkspaceFrame>
     );
   }

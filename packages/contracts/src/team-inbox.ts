@@ -38,6 +38,18 @@ export const InboxConnectionSchema = z
   })
   .strict();
 const text = z.string().trim().min(1).max(4000);
+// Questions and direct assignments go to a person. Only the separately
+// approved task exchange protocol can name a particular native contact.
+export const InboxRecipientSchema = z.string().max(191).regex(/^@[^@\s/]+$/);
+export const InboxMemberSchema = z.object({
+  type: z.literal("member"),
+  id,
+  owner: z.string().nullable(),
+  handle: InboxRecipientSchema,
+  permissions: InboxConnectionSchema.shape.permissions,
+  inbox: z.boolean(),
+  remit: z.string(),
+});
 const requestId = id;
 export const InboxIntentSchema = z.union([
   z
@@ -62,7 +74,7 @@ export const InboxIntentSchema = z.union([
     .strict(),
   z.object({ kind: z.literal("withdraw"), requestId, suggestionId: id }).strict(),
   z
-    .object({ kind: z.literal("question"), requestId, to: z.string().min(1).max(191), text })
+    .object({ kind: z.literal("question"), requestId, to: InboxRecipientSchema, text })
     .strict(),
   z
     .object({
@@ -78,7 +90,7 @@ export const InboxIntentSchema = z.union([
     .object({
       kind: z.literal("assign"),
       requestId,
-      to: z.string().min(1).max(191).optional(),
+      to: InboxRecipientSchema.optional(),
       root: id.optional(),
       text: text.max(240),
     })

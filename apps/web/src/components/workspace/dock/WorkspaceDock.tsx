@@ -26,6 +26,7 @@ type ToolActivation = (id: WorkspaceToolId, shown: boolean) => void;
 type DockProps = {
   scope: string;
   conversations: boolean;
+  sharedTeam: boolean;
   onOpenHiddenTool?: (id: WorkspaceToolId, reveal: () => void) => boolean;
   onToolActivation: ToolActivation;
   onNewChat: () => void;
@@ -44,7 +45,7 @@ type Drag = {
 type Placement = WorkspaceLayout["placements"][string];
 const defaultHidden = workspaceToolIds.filter(id => workspaceTool(id).shortcut === false);
 const initialTools = ["chat", "conversations"] as const;
-const defaultChatTools = new Set<WorkspaceToolId>([...initialTools, "agents"]);
+const defaultChatTools = new Set<WorkspaceToolId>([...initialTools, "agents", "team"]);
 const labels = new Map(dockPositions);
 
 function isLegacyChatLayout(layout: WorkspaceLayout) {
@@ -55,7 +56,7 @@ function isLegacyChatLayout(layout: WorkspaceLayout) {
       data.views[0] === (index === 0 ? "conversations" : "chat"));
 }
 
-export function useWorkspaceDockController({ scope, conversations, onOpenHiddenTool, onToolActivation, onArrangementApplied, onNewChat }: DockProps) {
+export function useWorkspaceDockController({ scope, conversations, sharedTeam, onOpenHiddenTool, onToolActivation, onArrangementApplied, onNewChat }: DockProps) {
   const layouts = useWorkspaceLayouts(scope);
   const toast = useAppToast();
   const viewport = useRef<HTMLDivElement>(null);
@@ -169,6 +170,7 @@ export function useWorkspaceDockController({ scope, conversations, onOpenHiddenT
   function remove(id: WorkspaceToolId) {
     const view = api.current;
     if (!view?.getPanel(id)) return;
+    if (id === "team") customized.current = true;
     remember(id);
     const saved = placements.current[id];
     if (saved && !compactGeometry.current && !view.hasMaximizedGroup()) {
@@ -334,6 +336,15 @@ export function useWorkspaceDockController({ scope, conversations, onOpenHiddenT
     resume.current = { ...layout?.resume, ...(connectionsSection ? { "connections.section": connectionsSection } : {}) };
     setFileSidebarOpen(true);
     customized.current = layout?.customized ?? preset !== "Chat";
+    if (layout && isLegacyChatLayout(layout)) {
+      // A named two-panel layout is intentional even when it matches an old starter.
+      const grid = JSON.stringify(layout.geometry.grid);
+      if (layouts.named.some(item => JSON.stringify(item.layout.geometry.grid) === grid)) customized.current = true;
+    }
+    if (arrangement.current === "Chat" && !customized.current && !order.length && (!layout || isLegacyChatLayout(layout))) {
+      pins.current.add("team");
+      railSides.current.team ??= "right";
+    }
     try {
       view.exitMaximizedGroup();
       const reuse = starter.current && !layout && preset === "Chat";
@@ -384,12 +395,40 @@ export function useWorkspaceDockController({ scope, conversations, onOpenHiddenT
     refresh();
   }
 
+  // The account can resolve after the grid was restored. Only extend the
+  // untouched Chat starter. Compact windows keep Team accessible on the rail.
+  function addTeamCompanion(view: DockviewApi, width: number) {
+    if (!sharedTeam || !scope || !layouts.ready || layouts.error || customized.current || compactGeometry.current ||
+      short.current.order.length || resume.current["team.section"] || view.hasMaximizedGroup() ||
+      view.panels.length !== 2 || !view.getPanel("chat") || !view.getPanel("conversations")) return;
+    const minimum = workspaceTool("chat").width + workspaceTool("team").width +
+      workspaceTool("conversations").width + 2 * dockOptions.theme.gap;
+    if (width < minimum || !isLegacyChatLayout(snapshot(view))) return;
+    placeWorkspacePanel(view, "team", { position: "right" });
+    readyTools.current.add("team");
+    view.getPanel("chat")?.api.setActive();
+    syncOpenRailSides(view);
+    return true;
+  }
+
   function fitViewport(force = false) {
     const view = api.current;
     const root = viewport.current;
     if (!view || !root) return;
     const { width, height } = root.getBoundingClientRect();
     if (!width || !height) return;
+    const compact = (geometry: SerializedDockview) => {
+      const active = view.activePanel?.id;
+      const inputs = researchInputs(geometry);
+      // Let Team share a tab strip on narrow Chat starters so the composer
+      // and conversation retain the full height of the window.
+      const starter = !customized.current && arrangement.current === "Chat" &&
+        geometry.panels.chat && geometry.panels.conversations &&
+        Object.keys(geometry.panels).every(id => id === "chat" || id === "conversations" || id === "team");
+      view.layout(width, height);
+      loadDockGeometry(view, inputs ? researchLayout(geometry.panels, inputs, { width, height }, active)
+        : compactLayout(geometry, { width, height }, active, starter ? 1 : undefined));
+    };
     const original = compactGeometry.current;
     if (original) {
       const threshold = minDockSize(original.grid.root, original.grid.orientation);
@@ -399,30 +438,24 @@ export function useWorkspaceDockController({ scope, conversations, onOpenHiddenT
         view.layout(width, height);
         loadDockGeometry(view, original);
         if (selected) view.getPanel(selected)?.api.setActive();
-      } else {
-        const inputs = researchInputs(original);
-        if (force || view.width !== width || view.height !== height) {
-          view.layout(width, height);
-          loadDockGeometry(view, inputs ? researchLayout(original.panels, inputs, { width, height }, view.activePanel?.id)
-            : compactLayout(original, { width, height }, view.activePanel?.id));
-        }
+      } else if (force || view.width !== width || view.height !== height) {
+        compact(original);
       }
     }
+    const addedTeam = addTeamCompanion(view, width);
     const geometry = view.toJSON();
     const minimum = minDockSize(geometry.grid.root, geometry.grid.orientation);
     if (!compactGeometry.current && view.groups.length > 1 && (minimum.width > width || minimum.height > height)) {
       compactGeometry.current = geometry;
-      const active = view.activePanel?.id;
-      const inputs = researchInputs(geometry);
-      if (inputs) {
-        view.layout(width, height);
-        loadDockGeometry(view, researchLayout(geometry.panels, inputs, { width, height }, active));
-      } else {
-        view.layout(width, height);
-        loadDockGeometry(view, compactLayout(geometry, { width, height }, active));
-      }
+      compact(geometry);
     }
     view.layout(width, height);
+    if (addedTeam) {
+      // Adding a third card can stretch a prepared Conversations column.
+      const conversations = workspaceTool("conversations");
+      view.getPanel("conversations")?.group.api.setSize({ width: conversations.initialWidth ?? conversations.width });
+      store({ immediate: true });
+    }
     refresh();
   }
 
@@ -460,6 +493,10 @@ export function useWorkspaceDockController({ scope, conversations, onOpenHiddenT
     dragCleanup.current?.();
     restoreCurrent(api.current);
   }, [layouts.current, layouts.ready]);
+
+  useLayoutEffect(() => {
+    if (sharedTeam && api.current && layouts.ready) fitViewport();
+  }, [sharedTeam]);
 
   const layoutViewport = useRef(fitViewport);
   layoutViewport.current = fitViewport;
@@ -670,8 +707,8 @@ export function useWorkspaceDockController({ scope, conversations, onOpenHiddenT
   const showAll = () => { pins.current = new Set(tools); updateShortcuts(tools, []); };
   const applyArrangement = (layout: WorkspaceLayout | null, preset = arrangement.current) => {
     lastGeometry.current = "";
-    load(layout, { preset, retainConnectionsSection: true });
-    if (layout && isLegacyChatLayout(layout)) customized.current = true;
+    const chosen = layout && isLegacyChatLayout(layout) ? { ...layout, customized: true } : layout;
+    load(chosen, { preset, retainConnectionsSection: true });
     onArrangementApplied(new Set(api.current?.panels.map(panel => panel.id) ?? []));
     store({ immediate: true });
   };
@@ -721,16 +758,6 @@ export function useWorkspaceDockController({ scope, conversations, onOpenHiddenT
     announcement, destination, focused, toggleFocus, resetLayout, onNewChat, tools, hidden: tools.filter(id => !pins.current.has(id)),
     open,
     reveal: (id: WorkspaceToolId) => reveal(id, false),
-    revealTasks() {
-      const view = api.current;
-      if (view && layouts.ready) {
-        const group = defaultTabGroup(view, "team");
-        // Older layouts opened Team in a narrow split. Reuse the main tab group for the board.
-        if (group && view.getPanel("team")?.group.id !== group &&
-            applyPlacement("team", { position: "center", group }, false)) return;
-      }
-      reveal("team", false);
-    },
     revealTogether: (ids: readonly WorkspaceToolId[]) => revealWorkspaceToolsTogether(ids,
       id => reveal(id, false), id => currentTool(id)?.group, (id, target) => applyPlacement(id, target, false)),
     fileSidebarOpen, setFileSidebarOpen,

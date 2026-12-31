@@ -62,74 +62,76 @@ export async function hint(
 }
 // A page can be full of active leases, filtered items or unrelated updates.
 // Bound each invalidation scan and keep the cursor available via manual inbox.
-async function pendingHeaders(
+async function scanInbox<T>(
   request: Request,
   signal: AbortSignal,
-  scan: "inbox" | "hint" | "questions" = "inbox",
+  kind: "question" | "alert" | undefined,
+  select: (item: Record<string, unknown>) => T | undefined,
+  firstMatch = false,
 ) {
-  const ids: string[] = [];
-  const questionsOnly = scan === "questions";
-  // Limit live wake scans to the bounded question queue before pagination.
-  // Keep checking kind and lease state locally before a turn can be triggered.
+  const items: T[] = [];
   const query = new URLSearchParams();
-  if (questionsOnly) query.set("kind", "question");
+  if (kind) query.set("kind", kind);
   for (let i = 0; i < 3; i++) {
     const path = query.size ? "inbox?" + query : "inbox";
     const page = InboxPageSchema.parse(await request(path, undefined, signal));
     for (const item of page.items) {
-      if (item.state !== "queued" || typeof item.deliveryId !== "string") continue;
-      if (questionsOnly && item.kind !== "question") continue;
-      // Provider hooks respect explicit mutes.
-      if (scan !== "inbox" && item.muted === true) continue;
-      ids.push(digest(item.deliveryId));
+      const match = select(item);
+      if (match !== undefined) items.push(match);
     }
-    if (page.next === null) return { ids, more: false };
+    if (page.next === null || (firstMatch && items.length))
+      return { items, more: page.next !== null };
     query.set("cursor", page.next);
   }
-  return { ids, more: true };
+  return { items, more: true };
+}
+
+function pendingHeaders(request: Request, signal: AbortSignal, questionsOnly = false) {
+  // Filter before pagination for a live wake. Recheck eligibility locally
+  // before a queued delivery can produce any notice or trigger a turn.
+  return scanInbox(request, signal, questionsOnly ? "question" : undefined, (item) => {
+    if (item.state !== "queued" || item.muted !== false || typeof item.deliveryId !== "string")
+      return;
+    if (questionsOnly && item.kind !== "question") return;
+    return digest(item.deliveryId);
+  });
 }
 
 // An unread assignment is a delivery, not necessarily a task still awaiting
 // acceptance. Only return pointers. Reading or taking it is a separate command.
 const deliveryId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 const assignment = z.object({ taskId: deliveryId, root: deliveryId, deliveryId });
-async function pendingAssignments(request: Request, signal: AbortSignal) {
-  let path = "inbox";
-  for (let page = 0; page < 3; page++) {
-    const result = InboxPageSchema.parse(await request(path, undefined, signal));
-    const items = result.items
-      .filter((item) => item.kind === "assign" && item.state === "queued" && item.muted === false)
-      .map((item) => assignment.parse(item));
-    if (items.length || result.next === null) return items;
-    path = "inbox?" + new URLSearchParams({ cursor: result.next });
-  }
-  throw new InboxFailure("check_more_inbox_pages", 5);
+function pendingAssignments(request: Request, signal: AbortSignal, firstMatch = false) {
+  // A one-shot wait returns the first matching page. Desktop alerts also
+  // need later pages, even while an old assignment remains unacknowledged.
+  return scanInbox(request, signal, undefined, (item) => {
+    if (item.kind === "assign" && item.state === "queued" && item.muted === false)
+      return assignment.parse(item);
+  }, firstMatch);
 }
 
 export async function waitForAssignments(input: Parameters<typeof watchTeamInbox>[0]) {
   const request = createTeamInboxClient(input);
   let items: z.infer<typeof assignment>[] = [];
   await watch(input, "json", async (signal) => {
-    items = await pendingAssignments(request, signal);
+    const page = await pendingAssignments(request, signal, true);
+    if (!page.items.length && page.more) throw new InboxFailure("check_more_inbox_pages", 5);
+    items = page.items;
     return items.length > 0;
   });
   return { v: 1, state: items.length ? "queued" : "waiting", items };
 }
 
-// Fetch opaque review links only. Provider wake hooks never use this feed.
-async function pendingAlerts(request: Request, signal: AbortSignal) {
-  const ids: string[] = [];
-  const query = new URLSearchParams({ kind: "alert" });
-  for (let i = 0; i < 3; i++) {
-    const page = InboxPageSchema.parse(await request("inbox?" + query, undefined, signal));
-    for (const item of page.items) {
-      if (typeof item.reviewId === "string") ids.push(item.reviewId);
-    }
-    if (page.next === null) break;
-    query.set("cursor", page.next);
-  }
-  return ids;
+// This feed returns only opaque review IDs already filtered for mute and
+// lease state on the server. Provider wake hooks never use it.
+function pendingAlerts(request: Request, signal: AbortSignal) {
+  return scanInbox(request, signal, "alert", (item) => {
+    if (typeof item.reviewId === "string" && item.muted !== true) return item.reviewId;
+  });
 }
+
+export const morePages =
+  "The watch covers three pages. Run openpond team inbox --json and follow each --cursor NEXT. Check the web Inbox for all approvals.";
 
 export function markPending(binding: Binding, ids: string[]) {
   if (!ids.some((key) => !binding.seen.includes(key))) return false;
@@ -159,7 +161,7 @@ export async function pendingReminders(
   await verifyBinding(request, binding, signal);
   // Only the questions scan can trigger a paid wake. The next-turn hint
   // may also surface other unmuted deliveries in the existing session.
-  const { ids } = await pendingHeaders(request, signal, scan);
+  const { items: ids } = await pendingHeaders(request, signal, scan === "questions");
   if (!ids.length) return ids;
   // Each page may be authorized under a different revision. Discard the
   // whole scan if sharing changed, even as the last response arrived.
@@ -186,44 +188,60 @@ export async function watch(
     const client = createTeamInboxClient(input);
     const alert = mode === "notify" ? inboxNotifier(input, abort.signal) : undefined;
     let taskAlert: ReturnType<typeof inboxNotifier> | undefined;
+    let taskTeamId: string | undefined;
+    let truncated = false;
+    function reportPages(more: boolean) {
+      if (more && !truncated) console.error(morePages);
+      truncated = more;
+    }
     while (!abort.signal.aborted) {
       let wait = 1;
       try {
-        const connectedAt = Date.now();
+        let reconciledAt: number | undefined;
         for await (const _event of sharedUpdates(input, abort.signal)) {
           await delay(150, undefined, { signal: abort.signal });
           if (wake) {
             if (await wake(abort.signal)) return;
-            continue;
-          }
-          if (mode === "task-notify") {
-            if (!taskAlert) {
-              // The workspace is chosen on the paired connection, never by the sender.
+          } else if (mode === "task-notify") {
+            if (!taskAlert || reconciledAt === undefined) {
+              // Check the paired workspace again on reconnect. Keep the
+              // notifier and its seen IDs only for the original workspace.
               const me = InboxConnectionSchema.parse(await client("me", undefined, abort.signal));
-              taskAlert = inboxNotifier(input, abort.signal, me.teamId);
+              if (taskTeamId && taskTeamId !== me.teamId)
+                throw new InboxFailure("binding_changed", 4);
+              taskTeamId = me.teamId;
+              taskAlert ??= inboxNotifier(input, abort.signal, taskTeamId);
             }
-            const items = await pendingAssignments(client, abort.signal);
+            const { items, more } = await pendingAssignments(client, abort.signal);
+            reportPages(more);
             taskAlert(items.map((item) => item.taskId));
-            continue;
+          } else if (alert) {
+            const { items, more } = await pendingAlerts(client, abort.signal);
+            reportPages(more);
+            alert(items);
+          } else {
+            const { items: ids, more } = await pendingHeaders(client, abort.signal);
+            if (abort.signal.aborted) return;
+            if (!ids.length && more) throw new InboxFailure("check_more_inbox_pages", 5);
+            if (mode === "json" && ids.length) {
+              console.log(JSON.stringify({ v: 1, state: "waiting" }));
+              return;
+            }
+            reportPages(more);
+            const fingerprint = digest(JSON.stringify([ids, more]));
+            if (mode !== "json" && fingerprint !== last)
+              console.log(ids.length ? notice : "No pending unmuted requests.");
+            last = fingerprint;
           }
-          if (alert) {
-            alert(await pendingAlerts(client, abort.signal));
-            continue;
-          }
-          const { ids, more } = await pendingHeaders(client, abort.signal);
-          const fingerprint = digest(JSON.stringify([ids, more]));
-          if (fingerprint === last) continue;
-          last = fingerprint;
-          if (mode === "json" && ids.length) {
-            console.log(JSON.stringify({ v: 1, state: "waiting" }));
-            return;
-          }
-          if (!ids.length && more) throw new InboxFailure("check_more_inbox_pages", 5);
-          if (mode !== "json") console.log(ids.length ? notice : "No pending requests.");
+          // Repeated successful scans on a stable stream end a run of
+          // failures, even when the next renewal starts with a network error.
+          reconciledAt ??= Date.now();
+          if (Date.now() - reconciledAt >= 30000) attempts = 0;
         }
-        // Healthy streams renew after 3–4 minutes. Repeated early EOF,
-        // including a ready frame followed immediately by EOF, is a failure.
-        if (Date.now() - connectedAt < 30000) throw new InboxFailure("early_disconnect", 6);
+        // Require a successful scan. A slow handshake ending in EOF is
+        // still a failed subscription, as is an immediate EOF after ready.
+        if (reconciledAt === undefined || Date.now() - reconciledAt < 30000)
+          throw new InboxFailure("early_disconnect", 6);
         attempts = 0;
       } catch (e) {
         if (abort.signal.aborted) return;

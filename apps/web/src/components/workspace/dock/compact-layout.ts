@@ -11,13 +11,13 @@ function leaves(node: Node): Node[] {
 
 // Keep deliberately grouped tabs together. Reflow whole cards into rows before
 // borrowing tab space, leaving the original desktop geometry untouched.
-export function compactLayout(original: SerializedDockview, bounds: DockSize, selected?: string): SerializedDockview {
+export function compactLayout(original: SerializedDockview, bounds: DockSize, selected?: string, maxRows = Infinity): SerializedDockview {
   const width = Math.floor(bounds.width), height = Math.floor(bounds.height);
   const cards = leaves(original.grid.root);
   if (!cards.length) return original;
   const minimums = cards.map(card => minDockSize(card, Orientation.HORIZONTAL));
   const columns = Math.max(1, Math.floor((width + gap) / (Math.max(...minimums.map(m => m.width)) + gap)));
-  const rows = Math.max(1, Math.floor((height + gap) / (minimums[0]!.height + gap)));
+  const rows = Math.min(maxRows, Math.max(1, Math.floor((height + gap) / (minimums[0]!.height + gap))));
   let count = Math.min(cards.length, columns * rows);
   let columnSizes: number[] | undefined;
   // A wide editor need not impose its minimum on every other column.

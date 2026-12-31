@@ -24,6 +24,7 @@ export const AppTerminalPanel = lazy(() =>
 export const RightSidebarHomePanel = lazy(() =>
   import("./RightSidebarHomePanel").then((module) => ({ default: module.RightSidebarHomePanel })),
 );
+export const TeamOverview = lazy(() => import("../collaboration/TeamOverview"));
 export const CollaborationTabs = lazy(() =>
   import("../collaboration/CollaborationTabs").then((module) => ({ default: module.CollaborationTabs })),
 );

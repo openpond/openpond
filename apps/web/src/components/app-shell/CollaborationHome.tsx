@@ -1,7 +1,8 @@
 import { useState, useSyncExternalStore } from "react";
 import type { ComposerDraftStore } from "../../lib/composer-draft-store";
-import { useTeamTasks } from "../team-chat/TeamTasks";
-import { Users, Bot, X } from "../icons";
+import { openTask, taskStatus, useTeamTasks } from "../team-chat/TeamTasks";
+import { formatScheduledRunAt } from "../schedules/scheduledWorkFormatting";
+import { Users, Bot, X, ArrowRight } from "../icons";
 import type { TeamTaskBoard } from "@openpond/contracts";
 import "./collaboration-home.css";
 
@@ -34,14 +35,46 @@ export function CollaborationHome({ base, draftStore }: {
   const hasDraft = useSyncExternalStore(draftStore.subscribe, () =>
     draftStore.getSnapshot().length > 0 || !!draftStore.getResourceSetup(draftStore.getScopeKey()),
   );
-  if (hasDraft || !board?.home || !tasks || !base) return null;
+  if (!tasks || !board) return null;
+  const mine = board.tasks
+    .filter((task) => task.assigneeId === board.userId && openTask(task))
+    .sort((a, b) => (a.dueAt ?? "z").localeCompare(b.dueAt ?? "z") ||
+      b.updatedAt.localeCompare(a.updatedAt));
+  const showTask = (id?: string) => tasks.open({ kind: "tasks", id });
   return (
-    <Home
-      key={JSON.stringify([base, board.teamId, board.userId])}
-      board={board}
-      base={base}
-      openTask={(id) => tasks.open({ kind: "tasks", id })}
-    />
+    <>
+      {mine.length > 0 && (
+        <section className="chat-home-tasks" aria-label="My active tasks">
+          <header>
+            <strong>My tasks</strong>
+            <button type="button" onClick={() => showTask()}>
+              View all <ArrowRight size={14} aria-hidden />
+            </button>
+          </header>
+          {mine.slice(0, 3).map((task) => (
+            <button key={task.id} type="button" onClick={() => showTask(task.id)}>
+              <span title={task.title}>{task.title}</span>
+              <small>{taskStatus[task.status]}</small>
+              {task.dueAt && (
+                <time dateTime={task.dueAt}>
+                  Due {task.dueAt.includes("T")
+                    ? formatScheduledRunAt(task.dueAt, task.timeZone)
+                    : task.dueAt}
+                </time>
+              )}
+            </button>
+          ))}
+        </section>
+      )}
+      {!hasDraft && board.home && base && (
+        <Home
+          key={JSON.stringify([base, board.teamId, board.userId])}
+          board={board}
+          base={base}
+          openTask={showTask}
+        />
+      )}
+    </>
   );
 }
 function Home({

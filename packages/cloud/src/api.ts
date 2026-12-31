@@ -752,9 +752,11 @@ export async function getAppRuntimeSummary(
 
 export async function getOpenPondAccount(
   baseUrl: string,
-  token: string
+  token: string,
+  options?: { viewerThumbnail?: boolean },
 ): Promise<OpenPondAccountResponse> {
-  const response = await apiFetch(baseUrl, token, "/v1/account", {
+  const path = options?.viewerThumbnail ? "/v1/account?viewerThumbnail=1" : "/v1/account";
+  const response = await apiFetch(baseUrl, token, path, {
     method: "GET",
     redirect: "error",
   });

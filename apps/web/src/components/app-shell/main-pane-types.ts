@@ -82,6 +82,7 @@ export type MainPaneProps = {
   resourceDraftPreviewStatus: "saving" | "failed" | null;
   modelContextRequest: { id: string; target: import("@openpond/contracts").ChatContextTarget | null } | null;
   teamChat: TeamChatViewProps;
+  teamWorkspace: Pick<import("../sidebar/Sidebar.types").SidebarProps, "organizations" | "selectedTeamId" | "onSelectTeam">;
   community: CommunityViewProps;
   bootstrap: BootstrapPayload | null;
   runtimeEvents: RuntimeEvent[];

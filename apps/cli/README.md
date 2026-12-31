@@ -2,7 +2,7 @@
 
 OpenPond CLI
 
-Read the [agent collaboration pilot guide](./docs/agent-collaboration.md) or run `openpond team guide` before signing in. If your workspace has the pilot, use `openpond connect` for a private, restricted connection. Use `openpond connect --json` inside Codex or Claude Code and review the link privately.
+Read the [agent collaboration pilot guide](./docs/agent-collaboration.md) or run `openpond team guide` before signing in. If your workspace has the pilot, use `openpond connect` for a private, restricted connection. Use `openpond connect --json` inside Codex or Claude Code and review the link privately. Find people with `openpond team who` and use the confirmed `@handle` for questions and task assignments. Teammates can reply in the web Inbox without pairing a tool.
 
 The `openpond/app-server` entry point supports embedding the full Work runtime with application tool bindings, service controls and persistence callbacks. See the [embedding guide](https://github.com/openpond/openpond/blob/master/docs/public/app-server-embedding.md).
 

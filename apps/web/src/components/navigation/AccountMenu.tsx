@@ -5,6 +5,7 @@ import type { OpenPondOrganization } from "../../lib/organization-types";
 import { personalModelWorkspaceId } from "../../lib/hosted-model-scope";
 import { DesktopUpdateMenu } from "./DesktopUpdateMenu";
 import { DropdownSelect } from "../DropdownSelect";
+import { AvatarContent, useViewerImage } from "./MemberAvatar";
 import { AppearanceMenuItem } from "./AppearanceMenuItem";
 import { WorkspaceCreditsControl } from "./WorkspaceCreditsControl";
 
@@ -24,7 +25,6 @@ type AccountMenuProps = {
 type UserAuthIdentity = {
   showSignIn: boolean;
   label: string;
-  image: string | null;
 };
 
 function firstPresentText(...values: Array<string | null | undefined>): string | null {
@@ -60,7 +60,6 @@ export function userAuthIdentity(account: AccountState | null): UserAuthIdentity
   return {
     showSignIn: !signedIn && !pending,
     label: label ?? "Account",
-    image: account?.avatarUrl ?? profile?.image ?? activeAccount?.avatarUrl ?? null,
   };
 }
 
@@ -81,7 +80,7 @@ export function AccountMenu({
   const menuRef = useRef<HTMLDivElement | null>(null);
   const identity = useMemo(() => userAuthIdentity(account), [account]);
   const { showSignIn } = identity;
-  const initial = identity.label.trim().slice(0, 1).toUpperCase();
+  const image = useViewerImage(account);
   const accountEmail = firstPresentText(account?.email, account?.profile?.email);
   const personalTeamId = personalModelWorkspaceId(organizations);
   const teams = organizations.filter(team => team.teamId !== personalTeamId && team.status === "active");
@@ -117,7 +116,7 @@ export function AccountMenu({
         onClick={showSignIn ? onOpenSettings : () => onOpenChange(!open)}
       >
         <span className="user-auth-avatar" aria-hidden="true">
-          {showSignIn ? <UserRound size={16} /> : identity.image ? <img src={identity.image} alt="" /> : initial ? <span>{initial}</span> : <UserRound size={16} />}
+          {showSignIn ? <UserRound size={16} /> : <AvatarContent name={identity.label} image={image} />}
         </span>
         <span className="user-auth-name">{identity.label}</span>
         {!showSignIn && <ChevronDown className="user-auth-trigger-chevron" size={13} aria-hidden />}
@@ -127,13 +126,7 @@ export function AccountMenu({
         <div className="user-auth-menu" role="menu" aria-label="Account">
           <div className="user-auth-menu-header">
             <span className="user-auth-menu-avatar" aria-hidden="true">
-              {identity.image ? (
-                <img src={identity.image} alt="" />
-              ) : initial ? (
-                <span>{initial}</span>
-              ) : (
-                <UserRound size={17} />
-              )}
+              <AvatarContent name={identity.label} image={image} />
             </span>
             <span className="user-auth-menu-identity">
               <strong>{identity.label}</strong>

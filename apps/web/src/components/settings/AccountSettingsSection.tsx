@@ -4,6 +4,7 @@ import type { AccountState, BootstrapPayload } from "@openpond/contracts";
 import { ExternalLink, Plus, RefreshCw, Settings } from "../icons";
 import { api, type ClientConnection, type PreferencesPayload } from "../../api";
 import { DropdownSelect } from "../DropdownSelect";
+import { useViewerImage } from "../navigation/MemberAvatar";
 import { AccountAvatar, AccountStateBadge } from "../account/AccountBadges";
 import { ConfirmDialog, useConfirmDialog } from "../common/ConfirmDialog";
 import {
@@ -67,6 +68,7 @@ export function AccountSettingsSection({
   onToast,
 }: AccountSettingsSectionProps) {
   const account = payload?.account;
+  const viewerImage = useViewerImage(account);
   const accountState = account?.state ?? "loading";
   const signedIn = accountState === "signed_in";
   const signedOut = accountState === "signed_out";
@@ -460,14 +462,7 @@ export function AccountSettingsSection({
       </div>
       <div className="account-summary">
         <div className="account-summary-main">
-          <AccountAvatar
-            handle={activeLabel}
-            image={
-              signedIn
-                ? account?.avatarUrl ?? activeCandidate?.avatarUrl ?? null
-                : null
-            }
-          />
+          <AccountAvatar handle={activeLabel} image={viewerImage} />
           <div>
             <span>Active account</span>
             <strong>{activeLabel}</strong>
@@ -530,7 +525,7 @@ export function AccountSettingsSection({
               <div className="account-row" key={candidateKey}>
                 <AccountAvatar
                   handle={candidateLabel}
-                  image={candidate.avatarUrl ?? null}
+                  image={candidate.isActive ? viewerImage : candidate.avatarUrl}
                 />
                 <div className="account-details">
                   <strong>{candidateLabel}</strong>

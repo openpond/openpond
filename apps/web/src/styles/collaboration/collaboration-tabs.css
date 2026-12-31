@@ -59,7 +59,75 @@
 [data-workspace-panel="team"] > :is(.team-chat-view, .community-view, .community-empty-page) { grid-column: 1 / -1; }
 
 .workspace-tabs.collaboration-tabs button { flex: 1 1 auto; justify-content: center; padding: 0 3px; min-width: 0; }
-@container (max-width: 358px) {
+@container (max-width: 430px) {
   .collaboration-tabs button span[aria-hidden] { display: none; }
   .collaboration-tabs button { font-size: 11px; }
+}
+
+.team-overview {
+  grid-column: 1 / -1;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px 8px;
+  background: var(--surface-page);
+}
+
+.team-overview > .dropdown-select { margin: 0 8px 12px; }
+
+.team-overview section + section {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.team-overview :is(h3, p) {
+  margin: 0;
+  padding: 4px 8px 8px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.team-overview h3 { font-weight: 600; }
+.team-overview header { display: flex; align-items: baseline; justify-content: space-between; }
+.team-overview header button {
+  padding: 4px 8px;
+  font-size: 12px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+}
+.team-overview header button:hover { color: var(--text-primary); text-decoration: underline; }
+
+.team-overview-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 38px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 13px;
+  text-align: left;
+}
+
+.team-overview button.team-overview-row:hover { background: var(--state-hover); }
+.team-overview button:focus-visible { outline: 2px solid var(--accent-primary); }
+.team-overview-row svg { color: var(--text-muted); }
+.team-overview-row small { font-size: 12px; color: var(--text-muted); }
+.team-overview-text { flex: 1; }
+.team-overview-text, .team-overview-text small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.team-overview-row strong {
+  padding: 2px 6px;
+  border-radius: 10px;
+  color: var(--text-on-accent);
+  background: var(--accent-primary-fill);
+  font-size: 11px;
 }

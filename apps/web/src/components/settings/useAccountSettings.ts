@@ -1,7 +1,11 @@
 import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import type { BootstrapPayload } from "@openpond/contracts";
 import { api, type ClientConnection } from "../../api";
 import { reportDesktopAccount } from "../../lib/desktop-analytics";
+import { connectionQueryScope } from "../../lib/query-scope";
+import { openPondAccountScopeKey } from "../../lib/account-scope";
+import { teamMemberSessionKey } from "../../lib/team-member-query";
 
 export type SaveOpenPondAccountInput = {
   apiKey: string;
@@ -21,6 +25,7 @@ export function useAccountSettings({
   onPayload: (payload: BootstrapPayload) => void;
 }) {
   const [saving, setSaving] = useState(false);
+  const queries = useQueryClient();
   const [refreshingAccounts, setRefreshingAccounts] = useState(false);
 
   async function switchAccount(
@@ -101,7 +106,12 @@ export function useAccountSettings({
     setRefreshingAccounts(true);
     onError(null);
     try {
-      onPayload(await api.refreshOpenPondAccounts(connection));
+      const refreshed = await api.refreshOpenPondAccounts(connection);
+      onPayload(refreshed);
+      const { account } = refreshed;
+      await queries.invalidateQueries({
+        queryKey: teamMemberSessionKey(connectionQueryScope(connection), openPondAccountScopeKey(account), account.profile?.id ?? null),
+      });
     } catch (refreshError) {
       onError(
         refreshError instanceof Error

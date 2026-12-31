@@ -18,10 +18,15 @@
 }
 .sidebar-team-avatars .dropdown-menu > button {
   box-sizing: border-box;
+  grid-template-columns: 24px minmax(0, 1fr);
+  column-gap: 7px;
   height: 44px;
   min-height: 44px;
 }
+.sidebar-team-avatars .dropdown-menu > button > span { display: contents; }
+.sidebar-team-avatars .dropdown-menu .dropdown-option-icon { grid-row: 1 / span 2; }
 .sidebar-team-avatars .dropdown-menu > button small {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

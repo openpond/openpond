@@ -178,6 +178,8 @@
   font-size: 11px;
 }
 
+.team-chat-avatar img { width: 100%; height: 100%; object-fit: cover; }
+
 .team-chat-message-content {
   min-width: 0;
   color: var(--text-primary);

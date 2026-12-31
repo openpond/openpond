@@ -85,21 +85,10 @@ export function resolveTeamChatOpenPondOrganization(
   organizations: OpenPondOrganization[],
   preferredTeamId?: string | null,
 ): OpenPondOrganization | null {
-  const sharedOrganizations = organizations.filter(
-    (organization) =>
-      organization.status === "active" && organization.workspaceKind === "shared",
-  );
-  const normalizedPreferredTeamId = preferredTeamId?.trim() ?? "";
-  if (normalizedPreferredTeamId) {
-    const preferred = sharedOrganizations.find(
-      (organization) => organization.teamId === normalizedPreferredTeamId,
-    );
-    if (preferred) return preferred;
-  }
-  return (
-    sharedOrganizations.find((organization) => organization.role === "owner") ??
-    sharedOrganizations.find((organization) => organization.role === "admin") ??
-    sharedOrganizations[0] ??
-    null
-  );
+  const teamId = preferredTeamId?.trim();
+  // Unset and explicitly selected Personal both persist as null.
+  if (!teamId) return null;
+  return organizations.find(team =>
+    team.teamId === teamId && team.status === "active" && team.workspaceKind === "shared"
+  ) ?? null;
 }

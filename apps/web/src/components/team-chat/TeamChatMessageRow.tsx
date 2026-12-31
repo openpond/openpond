@@ -1,3 +1,4 @@
+import { AvatarContent } from "../navigation/MemberAvatar";
 import { TaskMessage } from "./TeamTasks";
 import { TeamPdfCard } from "./TeamPdf";
 import { useEffect, useRef, useState } from "react";
@@ -76,7 +77,9 @@ export function TeamChatMessageRow(props: TeamChatMessageRowProps) {
         });
       }}
     >
-      <TeamAvatar member={props.author} />
+      <span className="team-chat-avatar" aria-hidden="true">
+        <AvatarContent name={props.author?.name ?? "Team member"} handle={props.author?.handle} image={props.author?.image} />
+      </span>
       <div className="team-chat-message-content">
         <header>
           <strong>{props.author?.name ?? "Team member"}</strong>
@@ -342,20 +345,6 @@ function threadStatusLabel(status: string): string {
   if (status === "interrupted") return "Interrupted";
   if (status === "cancelled") return "Cancelled";
   return status;
-}
-
-function TeamAvatar({ member }: { member: TeamChatMember | null }) {
-  const [failed, setFailed] = useState<string | null>(null);
-  if (member?.image && member.image !== failed) {
-    return <img className="team-chat-avatar" src={member.image} referrerPolicy="no-referrer" alt=""
-      onError={() => setFailed(member.image)} />;
-  }
-  const initials = (member?.name ?? "T")
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() ?? "")
-    .join("");
-  return <span className="team-chat-avatar fallback">{initials}</span>;
 }
 
 function messageTime(value: string): string {

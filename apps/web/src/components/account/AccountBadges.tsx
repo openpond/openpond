@@ -1,8 +1,9 @@
+import { AvatarContent } from "../navigation/MemberAvatar";
+
 export function AccountAvatar({ handle, image }: { handle: string | null | undefined; image: string | null | undefined }) {
-  const initial = handle?.trim().slice(0, 1).toUpperCase() || "+";
   return (
-    <div className="account-avatar">
-      {image ? <img src={image} alt="" /> : <span>{initial}</span>}
+    <div className="account-avatar" aria-hidden="true">
+      <AvatarContent name={handle?.trim() || "+"} image={image} />
     </div>
   );
 }

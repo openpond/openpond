@@ -13,6 +13,7 @@ import {
   ScheduledWorkPage,
   TeamChatProView,
   TeamChatView,
+  TeamOverview,
 } from "./MainPaneLazyViews";
 import type { MainPaneProps } from "./main-pane-types";
 
@@ -58,8 +59,11 @@ export function DockedWorkspacePages({
     if (scheduledVisible && showActivity) setScheduledVisited(true);
   }, [scheduledVisible, showActivity]);
   const tasks = useTeamTasks();
-  const communities = dock.resume["team.section"] === "community";
-  const showTasks = !!tasks && dock.resume["team.section"] === "tasks";
+  const section = dock.resume["team.section"];
+  const communities = section === "community";
+  const hasTeams = pane.teamWorkspace.organizations.length > 0;
+  const showTasks = !!tasks && (section === "tasks" || (!section && !teamChat.teamId && !hasTeams));
+  const overview = !communities && !showTasks && (!teamChat.teamId || section !== "team");
   const taskWorkspace = (showTasks || tasks?.page) && (
     <Activity mode={showTasks ? "visible" : "hidden"}>
       <TeamTaskWorkspace key={accountTeamScopeKey} />
@@ -75,24 +79,24 @@ export function DockedWorkspacePages({
         <Suspense fallback={null}>
           <CollaborationTabs
             tasksEnabled={!!tasks}
+            messagesEnabled={!!teamChat.teamId}
             onSelect={next => {
               if (next === "tasks") tasks?.open(tasks.page ?? { kind: "tasks" });
+              else if (next === "overview") void navigateDesktopRoute({ kind: "view", view: "team", section: "overview" });
               else void navigateDesktopRoute({ kind: "view", view: next });
             }}
-            view={communities ? "community" : showTasks ? "tasks" : "team"}
+            view={communities ? "community" : showTasks ? "tasks" : overview ? "overview" : "team"}
           />
+          {overview && (hasTeams || teamChat.teamId
+            ? <TeamOverview key={accountTeamScopeKey} {...teamChat} workspace={pane.teamWorkspace} />
+            : <TeamChatProView />)}
           {teamChat.teamId ? (
-            <Activity mode={communities ? "hidden" : "visible"}>
-              <TeamChatView {...teamChat} tasksActive={showTasks} active={!workspaceHidden && dock.isVisible("team")}>
+            <Activity mode={communities || overview ? "hidden" : "visible"}>
+              <TeamChatView {...teamChat} tasksActive={showTasks} active={!workspaceHidden && !overview && !communities && dock.isVisible("team")}>
                 {taskWorkspace}
               </TeamChatView>
             </Activity>
-          ) : (
-            <>
-              {taskWorkspace}
-              {!communities && !showTasks && <TeamChatProView />}
-            </>
-          )}
+          ) : taskWorkspace}
           {communities && <CommunityView {...community} active={!workspaceHidden && dock.isVisible("team")} />}
         </Suspense>
       </DockedMainBody>
