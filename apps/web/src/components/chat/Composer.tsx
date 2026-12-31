@@ -48,7 +48,7 @@ import {
   type ConnectedAppMentionOption,
 } from "../../lib/connected-app-mentions";
 import { composerActionCatalogLabel } from "../../lib/composer-action-catalog";
-import { shouldRetainOpenPondProfileActionAfterSubmit } from "../../lib/openpond-action-run";
+import { shouldRetainOpenPondProfileActionAfterSubmit, supportsDirectAgentMention, unsupportedAgentMention } from "../../lib/openpond-action-run";
 import { isCodexHistorySessionId } from "../../lib/sidebar-session-projects";
 import {
   CODEX_GOAL_COMMAND,
@@ -1370,6 +1370,10 @@ export function Composer({
 
   async function submitComposerPayload(options: { preservePrompt?: boolean; promptOverride?: string } = {}): Promise<boolean> {
     if (contextSelection.selecting) return false;
+    if (surface !== "team" && selectedAction && selectedActionMentionText && !supportsDirectAgentMention(selectedAction)) {
+      showToast(unsupportedAgentMention, "error");
+      return false;
+    }
     const submissionScope = submissionScopeKey;
     if (resourceSetup && !selectedAction && !selectedCommand &&
       !canSubmitBenchmarkSetup(resourceSetup, contextSelection.workspace, contextSelection.selection, taskSessionId)) {

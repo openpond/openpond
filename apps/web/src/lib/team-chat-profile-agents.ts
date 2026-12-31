@@ -10,59 +10,42 @@ export function teamChatActionCatalogWithProfileAgents(input: {
   profile: BootstrapPayload["profile"] | null | undefined;
   teamId: string | null;
 }): SandboxActionCatalogEntry[] {
+  // Mentions choose a recipient. Only a separate, named action selection
+  // may carry an action key into Team Chat.
+  const recipients = new Map<string, SandboxActionCatalogEntry>();
+  for (const action of input.hostedActions) {
+    const implementation = action.implementation;
+    if (implementation?.type !== "openpond-agent") continue;
+    const { agentId, agentName } = implementation;
+    if (typeof agentId !== "string" || !agentId.trim() || recipients.has(agentId)) continue;
+    recipients.set(agentId, {
+      id: "team-chat:" + agentId,
+      name: typeof agentName === "string" && agentName.trim() ? agentName : agentId,
+      description: "Ask this agent in Team Chat",
+      implementation: { type: "team-chat-recipient", agentId },
+    });
+  }
+  const catalog = [...input.hostedActions, ...recipients.values()];
   const profile = input.profile;
-  if (!profile || profile.mode !== "local") return input.hostedActions;
+  if (!profile || profile.mode !== "local") return catalog;
+  const published = profile.hosted?.teamId === input.teamId ? profile.hosted.hostedSourceMaterialization : null;
+  for (const agent of profile.agents) {
+    if (!agent.enabled) continue;
+    if (published?.agentId === agent.id && published.runtimeAgentId && recipients.has(published.runtimeAgentId)) continue;
+    catalog.push(localProfileAgentAction(profile, agent));
+  }
+  return catalog;
+}
 
-  const hostedNames = new Set(
-    input.hostedActions.flatMap((action) => {
-      const implementation = action.implementation;
-      if (
-        implementation?.type !== "openpond-agent" ||
-        implementation.profileName !== profile.activeProfile
-      ) {
-        return [];
-      }
-      return [
-        normalizedAgentName(implementation.agentName),
-        normalizedAgentName(action.name),
-        normalizedAgentName(action.label),
-      ].filter(Boolean);
-    }),
-  );
-  const lastMaterialization =
-    profile.hosted?.teamId === input.teamId
-      ? profile.hosted.hostedSourceMaterialization
-      : null;
-  const hostedRuntimeAgentIds = new Set(
-    input.hostedActions
-      .map((action) => action.implementation?.agentId)
-      .filter((value): value is string => typeof value === "string"),
-  );
-
-  const localActions = profile.agents.flatMap((agent) => {
-    if (!agent.enabled) return [];
-    const materializedHere =
-      lastMaterialization?.agentId === agent.id &&
-      Boolean(
-        lastMaterialization.runtimeAgentId &&
-          hostedRuntimeAgentIds.has(lastMaterialization.runtimeAgentId),
-      );
-    if (
-      materializedHere ||
-      hostedNames.has(normalizedAgentName(agent.name)) ||
-      hostedNames.has(normalizedAgentName(agent.id))
-    ) {
-      return [];
-    }
-    return [localProfileAgentAction(profile, agent)];
-  });
-
-  return [...input.hostedActions, ...localActions];
+export function teamChatRecipientId(action: SandboxActionCatalogEntry | null): string | null {
+  const implementation = action?.implementation;
+  return implementation?.type === "team-chat-recipient" && typeof implementation.agentId === "string"
+    ? implementation.agentId : null;
 }
 
 export function isLocalTeamProfileAgentAction(
   action: SandboxActionCatalogEntry | null | undefined,
-): action is SandboxActionCatalogEntry {
+): action is SandboxActionCatalogEntry & { implementation: { type: typeof LOCAL_PROFILE_AGENT_IMPLEMENTATION } } {
   return action?.implementation?.type === LOCAL_PROFILE_AGENT_IMPLEMENTATION;
 }
 
@@ -95,43 +78,6 @@ export function teamProfileAgentPublicationError(
     }. Complete setup before publishing it to Team.`;
   }
   return null;
-}
-
-export function hostedTeamActionForProfileAgent(
-  actions: SandboxActionCatalogEntry[],
-  input: {
-    runtimeAgentId?: string | null;
-    profileName?: string | null;
-    agentName?: string | null;
-  },
-): SandboxActionCatalogEntry | null {
-  const runtimeAgentId = input.runtimeAgentId?.trim() ?? "";
-  const profileName = input.profileName?.trim() ?? "";
-  const agentName = normalizedAgentName(input.agentName);
-
-  return (
-    actions.find((action) => {
-      const implementation = action.implementation;
-      if (implementation?.type !== "openpond-agent") return false;
-      if (
-        runtimeAgentId &&
-        typeof implementation.agentId === "string" &&
-        implementation.agentId === runtimeAgentId
-      ) {
-        return true;
-      }
-      return Boolean(
-        profileName &&
-          implementation.profileName === profileName &&
-          agentName &&
-          [
-            implementation.agentName,
-            action.name,
-            action.label,
-          ].some((value) => normalizedAgentName(value) === agentName),
-      );
-    }) ?? null
-  );
 }
 
 function localProfileAgentAction(
@@ -168,10 +114,4 @@ function localProfileAgentDescription(profile: ProfileState): string {
     return "My Agent, Complete required setup before publishing to this Team";
   }
   return "My Agent, Publishes to this Team on first use";
-}
-
-function normalizedAgentName(value: unknown): string {
-  return typeof value === "string"
-    ? value.trim().toLowerCase().replace(/[^a-z0-9]+/g, "")
-    : "";
 }

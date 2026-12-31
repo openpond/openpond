@@ -34,6 +34,7 @@ import type { SandboxActionCatalogEntry } from "../../lib/sandbox-types";
 import {
   isLocalTeamProfileAgentAction,
   localTeamProfileAgentId,
+  teamChatRecipientId,
   teamChatActionCatalogWithProfileAgents,
 } from "../../lib/team-chat-profile-agents";
 import { teamThreadLogId, type TeamFileTarget } from "../../lib/team-chat-notifications";
@@ -149,11 +150,12 @@ export type TeamChatViewProps = {
     attachments?: ChatAttachment[];
     replyToMessage?: TeamChatMessage | null;
     selectedActionKey?: string | null;
+    selectedAgentId?: string | null;
     approvalId?: string | null;
   }) => Promise<boolean>;
   onPublishProfileAgent: (
     agentId: string,
-  ) => Promise<SandboxActionCatalogEntry>;
+  ) => Promise<string>;
   onOpenAiThread: (conversationId: string) => Promise<void>;
   onOpenAgentConversation: (agentRunId: string) => Promise<void>;
   onCloseAiThread: () => void;
@@ -225,8 +227,12 @@ function TeamChatConversation(props: TeamChatViewProps) {
   const [composerFocusRequestId, setComposerFocusRequestId] = useState(0);
   const messagesRef = useRef<HTMLDivElement | null>(null);
   const stickToLatestRef = useRef(true);
+  const currentThreadId = props.detail?.thread.id ?? null;
   const activeThreadIdRef = useRef(props.detail?.thread.id ?? null);
-  activeThreadIdRef.current = props.detail?.thread.id ?? null;
+  useEffect(() => {
+    activeThreadIdRef.current = currentThreadId;
+    return () => { activeThreadIdRef.current = null; };
+  }, [currentThreadId]);
   const { confirmAction, confirmDialog, resolveConfirmDialog } = useConfirmDialog();
   const membersById = useMemo(
     () => new Map(props.members.map((member) => [member.userId, member])),
@@ -236,7 +242,6 @@ function TeamChatConversation(props: TeamChatViewProps) {
     () => new Map((props.detail?.messages ?? []).map((message) => [message.id, message])),
     [props.detail?.messages],
   );
-  const currentThreadId = props.detail?.thread.id ?? null;
   const selectedReplyMessage =
     replySelection?.threadId === currentThreadId
       ? (messagesById.get(replySelection.message.id) ?? replySelection.message)
@@ -360,8 +365,13 @@ function TeamChatConversation(props: TeamChatViewProps) {
       props.showToast("Choose images or a single PDF for a direct message.", "error");
       return false;
     }
-    let resolvedAction = action;
-    if (replyMessage && resolvedAction) {
+    if (action && (useModel || attachments.length)) {
+      props.showToast("Turn off Use model and remove attachments before sending to a Team agent.", "error");
+      return false;
+    }
+    let selectedAgentId = teamChatRecipientId(action);
+    let resolvedAction = selectedAgentId ? null : action;
+    if (replyMessage && action) {
       props.showToast("Remove the agent action before replying to a message.", "error");
       return false;
     }
@@ -379,7 +389,9 @@ function TeamChatConversation(props: TeamChatViewProps) {
         tone: "default",
       });
       if (!approved) return false;
-      resolvedAction = await props.onPublishProfileAgent(profileAgentId);
+      if (!currentThreadId || activeThreadIdRef.current !== currentThreadId) return false;
+      selectedAgentId = await props.onPublishProfileAgent(profileAgentId);
+      resolvedAction = null;
     }
     const approvalRisk = resolvedAction?.approvalPolicy?.risk;
     let approvalId: string | null = null;
@@ -400,6 +412,7 @@ function TeamChatConversation(props: TeamChatViewProps) {
       if (!approved) return false;
       approvalId = crypto.randomUUID();
     }
+    if (!currentThreadId || activeThreadIdRef.current !== currentThreadId) return false;
     const submittedPrompt = options?.promptOverride ?? prompt;
     const submittedThreadId = props.detail?.thread.id ?? null;
     const submittedReply = replyMessage;
@@ -428,6 +441,7 @@ function TeamChatConversation(props: TeamChatViewProps) {
         mentionUserIds: mentionedTeamMemberIds(submittedPrompt, props.members),
         attachments,
         replyToMessage: submittedReply,
+        selectedAgentId,
         selectedActionKey: resolvedAction?.id ?? null,
         approvalId,
       });

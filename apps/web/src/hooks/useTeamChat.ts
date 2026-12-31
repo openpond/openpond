@@ -689,6 +689,7 @@ export function useTeamChat(input: {
       attachments?: ChatAttachment[];
       replyToMessage?: TeamChatMessage | null;
       selectedActionKey?: string | null;
+      selectedAgentId?: string | null;
       approvalId?: string | null;
     }): Promise<boolean> => {
       const threadId = selectedThreadIdRef.current;
@@ -763,7 +764,7 @@ export function useTeamChat(input: {
       }
 
       const clientRequestId = crypto.randomUUID();
-      if (params.selectedActionKey) {
+      if (params.selectedAgentId || params.selectedActionKey) {
         if (attachments.length > 0) {
           setState((current) => ({
             ...current,
@@ -776,11 +777,13 @@ export function useTeamChat(input: {
           await api.createTeamChatAgentRun(
             input.connection,
             threadId,
-            buildTeamChatSelectedActionRunInput({
+            params.selectedAgentId ? {
+              teamId: input.teamId, body: params.body.trim(), clientRequestId, selectedAgentId: params.selectedAgentId,
+            } : buildTeamChatSelectedActionRunInput({
               teamId: input.teamId,
               body: params.body,
               clientRequestId,
-              selectedActionKey: params.selectedActionKey,
+              selectedActionKey: params.selectedActionKey!,
               approvalId: params.approvalId,
             }),
           );

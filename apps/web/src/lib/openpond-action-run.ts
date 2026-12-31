@@ -171,6 +171,14 @@ export function isOpenPondProfileAction(
   return Boolean(action && openPondProfileActionInfo(action));
 }
 
+export function supportsDirectAgentMention(action: SandboxActionCatalogEntry): boolean {
+  // A package's configured default entrypoint can perform operational work.
+  // Only an explicit local Profile chat handler is safe for direct mentions.
+  return isOpenPondProfileAction(action) && action.sourceActionId === "chat";
+}
+
+export const unsupportedAgentMention = "This agent has no direct chat here. Open Team Chat to ask an agent, or choose a named action from the slash menu.";
+
 export function shouldRetainOpenPondProfileActionAfterSubmit(
   action: SandboxActionCatalogEntry | null,
 ): boolean {

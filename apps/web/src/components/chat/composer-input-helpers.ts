@@ -3,6 +3,8 @@ import type {
   TeamChatMember,
 } from "@openpond/contracts";
 
+import { isLocalTeamProfileAgentAction, teamChatRecipientId } from "../../lib/team-chat-profile-agents";
+import { supportsDirectAgentMention } from "../../lib/openpond-action-run";
 import { actionMentionMatchesForQuery } from "../../lib/action-mentions";
 import {
   mentionTokenForChatApp,
@@ -80,6 +82,7 @@ export function slashActionMatchesForQuery(
 ): SandboxActionCatalogEntry[] {
   if (actions.length === 0) return [];
   return actions.filter((action) => {
+    if (teamChatRecipientId(action)) return false;
     if (!query) return true;
     return [
       action.id,
@@ -146,7 +149,7 @@ export function mentionMenuMatchesForQuery({
       })
       .map((member) => ({ kind: "team-member" as const, member }));
     const teamActionMatches = actionMentionMatchesForQuery(
-      actionCatalog,
+      actionCatalog.filter(action => teamChatRecipientId(action) || isLocalTeamProfileAgentAction(action)),
       needle,
       actionCatalog.length,
     ).map((action) => ({ kind: "action" as const, action }));
@@ -165,7 +168,7 @@ export function mentionMenuMatchesForQuery({
     })
     .map((app) => ({ kind: "app" as const, app }));
   const actionMatches = actionMentionMatchesForQuery(
-    actionCatalog,
+    actionCatalog.filter(supportsDirectAgentMention),
     needle,
     actionCatalog.length,
   ).map((action) => ({ kind: "action" as const, action }));

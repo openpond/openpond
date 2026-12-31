@@ -61,6 +61,8 @@ import {
   buildOpenPondProfileActionRunInput,
   openPondAgentSlashCommandInfo,
   openPondProfileActionInfo,
+  supportsDirectAgentMention,
+  unsupportedAgentMention,
 } from "../lib/openpond-action-run";
 import {
   buildHybridWorkspaceSessionRequest,
@@ -723,6 +725,10 @@ export function useChatActions({
     const actionMentionResolution = selectedAction
       ? null
       : resolveMentionedAction(value, selectedActionCatalog);
+    if (actionMentionResolution && !supportsDirectAgentMention(actionMentionResolution.action)) {
+      setError(unsupportedAgentMention);
+      return false;
+    }
     const selectedActionForTurn =
       selectedAction ?? actionMentionResolution?.action ?? null;
     const actionPromptForRun = actionMentionResolution?.prompt || value;

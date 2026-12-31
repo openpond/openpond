@@ -4,9 +4,7 @@ import type {
   TeamChatAgentCatalogEntry,
 } from "@openpond/contracts";
 import { api, type ClientConnection } from "../api";
-import type { SandboxActionCatalogEntry } from "../lib/sandbox-types";
 import {
-  hostedTeamActionForProfileAgent,
   teamProfileAgentPublicationError,
 } from "../lib/team-chat-profile-agents";
 
@@ -22,7 +20,7 @@ export function useTeamProfileAgentPublisher(input: {
   }>;
 }) {
   return useCallback(
-    async (agentId: string): Promise<SandboxActionCatalogEntry> => {
+    async (agentId: string): Promise<string> => {
       if (!input.connection || !input.teamId) {
         throw new Error("Connect OpenPond to a Team before publishing an agent.");
       }
@@ -49,34 +47,26 @@ export function useTeamProfileAgentPublisher(input: {
         hostedSourceAgentId: agentId,
         message: null,
       });
-      const materialization =
-        pushed.localProfile?.hosted?.hostedSourceMaterialization;
-      const runtimeAgentId =
-        materialization?.agentId === agentId
-          ? materialization.runtimeAgentId
-          : null;
+      const hosted = pushed.localProfile?.hosted;
+      const materialization = hosted?.hostedSourceMaterialization;
+      const runtimeAgentId = materialization?.runtimeAgentId;
+      if (hosted?.teamId !== input.teamId || materialization?.agentId !== agentId ||
+          materialization.status !== "uploaded" || !runtimeAgentId?.trim()) {
+        throw new Error("Could not confirm the published agent in this workspace. Nothing was sent.");
+      }
 
       input.applyBootstrapPayload(await api.bootstrap(input.connection));
-      let publishedAction: SandboxActionCatalogEntry | null = null;
       for (let attempt = 0; attempt < DIRECTORY_REFRESH_ATTEMPTS; attempt += 1) {
         const directory = await input.refreshDirectory();
-        publishedAction = hostedTeamActionForProfileAgent(directory.agents, {
-          runtimeAgentId,
-          profileName: checkedProfile.activeProfile,
-          agentName: profileAgent.name,
-        });
-        if (publishedAction) break;
+        if (directory.agents.some(({ implementation }) =>
+          implementation.type === "openpond-agent" && implementation.agentId === runtimeAgentId)) {
+          return runtimeAgentId;
+        }
         if (attempt < DIRECTORY_REFRESH_ATTEMPTS - 1) {
           await waitForDirectoryRefresh(200 * (attempt + 1));
         }
       }
-
-      if (!publishedAction) {
-        throw new Error(
-          `${profileAgent.name} was published, but the Team agent directory has not refreshed yet. Retry the mention in a moment.`,
-        );
-      }
-      return publishedAction;
+      throw new Error(`${profileAgent.name} was published. Wait for the Team directory to refresh and retry the mention.`);
     },
     [
       input.applyBootstrapPayload,
