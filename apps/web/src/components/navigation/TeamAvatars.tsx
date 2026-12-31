@@ -34,7 +34,8 @@ export function TeamAvatars({
           {remaining > 0 ? <span className="sidebar-team-avatar-more">+{remaining}</span> : null}
         </span>
       }
-      options={orderedMembers.map((member) => ({
+      options={orderedMembers.map((member, index) => ({
+        leadingIcon: <MemberAvatar member={member} index={index} />,
         value: member.userId,
         label: member.userId === currentUserId ? `${member.name} (you)` : member.name,
         description: member.userId === currentUserId

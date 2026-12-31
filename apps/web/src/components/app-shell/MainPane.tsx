@@ -1155,6 +1155,7 @@ export function MainPane(pane: DockedMainPaneProps) {
       trainingHandoff={trainingChatHandoffBar}
       start={{
         message: startMessage,
+        webBaseUrl: accountBaseUrl,
         sync: canSyncWorkspace ? { busy: workspaceBusy, onSync: () => void syncWorkspaceLocally() } : null,
         resourceKind: selectedResourceDraft?.kind,
         onOpenModel: onOpenModelStarter,

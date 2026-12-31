@@ -25,6 +25,11 @@ export function remoteHistoryGeneration(session: Session) {
   return createHash("sha256").update(JSON.stringify([historyIncarnation, session.id, session.createdAt, CURRENT_SQLITE_SCHEMA_VERSION])).digest("hex");
 }
 
+export function eligibleForRemote(session:Session,owner:DeviceLocalOwner){
+  return deviceOwnsLocalSession(session,owner)&&!session.systemKind&&!session.hiddenFromDefaultSidebar&&
+    !["sandbox","sandbox_template","sandbox_app"].includes(session.workspaceKind??"");
+}
+
 /** Protected ownership is mandatory even for read-only historical publication. */
 export async function captureRemoteTaskCatalog(input: {
   owner: DeviceLocalOwner;
@@ -35,8 +40,7 @@ export async function captureRemoteTaskCatalog(input: {
 }): Promise<RemoteTask[]> {
   const tasks: RemoteTask[] = [];
   for (const session of input.sessions) {
-    if (!deviceOwnsLocalSession(session, input.owner) || session.systemKind || session.hiddenFromDefaultSidebar
-      || ["sandbox", "sandbox_template", "sandbox_app"].includes(session.workspaceKind ?? "")) continue;
+    if(!eligibleForRemote(session,input.owner))continue;
     const target = await input.inspect(session.id);
     const latest = await input.latestTurn?.(session.id);
     const approval = input.approvals?.find(approval => approval.sessionId === session.id && approval.status === "pending"

@@ -7,6 +7,7 @@ import type { ModelToolDefinition } from "../openpond/model-tool-registry.js";
 
 const CHAT_MODEL_TOOLS = new Set([
   "manage_team_tasks",
+  "track_private_work",
   "search_team_members",
   "list_team_channels",
   "send_team_message",
@@ -27,6 +28,7 @@ const CHAT_MODEL_TOOLS = new Set([
 
 const WORK_MODEL_TOOLS = new Set([
   "manage_team_tasks",
+  "track_private_work",
   "search_team_members",
   "list_team_channels",
   "send_team_message",

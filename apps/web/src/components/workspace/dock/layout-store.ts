@@ -1,5 +1,6 @@
 import type { BootstrapPayload } from "@openpond/contracts";
 import { browserLayoutStorage } from "./browser-layout-storage";
+import { importArrangement } from "./rail-arrangements";
 import { initialRecord, layoutName, layoutRecord, snapshot as parseLayout, type LayoutRecord, type WorkspaceLayout } from "./layout-record";
 
 export function workspaceLayoutScope({ account, profile, preferences }: BootstrapPayload, project: string | null) {
@@ -34,7 +35,14 @@ function read(raw: string | null) {
   try {
     const value = JSON.parse(raw);
     if (value?.version > 1) return { record: initialRecord(), invalid: false, newer: true };
-    return { record: layoutRecord.parse(value), invalid: false, newer: false };
+    const record = layoutRecord.parse(value);
+    if (!record.arrangements) {
+      if (record.current) record.current = importArrangement(record.current);
+      if (record.undo) record.undo = importArrangement(record.undo);
+      for (const item of record.named) item.layout = importArrangement(item.layout);
+      record.arrangements = {};
+    }
+    return { record, invalid: false, newer: false };
   } catch {
     return { record: initialRecord(), invalid: true, newer: false };
   }
@@ -149,9 +157,21 @@ export function createLayoutStore(scope: string) {
       let checked: LayoutRecord;
       if (source) {
         const current = parseLayout.parse(source);
-        checked = { ...record, revision, current, shortcuts: shortcutPreferences(current) };
+        checked = { ...record, revision, current };
       } else {
         checked = layoutRecord.parse({ ...record, ...change, revision });
+      }
+      if (change.current && checked.current) {
+        const { current } = checked;
+        checked.shortcuts = shortcutPreferences(current);
+        // Keep inactive presets in the same atomic record. The active one lives in current.
+        const previous = record.current;
+        if (previous?.arrangement !== current.arrangement) {
+          const arrangements = { ...record.arrangements };
+          if (previous?.arrangement) arrangements[previous.arrangement] = previous;
+          if (current.arrangement) delete arrangements[current.arrangement];
+          checked.arrangements = arrangements;
+        }
       }
       // Preserve current's identity for unrelated menu changes. The shell uses
       // identity to distinguish a restore from its own geometry notification.
@@ -176,14 +196,13 @@ export function createLayoutStore(scope: string) {
     return name.data;
   }
   function apply(layout: WorkspaceLayout | null, undo: WorkspaceLayout | null) {
-    const current = layout && { ...layout, ...record.shortcuts };
-    return update({ current, undo }) ? record.current : undefined;
+    return update({ current: layout, undo }) ? record.current : undefined;
   }
   return {
     reload, subscribe, getSnapshot: () => state,
     save(layout: WorkspaceLayout) {
       if (live && JSON.stringify(live) === JSON.stringify(layout)) return live;
-      return update({ current: layout, shortcuts: shortcutPreferences(layout) }, layout) ? live : undefined;
+      return update({ current: layout }, layout) ? live : undefined;
     },
     saveAs(input: string) {
       const name = uniqueName(input);

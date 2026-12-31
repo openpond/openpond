@@ -29,7 +29,6 @@ export type SidebarProps = {
   allSessions?: Session[];
   workflowSessions?: Session[];
   trainingSessionIds?: ReadonlySet<string>;
-  onOpenTeamChat: () => void;
   onSelectSession?: (session: Session) => void;
   activityTimes?: Readonly<Record<string, string>>;
   productArea: ProductArea;

@@ -34,6 +34,8 @@ export type WorkAgent = AgentInvitation & {
     definitionVersion?: number; approvedSources?:string[]; reviewAccess?:boolean; actionId?: string }>;
 };
 export type Directory = {
+  authoringOnly?: boolean;
+  agentContactSharing?: boolean;
   readVersion?: number;
   defaultModelLimit?: { modelLimitLabel: string; maxModelMicroUsd: number };
   teamId: string; canRun: boolean; tasks: WorkAgent[]; sharedAgents: AgentInvitation[];

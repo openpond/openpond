@@ -1,3 +1,4 @@
+import { DropdownSelect } from "../DropdownSelect";
 import { ErrorToast } from "../common/ErrorToast";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
@@ -218,6 +219,13 @@ export function AccountRemoteAccessSettings({
           </button>
         </div>
       </div>
+      {status?.selection && status.choices && <SessionSelection
+        key={status.selection.scope + "/" + status.selection.revision}
+        current={status.selection} choices={status.choices} disabled={busy}
+        apply={(next) => void act("selection", next)} />}
+      {status?.selectionPending && status.enabled && <p role="status">
+        Waiting for this computer to sync. Previously synced history may still be available until then.
+      </p>}
       {loadError && <ErrorToast error={loadError} />}
       {status?.state === "signed_out" && (
         <p>Sign in from Settings → Account to connect this computer.</p>
@@ -274,4 +282,43 @@ export function AccountRemoteAccessSettings({
       ))}
     </section>
   );
+}
+
+type Selection = NonNullable<RemoteAccessSettingsStatus["selection"]>;
+
+function SessionSelection({ current, choices, disabled, apply }: {
+  current: Selection;
+  choices: NonNullable<RemoteAccessSettingsStatus["choices"]>;
+  disabled: boolean;
+  apply(next: Selection): void;
+}) {
+  const [draft, setDraft] = useState(current);
+  function sessions(field: "sessionIds" | "tracking", label: string) {
+    const ids = draft[field];
+    const available = choices.filter(choice => !ids.includes(choice.id));
+    return <>
+      <DropdownSelect floating searchable label={label} value="" disabled={disabled || !available.length || ids.length >= 500}
+        options={[{value:"", label: available.length ? label : "No other sessions available"},
+          ...available.map(choice => ({value:choice.id, label:choice.title || "Untitled session"}))]}
+        onChange={id => id && setDraft({...draft,[field]:[...ids,id]})} />
+      {ids.map(id => <div className="account-summary" key={id}>
+        <span>{choices.find(choice => choice.id === id)?.title || "Unavailable session"}</span>
+        <button type="button" className="settings-secondary" disabled={disabled}
+          onClick={() => setDraft({...draft,[field]:ids.filter(item => item !== id)})}>Remove</button>
+      </div>)}
+    </>;
+  }
+  return <>
+    <h2>Sessions on this computer</h2>
+    <p>Choose which conversations you can open and control remotely. Removing one keeps its local history.</p>
+    <DropdownSelect floating label="Remote sessions" value={draft.mode} disabled={disabled}
+      options={[{value:"selected",label:"Selected sessions only"},{value:"all",label:"All eligible sessions, including new ones"}]}
+      onChange={value => setDraft({...draft,mode:value === "all" ? "all" : "selected"})} />
+    {draft.mode === "selected" && sessions("sessionIds","Add a remote session")}
+    <h2>Track my work</h2>
+    <p>Allow private task updates from selected sessions independently of remote access. This does not share the conversation with teammates.</p>
+    {sessions("tracking","Add a tracked session")}
+    <button className="settings-secondary" type="button" disabled={disabled || JSON.stringify(current) === JSON.stringify(draft)}
+      onClick={() => apply(draft)}>Apply selection</button>
+  </>;
 }

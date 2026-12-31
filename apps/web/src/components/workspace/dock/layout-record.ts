@@ -147,6 +147,7 @@ export const layoutRecord = z.object({
     ...(shortcuts.railSides ? { railSides: currentRailSides(shortcuts.railSides) } : {}),
   })),
   current: snapshot.nullable(),
+  arrangements: z.object({ Chat: snapshot.optional(), Research: snapshot.optional(), Develop: snapshot.optional() }).optional(),
   named: z.array(saved).max(100),
   undo: snapshot.nullable(),
 });

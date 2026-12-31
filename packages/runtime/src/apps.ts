@@ -152,7 +152,9 @@ async function loadAccountProfileLookups(context: RuntimeAccountContext): Promis
         return [
           key,
           {
-            response: await getOpenPondAccount(resolvePublicApiBaseUrl(account, context.config), token),
+            response: await getOpenPondAccount(resolvePublicApiBaseUrl(account, context.config), token, {
+              viewerThumbnail: !!context.account && key === profileKey(context.account.handle, context.account.baseUrl),
+            }),
             authFailed: false,
             error: null,
           },

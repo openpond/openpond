@@ -2,6 +2,8 @@
 
 The `openpond` and `op` commands expose cloud APIs, local profiles, the local server, the terminal UI, and non-interactive chat from one installed package.
 
+Read the [agent collaboration pilot guide](../../apps/cli/docs/agent-collaboration.md) or run `openpond team guide` before signing in. If your workspace has the pilot, use `openpond connect` for a private, restricted connection. Use `openpond connect --json` inside Codex or Claude Code and review the link privately.
+
 The package's [generated command reference](../../apps/cli/docs/command-reference.md) comes from the same registry used by parsing and `--help`.
 
 ## Install

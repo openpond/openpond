@@ -90,7 +90,10 @@ export async function handleTeamChatRoutes({
     const command = request.method === "POST" ? asRecord(await readJson(request)) : undefined;
     const teamId = command ? requiredString(command.teamId) : requiredTeamId(requestUrl);
     response.setHeader("Cache-Control", "no-store");
-    sendJson(response, 200, await deps.teamChatPayload({ type: "tasks", teamId, command }));
+    const taskId=requestUrl.searchParams.get("activity");
+    sendJson(response, 200, await deps.teamChatPayload(taskId!==null&&!command
+      ? {type:"task_activity",teamId,taskId:requiredString(taskId)}
+      : { type: "tasks", teamId, command }));
     return true;
   }
   if (request.method === "POST" && requestUrl.pathname === "/v1/team-chat/share-pdf" && deps.shareTeamPdf) {

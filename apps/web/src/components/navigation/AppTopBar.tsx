@@ -58,8 +58,10 @@ export function AppTopBar({
   onOpenSandboxWorkspace,
   platform,
   showWorkspaceControls = true,
+  showTaskMenu = false,
 }: {
   leading?: ReactNode;
+  showTaskMenu?: boolean;
   people?: ReactNode;
   scopeControls?: ReactNode;
   accountScope?: string;
@@ -165,7 +167,7 @@ export function AppTopBar({
               </button>
             </div>
           )}
-          <DesktopTaskMenu />
+          {showTaskMenu && <DesktopTaskMenu />}
           <DesktopNewMenu />
           {commands && <button type="button" className="titlebar-icon app-tooltip" aria-label="Settings" data-tooltip="Settings" data-tooltip-placement="bottom"
             onClick={() => void commands.open({ kind: "route", route: { kind: "settings", section: "account" } })}>

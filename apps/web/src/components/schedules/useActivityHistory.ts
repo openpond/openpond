@@ -71,7 +71,7 @@ export function useActivityHistory({ connection, scopeKey, enabled, visible, tea
     const person = roster.get(id);
     const self = teamChat.teamId === teamId && teamChat.currentUserId === id;
     const name = person?.member.name.trim() || (self ? "You" : id);
-    rows.push({ ...row, actor: { name, label: self && name !== "You" ? name + " (you)" : name, index: person?.index ?? 0 } });
+    rows.push({ ...row, actor: { name, image: person?.member.image, label: self && name !== "You" ? name + " (you)" : name, index: person?.index ?? 0 } });
   }
   return { rows, inference, agents: catalog?.definitions ?? [], profile, profileEnabled };
 }

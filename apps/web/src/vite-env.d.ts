@@ -269,6 +269,10 @@ interface Window {
     setAppearance?: (preference: "light" | "dark" | "system") => Promise<void>;
     updates?: import("@openpond/contracts").DesktopUpdatesBridge;
     notify?: (input: { id: string; title: string; body: string; ponder?: boolean }) => Promise<boolean>;
+    teamInbox?: {
+      sync(ids: string[]): Promise<boolean>;
+      onOpen(callback: (id: string) => void): () => void;
+    };
     onPonderNotification?: (callback: (payload: { id: string }) => void) => () => void;
     getConnection: () => Promise<OpenPondConnection>;
     openCodexThread?: (input: { threadId: string }) => Promise<void>;

@@ -182,6 +182,9 @@ it.each([null, "team"])("authenticates its %s socket before publishing leased fr
       inbox: { sessionId: id, activeTurnId, acceptingInput: !!activeTurnId,
         paused: false, inputs: [], waits: [] } };
   };
+  // This scope tests remote starts and a multi-page catalog of owned tasks.
+  const preference = await loadRemoteAccessPreference(directory);
+  await preference.set(owner, true, undefined, { ...preference.selection(owner), mode: "all" });
   const manager = createRemoteRelayManager({
     storeDir: directory,
     installation,
@@ -727,6 +730,10 @@ it.each([null, "team"])("authenticates its %s socket before publishing leased fr
     const taskAfterSelection = await sessions.createUserSession({ provider: "codex", title: "Task in the newly selected scope", cwd: directory });
     expect(taskAfterSelection.metadata?.ponderLocalOwner).toEqual(owner);
     expect((await store.getSession(session.id))?.metadata?.ponderLocalOwner).toEqual(originalOwner);
+    await manager.settings("selection", {
+      scope: deviceOwnerKey(owner), mode: "selected", revision: 0,
+      sessionIds: [taskAfterSelection.id], tracking: [],
+    });
     await manager.setEnabled(true);
     await expect.poll(() => manager.status().state, { timeout: 3000 }).toBe("connected");
     await expect.poll(() => {

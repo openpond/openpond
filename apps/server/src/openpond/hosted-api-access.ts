@@ -1,4 +1,5 @@
 import { loadOpenPondAccountContext, type RuntimeAccountContext } from "@openpond/runtime";
+import { AccountRequestError } from "./account-public-api-client.js";
 
 const DEFAULT_OPENPOND_API_BASE_URL = "https://api.openpond.ai";
 
@@ -12,7 +13,9 @@ export async function resolveHostedApiAccess(
 ): Promise<{ apiBaseUrl: string; token: string }> {
   const context = await (dependencies.loadAccountContext ?? loadOpenPondAccountContext)();
   const token = context.token?.trim();
-  if (!token) throw new Error("OpenPond account API key is required.");
+  if (!token) {
+    throw new AccountRequestError(401, "account_login_required", "OpenPond account API key is required.");
+  }
   return { apiBaseUrl: resolveApiBaseUrl(context), token };
 }
 

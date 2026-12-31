@@ -10,7 +10,7 @@ import type { ProfileRun } from "./useActivityHistory";
 import type { CatalogEntry } from "./activity-views";
 
 type HostedRun = DesktopHostedSavedWorkResponse["runs"][number];
-type ActivityActor = { name: string; label: string; index: number };
+type ActivityActor = { image?: string | null; name: string; label: string; index: number };
 type Entry =
   | CatalogEntry
   | { source: "profile"; run: ProfileRun; actor?: ActivityActor }

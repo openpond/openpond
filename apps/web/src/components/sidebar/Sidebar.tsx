@@ -7,12 +7,14 @@ import { usePonderWork } from "../ponder/usePonderWork";
 import { SidebarSectionList } from "./SidebarSectionList";
 import { useNativeConversationHistory } from "./NativeConversationSources";
 import { ErrorToast } from "../common/ErrorToast";
-import { OPENPOND_ICON_URL } from "../../lib/public-assets";
+import { Plus, Search } from "../icons";
 import type { SidebarProps } from "./Sidebar.types";
 import { navigateDesktopRoute } from "../labs/lab-primary-tab-state";
 import { useWorkspaceDock } from "../workspace/dock/workspace-dock-context";
 
-export function Sidebar(props: SidebarProps) {
+export function Sidebar(props: SidebarProps & {
+  startChat(): void; search(): void;
+}) {
   const dock = useWorkspaceDock();
   const visible = dock.isVisible("conversations");
 
@@ -80,14 +82,12 @@ export function Sidebar(props: SidebarProps) {
       <WorkspaceFrame as="aside" panel="conversations" className="sidebar">
         <div className="sidebar-resource-new">
           <PanelHeaderSlot>{threadControls}</PanelHeaderSlot>
-          {view === "chat" && productArea === "chat" && props.onOpenPonder ? (
-            <button type="button" className="sidebar-row sidebar-ponder-entry" onClick={props.onOpenPonder}>
-              <span className="conversation-source-icon" aria-hidden="true"><img src={OPENPOND_ICON_URL} alt="" /></span>
-              <span>Chief</span>
-            </button>
-          ) : null}
         </div>
         <div className="sidebar-scroll">
+          {productArea === "chat" && <nav aria-label="Conversations" className="chat-navigation">
+            <button type="button" className="sidebar-row" onClick={props.startChat}><Plus size={16}/> New chat</button>
+            <button type="button" className="sidebar-row" onClick={props.search}><Search size={16}/> Search</button>
+          </nav>}
           {splitChats.length ? <div className="sidebar-open-chats" role="group" aria-label="Split chats">
             <h3>Split chats</h3>
             {splitChats.map(chat => <div key={chat.id} className="sidebar-row" data-active={chat.active || undefined}>

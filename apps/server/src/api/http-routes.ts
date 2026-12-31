@@ -1,5 +1,6 @@
 import { ProjectMembershipError } from "../workspace/project-memberships.js";
 import { WorkspaceAccessError } from "../workspace/workspace-common.js";
+import { AccountRequestError } from "../openpond/account-public-api-client.js";
 import { SavedWorkScopeError } from "../openpond/saved-work.js";
 import { PersistenceError } from "@openpond/persistence";
 import { randomUUID } from "node:crypto";
@@ -177,6 +178,14 @@ export function createHttpRequestHandler(
       }
       if (error instanceof ProjectMembershipError) {
         sendJson(response, error.status, { error: error.message, code: error.code });
+        return;
+      }
+      if (error instanceof AccountRequestError && error.status >= 400 && error.status < 600) {
+        sendJson(response, error.status, {
+          error: error.message,
+          code: error.code ?? undefined,
+          retryable: error.retryable,
+        });
         return;
       }
       if (error instanceof SavedWorkScopeError || error instanceof WorkspaceAccessError) {

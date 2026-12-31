@@ -12,6 +12,17 @@ type AccountRequest = {
   signal?: AbortSignal;
 };
 
+export class AccountRequestError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string | null,
+    message?: string,
+    readonly retryable?: boolean,
+  ) {
+    super(message || code || `OpenPond API request failed with status ${status}`);
+  }
+}
+
 /** Pins one login and optional workspace without a Ponder or sandbox credential. */
 export function createCapturedOpenPondPublicApiClient(context: RuntimeAccountContext, teamId?: string) {
   const apiKey = context.token?.trim();
@@ -29,7 +40,7 @@ export function createCapturedOpenPondPublicApiClient(context: RuntimeAccountCon
         method: params.method ?? "GET",
         signal: params.signal,
         explicitBearerAuth: !apiKeyAuth,
-        redirect: params.redirect,
+        redirect: "error",
         headers: {
           ...(apiKeyAuth ? { "openpond-api-key": apiKey } : {}),
           ...(params.idempotencyKey ? { "idempotency-key": params.idempotencyKey } : {}),
@@ -39,8 +50,8 @@ export function createCapturedOpenPondPublicApiClient(context: RuntimeAccountCon
         ...(params.timeoutMs !== undefined ? { timeoutMs: params.timeoutMs } : {}),
       });
       const payload = await response.json().catch(() => ({})) as Record<string, unknown>;
-      if (!response.ok) throw new Error(typeof payload.error === "string"
-        ? payload.error : `OpenPond API request failed with status ${response.status}`);
+      if (!response.ok) throw new AccountRequestError(response.status,
+        typeof payload.error === "string" ? payload.error : null);
       return payload;
     },
   };

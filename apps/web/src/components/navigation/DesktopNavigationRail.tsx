@@ -8,8 +8,7 @@ import { useInboxActionCount } from "../human-review/InboxControl";
 import { DesktopToolsMenu, relatedToolAttention } from "./DesktopToolsMenu";
 import type { DockRailSide } from "../workspace/dock/layout-record";
 import { useWorkspaceDock } from "../workspace/dock/workspace-dock-context";
-import { isConsoleTool, workspaceTool, type WorkspaceToolId } from "../workspace/dock/workspace-tools";
-import { arrangementRailTools } from "../workspace/dock/rail-arrangements";
+import { workspaceTool, type WorkspaceToolId } from "../workspace/dock/workspace-tools";
 import { PlanUsageControl } from "./PlanUsageControl";
 import type { ConnectionsSection } from "../app-shell/WorkspaceConnections";
 import type { SidebarProps } from "../sidebar/Sidebar.types";
@@ -32,11 +31,8 @@ export function DesktopNavigationRail({ sidebar, side = "left", connectionsOpen,
   const board = tasks?.board;
   const openAssignments = board?.tasks.filter(t => t.assigneeId === board.userId && openTask(t)).length ?? 0;
   const hint = useRef<HTMLDivElement>(null);
-  // Open tools always show; pinned shortcuts show when the current arrangement is for that kind of work.
-  const arrangementTools = arrangementRailTools[dock.arrangement()];
-  const showReviews = dock.arrangement() === "Chat" && (!tasks || !!count);
   const railTools = dock.tools.filter(id => dock.railSide(id) === side &&
-    (dock.isOpen(id) || (dock.pinned(id) && (arrangementTools.has(id) || isConsoleTool(id) || (id === "inbox" && showReviews)))));
+    (dock.isOpen(id) || dock.pinned(id)));
   const utilities = railTools.filter(id => id === "terminal" || id === "logs");
   const shortcuts = railTools.filter(id => id !== "terminal" && id !== "logs");
   const pinned = shortcuts.filter(dock.pinned);

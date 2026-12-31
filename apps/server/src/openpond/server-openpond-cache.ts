@@ -61,7 +61,6 @@ export function preserveCachedAccountIdentities(
         ? candidate.displayLabel
         : fallback.displayLabel,
       email: candidate.email ?? fallback.email,
-      avatarUrl: candidate.avatarUrl ?? fallback.avatarUrl,
     };
   });
   const activeAccount =
@@ -79,7 +78,6 @@ export function preserveCachedAccountIdentities(
         ? activeAccount.displayLabel
         : account.label,
     email: account.email ?? activeAccount?.email ?? null,
-    avatarUrl: account.avatarUrl ?? activeAccount?.avatarUrl ?? null,
   };
 }
 

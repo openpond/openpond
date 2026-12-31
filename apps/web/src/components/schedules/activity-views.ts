@@ -7,7 +7,7 @@ import type { ActivityRow } from "./activity-records";
 
 export const activityViews = [
   { value: "all", label: "All activity" },
-  { value: "scheduled", label: "Scheduled" },
+  { value: "scheduled", label: "Automations" },
   { value: "actions", label: "Actions" },
   { value: "agents", label: "Agents" },
   { value: "models", label: "Models" },

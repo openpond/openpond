@@ -839,7 +839,7 @@ export function SidebarSectionList({
       </SidebarSection>}
       </>}
       <SidebarSection
-        label="Threads"
+        label="Recent"
         showHeader={hasGroups}
         className="sidebar-task-section sidebar-ordinary-section"
         collapsed={hasGroups && ordinaryCollapsed}

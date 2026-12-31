@@ -274,8 +274,9 @@ export function updateThreadFromMessage(
     updatedAt: isNewest ? message.createdAt : thread.updatedAt,
     lastMessage: isNewest ? message : thread.lastMessage,
     unreadCount:
-      selected || message.authorUserId === currentUserId
-        ? 0
+      selected ? 0
+        : message.metadata.quietDelivery===true || message.authorType==="agent" && message.authorUserId===currentUserId ? thread.unreadCount
+        : message.authorUserId === currentUserId ? 0
         : isCreated && message.sequence > thread.lastMessageSequence
           ? thread.unreadCount + 1
           : thread.unreadCount,

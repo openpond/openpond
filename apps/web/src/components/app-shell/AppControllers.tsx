@@ -52,7 +52,7 @@ const WorkspaceConnections = lazy(() => import("./WorkspaceConnections").then(mo
 export type AppShellControllerProps = {
   className: string;
   style: CSSProperties;
-  sidebar: ComponentProps<typeof Sidebar>;
+  sidebar: import("../sidebar/Sidebar.types").SidebarProps;
   topBar: ComponentProps<typeof AppTopBar>;
   mainPane: Omit<MainPaneProps, "onOpenProviderSettings" | "teamChat"> & {
     teamChat: Omit<MainPaneProps["teamChat"], "onOpenProviderSettings">;
@@ -134,6 +134,7 @@ function DesktopShell({
   const dock = useWorkspaceDockController({
     scope: layoutScope,
     conversations: true,
+    sharedTeam: sidebar.teamChatEnabled,
     onOpenHiddenTool: openHiddenTool,
     onNewChat: startChat,
     onArrangementApplied(open) {
@@ -160,8 +161,9 @@ function DesktopShell({
       if (id === "browser") mainPane.onShowBrowserPanel();
       else if (id === "chat") {
         if (mainPane.view !== "chat") void commands.open({ kind: "route", route: { kind: "chat", sessionId: mainPane.selectedSessionId } });
-      } else if (id === "team" && route?.kind !== "view") {
-        sidebar.onOpenTeamChat();
+      } else if (id === "team") {
+        // A rail toggle restores the current Team tab alongside the conversation.
+        return;
       } else {
         const toolRoute = workspaceTool(id).route;
         if (toolRoute && workspaceTool(id).launcher) void commands.open({ kind: "route", route: toolRoute });
@@ -275,12 +277,8 @@ function DesktopShell({
       dock.setResume("chat", chatResumeReference(route.sessionId));
     }
     if (dock.ready && route?.kind === "view") {
-      if (route.view === "team" && route.section === "tasks") {
-        dock.setResume("team", { section: "tasks" });
-        dock.revealTasks();
-        return;
-      }
-      if (route.view === "community" || route.view === "team") dock.setResume("team", { section: route.view });
+      if (route.view === "team") dock.setResume("team", { section: route.section ?? "team" });
+      if (route.view === "community") dock.setResume("team", { section: "community" });
       if (route.view === "scheduled") dock.setResume("agents", {section:"scheduled"});
     }
     if (selected) dock.reveal(selected);
@@ -428,7 +426,7 @@ function DesktopShell({
           diagnostics={<AppSettingsRoute {...settings} embedded initialSection="diagnostics" onBack={() => dock.close("logs")} />}>
         <div className={`${className} desktop-panel-shell docked-workspace-shell`} style={style} hidden={workspaceHidden} inert={workspaceHidden}>
           <WorkspaceCreditsProvider connection={topBar.connection} scope={topBar.creditsScope}>
-          <AppTopBar {...topBar}
+          <AppTopBar {...topBar} showTaskMenu
             hasRunningWork={hasRunningWork}
             leading={<DesktopWorkspaceMenus sidebar={sidebar} topBar={topBar} hasRunningWork={hasRunningWork} />}
             people={<DesktopWorkspacePeople key={`team-people:${topBar.accountScope}`} sidebar={sidebar} />}
@@ -448,7 +446,8 @@ function DesktopShell({
               harness: settings.payload?.profile.activeProfile ? `Profile: ${settings.payload.profile.activeProfile}` : "Profile",
               team: dock.resume["team.section"] === "community" ? "All communities" : mainPane.teamChat.teamName ?? "Workspace",
             }} />
-            <WorkspaceDockBody tool="conversations"><RenderCommitBoundary id="sidebar"><Sidebar {...sidebar} openChats={openChats} /></RenderCommitBoundary></WorkspaceDockBody>
+            <WorkspaceDockBody tool="conversations"><RenderCommitBoundary id="sidebar"><Sidebar {...sidebar} openChats={openChats}
+              startChat={startChat} search={topBar.onOpenSearch} /></RenderCommitBoundary></WorkspaceDockBody>
             <ActivityStatusSlot.Provider value={activityStatus}><EditorStatusSlot.Provider value={editorStatus}><Suspense fallback={null}>
               <ResultsEvidenceFollow.Provider value={followEvidence}>
               <MainPane {...workspacePane} dockedModelRoutes={followingModelRoutes}

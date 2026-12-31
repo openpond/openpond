@@ -1,11 +1,13 @@
 import { useHydratedClientChoice } from "../lib/client-choice-storage";
-import { useQuery } from "@tanstack/react-query";
-import { teamMemberQueryOptions } from "../lib/team-member-query";
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { connectionQueryScope } from "../lib/query-scope";
+import { teamMemberQueryOptions, teamMemberSessionKey } from "../lib/team-member-query";
+import { type SetStateAction, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import type {
   ChatAttachment,
   TeamChatAttachment,
   TeamChatEvent,
+  TeamChatMember,
   TeamChatMessage,
 } from "@openpond/contracts";
 import { api, type ClientConnection } from "../api";
@@ -129,23 +131,53 @@ export async function markOpenedTeamChatThreadRead(
   );
 }
 
+// Changing accounts or teams must hide the old view before the next paint.
+// Async completions from an earlier visit (including A → B → A) stay there.
+function useTeamValue<T>(scope: object, initial: T) {
+  const [entry, setEntry] = useState({ scope, value: initial });
+  if (entry.scope !== scope) setEntry({ scope, value: initial });
+  const update = useCallback((next: SetStateAction<T>) => {
+    setEntry(current => {
+      if (current.scope !== scope) return current;
+      const value = typeof next === "function" ? (next as (prev: T) => T)(current.value) : next;
+      return Object.is(value, current.value) ? current : { scope, value };
+    });
+  }, [scope]);
+  return [entry.scope === scope ? entry.value : initial, update] as const;
+}
+
 export function useTeamChat(input: {
   personalTaskWorkspaceId?: string | null;
   connection: ClientConnection | null;
   teamId: string | null;
   currentUserId: string | null;
   accountScopeKey: string | null;
+  role?: TeamChatMember["role"];
 }) {
+  const queries = useQueryClient();
   const memberQuery = useQuery(teamMemberQueryOptions(input));
-  const members = memberQuery.isError ? INITIAL_STATE.members : memberQuery.data ?? INITIAL_STATE.members;
-  const [state, setState] = useState<TeamChatState>(INITIAL_STATE);
+  const session = connectionQueryScope(input.connection);
+  const { accountScopeKey, currentUserId } = input;
+  const scope = useMemo(() => ({}), [session, accountScopeKey, currentUserId, input.teamId, input.role]);
+  // Keep warm team switches inside one signed-in session only.
+  const memberSession = useMemo(() => teamMemberSessionKey(session, accountScopeKey, currentUserId),
+    [session, accountScopeKey, currentUserId]);
+  const priorSession = useRef(memberSession);
+  useEffect(() => {
+    if (priorSession.current === memberSession) return;
+    queries.removeQueries({ queryKey: priorSession.current, type: "inactive" });
+    priorSession.current = memberSession;
+  }, [queries, memberSession]);
+  const members = !memberQuery.isError && memberQuery.data?.some(member => member.userId === currentUserId)
+    ? memberQuery.data : INITIAL_STATE.members;
+  const [state, setState] = useTeamValue(scope, INITIAL_STATE);
   const stateRef = useRef(state);
   stateRef.current = { ...state, members };
   const [notificationMode, setNotificationModeState] =
     useState<TeamChatNotificationMode>(readTeamChatNotificationMode);
   useHydratedClientChoice(() => setNotificationModeState(readTeamChatNotificationMode()));
   const [incomingNotification, setIncomingNotification] =
-    useState<TeamChatIncomingNotification | null>(null);
+    useTeamValue<TeamChatIncomingNotification | null>(scope, null);
   // Selection persists while the dock is closed. Only a visible conversation may acknowledge messages.
   const markViewed = useCallback((threadId: string, sequence: number) => {
     if (!input.connection || !input.teamId || sequence < 1) return;
@@ -158,8 +190,8 @@ export function useTeamChat(input: {
       };
     });
     void markOpenedTeamChatThreadRead({ connection: input.connection, teamId: input.teamId, threadId, lastMessageSequence: sequence });
-  }, [input.connection, input.teamId]);
-  const drafts = useMemo(() => new Map<string, string>(), [input.accountScopeKey, input.teamId]);
+  }, [setState, input.connection, input.teamId]);
+  const drafts = useMemo(() => new Map<string, string>(), [session, accountScopeKey, input.teamId]);
   const selectedThreadIdRef = useRef<string | null>(null);
   const aiConversationIdRef = useRef<string | null>(null);
   const aiSelectionVersionRef = useRef(0);
@@ -172,7 +204,7 @@ export function useTeamChat(input: {
   const latestNotifiedEventIdRef = useRef(0);
   const pendingMessagesRef = useRef(new Map<string, TeamChatMessage>());
   const pendingAttachmentsRef = useRef(new Map<string, PendingAttachmentState>());
-  const [realtimeBootstrapTeamId, setRealtimeBootstrapTeamId] = useState<string | null>(null);
+  const [realtimeBootstrapTeamId, setRealtimeBootstrapTeamId] = useTeamValue<string | null>(scope, null);
 
   const setNotificationMode = useCallback((mode: TeamChatNotificationMode) => {
     setNotificationModeState(mode);
@@ -183,7 +215,7 @@ export function useTeamChat(input: {
     setIncomingNotification((current) =>
       current?.eventId === eventId ? null : current,
     );
-  }, []);
+  }, [setIncomingNotification]);
 
   const refreshThreads = useCallback(async () => {
     if (!input.connection || !input.teamId) return [];
@@ -191,7 +223,7 @@ export function useTeamChat(input: {
     const threads = mergePendingThreadList(payload.threads, pendingMessagesRef.current);
     setState((current) => ({ ...current, threads }));
     return threads;
-  }, [input.connection, input.teamId]);
+  }, [setState, input.connection, input.teamId]);
 
   const refreshDirectory = useCallback(async () => {
     if (!input.connection || !input.teamId) {
@@ -206,7 +238,7 @@ export function useTeamChat(input: {
       agents: agents.agents,
     }));
     return { members: directory.data ?? [], agents: agents.agents };
-  }, [input.connection, input.teamId, memberQuery.refetch]);
+  }, [setState, input.connection, input.teamId, memberQuery.refetch]);
 
   const refreshThread = useCallback(
     async (threadId?: string | null) => {
@@ -232,7 +264,7 @@ export function useTeamChat(input: {
       );
       return detail;
     },
-    [input.connection, input.teamId],
+    [setState, input.connection, input.teamId],
   );
 
   const refreshAiThread = useCallback(
@@ -256,7 +288,7 @@ export function useTeamChat(input: {
       }
       return thread;
     },
-    [input.connection, input.teamId],
+    [setState, input.connection, input.teamId],
   );
 
   const refreshAgentConversation = useCallback(
@@ -275,7 +307,7 @@ export function useTeamChat(input: {
       );
       return agentConversation;
     },
-    [input.connection, input.teamId],
+    [setState, input.connection, input.teamId],
   );
 
   useEffect(() => {
@@ -385,7 +417,7 @@ export function useTeamChat(input: {
       cancelled = true;
       window.clearTimeout(retryTimer);
     };
-  }, [input.connection, input.currentUserId, input.accountScopeKey, input.teamId]);
+  }, [input.connection, input.currentUserId, input.accountScopeKey, input.teamId, setState, setIncomingNotification, setRealtimeBootstrapTeamId]);
 
   const applyRealtimeEvent = useCallback(
     (event: TeamChatEvent) => {
@@ -460,10 +492,12 @@ export function useTeamChat(input: {
       }
     },
     [
+      setState,
       input.connection,
       input.currentUserId,
       input.teamId,
       notificationMode,
+      setIncomingNotification,
       refreshAiThread,
       refreshThread,
       refreshThreads,
@@ -549,7 +583,7 @@ export function useTeamChat(input: {
         setState((current) => ({ ...current, loading: false, error: errorMessage(error) }));
       }
     },
-    [input.connection, input.teamId],
+    [setState, input.connection, input.teamId],
   );
 
   const openDm = useCallback(
@@ -589,7 +623,7 @@ export function useTeamChat(input: {
         return null;
       }
     },
-    [input.connection, input.teamId, refreshThreads],
+    [setState, input.connection, input.teamId, refreshThreads],
   );
 
   const loadMoreMessages = useCallback(async (): Promise<boolean> => {
@@ -628,7 +662,7 @@ export function useTeamChat(input: {
       setState((current) => ({ ...current, loading: false, error: errorMessage(error) }));
       return false;
     }
-  }, [input.connection, input.teamId, state.detail]);
+  }, [setState, input.connection, input.teamId, state.detail]);
 
   const sendMessage = useCallback(
     async (params: {
@@ -810,6 +844,7 @@ export function useTeamChat(input: {
       }
     },
     [
+      setState,
       input.connection,
       input.currentUserId,
       input.teamId,
@@ -842,7 +877,7 @@ export function useTeamChat(input: {
         setState((current) => ({ ...current, busy: false, error: errorMessage(error) }));
       }
     },
-    [input.connection, input.teamId],
+    [setState, input.connection, input.teamId],
   );
 
   const openAgentConversation = useCallback(
@@ -869,13 +904,13 @@ export function useTeamChat(input: {
         }));
       }
     },
-    [input.connection, input.teamId],
+    [setState, input.connection, input.teamId],
   );
 
   const closeAgentConversation = useCallback(() => {
     agentRunIdRef.current = null;
     setState((current) => ({ ...current, agentConversation: null }));
-  }, []);
+  }, [setState]);
 
   const sendAgentTurn = useCallback(
     async (params: {
@@ -931,6 +966,7 @@ export function useTeamChat(input: {
       }
     },
     [
+      setState,
       input.connection,
       input.teamId,
       refreshThread,
@@ -943,7 +979,7 @@ export function useTeamChat(input: {
     aiSelectionVersionRef.current += 1;
     aiConversationIdRef.current = null;
     setState((current) => ({ ...current, aiThread: null }));
-  }, []);
+  }, [setState]);
 
   const sendAiTurn = useCallback(
     async (params: { body: string; providerId: string; modelId: string }): Promise<boolean> => {
@@ -976,7 +1012,7 @@ export function useTeamChat(input: {
         return false;
       }
     },
-    [input.connection, input.teamId],
+    [setState, input.connection, input.teamId],
   );
 
   const stopAiTurn = useCallback(async (): Promise<boolean> => {
@@ -1001,7 +1037,7 @@ export function useTeamChat(input: {
         return false;
       }
     },
-    [input.connection, input.teamId, refreshThread],
+    [setState, input.connection, input.teamId, refreshThread],
   );
 
   const deleteMessage = useCallback(
@@ -1021,7 +1057,7 @@ export function useTeamChat(input: {
         return false;
       }
     },
-    [input.connection, input.teamId, refreshThread],
+    [setState, input.connection, input.teamId, refreshThread],
   );
 
   const retryMessage = useCallback(
@@ -1092,7 +1128,7 @@ export function useTeamChat(input: {
         return false;
       }
     },
-    [input.connection, input.currentUserId, input.teamId],
+    [setState, input.connection, input.currentUserId, input.teamId],
   );
 
   const dismissFailedMessage = useCallback((message: TeamChatMessage) => {
@@ -1100,7 +1136,7 @@ export function useTeamChat(input: {
     if (message.clientRequestId) pendingAttachmentsRef.current.delete(message.clientRequestId);
     if (message.clientRequestId) pendingMessagesRef.current.delete(message.clientRequestId);
     setState((current) => removeOptimisticMessage(current, message.id));
-  }, []);
+  }, [setState]);
 
   const setThreadMuted = useCallback(
     async (threadId: string, muted: boolean): Promise<boolean> => {
@@ -1136,7 +1172,7 @@ export function useTeamChat(input: {
         return false;
       }
     },
-    [input.connection, input.teamId],
+    [setState, input.connection, input.teamId],
   );
 
   return {

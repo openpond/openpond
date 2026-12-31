@@ -1,3 +1,4 @@
+import { AvatarContent } from "../navigation/MemberAvatar";
 import { TaskMessage } from "./TeamTasks";
 import { TeamPdfCard } from "./TeamPdf";
 import { useEffect, useRef, useState } from "react";
@@ -76,10 +77,13 @@ export function TeamChatMessageRow(props: TeamChatMessageRowProps) {
         });
       }}
     >
-      <TeamAvatar member={props.author} />
+      <span className="team-chat-avatar" aria-hidden="true">
+        <AvatarContent name={props.author?.name ?? "Team member"} handle={props.author?.handle} image={props.author?.image} />
+      </span>
       <div className="team-chat-message-content">
         <header>
           <strong>{props.author?.name ?? "Team member"}</strong>
+          {!props.message.deletedAt && typeof props.message.metadata.senderAgent==="string" && <span>{props.message.metadata.senderAgent}{typeof props.message.metadata.recipientAgent==="string"?" → "+props.message.metadata.recipientAgent:""}</span>}
           <time>{messageTime(props.message.createdAt)}</time>
           {props.message.editedAt ? <span>edited</span> : null}
           {deliveryStatus === "sending" ? <span>sending</span> : null}
@@ -341,18 +345,6 @@ function threadStatusLabel(status: string): string {
   if (status === "interrupted") return "Interrupted";
   if (status === "cancelled") return "Cancelled";
   return status;
-}
-
-function TeamAvatar({ member }: { member: TeamChatMember | null }) {
-  if (member?.image) {
-    return <img className="team-chat-avatar" src={member.image} alt="" />;
-  }
-  const initials = (member?.name ?? "T")
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() ?? "")
-    .join("");
-  return <span className="team-chat-avatar fallback">{initials}</span>;
 }
 
 function messageTime(value: string): string {

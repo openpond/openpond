@@ -67,7 +67,7 @@ export function WorkAgentBuilder({ context, focus, directory, initial, agent, ed
   initialFiles?: FilePin[];
 }) {
   const [stored, update] = useWorkDraft<Draft>([
-    agent ? "agent-run" : "agent-setup", editing?.definitionId, actionId, context.owner.teamId, context.owner.actorId, origin?.id, origin?.revision,
+    directory.authoringOnly ? "private-agent-setup" : agent ? "agent-run" : "agent-setup", editing?.definitionId, actionId, context.owner.teamId, context.owner.actorId, origin?.id, origin?.revision,
     initialFiles?.map(({ id, version }) => [id, version]), agent?.definitionId ?? initial?.id ?? "custom",
   ]);
   const oneTime = !!agent || !!initialFiles;
@@ -83,13 +83,13 @@ export function WorkAgentBuilder({ context, focus, directory, initial, agent, ed
   const lock = useRef(false);
   const role = directory.templates.find(item => item.id === (draft.roleId ?? editing?.templateId));
   const templates = directory.templates;
-  const catalog = useAutomationActions(context.connection, !agent, context.owner, "", draft.pins);
+  const catalog = useAutomationActions(context.connection, !agent && !directory.authoringOnly, context.owner, "", draft.pins);
   const [appsOpen, expandApps] = useState(focus === "apps");
   const [importing, setImporting] = useState(false);
   const target = useRef<HTMLDivElement>(null);
   useEffect(() => { target.current?.scrollIntoView({ block: "nearest" }); }, [focus]);
   const [service,setService]=useState("");
-  const apps=useServiceDirectory(context,!agent && (appsOpen || !!draft.reads?.length || !!draft.tool || !!draft.github));
+  const apps=useServiceDirectory(context,!directory.authoringOnly && !agent && (appsOpen || !!draft.reads?.length || !!draft.tool || !!draft.github));
   useErrorToast(apps.error, {prefix:"Connections"});
   const actions = editing?.actionCatalog ?? role?.actionIds?.map((id,i)=>({id,label:role.actions[i] ?? id})) ?? [{id:"run",label:"Run"}];
   const legacyId = useRef(crypto.randomUUID());
@@ -119,7 +119,7 @@ export function WorkAgentBuilder({ context, focus, directory, initial, agent, ed
     (!draft.github || (!!project && !apps.isError && Number.isSafeInteger(pull) && pull > 0 && pull <= 2147483647)) &&
     (!draft.roleId || role?.version === draft.roleVersion)));
   async function save(run: boolean) {
-    if (lock.current || !canSave) return;
+    if (lock.current || !canSave || (directory.authoringOnly && (run || agent || editing))) return;
     lock.current = true;
     try {
       const jobTitle = (agent?.actionCatalog?.length ?? 0) > 1 ? chosen?.label ?? title : role?.actions[0] ?? title;
@@ -172,6 +172,9 @@ export function WorkAgentBuilder({ context, focus, directory, initial, agent, ed
       instructions: template.instructions, reads:draft.reads?.map(r=>({...r,actionIds:[]})) });
     show(undefined);
   }
+  if (directory.authoringOnly && (oneTime || editing || origin)) {
+    return <p>Only new private agents can be saved here. Open Agents to create one.</p>;
+  }
   return <>
     <ConfirmDialog state={confirmDialog} onResolve={resolveConfirmDialog} />
     <fieldset className="work-agent-form" disabled={busy}>
@@ -180,7 +183,7 @@ export function WorkAgentBuilder({ context, focus, directory, initial, agent, ed
           {!editing && <img alt="" width={30} height={30} src={"./agents/" + (role?.id ?? "researcher") + ".svg"} />}
           <label className="scheduled-field"><span>Name</span><input maxLength={180} value={draft.name}
           onChange={event => set({ name: event.target.value })} /></label>
-          {!editing && !origin && !oneTime && <label className="agent-switch"><input type="checkbox" role="switch" checked={busy} disabled={!canSave}
+          {!directory.authoringOnly && !editing && !origin && !oneTime && <label className="agent-switch"><input type="checkbox" role="switch" checked={busy} disabled={!canSave}
             onChange={() => void save(false)} /> Turn on</label>}
         </div>
         <label className="scheduled-field"><span>Prompt</span>
@@ -194,6 +197,7 @@ export function WorkAgentBuilder({ context, focus, directory, initial, agent, ed
           <p>{preview.example}</p><p>{preview.instructions}</p>
           <button type="button" className="training-button secondary" onClick={() => void apply(preview)}>Use template</button>
         </DetailSection>}
+        {!directory.authoringOnly && <>
         <div ref={focus === "actions" ? target : undefined}><DetailSection title="Actions">
           {(editing?.actionCatalog?.map(a => a.label) ?? role?.actions)?.map(label => <div className="agent-action-row" key={label}>{label}</div>)}
           <AutomationActionPicker catalog={catalog} change={pins => set({ pins })} disabled={busy} />
@@ -244,6 +248,7 @@ export function WorkAgentBuilder({ context, focus, directory, initial, agent, ed
           <AgentFilePicker expanded={focus === "files"} onPending={setImporting} context={context} files={draft.files} change={files => set({ files })} />
           <small>These file versions are available to this agent on future tasks. Removing a file here keeps it in My files.</small>
         </div>}
+        </>}
       </>}
       {origin && <p>Save and return to “{origin.title}” to review its inputs before running.</p>}
       {oneTime && <>
@@ -263,7 +268,11 @@ export function WorkAgentBuilder({ context, focus, directory, initial, agent, ed
         {importing && <small>Finish importing or clear the brief to continue.</small>}
         {(!oneTime || origin) && (editing || origin) && <button type="button" className="training-button" disabled={!canSave}
           onClick={() => void save(false)}>{editing ? "Save changes" : "Save agent"}</button>}
-        {!oneTime && !editing && !origin && <small>Turn on to save privately. Run and schedule tasks separately.</small>}
+        {directory.authoringOnly && <>
+          <button type="button" className="training-button" disabled={!canSave} onClick={() => void save(false)}>Save private agent</button>
+          <small>Only you can see these instructions. Saving starts no runs.</small>
+        </>}
+        {!directory.authoringOnly && !oneTime && !editing && !origin && <small>Turn on to save privately. Run and schedule tasks separately.</small>}
         {oneTime && <button type="button" className="training-button" disabled={!directory.canRun || !canSave || !!agent?.setup?.files.some(f => f.unavailable)}
           onClick={() => void save(true)}>{agent ? "Review task" : "Review and run with new agent"}</button>}
       </div>

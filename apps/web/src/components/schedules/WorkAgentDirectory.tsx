@@ -46,7 +46,7 @@ export function WorkAgentDirectory({ context, directory, select, refresh }: Prop
   const names = (id: string) => tasks?.board?.teamId === context.owner.teamId ? tasks.name(id) : "Teammate";
   return <section className="work-agent-directory" aria-label="Work agents">
     <header><strong>My agents</strong>
-      <DropdownSelect label="Default agents" value="" floating topLayer disabled={busy}
+      {!directory.authoringOnly && <DropdownSelect label="Default agents" value="" floating topLayer disabled={busy}
         options={[{ value: "", label: "Defaults" }, { value: "show", label: "Show all defaults" },
           { value: "hide", label: "Hide defaults" }, ...starters.map(item => ({
             label: (hidden.has(item.id) ? "Show " : "Hide ") + item.name, value: item.id,
@@ -55,7 +55,7 @@ export function WorkAgentDirectory({ context, directory, select, refresh }: Prop
           if (hidden.has(value)) hidden.delete(value); else hidden.add(value);
           void change("agents/visibility", { hiddenRoles: value === "show" ? [] :
             value === "hide" ? starters.map(item => item.id) : [...hidden] });
-        }} />
+        }} />}
       <button type="button" aria-label="New Work agent" className="scheduled-icon-button"
         onClick={() => select("work-agent:new")}><CirclePlus size={16} /></button>
     </header>
@@ -68,12 +68,14 @@ export function WorkAgentDirectory({ context, directory, select, refresh }: Prop
       {agents.map(a => <button key={a.id} type="button" onClick={() => select("work-agent:" + a.definitionId)}>
         <Avatar role={a.templateId} /><span>{a.name}<small>{a.agentEnabled === false ? "Off" : a.inbox?.unread ? a.inbox.unread + " new" : a.access === "agent" ? "Shared by " + names(a.ownerUserId)
           : a.latest?.status ?? a.templateAction ?? "No runs yet"}</small></span></button>)}
-      {directory.sharedAgents.map(a => <button key={a.id} type="button" disabled={busy}
+      {(directory.agentContactSharing ?? !directory.authoringOnly) && directory.sharedAgents.map(a => <button key={a.id} type="button" disabled={busy}
         onClick={() => void change("agents/" + a.id + "/use", {})}>
         <Avatar role={a.templateId} /><span>{a.name}<small>Use v{a.version} from {names(a.ownerUserId)}</small></span>
       </button>)}
     </div>
-    <AgentSuggestions key={JSON.stringify(context.owner)} context={context} directory={directory} refresh={refresh} />
+    {directory.authoringOnly
+      ? <p>You can save private agents{directory.agentContactSharing ? " and share eligible versions" : ""} here. Runs and schedules are unavailable in this workspace.</p>
+      : <AgentSuggestions key={JSON.stringify(context.owner)} context={context} directory={directory} refresh={refresh} />}
   </section>;
 }
 
@@ -164,6 +166,14 @@ export function WorkAgentDetail({ context, directory, select, refresh, selection
   </DetailSection>;
   if (!agent) return <p>This agent is no longer available.</p>;
   const owner = agent.access === "creator";
+  if (directory.authoringOnly) return <>
+    <DetailSection title={agent.name}>
+      <p>{owner ? "Your agent" : "Shared agent"}, version {agent.version}</p>
+      {owner && <p className="work-agent-prompt">{agent.prompt}</p>}
+      <p>Runs and schedules are unavailable in this workspace.</p>
+    </DetailSection>
+    {owner && directory.agentContactSharing && <AgentSharing key={agent.definitionId} context={context} agent={agent} />}
+  </>;
   const available = agent.agentEnabled !== false && !updating;
   const missing = agent.setup?.files.some(f => f.unavailable);
   const canRun = available && agent.canRunNow && !missing;

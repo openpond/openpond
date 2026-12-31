@@ -1,5 +1,6 @@
 import { useCallback, useRef, type ReactNode } from "react";
 import { api } from "../api";
+import { ViewerPhoto } from "../components/navigation/MemberAvatar";
 import { TeamTaskProvider } from "../components/team-chat/TeamTasks";
 import { TeamPdfContext, useTeamMessageReceipt } from "../components/team-chat/TeamPdf";
 import type { AppPrimaryRuntime } from "./useAppPrimaryRuntime";
@@ -70,6 +71,10 @@ export function TeamWorkspace({
   );
   useTeamMessageReceipt(teamChatTeamId, teamChat.currentUserId, openTeamThread, showToast);
 
+  const viewer = teamChatTeamId && account?.state === "signed_in"
+    ? teamChat.members.find(member => member.userId === teamChat.currentUserId)
+    : null;
+
   return (
     <TeamPdfContext.Provider
       value={{
@@ -83,6 +88,8 @@ export function TeamWorkspace({
       }}
     >
       <TeamTaskProvider
+        webBase={teamChatTeamId && account?.state === "signed_in" ? account.baseUrl : null}
+        inboxMuted={teamChat.notificationMode === "none"}
         personalWorkspaceId={personalTaskWorkspaceId}
         threads={teamChat.threads}
         accountScope={accountScopeKey}
@@ -118,7 +125,8 @@ export function TeamWorkspace({
             const session = await api.createSession(connection, {
               experience: chief ? "chat" : "work",
               provider,
-              modelRef: { providerId: provider, modelId: activeModel },
+              // A local draft can be prepared before the owner selects a model.
+              modelRef: activeModel.trim() ? { providerId: provider, modelId: activeModel } : undefined,
               openPondCommandAccessMode: activeOpenPondCommandAccessMode,
               appId: null,
               appName: null,
@@ -152,7 +160,7 @@ export function TeamWorkspace({
           }
         }}
       >
-        {children}
+        <ViewerPhoto.Provider value={viewer ?? null}>{children}</ViewerPhoto.Provider>
       </TeamTaskProvider>
     </TeamPdfContext.Provider>
   );

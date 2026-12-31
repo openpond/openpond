@@ -7,7 +7,7 @@ import {
 } from "@openpond/contracts";
 import { createOpenPondSandboxClient, openPondOrganizationWorkspaceKind } from "@openpond/cloud";
 import { loadAuthenticatedOpenPondAccountContext, loadOpenPondAccountContext } from "@openpond/runtime";
-import { createCapturedOpenPondPublicApiClient } from "./account-public-api-client.js";
+import { AccountRequestError, createCapturedOpenPondPublicApiClient } from "./account-public-api-client.js";
 import { requestOpenPondPublicApi } from "./sandboxes.js";
 
 export class SavedWorkScopeError extends Error {
@@ -31,14 +31,24 @@ export function createDesktopSavedWork(defaultTeam: () => Promise<string | null>
         throw new SavedWorkScopeError(409, "The account or workspace changed. Reopen Automations.");
     }
     const client = (teamId: string) => createCapturedOpenPondPublicApiClient(context, teamId);
-    return { context, teams, client, assertCurrent };
+    return { context, selected, teams, client, assertCurrent };
   }
 
   async function inventory(access: Awaited<ReturnType<typeof capture>>) {
-    return Promise.all([...access.teams].map(async ([teamId, workspaceName]) => {
-      const payload = HostedSavedWorkResponseSchema.parse(await access.client(teamId).request({ path: "/saved-work", redirect: "error" }));
-      return { teamId, workspaceName, payload };
+    const inventories = await Promise.all([...access.teams].map(async ([teamId, workspaceName]) => {
+      try {
+        const payload = HostedSavedWorkResponseSchema.parse(await access.client(teamId).request({ path: "/saved-work", redirect: "error" }));
+        return { teamId, workspaceName, payload };
+      } catch (error) {
+        // Membership can include a personal workspace outside a team key's authority.
+        // Never suppress a denial for the selected workspace or a failed primary read.
+        if (access.selected && access.teams.has(access.selected) && teamId !== access.selected &&
+          error instanceof AccountRequestError && error.status === 403 && error.code === "api_key_scope_denied")
+          return null;
+        throw error;
+      }
     }));
+    return inventories.filter(item => item !== null);
   }
 
   async function mutateSchedule(scheduleId: string, teamId: string | null, method: "POST" | "PATCH" | "DELETE", body?: Record<string, unknown>) {
@@ -71,11 +81,7 @@ export function createDesktopSavedWork(defaultTeam: () => Promise<string | null>
       const result = await access.client(scope.teamId).request({ ...request, redirect: "error" });
       await access.assertCurrent();
       if (request.path.startsWith("/workflows/agents/connections?") && result && typeof result === "object") {
-        const base = access.context.accountState.baseUrl ?? access.context.apiBaseUrl;
-        const url=base && URL.canParse(base)?new URL(base):null;
-        const webBaseUrl=url?.hostname==="staging-api.openpond.ai" ? "https://staging.openpond.ai" :
-          url?.hostname==="api.openpond.ai" ? "https://openpond.ai" : url?.origin ?? hostedWebBaseUrl();
-        return { ...result, webBaseUrl };
+        return { ...result, webBaseUrl: accountWebOrigin(access.context.accountState.baseUrl) };
       }
       return result;
     },
@@ -83,13 +89,12 @@ export function createDesktopSavedWork(defaultTeam: () => Promise<string | null>
       const access = await capture();
       const inventories = await inventory(access);
       await access.assertCurrent();
-      const accountUrl = access.context.accountState.baseUrl;
       return {
         definitions: inventories.flatMap(({ teamId, workspaceName, payload }) =>
           payload.definitions.map(item => ({ ...item, teamId, workspaceName }))),
         runs: inventories.flatMap(({ teamId, payload }) => payload.runs.map(item => ({ ...item, teamId }))),
         asOf: inventories.map(({ payload }) => payload.asOf).sort().at(-1) ?? new Date().toISOString(),
-        webBaseUrl: accountUrl && URL.canParse(accountUrl) ? new URL(accountUrl).origin : hostedWebBaseUrl(),
+        webBaseUrl: accountWebOrigin(access.context.accountState.baseUrl),
       };
     },
     update(scheduleId: string, teamId: string | null, payload: unknown) {
@@ -111,6 +116,10 @@ export async function createHostedSavedWork(
     method: "POST",
     body,
   });
+}
+
+function accountWebOrigin(baseUrl: string | null | undefined): string {
+  return baseUrl && URL.canParse(baseUrl) ? new URL(baseUrl).origin : hostedWebBaseUrl();
 }
 
 export function hostedWebBaseUrl(

@@ -61,7 +61,7 @@ export function useHostedInference(
     const label = run.viewerAccess === "creator" ? name + " (you)" : name;
     rows.set(run.requestId, {
       source: "inference", key: "inference:" + JSON.stringify([teamId, run.requestId]),
-      actor: { name, label, index: person?.index ?? 0 },
+      actor: { name, image: person?.member.image, label, index: person?.index ?? 0 },
       target: "Cloud", status: run.status, when: run.createdAt, name: run.modelName || run.modelId, run,
     });
   }

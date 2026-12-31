@@ -3,19 +3,11 @@ import { Check, ChevronDown, Code2, Columns2, FlaskConical, Focus, MessageSquare
 import { useAppToast } from "../../../app/AppToastContext";
 import { CreationDialog } from "../../dialogs/CreationDialog";
 import { workspaceLayoutStore } from "./layout-store";
+import { baseArrangement } from "./rail-arrangements";
 import type { WorkspaceLayout } from "./layout-record";
 import "../../../styles/workspace/layout-menu.css";
 
 export type { WorkspaceLayout } from "./layout-record";
-
-// Layouts saved before the switcher have geometry but no preset name.
-export function baseArrangement(layout: WorkspaceLayout | null) {
-  if (layout?.arrangement) return layout.arrangement;
-  const panels = layout?.geometry.panels;
-  if (panels?.editor && panels.terminal) return "Develop";
-  if (panels?.results && panels.datasets && panels.graders) return "Research";
-  return "Chat";
-}
 
 export function useWorkspaceLayouts(scope: string) {
   const store = useMemo(() => workspaceLayoutStore(scope), [scope]);

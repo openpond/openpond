@@ -327,10 +327,10 @@ export function ScheduledWorkPage({
   const heading = activityViews.find(item => item.value === view)!.label;
   const busy = scheduled ? loading : inventory.loading || inventory.catalogLoading || (view === "all" && loading);
   const empty = filter !== "all" ? "No matches for this filter." : {
-    scheduled: "Create an automation here or ask for one in Work.",
+    scheduled: "Create an automation here or ask for one in Chat.",
     all: "No activity yet. Use New to create an automation, action or agent.",
     agents: "No agents or agent runs in this view.",
-    actions: "No actions yet. Use New to create one in Work.",
+    actions: "No actions yet. Use New to create one in Chat.",
     models: "No custom model requests in this workspace.",
   }[view];
 
@@ -338,9 +338,9 @@ export function ScheduledWorkPage({
   const newActions: ToolbarAction[] = [
     { id: "automation", label: "New automation", disabled: cannotCreate, action: () => selectSchedule("new-draft") },
     { id: "action", label: "New action", disabled: cannotCreate, action: () => onAuthor("action") },
-    { id: "agent", label: "New agent", disabled: cannotCreate,
+    { id: "agent", label: "Create agent", disabled: cannotCreate,
       action: () => agentContext ? selectSchedule("work-agent:new") : onAuthor("agent") },
-    ...(agentContext ? [{ id: "profile-agent", label: "Create Profile agent in Work", disabled: cannotCreate, action: () => onAuthor("agent") }] : []),
+    ...(agentContext ? [{ id: "profile-agent", label: "Create Profile agent in Chat", disabled: cannotCreate, action: () => onAuthor("agent") }] : []),
   ];
   const viewActions: ToolbarAction[] = [
     ...activityViews.map(item => ({

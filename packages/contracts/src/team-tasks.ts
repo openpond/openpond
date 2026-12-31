@@ -94,9 +94,46 @@ export const TeamTaskBoardSchema = deferredObject(() => ({
   teamId: z.string(),
   userId: z.string(),
   tasks: z.array(Task),
+  home: z
+    .object({
+      shared: z.boolean(),
+      canInvite: z.boolean(),
+      connected: z.boolean(),
+      decisions: z.array(
+        z.object({
+          id: z.string(),
+          label: z.string(),
+          reason: z.string(),
+          action: z.string(),
+          revision: z.string(),
+          muted: z.boolean().optional(),
+          destination: z.object({ kind: z.enum(["mail", "task", "conversation"]), id: z.string() }),
+        }),
+      ),
+    })
+    .optional(),
+  sharing: z
+    .object({
+      recipients: z.array(z.object({ userId: z.string(), memberId: z.string() })),
+      summaries: z.array(
+        z.object({
+          id: z.string(),
+          title: z.string(),
+          ownerId: z.string(),
+          status: z.enum(["assigned", "in_progress", "blocked", "done", "cancelled"]),
+          expiresAt: z.string(),
+        }),
+      ),
+      owned: z.array(z.object({ taskId: z.string(), title: z.string(), expiresAt: z.string() })),
+      originals: z.array(z.object({ taskId: z.string(), title: z.string(), notes: z.string() })),
+      sources: z.array(z.object({ taskId: z.string(), source: z.string() })),
+    })
+    .optional(),
   chief: Settings,
   chiefConfigured: z.boolean().optional(),
-  briefing: z.object({ summary: z.string(), createdAt: z.string(), partial: z.boolean() }).nullable(),
+  briefing: z
+    .object({ summary: z.string(), createdAt: z.string(), partial: z.boolean() })
+    .nullable(),
   rules: z.array(Rule),
   workflows: z.array(Workflow).optional(),
   reviewUsage: z
@@ -117,9 +154,36 @@ export type TeamTaskLink = z.infer<typeof Link>;
 export type TeamChiefSettings = z.infer<typeof Settings>;
 type Fields = Pick<
   TeamTaskItem,
-  "title" | "notes" | "assigneeId" | "dueAt" | "timeZone" | "blocker" | "links" | "dependsOn" | "parentId"
+  | "title"
+  | "notes"
+  | "assigneeId"
+  | "dueAt"
+  | "timeZone"
+  | "blocker"
+  | "links"
+  | "dependsOn"
+  | "parentId"
 >;
 export type TeamTaskOperation =
+  | { action: "summarize"; taskId: string; revision: number; title: string; peerIds: string[] }
+  | { action: "withdraw_summary"; taskId: string; revision: number }
+  | {
+      action: "handoff";
+      taskId: string;
+      revision: number;
+      title: string;
+      notes: string;
+      assigneeId: string;
+      memberId: string;
+    }
+  | { action: "source"; taskId: string; revision: number; source: string; attach: boolean }
+  | {
+      action: "merge";
+      taskId: string;
+      revision: number;
+      duplicate: string;
+      duplicateRevision: number;
+    }
   | ({
       action: "create";
       title: string;
@@ -128,6 +192,7 @@ export type TeamTaskOperation =
       messageId?: string;
       attachmentIds?: string[];
       sourceRunId?: string;
+      trackedSource?: string;
       followUp?: { definitionId: string; expiresAt: string };
     } & Partial<Fields>)
   | ({
@@ -139,7 +204,10 @@ export type TeamTaskOperation =
   | { action: "settings"; settings: Omit<TeamChiefSettings, "nextRunAt"> }
   | { action: "review"; once?: boolean; timeZone?: string }
   | { action: "approve"; taskId: string; revision: number; outputId: string; version: string }
-  | ({ action: "rule"; revision: number; readDigest?: string } & Omit<TeamTaskRule, "id" | "status" | "draft" | "receipt">)
+  | ({ action: "rule"; revision: number; readDigest?: string } & Omit<
+      TeamTaskRule,
+      "id" | "status" | "draft" | "receipt"
+    >)
   | Omit<Extract<z.infer<typeof Workflow>, { action: "prepare" }>, "id">
   | Omit<Extract<z.infer<typeof Workflow>, { action: "schedule_task" }>, "id">
   | { action: "cancel_workflow"; workflowId: string }

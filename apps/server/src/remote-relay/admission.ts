@@ -6,7 +6,7 @@ import { readRemoteCommandTargetState, remoteCommandTargetRevision } from "./com
 import { remoteStarterRevision } from "./starters.js";
 import { readLocalSessionReservation } from "../store/local-session-reservation.js";
 
-export type RemoteLocalAuthority = { deviceId: string; owner: import("./local-scope.js").DeviceLocalOwner;
+export type RemoteLocalAuthority = { selectedSessionIds?:string[]; deviceId: string; owner: import("./local-scope.js").DeviceLocalOwner;
   fence: number; grantRevision: number; leaseExpiresAt: string; publicKeys: RemoteDeviceServicePublicKey[] };
 export const REMOTE_LOCAL_SCHEMA = `CREATE TABLE IF NOT EXISTS remote_device_authority (id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS remote_device_receipts (id TEXT PRIMARY KEY, payload_hash TEXT NOT NULL, command TEXT NOT NULL, receipt TEXT NOT NULL);
@@ -32,6 +32,7 @@ export function assertRemoteAdmission(db: OpenPondSqliteConnection, command: Rem
   if (remoteDeviceCanonicalContent(command.scope) !== remoteDeviceCanonicalContent({ installationId: owner.installationId,
     profileId: owner.profileId, ownerUserId: owner.ownerUserId, teamId: owner.teamId }) || !deviceOwnsLocalSession(session, owner))
     throw new Error("remote_task_not_owned");
+  if(authority.selectedSessionIds&&(command.action==="start"||!authority.selectedSessionIds.includes(session.id)))throw new Error("remote_task_not_selected");
   const key = authority.publicKeys.find(key => key.keyId === command.permit.keyId);
   const { permit, ...unsigned } = command;
   if (!key || !verify(null, Buffer.from(remoteDevicePermitMessage(unsigned, permit.expiresAt, permit.keyId)),

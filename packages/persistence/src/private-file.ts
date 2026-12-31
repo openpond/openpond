@@ -80,7 +80,11 @@ export async function acquireFileLock(filePath: string, timeoutMs = 10_000): Pro
       const previous = await readOptionalFile(lockPath);
       if (previous) {
         let pid: unknown;
-        try { pid = (JSON.parse(previous) as LockOwner).pid; } catch { /* A creator may still be writing. Never break by age. */ }
+        try {
+          // Older team inbox commands recorded just their process ID.
+          const owner = JSON.parse(previous) as LockOwner | number;
+          pid = typeof owner === "number" ? owner : owner.pid;
+        } catch { /* A creator may still be writing. Never break by age. */ }
         if (typeof pid === "number" && Number.isInteger(pid) && pid > 0 && processIsDead(pid)) {
           // Serialize stale-owner recovery; a new owner's lock must never be removed.
           const releaseReclaim = await acquireFileLock(`${lockPath}.reclaim`, Math.max(0, deadline - Date.now()));

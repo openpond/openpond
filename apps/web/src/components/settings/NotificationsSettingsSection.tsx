@@ -1,4 +1,5 @@
-import { useCallback, useMemo, useState } from "react";
+import { TeamInboxAlerts } from "../../hooks/useTeamInboxNotifications";
+import { useCallback, useContext, useMemo, useState } from "react";
 import type { TeamChatThread } from "@openpond/contracts";
 import type { TeamChatNotificationMode } from "../../lib/team-chat-notifications";
 import { Bell, BellOff } from "../icons";
@@ -43,6 +44,7 @@ export function NotificationsSettingsSection({
   onModeChange,
   onThreadMuteChange,
 }: NotificationsSettingsSectionProps) {
+  const inbox = useContext(TeamInboxAlerts);
   const [busyThreadId, setBusyThreadId] = useState<string | null>(null);
   const [muteError, setMuteError] = useState<string | null>(null);
   useErrorToast(muteError);
@@ -102,6 +104,28 @@ export function NotificationsSettingsSection({
           ))}
         </div>
       </div>
+
+      {enabled && inbox && (
+        <div className="account-list notification-settings-card">
+          <div className="account-list-heading">
+            <span>Team Inbox</span>
+            <small>This workspace on this computer</small>
+          </div>
+          <label className={`notification-mode-option${inbox.enabled ? " selected" : ""}`}>
+            <input
+              type="checkbox"
+              checked={inbox.enabled}
+              onChange={event => inbox.toggle(event.target.checked)}
+            />
+            <span>
+              <strong>Show desktop notifications for new questions and reviews</strong>
+              <small>{mode === "none"
+                ? "Paused while Team chat notifications are set to Nothing."
+                : "Open the review in your browser. Message contents stay private."}</small>
+            </span>
+          </label>
+        </div>
+      )}
 
       <div className="account-list notification-settings-card">
         <div className="account-list-heading">

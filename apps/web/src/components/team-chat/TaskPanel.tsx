@@ -1,3 +1,5 @@
+import { TaskActivity } from "./TaskActivity";
+import { TaskPrivacy, SessionTask } from "./TaskPrivacy";
 import { ConfirmDialog, useConfirmDialog } from "../common/ConfirmDialog";
 import { zoneLabel } from "../schedules/scheduledWorkFormatting";
 import { categories, dueLabel, taskGroups } from "./task-dates";
@@ -64,6 +66,8 @@ export default function TaskPanel({ page, actions }: { page: TaskPage; actions: 
         <HostedFileAction actions={current} page={page} />
       ) : page.kind === "chief" ? (
         <ChiefForm actions={current} />
+      ) : page.kind === "session" ? (
+        <SessionTask ctx={current} sessionId={page.sessionId}/>
       ) : page.kind === "attach" ? (
         <AttachOutput actions={current} file={page.file} />
       ) : page.kind === "new" || page.kind === "edit" ? (
@@ -120,7 +124,7 @@ function ChiefBanner({ board, onSetup }: { board: TeamTaskBoard; onSetup(): void
 }
 
 function TaskList({ actions: a, page }: { actions: Loaded; page: Extract<TaskPage, { kind: "tasks" }> }) {
-  const { tasks, userId, chief } = a.board;
+  const { tasks, userId } = a.board;
   const { projectKey } = useProjectMemberships();
   const toast = useAppToast();
   const newOptions: ToolbarAction[] = [
@@ -135,6 +139,7 @@ function TaskList({ actions: a, page }: { actions: Loaded; page: Extract<TaskPag
     },
   });
   const openChief = () => a.open({ kind: "chief" });
+  newOptions.push({ id: "chief", label: "Briefing settings", icon: <BriefcaseBusiness />, action: openChief });
   const selected = tasks.find((t) => t.id === page.id);
   const delegated = selected
     ? selected.requesterId === userId && selected.assigneeId !== userId
@@ -147,6 +152,10 @@ function TaskList({ actions: a, page }: { actions: Loaded; page: Extract<TaskPag
   return (
     <>
       <ChiefBanner key={JSON.stringify([a.board.teamId, userId])} board={a.board} onSetup={openChief} />
+      {a.board.sharing?.summaries.map(item=><article className="tt-summary" key={item.id}>
+        <span><strong>{item.title}</strong><small>Summary from {a.name(item.ownerId)}</small></span>
+        <span className="tt-status" data-status={item.status}>{taskStatus[item.status]}</span>
+      </article>)}
       <div className="tt-actions tt-toolbar">
         <div className="tt-segment">
           {["My tasks", "Delegated"].map((label, j) => (
@@ -160,15 +169,10 @@ function TaskList({ actions: a, page }: { actions: Loaded; page: Extract<TaskPag
           ))}
         </div>
         <div className="tt-actions tt-create">
-          <button type="button" onClick={openChief} title={chief.enabled ? "Chief settings" : "Set up Chief"}>
-            <BriefcaseBusiness size={15} /> Chief
+          <WorkspaceCommandMenu label="Task options" icon={<MoreHorizontal />} actions={newOptions} />
+          <button className="tt-primary" onClick={() => a.open({ kind: "new" })}>
+            <Plus size={15} /> New task
           </button>
-          <div className="tt-new-actions">
-            <button className="tt-primary" onClick={() => a.open({ kind: "new" })}>
-              <Plus size={15} /> New task
-            </button>
-            <WorkspaceCommandMenu label="New task options" icon={<ChevronDown />} actions={newOptions} />
-          </div>
         </div>
       </div>
       <AssignmentRecovery actions={a} />
@@ -216,9 +220,10 @@ function TaskList({ actions: a, page }: { actions: Loaded; page: Extract<TaskPag
                             ? "Created by you"
                             : "From " + a.name(t.requesterId)
                           : "Assigned to " + a.name(t.assigneeId)}{" "}
-                        / {dueLabel(t)} / {taskStatus[t.status]}
+                        {" · "}{dueLabel(t)}
                       </small>
                     </span>
+                    <span className="tt-status" data-status={t.status}>{taskStatus[t.status]}</span>
                     {active ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
                   </button>
                   </div>
@@ -300,6 +305,8 @@ function TaskDetail({ t, a }: { t: TeamTaskItem; a: Loaded }) {
           </button>
         ) : null;
       })}
+      {a.board.sharing && <TaskActivity key={"history:"+t.id+":"+t.revision} ctx={a} task={t}/>}
+      <TaskPrivacy key={t.id+":"+t.revision} task={t} ctx={a}/>
       <TaskFiles task={t} actions={a} />
       {t.approvedOutput && <small>Approved result / v{t.approvedOutput.version}</small>}
       {owner && t.status === "done" && !t.approvedOutput && (

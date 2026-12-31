@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { TeamChatThread } from "@openpond/contracts";
+import { AvatarContent } from "../navigation/MemberAvatar";
 import { teamChatThreadTitle } from "../../lib/team-chat-thread";
 import { ListChecks, MessageSquare, PanelLeft } from "../icons";
 import { navigateDesktopRoute } from "../labs/lab-primary-tab-state";
@@ -9,10 +10,6 @@ import type { TeamChatViewProps } from "./TeamChatView";
 type DirectoryProps = Pick<TeamChatViewProps,
   "threads" | "selectedThreadId" | "members" | "currentUserId" | "onSelectThread" | "onOpenDm" | "busy"
 >;
-
-function initials(name: string) {
-  return name.trim().split(/\s+/).slice(0, 2).map(part => Array.from(part)[0]).join("").toUpperCase();
-}
 
 export function TeamDirectory(props: DirectoryProps & { tasksActive: boolean }) {
   const tasks = useTeamTasks();
@@ -52,6 +49,7 @@ export function TeamDirectory(props: DirectoryProps & { tasksActive: boolean }) 
   }, [drawer]);
 
   const threads = props.threads.filter(thread => !thread.archivedAt);
+  const images = new Map(props.members.map(member => [member.userId, member.image]));
   const direct = threads.filter(thread => thread.kind === "dm");
   const contacts = new Set(direct.flatMap(thread => thread.participants.map(person => person.userId)));
   const people = props.members.filter(member => member.userId !== props.currentUserId && !contacts.has(member.userId));
@@ -73,7 +71,8 @@ export function TeamDirectory(props: DirectoryProps & { tasksActive: boolean }) 
           if (thread.id !== props.selectedThreadId) void props.onSelectThread(thread.id);
         })}>
         <span className="team-directory-mark" aria-hidden>
-          {channel ? "#" : thread.kind === "dm" ? initials(title) : <MessageSquare size={14} />}
+          {channel ? "#" : thread.kind === "dm" ? <AvatarContent name={title}
+            image={images.get(thread.participants.find(p => p.userId !== props.currentUserId)?.userId ?? "")} /> : <MessageSquare size={14} />}
         </span>
         {expanded && <span className="team-directory-name">{channel ? title.replace(/^#\s*/, "") : title}</span>}
         {thread.unreadCount > 0 && <b aria-hidden>{expanded ? thread.unreadCount : null}</b>}
@@ -120,7 +119,7 @@ export function TeamDirectory(props: DirectoryProps & { tasksActive: boolean }) 
             return (
               <button type="button" key={member.userId} disabled={props.busy} title={name} aria-label={name}
                 onClick={() => void openConversation(() => props.onOpenDm(member.userId))}>
-                <span className="team-directory-mark" aria-hidden>{initials(name)}</span>
+                <span className="team-directory-mark" aria-hidden><AvatarContent name={name} image={member.image} /></span>
                 {expanded && <span className="team-directory-name">{name}</span>}
               </button>
             );

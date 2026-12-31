@@ -69,7 +69,7 @@ export function listenRemoteRelayEvents(input: {
     eventBytes += bytes;
     void serial(async () => {
       const { selected, authority } = current();
-      if (!selected || !authority || !subscriptions.has(sessionId)) return;
+      if (!selected || !authority || !subscriptions.has(sessionId)||(authority.selectedSessionIds&&!authority.selectedSessionIds.includes(sessionId))) return;
       const session = await deps.store.getSession(sessionId);
       if (!session || current().authority !== authority || current().selected !== selected) return;
       const { deviceOwnsLocalSession } = await import("./local-scope.js");

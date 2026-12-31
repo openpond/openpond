@@ -909,16 +909,10 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
 
   const openTeamChatFromHeader = useCallback(async () => {
     if (!await navigateDesktopRoute({ kind: "view", view: "team" })) return;
-    setSelectedAppId(null);
-    setSelectedProjectId(null);
-    setSelectedSessionId(null);
     setSectionMenuOpen(null);
     setView("team");
   }, [
     setSectionMenuOpen,
-    setSelectedAppId,
-    setSelectedProjectId,
-    setSelectedSessionId,
     setView,
   ]);
 
@@ -1451,7 +1445,6 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
           teamChatOrganization,
           currentUserId: teamChat.currentUserId,
           teamMembers: teamChat.members,
-          onOpenTeamChat: openTeamChatFromHeader,
           account,
           connection,
           profile: bootstrap?.profile,
@@ -1632,6 +1625,13 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
           onPonderModeChange: setPonderMode,
           experience: activeExperience,
           view,
+          teamWorkspace: {
+            organizations: account?.state === "signed_in"
+              ? organizations.filter(team => team.status === "active" && team.workspaceKind === "shared")
+              : [],
+            selectedTeamId: projectOrganization?.workspaceKind === "personal" ? null : appDefaults.defaultTeamId ?? null,
+            onSelectTeam: selectSidebarTeam,
+          },
           teamChat: {
             threads: teamChat.threads,
             selectedThreadId: teamChat.selectedThreadId,

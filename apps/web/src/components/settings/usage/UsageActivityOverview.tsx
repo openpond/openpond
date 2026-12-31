@@ -1,3 +1,4 @@
+import { AvatarContent, useViewerImage } from "../../navigation/MemberAvatar";
 import { modelDisplayLabel } from "../../../lib/model-display";
 import { providerLabel } from "./usage-formatters";
 import { chartColor as modelColorAt } from "../../../theme/chart-colors";
@@ -85,6 +86,7 @@ export function UsageActivityOverview({
     [modelColors],
   );
   const identity = usageIdentity(account);
+  const viewerImage = useViewerImage(account);
   const totals = summary?.totals ?? null;
   const topModel = aggregateModelRows(summary?.models ?? [])[0] ?? null;
   const successRate = totals?.requests
@@ -151,7 +153,7 @@ export function UsageActivityOverview({
     <div className="usage-activity-overview">
       {!embedded ? <header className="usage-profile-header">
         <div className="usage-profile-avatar" aria-hidden="true">
-          {identity.image ? <img src={identity.image} alt="" /> : <span>{identity.initial}</span>}
+          <AvatarContent name={identity.name} image={viewerImage} />
         </div>
         <div className="usage-profile-copy">
           <h1>{identity.name}</h1>
@@ -688,8 +690,6 @@ function usageIdentity(account: AccountState | null) {
     name,
     handle,
     badge: activeProduct,
-    image: firstText(account?.profile?.image, account?.avatarUrl, activeAccount?.avatarUrl),
-    initial: name.slice(0, 1).toUpperCase(),
   };
 }
 

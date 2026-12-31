@@ -1,14 +1,12 @@
 import { createOpenPondSandboxClient } from "@openpond/cloud";
 import { readConfig, resolveOpenPondHome } from "@openpond/persistence";
 import { loadOpenPondAccountContext } from "@openpond/runtime";
-import { optionString } from "./common/options";
-import { resolveApiBaseUrlOption, resolveBaseUrlOption } from "./common/urls";
+import { resolveAccountOption, resolveApiBaseUrlOption, resolveBaseUrlOption } from "./common/urls";
 
-/** Credential-free, account-bound metadata for companion clients. Never return
- * RuntimeAccountContext itself: it contains credentials and unrelated profiles. */
-export async function readAccountTeamContext(options: Record<string, string | boolean>) {
+// Keep this client private. It contains the selected profile's token.
+async function accountSession(options: Record<string, string | boolean>) {
   const context = await loadOpenPondAccountContext(
-    optionString(options, "account"),
+    resolveAccountOption(options) ?? undefined,
     resolveBaseUrlOption(options),
   );
   if (!context.account || !context.token)
@@ -21,6 +19,16 @@ export async function readAccountTeamContext(options: Record<string, string | bo
   if (apiUrl.origin !== new URL(context.apiBaseUrl).origin || apiUrl.username || apiUrl.password)
     throw new Error("The API URL must match the selected account’s API origin.");
   const client = createOpenPondSandboxClient({ apiKey: context.token, baseUrl: apiUrl.origin });
+  if (new URL(client.apiRootUrl).origin !== apiUrl.origin)
+    throw new Error("Choose the API origin from your signed-in account.");
+  return { client, handle: context.account.handle, baseUrl: context.account.baseUrl ?? null };
+}
+
+async function teamContext({
+  client,
+  handle,
+  baseUrl,
+}: Awaited<ReturnType<typeof accountSession>>) {
   const organizations = await client.listOrganizations();
   if (organizations.length > 200)
     throw new Error(
@@ -56,9 +64,9 @@ export async function readAccountTeamContext(options: Record<string, string | bo
   return {
     schemaVersion: 1 as const,
     account: {
-      handle: context.account.handle,
-      baseUrl: context.account.baseUrl ?? null,
-      apiOrigin: apiUrl.origin,
+      handle,
+      baseUrl,
+      apiOrigin: new URL(client.apiRootUrl).origin,
     },
     defaultTeamId,
     selectedTeamId: selected?.teamId ?? null,
@@ -73,6 +81,22 @@ export async function readAccountTeamContext(options: Record<string, string | bo
         : "chooseTeam",
     teams,
   };
+}
+
+/** Credential-free, account-bound metadata for companion clients. Never return
+ * RuntimeAccountContext itself: it contains credentials and unrelated profiles. */
+export async function readAccountTeamContext(options: Record<string, string | boolean>) {
+  return teamContext(await accountSession(options));
+}
+
+export async function selectedTaskWorkspace(options: Record<string, string | boolean>) {
+  const session = await accountSession(options);
+  const context = await teamContext(session);
+  const teamId =
+    typeof options.teamId === "string" ? options.teamId.trim() : context.selectedTeamId;
+  if (!teamId || !context.teams.some((team) => team.teamId === teamId))
+    throw new Error("Choose an active workspace with --team-id from openpond account context.");
+  return { client: session.client, teamId };
 }
 
 export async function runAccountContext(options: Record<string, string | boolean>): Promise<void> {

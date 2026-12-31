@@ -4,7 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
-import { loadAuthenticatedOpenPondAccountContext } from "@openpond/runtime";
+import { loadAuthenticatedOpenPondAccountContext, loadOpenPondAccountContext, type RuntimeAccountContext } from "@openpond/runtime";
 import type { AppPreferences, LocalManagedMessageTarget, Session } from "@openpond/contracts";
 import type { FileOutputRef } from "@openpond/contracts";
 import type { SqliteStore } from "../store/store.js";
@@ -82,10 +82,29 @@ export function createPonderDesktopManager(deps: {
     queue = result.catch(() => undefined);
     return result;
   }
-  async function captureAccount() {
-    const context = await loadAuthenticatedOpenPondAccountContext();
+  // A saved profile can invalidate a previous attachment while offline.
+  // Only a freshly authenticated owner can establish a new one.
+  function profileFence(context: RuntimeAccountContext, teamId: string) {
+    const { activeProfile, baseUrl } = context.accountState;
+    if (!context.token || !activeProfile) return null;
+    return createHash("sha256")
+      .update(JSON.stringify([
+        "profile", deps.installation.installationId, teamId,
+        activeProfile.handle, activeProfile.baseUrl ?? baseUrl,
+      ]))
+      .digest("hex");
+  }
+  async function departingKey() {
+    if (active) return active.key;
     const teamId = (await deps.loadAppPreferences()).defaultTeamId;
-    if (!teamId || context.accountState.state !== "signed_in") return null;
+    return teamId ? profileFence(await loadOpenPondAccountContext(), teamId) : null;
+  }
+  async function captureAccount() {
+    const teamId = (await deps.loadAppPreferences()).defaultTeamId;
+    if (!teamId) return null;
+    const context = await loadAuthenticatedOpenPondAccountContext();
+    const fence = profileFence(context, teamId);
+    if (!fence || context.accountState.state !== "signed_in") return null;
     const client = createCapturedOpenPondPublicApiClient(context, teamId);
     const owner = ponderLocalOwner(
       context,
@@ -96,7 +115,7 @@ export function createPonderDesktopManager(deps: {
     const credentialRevision = createHash("sha256")
       .update(JSON.stringify([context.token, context.apiBaseUrl]))
       .digest("hex");
-    return owner ? { owner, key: ownerKey(owner), credentialRevision, client } : null;
+    return owner ? { owner, key: ownerKey(owner), fence, credentialRevision, client } : null;
   }
   async function current() {
     if (authorityChanging) return null;
@@ -254,7 +273,10 @@ export function createPonderDesktopManager(deps: {
       client,
       owner: selected.owner,
       publicKey: deps.installation.publicKey,
-      reauthorizationGeneration: reauthorizations[selected.key] ?? 0,
+      // Preserve generations recorded by older installations. Account changes
+      // without a live link advance the local profile counter independently.
+      reauthorizationGeneration:
+        (reauthorizations[selected.key] ?? 0) + (reauthorizations[selected.fence] ?? 0),
       catalog: async () => (await capture()).catalog,
       stillOwned: async () => {
         if (!connection.valid || closed) return false;
@@ -343,7 +365,7 @@ export function createPonderDesktopManager(deps: {
       if (active) active.valid = false;
       // Fence immediately, before the account/team mutation, even while a cloud request is in flight.
       await deps.store.clearPonderDesktopAuthority();
-      const key = active?.key ?? (await captureAccount())?.key;
+      const key = await departingKey();
       await serial(async () => {
         if (key) {
           reauthorizations[key] = (reauthorizations[key] ?? 0) + 1;
