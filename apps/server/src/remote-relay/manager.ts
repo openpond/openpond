@@ -1,7 +1,7 @@
 import { automationStartReceipt } from "./automation-receipts.js";
 import { listenRemoteRelayEvents } from "./runtime-events.js";
 import { Hello, Keys, type RemoteRelayDependencies, type Selected } from "./manager-types.js";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import os from "node:os";
 import WebSocket from "ws";
 import { z } from "zod";
@@ -16,10 +16,10 @@ import {
   type RemoteDispatchCommand,
   type Turn,
 } from "@openpond/contracts";
-import { deviceOwnerKey, loadRemoteAccessPreference } from "./preference.js";
+import { deviceOwnerKey, loadRemoteAccessPreference,RemoteSelection } from "./preference.js";
 import { createRemoteDeviceClient, createSelectedRemoteClient } from "./client.js";
 import {
-  captureRemoteTaskCatalog,
+  captureRemoteTaskCatalog,eligibleForRemote,
   observeRemoteHistorySequence,
   remoteHistoryIncarnation,
 } from "./catalog.js";
@@ -29,7 +29,8 @@ import {
 import type { RemoteLocalAuthority } from "./admission.js";
 import { captureRemoteStarters } from "./starters.js";
 import { uploadRemoteArtifact } from "./artifacts.js";
-import { attachQualifiedLocalOwner, unresolvedLocalOwnership } from "./ownership-settings.js";
+import { remoteDeviceSettings } from "./device-settings.js";
+import { attachQualifiedLocalOwner } from "./ownership-settings.js";
 import { createRemoteCommandExecution, executeRemoteCommand, readRemoteCommandReceiptQuery } from "./command-execution.js";
 
 import { createCatalogPublication } from "./catalog-publication.js";
@@ -74,6 +75,7 @@ export function createRemoteRelayManager(deps: RemoteRelayDependencies) {
   let reconnectAttempt = 0;
   let handshakeTimer: ReturnType<typeof setTimeout> | null = null;
   let catalogDirty = true;
+  let catalogAcknowledged = false;
   let publishedHistoryIncarnation = remoteHistoryIncarnation();
   let incomingBytes = 0;
   const commands = createRemoteCommandExecution();
@@ -135,6 +137,7 @@ export function createRemoteRelayManager(deps: RemoteRelayDependencies) {
     reconciledTurns.clear();
     catalogDirty = true;
     publication.reset();
+    catalogAcknowledged = false;
     authority = null;
     epoch = null;
     activeClient = null;
@@ -159,9 +162,6 @@ export function createRemoteRelayManager(deps: RemoteRelayDependencies) {
         ? "off"
         : (failure?.state ?? "offline");
   }
-  async function sessions() {
-    return deps.store.sessionShells();
-  }
   // The relay may lose the last receipt before disconnecting. Reconcile once per connection.
   const reconciledTurns = new Set<string>();
   async function catalog() {
@@ -181,7 +181,8 @@ export function createRemoteRelayManager(deps: RemoteRelayDependencies) {
     }
     if (!catalogDirty) return;
     catalogDirty = false;
-    const allSessions = await deps.store.sessionShells({ localOwnerOnly: true });
+    const approved=catalogAuthority.selectedSessionIds&&new Set(catalogAuthority.selectedSessionIds);
+    const allSessions = (await deps.store.sessionShells({ localOwnerOnly: true })).filter(s=>!approved||approved.has(s.id));
     const approvals = await deps.store.pendingApprovals();
     if (!catalogCurrent()) return;
     const remoteTurns = new Map<string, Turn>();
@@ -205,7 +206,7 @@ export function createRemoteRelayManager(deps: RemoteRelayDependencies) {
       task.capabilities.artifacts = workIds.has(task.localSessionId);
       task.lastEventSequence = sequences.get(task.localSessionId) ?? 0;
     }
-    const starters = [
+    const starters = approved?[]:[
       ...captureRemoteStarters(allSessions, catalogOwner.owner).values(),
     ].map((starter) => starter.target);
     if (!catalogCurrent()) return;
@@ -220,7 +221,10 @@ export function createRemoteRelayManager(deps: RemoteRelayDependencies) {
         await publication.publish(tasks, starters);
       } else throw error;
     }
-    if (catalogCurrent()) publishedHistoryIncarnation = remoteHistoryIncarnation();
+    if (catalogCurrent()) {
+      publishedHistoryIncarnation = remoteHistoryIncarnation();
+      catalogAcknowledged = true;
+    }
     if (!remoteTurns.size || !catalogCurrent()) return;
     const published = new Map(tasks.map(task => [task.localSessionId, task.latestTurnId]));
     for (const session of allSessions) {
@@ -358,6 +362,7 @@ export function createRemoteRelayManager(deps: RemoteRelayDependencies) {
     if (attempt !== generation || closed || authorityChanging) return;
     activeClient = client;
     const connection = new WebSocket(ticket.connectUrl, {
+      followRedirects: false,
       maxPayload: REMOTE_DEVICE_LIMITS.frameBytes,
     });
     connectionReady = new Promise<void>((resolve, reject) => {
@@ -483,11 +488,13 @@ export function createRemoteRelayManager(deps: RemoteRelayDependencies) {
             throw new Error("remote_device_identity_changed");
           epoch = hello.epoch;
           transportLease = hello;
+          const selection=preference.selection(next.owner);
           authority = requestOnly
             ? null
             : {
                 ...hello,
                 owner: next.owner,
+                selectedSessionIds:selection.mode==="all"?undefined:selection.sessionIds,
                 publicKeys: serviceTrust?.keys ?? [],
               };
           await deps.store.setRemoteDeviceAuthority(authority);
@@ -542,6 +549,7 @@ export function createRemoteRelayManager(deps: RemoteRelayDependencies) {
               cursor: z.unknown().optional(),
             })
             .parse(frame.payload);
+          if(authority.selectedSessionIds&&!authority.selectedSessionIds.includes(request.taskId))throw new Error("remote_task_not_selected");
           if (frame.type === "subscribe") {
             if (!request.viewerId)
               throw new Error("remote_viewer_identity_required");
@@ -646,7 +654,7 @@ export function createRemoteRelayManager(deps: RemoteRelayDependencies) {
               payload: frame.payload,
               owner: next.owner,
               uploadOrigins: serviceTrust?.artifactUploadOrigins ?? [],
-              session: (id) => deps.store.getSession(id),
+              session: async (id) => !authority||(authority.selectedSessionIds&&!authority.selectedSessionIds.includes(id))?null:deps.store.getSession(id),
               outputs: deps.outputs,
               read: deps.readOutput,
               stillCurrent: () =>
@@ -677,6 +685,7 @@ export function createRemoteRelayManager(deps: RemoteRelayDependencies) {
           const command = frame.payload as RemoteDispatchCommand;
           const current = () => !closed && !authorityChanging && !!authority
             && socket === connection && generation === attempt;
+          if(!authority||(authority.selectedSessionIds&&(command.action==="start"||!command.localSessionId||!authority.selectedSessionIds.includes(command.localSessionId))))throw new Error("remote_task_not_selected");
           commandOwnsBytes = true;
           commands.enqueue({ commandId: command.id, payloadHash: command.payloadHash, current,
             run: async () => {
@@ -828,6 +837,9 @@ export function createRemoteRelayManager(deps: RemoteRelayDependencies) {
         }
       });
     },
+    tracksSession(sessionId:string):boolean {
+      return !closed && !authorityChanging && !!selected && preference.selection(selected.owner).tracking.includes(sessionId);
+    },
     status() {
       const visibleState = selected ? state : "signed_out";
       return {
@@ -873,6 +885,35 @@ export function createRemoteRelayManager(deps: RemoteRelayDependencies) {
         selected = current;
         device = null;
       }
+      if (action === "tracking") {
+        const { teamId, userId } = z.object({teamId:z.string(),userId:z.string()}).strict().parse(payload);
+        if (current.owner.teamId !== teamId || current.owner.ownerUserId !== userId) throw new Error("remote_account_changing");
+        const tracked = new Set(preference.selection(current.owner).tracking);
+        const sessions = (await deps.store.sessionShells({localOwnerOnly:true}))
+          .filter(session => tracked.has(session.id) && eligibleForRemote(session,current.owner))
+          .map(({id,title}) => ({ id, title, source: createHash("sha256").update(JSON.stringify([deviceOwnerKey(current.owner),id])).digest("hex") }));
+        assertCurrentAccount();
+        return {sessions};
+      }
+      if(action==="selection"){
+        const {scope,...requested}=RemoteSelection.extend({scope:z.string()}).parse(payload);
+        if(scope!==deviceOwnerKey(current.owner))throw new Error("remote_account_changing");
+        const eligible=new Set((await deps.store.sessionShells({localOwnerOnly:true})).filter(s=>eligibleForRemote(s,current.owner)).map(s=>s.id));
+        if([...requested.tracking,...requested.sessionIds].some(id=>!eligible.has(id)))throw new Error("remote_task_not_owned");
+        assertCurrentAccount();
+        await serial(async()=>{
+          assertCurrentAccount();
+          if (preference.selection(current.owner).revision !== requested.revision) throw new Error("remote_selection_changed");
+          // Invalidate the old socket and SQLite admission fence before acknowledging a narrower selection.
+          await disconnect();
+          assertCurrentAccount();
+          await preference.set(current.owner,undefined,undefined,requested);
+          assertCurrentAccount();
+          selected=current;
+          await connect();
+        });
+        schedule();
+      }
       if (action === "enable" || action === "disable")
         await this.setEnabled(action === "enable");
       if (action === "retry") {
@@ -904,52 +945,17 @@ export function createRemoteRelayManager(deps: RemoteRelayDependencies) {
         catalogDirty = true;
         if (authority) await catalog();
       }
-      if (
-        action === "rename" ||
-        action === "remove" ||
-        action === "disable-device"
-      ) {
-        const input = z
-          .object({
-            deviceId: z.string().uuid(),
-            revision: z.number().int().positive(),
-            name: z.string().min(1).max(200).optional(),
-          })
-          .strict()
-          .parse(payload);
-        const source = preference.deviceId(current.owner);
-        if (!source) throw new Error("remote_device_not_enrolled");
-        const changed = (await clientFor(current).signed(
-          "/v1/remote-devices/device-management",
-          {
-            deviceId: source,
-            action: action === "disable-device" ? "disable" : action,
-            targetDeviceId: input.deviceId,
-            revision: input.revision,
-            ...(input.name ? { name: input.name } : {}),
-          },
-        )) as { device: RemoteDevice };
-        if (input.deviceId === device?.id) device = changed.device;
-        if (
-          ["remove", "disable-device"].includes(action) &&
-          input.deviceId === device?.id
-        ) {
-          await preference.set(current.owner, false);
-          await disconnect();
-        }
-      }
-      const source = preference.deviceId(current.owner);
-      const devices = source
-        ? ((await clientFor(current).signed(
-            "/v1/remote-devices/device-management",
-            { deviceId: source, action: "list" },
-          )) as { devices: RemoteDevice[] })
-        : { devices: [] };
-      device = devices.devices.find((value) => value.id === source) ?? device;
-      const qualify = await deps.prepareOwnerAttachment(current.owner);
-      const unresolvedTasks = await unresolvedLocalOwnership({ sessions: await sessions(), qualify,
-        latestTurn: id => deps.store.latestTurnForSession(id), assertCurrent: assertCurrentAccount });
-      return { ...this.status(), devices: devices.devices, unresolvedTasks };
+      const { updated, ...details } = await remoteDeviceSettings(
+        deps, current, preference, action, payload, device?.id, disconnect, assertCurrentAccount,
+      );
+      assertCurrentAccount();
+      if (updated) device = updated;
+      return {
+        ...this.status(),
+        ...details,
+        selectionPending: !catalogAcknowledged,
+        selection: { scope: deviceOwnerKey(current.owner), ...preference.selection(current.owner) },
+      };
     },
     async setEnabled(enabled: boolean) {
       if (authorityChanging) throw new Error("remote_account_changing");

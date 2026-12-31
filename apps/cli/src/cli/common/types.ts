@@ -6,6 +6,9 @@ import type {
 } from "../../sandbox/types/index";
 
 export type Command =
+  | "connect"
+  | "team"
+  | "tasks"
   | "import"
   | "config"
   | "home"

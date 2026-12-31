@@ -14,9 +14,10 @@ import { WorkspaceDockHeaderContext, useWorkspaceDock } from "./workspace-dock-c
 import { useAppToast } from "../../../app/AppToastContext";
 import { consoleTools, dockPositions, isConsoleTool, isWorkspaceTool, type DockPosition, type WorkspaceToolId, workspaceTool, workspaceToolIds } from "./workspace-tools";
 import { compactLayout } from "./compact-layout";
-import { addDefaultAutomations, addDefaultChatLayout, addWorkspacePanel, closeDockPanel, defaultTabGroup, dockOptions, loadDockGeometry, minDockSize, oppositeDefaultTarget, placeWorkspacePanel, proposeDockPlacement, revealWorkspaceToolsTogether, type DockTarget } from "./dock-placement";
-import { baseArrangement, useWorkspaceLayouts, WorkspaceLayoutMenu, type WorkspaceLayout } from "./workspace-layouts";
+import { addDefaultChatLayout, addWorkspacePanel, closeDockPanel, defaultTabGroup, dockOptions, loadDockGeometry, minDockSize, oppositeDefaultTarget, placeWorkspacePanel, proposeDockPlacement, revealWorkspaceToolsTogether, type DockTarget } from "./dock-placement";
+import { useWorkspaceLayouts, WorkspaceLayoutMenu, type WorkspaceLayout } from "./workspace-layouts";
 import type { DockRailSide } from "./layout-record";
+import { baseArrangement, starterPins, type RailArrangement as Preset } from "./rail-arrangements";
 import "dockview-react/dist/styles/dockview.css";
 import "../../../styles/workspace/dock.css";
 import "../../../styles/workspace/collection-search.css";
@@ -41,11 +42,9 @@ type Drag = {
   insert?: { side: DockRailSide; id?: WorkspaceToolId; after: boolean };
 };
 type Placement = WorkspaceLayout["placements"][string];
-type Preset = "Chat" | "Research" | "Develop";
 const defaultHidden = workspaceToolIds.filter(id => workspaceTool(id).shortcut === false);
 const initialTools = ["chat", "conversations"] as const;
 const defaultChatTools = new Set<WorkspaceToolId>([...initialTools, "agents"]);
-const defaultRailPins = ["chat", "conversations", "models", "benchmarks", "results", "editor", "browser", "datasets", "graders", "terminal", "logs"];
 const labels = new Map(dockPositions);
 
 function isLegacyChatLayout(layout: WorkspaceLayout) {
@@ -68,7 +67,7 @@ export function useWorkspaceDockController({ scope, conversations, onOpenHiddenT
   const headerHosts = useRef(new Map<WorkspaceToolId, HTMLElement>());
   const readyTools = useRef(new Set<WorkspaceToolId>(initialTools));
   const placements = useRef<WorkspaceLayout["placements"]>({});
-  const pins = useRef(new Set<string>(defaultRailPins));
+  const pins = useRef(new Set<string>([...starterPins.Chat, ...consoleTools]));
   const railSides = useRef<NonNullable<WorkspaceLayout["railSides"]>>({});
   const resume = useRef<WorkspaceLayout["resume"]>({});
   const arrangement = useRef<Preset>("Chat");
@@ -314,28 +313,25 @@ export function useWorkspaceDockController({ scope, conversations, onOpenHiddenT
   }
 
   function load(layout: WorkspaceLayout | null, {
-    preset = "Chat", researchTools = ["models", "benchmarks", "datasets", "graders"], upgradeChat = false, retainConnectionsSection = false,
-  }: { preset?: Preset; researchTools?: readonly WorkspaceToolId[]; upgradeChat?: boolean; retainConnectionsSection?: boolean } = {}) {
+    preset = "Chat", researchTools = ["models", "benchmarks", "datasets", "graders"], retainConnectionsSection = false,
+  }: { preset?: Preset; researchTools?: readonly WorkspaceToolId[]; retainConnectionsSection?: boolean } = {}) {
     const view = api.current;
     if (!view) return;
     changing.current = true;
     const previouslyOpen = new Set(starter.current ? [] : view.panels.map(panel => panel.id));
     compactGeometry.current = null;
-    const { order, hidden, pins: savedPins } = layouts.shortcuts;
+    arrangement.current = layout ? baseArrangement(layout) : preset;
+    const { order = [], hidden = [] } = layout ?? {};
     // The old defaults hid Chat. An explicit shortcut edit always records an order.
     const preferredHidden = order.length ? hidden : hidden.filter(id => id !== "chat");
     short.current = { order, hidden: [...new Set([...preferredHidden, ...defaultHidden.filter(id => !order.includes(id))])] };
     placements.current = { ...layout?.placements };
-    const inheritedPins = order.length
-      ? eligible.filter(id => !short.current.hidden.includes(id))
-      : defaultRailPins.filter(id => !short.current.hidden.includes(id) || id === "editor");
-    pins.current = new Set(savedPins ?? [...inheritedPins, ...(layout?.pins ?? [])].filter(id => !preferredHidden.includes(id)));
+    pins.current = new Set<string>(layout?.pins ?? starterPins[arrangement.current]);
     for (const id of consoleTools) pins.current.add(id);
     if (!order.length) pins.current.add("chat");
-    railSides.current = { ...(layouts.shortcuts.railSides ?? layout?.railSides) };
+    railSides.current = { ...layout?.railSides };
     const connectionsSection = retainConnectionsSection ? resume.current["connections.section"] : undefined;
     resume.current = { ...layout?.resume, ...(connectionsSection ? { "connections.section": connectionsSection } : {}) };
-    arrangement.current = layout ? baseArrangement(layout) : preset;
     setFileSidebarOpen(true);
     customized.current = layout?.customized ?? preset !== "Chat";
     try {
@@ -346,11 +342,6 @@ export function useWorkspaceDockController({ scope, conversations, onOpenHiddenT
       if (layout) {
         loadDockGeometry(view, layout.geometry, available);
         if (!view.panels.length) addDefaultChatLayout(view, conversations);
-        if (upgradeChat) {
-          const selected = view.activePanel;
-          addDefaultAutomations(view);
-          selected?.api.setActive();
-        }
       } else if (preset === "Develop") {
         addWorkspacePanel(view, "editor");
         const chat = placeWorkspacePanel(view, "chat", { position: "left" });
@@ -438,11 +429,10 @@ export function useWorkspaceDockController({ scope, conversations, onOpenHiddenT
   function restoreCurrent(view: DockviewApi) {
     const current = layouts.current;
     previous.current = current;
-    const upgradeChat = Boolean(current && conversations && isLegacyChatLayout(current));
     const { order, hidden, pins } = layouts.shortcuts;
     const upgradeChatShortcut = !order.length && (hidden.includes("chat") || (pins && !pins.includes("chat")));
-    load(current, { upgradeChat });
-    const save = !current || upgradeChat || upgradeChatShortcut;
+    load(current);
+    const save = !current || upgradeChatShortcut;
     lastGeometry.current = save ? "" : JSON.stringify(snapshot(view));
     if (save) store({ immediate: true });
   }
@@ -678,7 +668,8 @@ export function useWorkspaceDockController({ scope, conversations, onOpenHiddenT
     updateShortcuts(tools, hidden);
   };
   const showAll = () => { pins.current = new Set(tools); updateShortcuts(tools, []); };
-  const applyArrangement = (layout: WorkspaceLayout | null, preset?: Preset) => {
+  const applyArrangement = (layout: WorkspaceLayout | null, preset = arrangement.current) => {
+    lastGeometry.current = "";
     load(layout, { preset, retainConnectionsSection: true });
     if (layout && isLegacyChatLayout(layout)) customized.current = true;
     onArrangementApplied(new Set(api.current?.panels.map(panel => panel.id) ?? []));
@@ -708,8 +699,13 @@ export function useWorkspaceDockController({ scope, conversations, onOpenHiddenT
     store({ immediate: true });
     setAnnouncement("Arranged open tools around full-height Chat");
   }
+  function switchPreset(preset: Preset) {
+    if (preset === arrangement.current) return;
+    store({ immediate: true });
+    applyArrangement(layouts.arrangements?.[preset] ?? null, preset);
+  }
   const menu = <WorkspaceLayoutMenu layouts={layouts} onApply={applyArrangement} onColumns={arrangeColumns}
-    onPreset={preset => applyArrangement(null, preset)} focused={focused} onFocus={() => toggleFocus()} />;
+    onPreset={switchPreset} focused={focused} onFocus={() => toggleFocus()} />;
 
   return {
     viewport, dockview: api.current, parking, connect, mountHost, host, headerHost, revision, drag, menu, menuState,

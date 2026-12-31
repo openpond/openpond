@@ -1,0 +1,64 @@
+.chat-home-actions,
+.chat-home-actions > div,
+.chat-home-actions a,
+.chat-home-actions button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.chat-home-actions { flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 20px; }
+.chat-home-actions:empty { display: none; }
+.chat-home-actions > div {
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--surface-panel);
+  font-size: 13px;
+}
+.chat-home-actions a { color: inherit; text-decoration: none; padding: 7px 4px 7px 12px; }
+.chat-home-actions button { padding: 6px; margin-right: 2px; border-radius: 6px; color: var(--text-muted); }
+.chat-home-actions > div:hover { background: var(--state-hover); }
+.chat-home-actions button:hover { color: var(--text-secondary); }
+
+/* Pending decisions: one bordered list, compact rows, action shown as a chip. */
+.chat-home-decisions {
+  display: flex;
+  flex-direction: column;
+  margin: 16px auto 0;
+  max-width: 520px;
+  width: 100%;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--surface-panel);
+}
+.chat-home-decisions > * {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 12px;
+  color: inherit;
+  text-decoration: none;
+  text-align: left;
+  font-size: 13px;
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--border-subtle);
+}
+.chat-home-decisions > :first-child { border-top: 0; }
+.chat-home-decisions > :has(span):hover { background: var(--state-hover); }
+.chat-home-decisions span { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 500; }
+.chat-home-decisions small { display: block; margin-top: 1px; color: var(--text-muted); font-weight: 400; }
+.chat-home-decisions strong {
+  flex: none;
+  padding: 3px 9px;
+  border: 1px solid var(--border-default);
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+}
+.chat-home-decisions > :last-child:not(:has(span)) {
+  justify-content: center;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.chat-home-decisions > :last-child:not(:has(span)):hover { color: var(--text-secondary); }

@@ -107,7 +107,7 @@ async function openPondApiRequest(
   path: string,
   init: RequestInit = {}
 ): Promise<unknown> {
-  const response = await apiFetch(apiBaseUrl, token, path, init);
+  const response = await apiFetch(apiBaseUrl, token, path, { ...init, redirect: "error" });
   const payload = (await response.json().catch(() => ({}))) as {
     error?: unknown;
     message?: unknown;

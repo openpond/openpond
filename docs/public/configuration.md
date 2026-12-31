@@ -2,6 +2,12 @@
 
 Desktop, Web, CLI and TUI share one OpenPond home. Stable defaults to `~/.openpond`; nightly defaults to `~/.openpond-nightly`. Set `OPENPOND_HOME` or pass `--home <directory>` to choose another home. Development keeps its existing isolated home under `~/.openpond/openpond-app-dev` (nightly: `openpond-app-nightly-dev`).
 
+## Desktop workspace access
+
+Select **Settings → Account → Workspace** before asking Desktop to message a teammate or delegate a task. A key limited to one workspace can act only there. If you change keys, check the workspace again. Selecting Personal keeps local task requests separate from shared work. Open a conversation in the selected workspace before sending.
+
+For a custom deployment, set both the web origin and API origin under **Account → Advanced**. Desktop uses the web origin for links and the API origin for requests. Sign in with an account for that deployment.
+
 ## Desktop product analytics
 
 Official desktop builds can send `desktop_first_opened`, `desktop_opened`, `desktop_authenticated` and `desktop_login_succeeded` to PostHog. First open means the first tracked launch for that OpenPond home, including existing installations upgrading to an instrumented release. App opens count processes, not renderer reloads. Authenticated activity counts each account once per process; successful logins count explicitly saved and verified credentials, not restored sessions or account switching.

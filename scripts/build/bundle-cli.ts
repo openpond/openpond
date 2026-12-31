@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, writeFile, readFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -23,7 +23,10 @@ export async function bundleCli(surface: CliBundleSurface = "all"): Promise<void
     minify: true,
     keepNames: true,
     chunkNames: "chunks/[name]-[hash]",
-    define: { __OPENPOND_COMPILED_CLI__: "false" },
+    define: {
+      __OPENPOND_COMPILED_CLI__: "false",
+      __OPENPOND_TEAM_GUIDE__: JSON.stringify(await readFile(fromRoot("apps","cli","docs","agent-collaboration.md"),"utf8")),
+    },
     external: ["esbuild", "node-pty"],
   });
   if (surface === "all") {

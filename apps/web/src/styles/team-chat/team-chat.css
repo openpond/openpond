@@ -699,6 +699,7 @@
 .team-directory button:hover { background: var(--state-hover); }
 .team-directory button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .team-directory [aria-current="true"] { background: var(--surface-chat-message); color: var(--text-chat-message); }
+.team-directory-mark img { width: 20px; height: 20px; border-radius: 50%; object-fit: cover; }
 .team-directory-mark { display: grid; place-items: center; flex: 0 0 20px; font-size: 11px; font-weight: 600; }
 .team-directory b { margin-left: auto; color: var(--accent-primary); font-size: 11px; }
 .team-directory[data-expanded="false"] b {

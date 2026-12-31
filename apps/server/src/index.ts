@@ -905,6 +905,8 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
     admit: (input): Promise<import("@openpond/contracts").TaskInput> => turnRunner.admitUserLocalMessage(input),
   });
   const teamMessaging = createDesktopTeamMessaging({
+    tracksSession: (id):boolean => remoteRelayManager.tracksSession(id),
+    tracking: (teamId,userId):Promise<unknown> => remoteRelayManager.settings("tracking",{teamId,userId}),
     defaultTeam: async () => (await loadAppPreferences()).defaultTeamId ?? null,
     upsertApproval, appendRuntimeEvent,
   });

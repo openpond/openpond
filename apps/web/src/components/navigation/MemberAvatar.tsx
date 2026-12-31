@@ -4,7 +4,7 @@ import "../../styles/navigation/team-avatars.css";
 
 export function orderTeamMembers(members: readonly TeamChatMember[], currentUserId: string | null) {
   return [...members].sort((left, right) =>
-    Number(left.userId === currentUserId) - Number(right.userId === currentUserId)
+    Number(right.userId === currentUserId) - Number(left.userId === currentUserId)
       || left.name.localeCompare(right.name)
       || left.userId.localeCompare(right.userId),
   );
@@ -20,7 +20,7 @@ export function MemberAvatar({ member, index }: {
   return (
     <span className="sidebar-team-avatar" data-color-index={index % 5}>
       {member.image && member.image !== failedImage
-        ? <img src={member.image} alt="" onError={() => setFailedImage(member.image ?? null)} />
+        ? <img src={member.image} referrerPolicy="no-referrer" alt="" onError={() => setFailedImage(member.image ?? null)} />
         : initials}
     </span>
   );

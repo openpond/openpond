@@ -83,6 +83,8 @@ export function TeamWorkspace({
       }}
     >
       <TeamTaskProvider
+        webBase={teamChatTeamId && account?.state === "signed_in" ? account.baseUrl : null}
+        inboxMuted={teamChat.notificationMode === "none"}
         personalWorkspaceId={personalTaskWorkspaceId}
         threads={teamChat.threads}
         accountScope={accountScopeKey}
@@ -118,7 +120,8 @@ export function TeamWorkspace({
             const session = await api.createSession(connection, {
               experience: chief ? "chat" : "work",
               provider,
-              modelRef: { providerId: provider, modelId: activeModel },
+              // A local draft can be prepared before the owner selects a model.
+              modelRef: activeModel.trim() ? { providerId: provider, modelId: activeModel } : undefined,
               openPondCommandAccessMode: activeOpenPondCommandAccessMode,
               appId: null,
               appName: null,

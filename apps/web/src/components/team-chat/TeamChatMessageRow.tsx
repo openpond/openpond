@@ -80,6 +80,7 @@ export function TeamChatMessageRow(props: TeamChatMessageRowProps) {
       <div className="team-chat-message-content">
         <header>
           <strong>{props.author?.name ?? "Team member"}</strong>
+          {!props.message.deletedAt && typeof props.message.metadata.senderAgent==="string" && <span>{props.message.metadata.senderAgent}{typeof props.message.metadata.recipientAgent==="string"?" → "+props.message.metadata.recipientAgent:""}</span>}
           <time>{messageTime(props.message.createdAt)}</time>
           {props.message.editedAt ? <span>edited</span> : null}
           {deliveryStatus === "sending" ? <span>sending</span> : null}
@@ -344,8 +345,10 @@ function threadStatusLabel(status: string): string {
 }
 
 function TeamAvatar({ member }: { member: TeamChatMember | null }) {
-  if (member?.image) {
-    return <img className="team-chat-avatar" src={member.image} alt="" />;
+  const [failed, setFailed] = useState<string | null>(null);
+  if (member?.image && member.image !== failed) {
+    return <img className="team-chat-avatar" src={member.image} referrerPolicy="no-referrer" alt=""
+      onError={() => setFailed(member.image)} />;
   }
   const initials = (member?.name ?? "T")
     .split(/\s+/)

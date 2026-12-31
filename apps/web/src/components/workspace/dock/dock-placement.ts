@@ -44,7 +44,6 @@ export function addDefaultAutomations(view: DockviewApi) {
 export function addDefaultChatLayout(view: DockviewApi, conversations: boolean) {
   const chat = addWorkspacePanel(view, "chat");
   if (conversations) placeWorkspacePanel(view, "conversations", { position: "left" });
-  addDefaultAutomations(view);
   chat.api.setActive();
 }
 

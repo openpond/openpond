@@ -1,3 +1,4 @@
+import { chatSetupUrl } from "./CollaborationHome";
 import { ResultsEvidenceFollow } from "../labs/workspace/results-evidence-follow";
 import { EditorStatusSlot } from "../workspace-diff/editor-status";
 import { ActivityStatusSlot } from "../schedules/ActivityMonitor";
@@ -52,7 +53,7 @@ const WorkspaceConnections = lazy(() => import("./WorkspaceConnections").then(mo
 export type AppShellControllerProps = {
   className: string;
   style: CSSProperties;
-  sidebar: ComponentProps<typeof Sidebar>;
+  sidebar: import("../sidebar/Sidebar.types").SidebarProps;
   topBar: ComponentProps<typeof AppTopBar>;
   mainPane: Omit<MainPaneProps, "onOpenProviderSettings" | "teamChat"> & {
     teamChat: Omit<MainPaneProps["teamChat"], "onOpenProviderSettings">;
@@ -416,6 +417,7 @@ function DesktopShell({
       ? { id: modelRoute.resourceId.slice("hosted-run:".length), location: "hosted" as const }
       : modelRoute?.page === "runs" && modelRoute.resourceId && isNativeTrainingResource(modelRoute.resourceId)
         ? { id: modelRoute.resourceId } : null;
+  const chatSidebar = dock.arrangement() === "Chat" && dock.isVisible("conversations") && sidebar.productArea === "chat";
   const hasRunningWork = sidebar.runningSessionIds.size > 0 || Object.values(sidebar.terminalSummaries).some(summary => summary.tabCount > 0);
   return (
     <WorkspaceCommandsContext.Provider value={commands}>
@@ -428,7 +430,7 @@ function DesktopShell({
           diagnostics={<AppSettingsRoute {...settings} embedded initialSection="diagnostics" onBack={() => dock.close("logs")} />}>
         <div className={`${className} desktop-panel-shell docked-workspace-shell`} style={style} hidden={workspaceHidden} inert={workspaceHidden}>
           <WorkspaceCreditsProvider connection={topBar.connection} scope={topBar.creditsScope}>
-          <AppTopBar {...topBar}
+          <AppTopBar {...topBar} showTaskMenu={!chatSidebar}
             hasRunningWork={hasRunningWork}
             leading={<DesktopWorkspaceMenus sidebar={sidebar} topBar={topBar} hasRunningWork={hasRunningWork} />}
             people={<DesktopWorkspacePeople key={`team-people:${topBar.accountScope}`} sidebar={sidebar} />}
@@ -448,7 +450,20 @@ function DesktopShell({
               harness: settings.payload?.profile.activeProfile ? `Profile: ${settings.payload.profile.activeProfile}` : "Profile",
               team: dock.resume["team.section"] === "community" ? "All communities" : mainPane.teamChat.teamName ?? "Workspace",
             }} />
-            <WorkspaceDockBody tool="conversations"><RenderCommitBoundary id="sidebar"><Sidebar {...sidebar} openChats={openChats} /></RenderCommitBoundary></WorkspaceDockBody>
+            <WorkspaceDockBody tool="conversations"><RenderCommitBoundary id="sidebar"><Sidebar {...sidebar} openChats={openChats}
+              startChat={startChat} search={topBar.onOpenSearch}
+              inbox={() => {
+                const url = tasks?.board?.home && chatSetupUrl(sidebar.account?.baseUrl, tasks.board.teamId, "inbox");
+                if (url) window.open(url, "_blank", "noopener,noreferrer");
+                else void commands.open({kind:"route",route:workspaceTools.inbox.route});
+              }}
+              showAgents={async () => {
+                if (await commands.open({kind:"route",route:{kind:"view",view:"scheduled"}}) && isCurrentOwner()) {
+                  dock.setResume("agents", { section: "agents", filter: "catalog" });
+                }
+              }}
+              showConsole={() => void commands.open({kind:"route",route:workspaceTools.models.route})}
+              accountSettings={() => void commands.open({kind:"route",route:{kind:"settings",section:"account"}})} /></RenderCommitBoundary></WorkspaceDockBody>
             <ActivityStatusSlot.Provider value={activityStatus}><EditorStatusSlot.Provider value={editorStatus}><Suspense fallback={null}>
               <ResultsEvidenceFollow.Provider value={followEvidence}>
               <MainPane {...workspacePane} dockedModelRoutes={followingModelRoutes}

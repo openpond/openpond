@@ -26,12 +26,23 @@ export type RemoteAccessSettingsStatus = {
   supportedProtocolVersion: number;
   device: RemoteDevice | null;
   devices: RemoteDevice[];
+  selectionPending?: boolean;
+  selection?: {
+    scope: string;
+    mode: "all" | "selected";
+    sessionIds: string[];
+    tracking: string[];
+    revision: number;
+  };
+  choices?: { id: string; title: string }[];
   unresolvedTasks: { id: string; title: string; revision: string }[];
 };
 export type RemoteAccessSettingsAction =
   | "status"
   | "enable"
   | "disable"
+  | "selection"
+  | "tracking"
   | "retry"
   | "attach"
   | "rename"

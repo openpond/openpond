@@ -769,3 +769,36 @@
   position: fixed; inset: 0; visibility: hidden; pointer-events: none;
 }
 .workspace-dock-prepared { width: 100%; height: 100%; }
+
+.app-shell.desktop-panel-shell.docked-workspace-shell:not(:has(> .desktop-navigation-rail)) {
+  --desktop-rail-width: 0px;
+  grid-template-columns: 0 minmax(0, 1fr) 0;
+}
+.sidebar .chat-navigation { padding: 6px 8px; }
+.sidebar .chat-navigation .sidebar-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 30px;
+  text-align: left;
+}
+.sidebar footer.chat-navigation { flex-shrink: 0; border-top: 1px solid var(--border-subtle); }
+
+.sidebar .chat-nav-space { margin: 14px 20px 6px; font-size: 12px; font-weight: 600; }
+.sidebar .chat-navigation button span {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--accent-primary-fill);
+  color: var(--accent-primary);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}

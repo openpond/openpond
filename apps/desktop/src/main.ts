@@ -9,6 +9,7 @@ import { codexThreadUrl } from "./desktop-codex-thread.js";
 import { desktopBackground, initializeDesktopAppearance, setDesktopAppearance, trackWindowAppearance } from "./desktop-appearance.js";
 import { saveImageDownload } from "./desktop-image-download.js";
 import { prepareDesktopBrowserHome } from "./desktop-browser-home.js";
+import { clearTeamInboxNotifications, syncTeamInboxNotifications } from "./team-inbox-notifications.js";
 import { openUrlExternal } from "./desktop-browser-url.js";
 import { initializeDesktopExecutablePath, sendDesktopExecutablePath } from "./desktop-executable-path.js";
 import { app, BrowserWindow, Notification, dialog, ipcMain, shell, systemPreferences } from "electron";
@@ -655,6 +656,12 @@ function registerIpcHandlers(): void {
     else window.maximize();
     return true;
   });
+  handleTrackedIpc("openpond:team-inbox:sync", (event, ids: unknown) =>
+    syncTeamInboxNotifications(ids, id => {
+      if (event.sender.isDestroyed() || event.sender !== mainWindow?.webContents) return;
+      showMainWindow();
+      event.sender.send("openpond:team-inbox:open", id);
+    }));
   const notificationIds = new Set<string>();
   handleTrackedIpc("openpond:notification", (_event, raw: unknown) => {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("Invalid notification.");
@@ -790,7 +797,12 @@ async function createWindow(): Promise<void> {
   launch = opening;
   opening.splash.once("closed", () => { if (launch === opening) launch = null; });
   trackWindowAppearance(mainWindow);
+  mainWindow.webContents.on("render-process-gone", clearTeamInboxNotifications);
+  mainWindow.webContents.on("did-start-navigation", ({ isMainFrame, isSameDocument }) => {
+    if (isMainFrame && !isSameDocument) clearTeamInboxNotifications();
+  });
   mainWindow.on("closed", () => {
+    clearTeamInboxNotifications();
     mainWindow = null;
     stopBrowserControlWorker();
   });

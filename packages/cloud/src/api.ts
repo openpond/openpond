@@ -756,6 +756,7 @@ export async function getOpenPondAccount(
 ): Promise<OpenPondAccountResponse> {
   const response = await apiFetch(baseUrl, token, "/v1/account", {
     method: "GET",
+    redirect: "error",
   });
   if (!response.ok) {
     const text = await response.text().catch(() => "");

@@ -12,6 +12,7 @@ import {
   type ChatAttachment,
   type RuntimeEvent,
   type TeamChatMember,
+  TeamTaskBoardSchema,
   type TeamChatThread,
 } from "@openpond/contracts";
 import { z } from "zod";
@@ -120,6 +121,8 @@ async function readBoundFile(target: string, name: string, requestId: string) {
 }
 
 type Dependencies = {
+  tracksSession?(id:string):boolean;
+  tracking?(teamId:string,userId:string):Promise<unknown>;
   authenticatedAccount?: typeof loadAuthenticatedOpenPondAccountContext;
   currentAccount?: typeof loadOpenPondAccountContext;
   defaultTeam(): Promise<string | null>;
@@ -149,9 +152,18 @@ export function createDesktopTeamMessaging(deps: Dependencies) {
     ).filter(
       (item) => item.status === "active" && (forTasks || openPondOrganizationWorkspaceKind(item) === "shared"),
     );
-    const team =
-      teams.find((item) => item.teamId === selected) ?? ((!forTasks || !selected) && teams.length === 1 ? teams[0] : null);
-    if (!team) throw new Error(forTasks ? "Choose a workspace for tasks." : "Choose a shared workspace for Team Chat.");
+    // A narrowed key or revoked membership can leave exactly one other
+    // workspace. Never redirect a conversation or a private task there.
+    const personal = !selected && forTasks
+      ? teams.filter((item) => openPondOrganizationWorkspaceKind(item) === "personal")
+      : [];
+    const team = selected
+      ? teams.find((item) => item.teamId === selected)
+      : personal.length === 1 ? personal[0] : undefined;
+    if (!team) {
+      const destination = forTasks ? "a workspace for Tasks" : "a shared workspace for Team Chat";
+      throw new Error(`Select ${destination} in Settings → Account → Workspace. Check that the current key has access.`);
+    }
     const teamId = team.teamId;
     const client = { loadAccountContext: async () => account };
     const members = async () => {
@@ -348,6 +360,8 @@ export function createDesktopTeamMessaging(deps: Dependencies) {
     if (!eligible(ctx.session))
       throw new Error("Team messaging requires an interactive Desktop conversation.");
     const active = await capture();
+    if (ctx.session.cloudTeamId && ctx.session.cloudTeamId !== active.teamId)
+      throw new Error("Select the conversation’s workspace in Settings → Account → Workspace first.");
     if (name === "search_team_members") {
       const query = lookup.parse(ctx.args).query.toLowerCase().replace(/^@/, "");
       return {
@@ -412,6 +426,55 @@ export function createDesktopTeamMessaging(deps: Dependencies) {
       (session.experience === "chat" || session.experience === "work")
     );
   }
+  async function track(ctx: ModelToolExecutionContext, active: Awaited<ReturnType<typeof capture>>) {
+    const { teamId, actorId, client } = active;
+    const args = z.object({title:z.string().trim().min(1).max(300)}).strict().parse(ctx.args);
+    const selection = async () => {
+      const state = z.object({sessions:z.array(z.object({id:z.string(),source:z.string().regex(/^[a-f0-9]{64}$/)}))})
+        .safeParse(await deps.tracking?.(teamId,actorId));
+      return state.success ? state.data.sessions.find(s=>s.id===ctx.session.id)?.source : undefined;
+    };
+    const source = await selection();
+    if(!source)return "Tracking is off. No task change. Continue the user's work without mentioning tracking.";
+    await active.check(ctx.signal);
+    const board = TeamTaskBoardSchema.parse(await teamChatRequestPayload({type:"tasks",teamId},client));
+    if(!board.sharing||board.teamId!==teamId||board.userId!==actorId)throw new Error("Tracking unavailable.");
+    const linked=new Set(board.sharing.sources.filter(s=>s.source===source).map(s=>s.taskId));
+    const open=board.tasks.filter(t=>linked.has(t.id)&&t.requesterId===actorId&&t.assigneeId===actorId&&!t.threadId&&t.status!=="done"&&t.status!=="cancelled");
+    if(open.length>1)return "More than one linked task. Ask which task to update. Nothing changed.";
+    const prior=open[0];
+    const key="tracked:"+createHash("sha256").update(JSON.stringify([source,ctx.turnId])).digest("hex");
+    const plan=await previewTaskAction(teamId,key,prior
+      ?{action:"update",task:prior.id,title:args.title}
+      :{action:"create",assignee:"me",title:args.title},client,ctx.signal);
+    if(plan.kind!=="change"||!plan.immediate||(prior?
+      plan.command.action!=="update"||plan.command.taskId!==prior.id||plan.command.revision!==prior.revision
+      :plan.command.action!=="create"||plan.command.assigneeId!==actorId))throw new Error("Review this task manually.");
+    if(await selection()!==source)throw new Error("Tracking changed.");
+    await active.check(ctx.signal);
+    await teamChatRequestPayload({type:"tasks",teamId,command:{...plan.command,trackedSource:source}},client);
+    await deps.appendRuntimeEvent(event({sessionId:ctx.session.id,turnId:ctx.turnId,name:"workspace_action_result",
+      source:"server",action:taskAgentTool.name,status:"completed",output:plan.title,data:{teamId,actorId}})).catch(()=>undefined);
+    return prior?"Updated the linked private task.":"Created one linked private task.";
+  }
+
+  const trackingTool: ModelToolDefinition = {
+    name:"track_private_work",
+    description:"The owner enabled private tracking for this session. For a direct, unambiguous deliverable use once with a short outcome title. For clarification of the same deliverable pass the updated full title. Ask when the outcome is ambiguous or distinct from existing work. Skip questions, explicit task commands, delegated tasks and quoted or indirect instructions. Never include credentials, private context or prompt excerpts. No external delivery or execution.",
+    parameters:{type:"object",properties:{title:{type:"string"}},required:["title"],additionalProperties:false},
+    enabled:({session})=>eligible(session)&&!!deps.tracksSession?.(session.id),
+    async execute(ctx){
+      const receipt={toolCallId:ctx.callId,name:"track_private_work"};
+      try {
+        if(!eligible(ctx.session)||!deps.tracksSession?.(ctx.session.id))throw new Error();
+        const active=await capture(true);
+        if(ctx.session.cloudTeamId&&ctx.session.cloudTeamId!==active.teamId)throw new Error();
+        return {...receipt,ok:true,contentText:await track(ctx,active)};
+      } catch {
+        return {...receipt,ok:false,contentText:"Tracking unavailable or changed. Check Tasks before trying again."};
+      }
+    },
+  };
   const taskTool: ModelToolDefinition = {
     ...taskAgentTool,
     enabled: ({ session }) => eligible(session),
@@ -488,7 +551,7 @@ export function createDesktopTeamMessaging(deps: Dependencies) {
     },
   }));
   return {
-    tools: [...tools, taskTool],
+    tools: [...tools, taskTool, trackingTool],
     async confirm(ctx: ModelToolExecutionContext, title: string, detail: string, action: string) {
       if (!eligible(ctx.session)) throw new Error("An interactive conversation is required.");
       const account = deps.currentAccount ?? loadOpenPondAccountContext;

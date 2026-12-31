@@ -33,6 +33,14 @@ contextBridge.exposeInMainWorld("openpond", {
     account: (value: unknown, loginSucceeded: boolean) => ipcRenderer.invoke("openpond:analytics:account", value, loginSucceeded),
   },
   updates,
+  teamInbox: {
+    sync: (ids: string[]) => ipcRenderer.invoke("openpond:team-inbox:sync", ids),
+    onOpen: (callback: (id: string) => void) => {
+      const listener = (_event: Electron.IpcRendererEvent, id: string) => callback(id);
+      ipcRenderer.on("openpond:team-inbox:open", listener);
+      return () => ipcRenderer.removeListener("openpond:team-inbox:open", listener);
+    },
+  },
   notify: (payload: unknown) => ipcRenderer.invoke("openpond:notification", payload),
   onPonderNotification: (callback: (payload: { id: string }) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, payload: { id: string }) => callback(payload);

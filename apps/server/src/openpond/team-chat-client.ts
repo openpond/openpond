@@ -33,6 +33,7 @@ import {
 } from "@openpond/contracts";
 import type { RuntimeAccountContext } from "@openpond/runtime";
 import { z } from "zod";
+import { AccountRequestError } from "./account-public-api-client.js";
 import {
   hostedApiAuthHeaders,
   resolveHostedApiAccess,
@@ -49,6 +50,7 @@ export type TeamChatRequestAction =
   | { type: "task_share"; teamId: string; command: Record<string, unknown> }
   | { type: "task_proposals"; teamId: string; command: Record<string, unknown> }
   | { type: "task_library"; teamId: string; kind: "files" | "chats"; cursor?: string; fileId?: string }
+  | {type:"task_activity";teamId:string;taskId:string}
   | { type: "tasks"; teamId: string; command?: Record<string, unknown> }
   | { type: "members"; teamId: string }
   | { type: "agents"; teamId: string }
@@ -123,6 +125,7 @@ export type TeamChatRequestResult =
   | { id: string; downloadURL: string }
   | { proposals: Array<{ title: string; assigneeId: string | null; dueAt: string | null; notes: string }> }
   | { shared: true }
+  | z.infer<typeof activity>
   | TeamTaskBoard
   | { members: TeamChatMember[] }
   | { agents: TeamChatAgentCatalogEntry[] }
@@ -212,7 +215,7 @@ export async function teamChatRequestPayload(
     request.path,
     request.init,
     dependencies,
-    action.type === "tasks" ||
+    action.type === "task_activity" || action.type === "tasks" ||
       action.type === "task_share" ||
       action.type === "task_proposals" ||
       action.type === "task_library"
@@ -247,13 +250,28 @@ async function requestTeamChatApi(
   const headers = hostedApiAuthHeaders(access.token);
   headers.set("Content-Type", "application/json");
   if (teamId) headers.set("X-OpenPond-Team-Id", teamId);
-  const response = await (dependencies.fetchImpl ?? fetch)(`${access.apiBaseUrl}${path}`, {
-    ...init,
-    headers,
-  });
+  const url = `${access.apiBaseUrl}${path}`;
+  const reading = !init.method || init.method === "GET";
+  let response: Response;
+  try {
+    response = await (dependencies.fetchImpl ?? fetch)(url, {
+      ...init,
+      redirect: reading ? "manual" : "error",
+      headers,
+    });
+  } catch (error) {
+    if (!reading || init.signal?.aborted || !(error instanceof TypeError)) throw error;
+    throw new AccountRequestError(502, "team_read_unavailable", "Could not reach the team service.");
+  }
+  // A protected origin can redirect to a login page. Never forward credentials
+  // there or treat an authentication challenge as a temporary read failure.
+  if (response.status >= 300 && response.status < 400) {
+    throw new AccountRequestError(401, "team_login_required", "Sign in to the configured team API origin.");
+  }
   const payload = (await response.json().catch(() => ({}))) as {
     error?: unknown;
     message?: unknown;
+    retryable?: unknown;
   };
   if (!response.ok) {
     const message =
@@ -262,7 +280,12 @@ async function requestTeamChatApi(
         : typeof payload.error === "string"
           ? payload.error
           : response.statusText;
-    throw new Error(message);
+    throw new AccountRequestError(
+      response.status,
+      typeof payload.error === "string" ? payload.error : null,
+      message,
+      typeof payload.retryable === "boolean" ? payload.retryable : undefined,
+    );
   }
   return payload;
 }
@@ -273,6 +296,8 @@ function requestForAction(action: TeamChatRequestAction): {
 } {
   const teamQuery = `teamId=${encodeURIComponent(action.teamId)}`;
   switch (action.type) {
+    case "task_activity":
+      return {path:"/v1/team-chat/tasks?"+teamQuery+"&activity="+encodeURIComponent(action.taskId)};
     case "task_share":
       return post("/v1/team-chat/tasks/share-file", { ...action.command, teamId: action.teamId });
     case "task_proposals":
@@ -288,11 +313,11 @@ function requestForAction(action: TeamChatRequestAction): {
     case "tasks":
       return action.command
         ? post("/v1/team-chat/tasks", { ...action.command, teamId: action.teamId })
-        : { path: "/v1/team-chat/tasks?" + teamQuery };
+        : { path: "/v1/team-chat/tasks?home=1&" + teamQuery };
     case "attachment_upload":
       throw new Error("attachment uploads must use the coordinated upload path");
     case "members":
-      return { path: `/v1/team-chat/members?${teamQuery}` };
+      return { path: `/v1/team-chat/members?${teamQuery}&viewerThumbnail=1` };
     case "agents":
       return { path: `/v1/team-chat/agents?${teamQuery}` };
     case "threads":
@@ -421,8 +446,15 @@ function requestForAction(action: TeamChatRequestAction): {
   }
 }
 
+const activity=z.object({
+ teamId:z.string(),userId:z.string(),taskId:z.string(),revision:z.number(),more:z.boolean(),
+ items:z.array(z.object({id:z.string(),actor:z.string(),at:z.string(),label:z.string(),revision:z.number().nullable()})),
+ jobs:z.array(z.object({id:z.string(),at:z.string(),name:z.string(),version:z.number(),model:z.string().nullable(),status:z.string(),
+ attempts:z.number().nullable(),retry:z.boolean(),duration:z.number().nullable(),tokens:z.number().nullable()}))
+});
 function schemaForAction(action: TeamChatRequestAction): z.ZodType {
   switch (action.type) {
+    case "task_activity": return activity;
     case "task_share":
       return z.object({ shared: z.literal(true) });
     case "task_proposals":

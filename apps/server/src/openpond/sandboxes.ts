@@ -1,3 +1,4 @@
+import { AccountRequestError } from "./account-public-api-client.js";
 import { scopedAppConnections } from "./app-server-connected-apps.js";
 import { createTrainingClient } from "openpond-sdk/training";
 import type { HarnessPolicySourcePackage } from "@openpond/harness";
@@ -574,7 +575,17 @@ export async function sandboxRequestPayload(
   if (action.type === "model_runs") {
     const baseUrl = apiBaseUrlFromSandboxApiUrl(sandboxApiUrl);
     if (!baseUrl) throw new Error("Model history requires an OpenPond API origin.");
-    return listModelRuns({ apiKey, baseUrl, teamId: action.teamId }, action.filters);
+    return listModelRuns({
+      apiKey, baseUrl, teamId: action.teamId,
+      fetch: async (target, init) => {
+        const result = await fetch(target, { ...init, redirect: "error" });
+        if (result.status === 401 || result.status === 403) {
+          await result.body?.cancel().catch(() => {});
+          throw new AccountRequestError(result.status, "model_run_access_denied");
+        }
+        return result;
+      },
+    }, action.filters);
   }
   if (action.type === "agent_history" || action.type === "agent_run_output") {
     const { teamId } = normalizeSandboxListInput(action.payload);
@@ -623,17 +634,18 @@ export async function sandboxRequestPayload(
     }) };
   }
   if (action.type === "agent_list") {
-    return {
-      ...(await requestSandboxPublicApiRoot({
-        apiKey,
-        sandboxApiUrl,
-        path: sandboxScopedCollectionPath(
-          "/agents",
-          normalizeSandboxListInput(action.payload)
-        ),
-      })),
-      account,
-    };
+    const payload = await requestSandboxPublicApiRoot({
+      apiKey,
+      sandboxApiUrl,
+      path: sandboxScopedCollectionPath(
+        "/agents",
+        normalizeSandboxListInput(action.payload)
+      ),
+    });
+    if (!Array.isArray(payload.agents)) {
+      throw new Error("Agent directory unavailable.");
+    }
+    return { ...payload, account };
   }
   if (action.type === "agent_upsert") {
     return {
@@ -1453,14 +1465,19 @@ async function requestSandboxPublicApiRoot(params: {
   timeoutMs?: number;
   signal?: AbortSignal;
 }): Promise<Record<string, unknown>> {
+  const root = sandboxPublicApiRootUrl(params.sandboxApiUrl);
   const response = await apiFetch(
-    sandboxPublicApiRootUrl(params.sandboxApiUrl),
+    root,
     params.apiKey,
     params.path,
     {
       method: params.method ?? "GET",
       signal: params.signal,
-      headers: { ...(params.idempotencyKey ? { "idempotency-key": params.idempotencyKey } : {}), ...(params.teamId ? { "X-OpenPond-Team-Id": params.teamId } : {}) },
+      redirect: "error",
+      headers: {
+        ...(params.idempotencyKey ? { "idempotency-key": params.idempotencyKey } : {}),
+        ...(params.teamId ? { "X-OpenPond-Team-Id": params.teamId } : {}),
+      },
       ...(params.body ? { body: JSON.stringify(params.body) } : {}),
       ...(params.timeoutMs !== undefined
         ? { timeoutMs: params.timeoutMs }

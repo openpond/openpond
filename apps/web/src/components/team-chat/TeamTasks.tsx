@@ -19,9 +19,11 @@ import type {
   TeamTaskItem,
   TeamTaskOperation,
 } from "@openpond/contracts";
-import { apiFetch } from "../../api/api-client";
+import { ApiRequestError, apiFetch } from "../../api/api-client";
+import { ConnectionRequestError } from "../../api/connection-status";
 import { connectionQueryScope } from "../../lib/query-scope";
-import { useAppToast } from "../../app/AppToastContext";
+import { useAppToast, useErrorToast } from "../../app/AppToastContext";
+import { TeamInboxAlerts, useTeamInboxNotifications } from "../../hooks/useTeamInboxNotifications";
 import { TeamPdfContext } from "./TeamPdf";
 import { navigateDesktopRoute } from "../labs/lab-primary-tab-state";
 import { BriefcaseBusiness, CheckCircle2 } from "../icons";
@@ -48,6 +50,7 @@ export type TaskPage =
   | { kind: "propose"; text?: string }
   | { kind: "share"; id: string; revision: number; name: string }
   | { kind: "link"; link: import("@openpond/contracts").TeamTaskLink }
+  | {kind:"session";sessionId:string}
   | { kind: "attach"; file: FileOutputRef };
 
 export type TaskActions = {
@@ -73,6 +76,12 @@ export const TaskScope = createContext<React.ContextType<typeof TeamPdfContext>>
 const TaskContext = createContext<TaskActions | null>(null);
 export const useTeamTasks = () => useContext(TaskContext);
 
+function interruptedBoardRead(error: unknown) {
+  return error instanceof ConnectionRequestError ||
+    (error instanceof ApiRequestError && error.retryable !== false &&
+      [408, 429, 502, 503, 504].includes(error.status));
+}
+
 export function TeamTaskProvider({
   children,
   sessions,
@@ -82,10 +91,14 @@ export function TeamTaskProvider({
   openSession,
   accountScope,
   personalWorkspaceId,
+  webBase,
+  inboxMuted,
 }: {
   children: ReactNode;
   accountScope: string | null;
   personalWorkspaceId: string | null;
+  webBase?: string | null;
+  inboxMuted: boolean;
 } & Pick<TaskActions, "threads" | "sessions" | "openDm" | "openChat" | "openSession">) {
   const shared = useContext(TeamPdfContext);
   const scope =
@@ -124,8 +137,10 @@ export function TeamTaskProvider({
     queryKey: key,
     enabled,
     staleTime: 30_000,
+    refetchOnWindowFocus: "always",
+    refetchOnReconnect: "always",
     gcTime: 0,
-    retry: false,
+    retry: (failures, error) => failures < 2 && interruptedBoardRead(error),
     queryFn: async ({ signal }) =>
       validate(
         await apiFetch<TeamTaskBoard>(connection!, route + "?teamId=" + encodeURIComponent(teamId!), {
@@ -134,9 +149,11 @@ export function TeamTaskProvider({
       ),
   });
   const board = enabled && !query.isError ? query.data : undefined;
-  useEffect(() => {
-    if (page && query.error) toast?.(query.error.message, "error");
-  }, [page, query.error, toast]);
+  const inboxAlerts = useTeamInboxNotifications({
+    owner, accountScope, webBase, teamId, actorId, board, muted: inboxMuted,
+    deferSync: query.isFetching || interruptedBoardRead(query.error), refetch: query.refetch,
+  });
+  useErrorToast(query.error, { enabled: enabled && !!(page || webBase) });
   useEffect(() => {
     if (!enabled) return;
     let timer: number | undefined;
@@ -231,7 +248,7 @@ export function TeamTaskProvider({
   return (
     <TaskScope.Provider value={scope}>
       <TaskContext.Provider value={enabled ? actions : null}>
-        {children}
+        <TeamInboxAlerts.Provider value={inboxAlerts}>{children}</TeamInboxAlerts.Provider>
       </TaskContext.Provider>
     </TaskScope.Provider>
   );
@@ -244,6 +261,7 @@ export const pageTitle: Record<TaskPage["kind"], string> = {
   chief: "Chief schedule",
   run: "Run with agent",
   rule: "Follow up once",
+  session:"Private session task",
   attach: "Attach file to task",
   propose: "Propose assignments",
   share: "Share file",

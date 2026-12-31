@@ -18,6 +18,111 @@ Options:
   --json
   --yes
 ```
+## connect
+
+```text
+Usage:
+  openpond connect [--team <workspace>] [--as <name>] [--client codex|claude-code|terminal] [--connection <local-name>] [--json|--no-browser] [--resume|--cancel|--restart]
+  openpond connect --client codex|claude-code --json  Show the private link, code and expiry, then wait for approval
+  openpond connect --resume --json  Finish approval in the same home and connection
+  openpond connect --restart  Request fresh approval after denial, expiry or confirmed web revocation
+  openpond team guide  Read setup and recovery offline
+
+Options:
+  --access
+  --as <string>
+  --cancel
+  --client <string>
+  --connection <string>
+  --json
+  --no-browser
+  --restart
+  --resume
+  --team <string>
+```
+## tasks
+
+```text
+Usage:
+  openpond tasks [list|show|activity] [task] [--account <handle>] [--team-id <id>] [--json]
+  openpond tasks list [--scope mine|delegated] [--state open|all|assigned|in_progress|blocked|done|cancelled] [--limit 1-50] [--cursor <next>]  Read your signed-in account's tasks
+  openpond tasks show <task>  Read one assignment and its notes
+  openpond tasks activity <task> [--cursor <next>]  Read task events and your linked runs
+
+Options:
+  --cursor <string>
+  --limit <string>
+  --scope <string>
+  --state <string>
+  --team-id <string>
+```
+## team
+
+```text
+Usage:
+  openpond team <guide|me|bind|notice|hook|arm|disarm|who|send|status|inbox|thread|reply|task|exchange|review|follow|impacts|suggest|withdraw|disconnect> [id] [--connection <local-name>] [--stdin] [--request-id <id>] [--take <delivery>] [--json]
+  openpond team guide  Read the offline guide
+  openpond team me [--contact <name>]  Check the selected address
+  openpond team who [name] [--cursor <next>]  Confirm one eligible recipient
+  openpond team send <recipient> --stdin --request-id <id>  Propose a question
+  openpond team status [request-id]  Recover an interrupted proposal
+  openpond team inbox [--cursor <next>]  List pending headers
+  openpond team thread <root> [--cursor <next>]  Read a page of the exchange without taking deliveries
+  openpond team thread <root> --take <delivery>  Take only the selected delivery
+  openpond team reply <root> --stdin --request-id <id>
+  openpond team task assign <recipient> --stdin --request-id <id>  Propose one new assignment
+  openpond team task assign --from <root> --stdin --request-id <id>  Link an existing question
+  openpond team task list [--cursor <next>]  List tasks linked to this contact
+  openpond team task list --watch  Wait for unmuted incoming assignment IDs without reading or accepting work
+  openpond team task list --watch --notify  Show clickable assignment alerts on macOS or Linux
+  openpond team task show <task>  Check the owner and current revision
+  openpond team task accept <task> --revision <n> --request-id <id>  Request approval to start or resume progress. No tools run
+  openpond team task amend <task> --revision <n> --stdin --request-id <id>  Propose a revised title as requester
+  openpond team task update <task> --revision <n> --status in_progress|blocked|done|cancelled [--stdin] --request-id <id>
+  openpond team follow <answer> --until <ISO timestamp> [--issue <url> | --task <id>] --request-id <id>
+  openpond team impacts [id]
+  openpond team suggest --from <task> --to <department> [--purpose <purpose>] --stdin --request-id <id>
+  openpond team withdraw <suggestion> --request-id <id>
+  openpond team review <review-id>  Open the private review link
+  openpond team exchange start <task> --revision <n> --to @member/contact --limit <2-12> --until <UTC> --request-id <id>  Ask both owners to allow task replies
+  openpond team exchange list [--watch]  Find mutually approved task conversations for this contact
+  openpond team exchange <id> [--watch]  Check approvals or wait up to 15 minutes for a turn
+  openpond team exchange take <id> --turn <n>  Reserve one authorized reply
+  openpond team exchange reply <id> --turn <n> --request-id <id> --stdin  Send one task reply
+  openpond team review --terminal [review-id]  Pair a separate owner-only review session
+  openpond team bind <session-uuid>  Confirm in your own terminal
+  openpond team notice  Root prompt hook only
+  openpond team hook  Print optional Claude Code session hooks without installing
+  openpond team arm  Authorize one Claude Code question reminder in a private terminal
+  openpond team disarm  Cancel local reminder permission
+  openpond team inbox --watch --notify  Show clickable Inbox alerts on macOS or Linux
+  openpond team inbox --watch [--wake-once]  Print notices or confirm one Codex question reminder
+  openpond team disconnect  Revoke the entire connection
+
+Options:
+  --access
+  --connection <string>
+  --contact <string>
+  --cursor <string>
+  --from <string>
+  --issue <string>
+  --json
+  --limit <integer>
+  --notify
+  --purpose <string>
+  --request-id <string>
+  --revision <integer>
+  --status <string>
+  --stdin
+  --take <string>
+  --task <string>
+  --terminal
+  --to <string>
+  --turn <integer>
+  --until <string>
+  --wake-once
+  --watch
+```
 ## learning
 
 ```text

@@ -1082,9 +1082,12 @@ export class OpenPondSandboxClient extends OpenPondSandboxInstanceClient {
     ).then((payload) => payload.build);
   }
 
-  listOrganizations(): Promise<OpenPondOrganization[]> {
+  async listOrganizations(): Promise<OpenPondOrganization[]> {
     return this.requestApiRoot<OpenPondOrganizationsResponse & { teams?: OpenPondOrganization[] }>(
-      "/organizations"
+      "/organizations",
+      {
+        redirect: "error",
+      }
     ).then((payload) => payload.organizations ?? payload.teams ?? []);
   }
 

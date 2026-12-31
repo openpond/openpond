@@ -1,7 +1,9 @@
+import { CollaborationHome } from "./CollaborationHome";
 import { VoiceProviderContext } from "../../lib/voice-preferences";
 import { lazy, Suspense, useContext, useState, type ComponentProps, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Plus } from "../icons";
+import { Plus, ListChecks } from "../icons";
+import { useTeamTasks } from "../team-chat/TeamTasks";
 import type { Session } from "@openpond/contracts";
 import { ChatContextAccountScope } from "../../hooks/useChatContextSelection";
 import { useChatCompletionActivity } from "../../hooks/useChatCompletionActivity";
@@ -49,6 +51,7 @@ type Props = {
   trainingHandoff: ReactNode;
   start: {
     message: string;
+    webBaseUrl:string|null;
     sync: ComponentProps<typeof WorkspaceSyncButton> | null;
     resourceKind: ComponentProps<typeof ModelTrainingStarterCards>["resourceKind"];
     onOpenModel: ComponentProps<typeof ModelTrainingStarterCards>["onOpenModel"];
@@ -140,10 +143,10 @@ export function MainConversationPane({
             <section className="start-panel">
               <div className="start-panel-content">
                 <div className="start-welcome">
-                  <h1>{start.message}</h1>
+                  <h1>{start.resourceKind || composer.experience === "development" ? start.message : "What are we working on?"}</h1>
                   {start.sync && <WorkspaceSyncButton {...start.sync} />}
                 </div>
-                <ModelTrainingStarterCards
+                {start.resourceKind || composer.experience === "development" ? <ModelTrainingStarterCards
                   draftStore={composer.draftStore}
                   scopeKey={composer.draftStore.getScopeKey()}
                   submissionScopeKey={composer.submissionScopeKey}
@@ -153,7 +156,7 @@ export function MainConversationPane({
                   resourceKind={start.resourceKind}
                   onOpenModel={start.onOpenModel}
                   onFocus={() => setStarterFocusVersion((current) => current + 1)}
-                />
+                /> : <CollaborationHome base={start.webBaseUrl} draftStore={composer.draftStore} />}
               </div>
               <div className="composer-stack start">
                 {approvalControls}
@@ -209,7 +212,10 @@ function ChatControls({
 function ChatTabsTrailing({ runningIds, historySessions, sessionId, onOpenSession }:
   Pick<Props, "historySessions" | "sessionId" | "onOpenSession"> & { runningIds: ReadonlySet<string> }) {
   const dock = useWorkspaceDock();
+  const tasks=useTeamTasks();
   return <>
+    {sessionId && tasks?.board?.sharing && <button type="button" className="workspace-tab-add app-tooltip" data-tooltip="Attach to task" data-tooltip-placement="bottom"
+      aria-label="Attach to task" onClick={()=>tasks.open({kind:"session",sessionId})}><ListChecks size={15} aria-hidden /></button>}
     <button type="button" className="workspace-tab-add app-tooltip" data-tooltip="New chat" data-tooltip-placement="bottom"
       aria-label="New chat" onClick={dock.onNewChat}><Plus size={16} aria-hidden /></button>
     {historySessions && <span className="workspace-tabs-end">
