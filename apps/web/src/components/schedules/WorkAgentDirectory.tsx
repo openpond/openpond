@@ -143,7 +143,8 @@ export function WorkAgentDetail({ context, directory, select, refresh, selection
   type Panel = "overview" | "settings" | "chat" | "run" | "schedule" | "edit";
   const agent = directory.tasks.find(a => a.definitionId === selection || "task:" + a.id === selection);
   const canChat = chatAllowed(directory, agent);
-  const [panel, show] = useState<Panel>(!canChat || agent?.agentEnabled === false || agent?.runTarget === "device" ? "overview" : "chat");
+  const hasInbox = agent?.runTarget === "cloud" && !!agent.inbox;
+  const [panel, show] = useState<Panel>(hasInbox || (canChat && agent?.agentEnabled !== false && agent?.runTarget === "cloud") ? "chat" : "overview");
   const [focus, setFocus] = useState<SetupSection>();
   const [actionId, choose] = useState<string>();
   const tasks = useTeamTasks();
@@ -175,11 +176,15 @@ export function WorkAgentDetail({ context, directory, select, refresh, selection
   const owner = agent.access === "creator";
   const enabled = agent.agentEnabled !== false && !updating && agent.runTarget === "cloud";
   const available = enabled && canChat;
+  // Reading a paused inbox must not create or reactivate a contact.
+  const chat = available || hasInbox
+    ? <AgentConversation key={agent.definitionId} agent={agent} context={context} open={open}
+        readOnly={!available} refresh={refresh} />
+    : null;
   if (directory.authoringOnly) return <>
     <DetailSection title={agent.name}>
       <small>{agent.runTarget === "device" ? "Computer" : "OpenPond Cloud"}</small>
-      {available ? <AgentConversation key={agent.definitionId} agent={agent} context={context} open={open} refresh={refresh} />
-        : <p>{agent.agentEnabled === false ? "Off. Chat is paused." :
+      {chat ?? <p>{agent.agentEnabled === false ? "Off. Chat is paused." :
           "Saved as draft. Enable hosted agent runs in this workspace to chat or schedule work."}</p>}
       <details>
         <summary>Agent settings</summary>
@@ -211,8 +216,8 @@ export function WorkAgentDetail({ context, directory, select, refresh, selection
     {!canChat && !directory.canRun && agent.agentEnabled !== false && <p>Saved as draft. Enable hosted agent runs and workspace billing to chat.</p>}
     <div className="scheduled-detail-actions agent-controls">
       {panel !== "overview" && <button type="button" className="training-button secondary" onClick={() => openPanel("overview")}>Details</button>}
-      <button type="button" className="training-button secondary" aria-pressed={panel === "chat"} disabled={!available}
-        onClick={() => openPanel("chat")}>Chat</button>
+      <button type="button" className="training-button secondary" aria-pressed={panel === "chat"} disabled={!chat}
+        onClick={() => openPanel("chat")}>{available ? "Chat" : "View conversation"}</button>
       <button type="button" className="training-button secondary" aria-pressed={panel === "run"} disabled={!canRun}
         onClick={() => openPanel("run")}><Play size={14} />Review task</button>
       <button type="button" className="training-button secondary" aria-pressed={panel === "schedule"} disabled={!canRun}
@@ -233,7 +238,7 @@ export function WorkAgentDetail({ context, directory, select, refresh, selection
       {!owner && <p>Your tasks and conversation are private. The creator manages this agent.</p>}
     </>}
     {panel === "edit" && owner && agent.setup && <WorkAgentBuilder key={agent.definitionId} {...props} editing={agent} focus={focus} cancelEdit={() => show("settings")} />}
-    {panel === "chat" && available && <AgentConversation key={agent.definitionId} agent={agent} context={context} open={open} refresh={refresh} />}
+    {panel === "chat" && chat}
     {panel === "run" && canRun && <WorkAgentBuilder key={actionId} {...props} agent={agent} actionId={actionId} />}
     {panel === "schedule" && canRun && <AddSchedule context={context} agent={agent} refresh={refresh} close={() => show("overview")} />}
     {panel === "overview" && <>
