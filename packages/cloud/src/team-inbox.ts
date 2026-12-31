@@ -1,3 +1,5 @@
+import { DEFAULT_OPENPOND_API_BASE_URL, DEFAULT_OPENPOND_WEB_BASE_URL } from "./urls.js";
+
 /** Deliberately independent of account, importer and ordinary Team Chat credentials. */
 export class InboxFailure extends Error {
   constructor(
@@ -8,25 +10,38 @@ export class InboxFailure extends Error {
     super(code);
   }
 }
+
+const domain = "." + new URL(DEFAULT_OPENPOND_WEB_BASE_URL).hostname;
+
+function isInboxSubdomain(origin: string) {
+  const url = URL.parse(origin);
+  return (
+    url !== null &&
+    url.origin === origin &&
+    url.protocol === "https:" &&
+    !url.port &&
+    origin !== DEFAULT_OPENPOND_API_BASE_URL &&
+    url.hostname.endsWith(domain) &&
+    /^[a-z0-9-]+$/.test(url.hostname.slice(0, -domain.length))
+  );
+}
+
 export function inboxOrigins(api: string, web: string) {
-  const endpoint = new URL(api);
-  const ui = new URL(web);
+  if (api === DEFAULT_OPENPOND_API_BASE_URL && web === DEFAULT_OPENPOND_WEB_BASE_URL)
+    return { api, web };
+
+  // A command or saved hook cannot choose a different pair for an existing grant.
   if (
-    endpoint.origin !== api ||
-    ui.origin !== web ||
-    endpoint.protocol !== "https:" ||
-    ui.protocol !== "https:" ||
-    endpoint.port ||
-    ui.port ||
-    !(ui.hostname === "openpond.ai" || /^[a-z0-9-]+\.openpond\.ai$/.test(ui.hostname)) ||
-    !(
-      endpoint.hostname === "api." + ui.hostname ||
-      endpoint.hostname === ui.hostname.replace(/\.openpond\.ai$/, "-api.openpond.ai")
-    )
+    api !== process.env.OPENPOND_API_URL?.replace(/\/$/, "") ||
+    web !== process.env.OPENPOND_BASE_URL?.replace(/\/$/, "") ||
+    api === web ||
+    !isInboxSubdomain(api) ||
+    !isInboxSubdomain(web)
   )
     throw new InboxFailure("invalid_origin_pair", 2);
   return { api, web };
 }
+
 export function createTeamInboxClient(input: {
   api: string;
   web: string;

@@ -32,6 +32,7 @@ import {
 import { createTeamInboxClient, inboxOrigins, InboxFailure } from "@openpond/cloud";
 import {
   resolveApiBaseUrlOption,
+  resolveBaseUrl,
   resolveBaseUrlOption,
   resolvePublicApiBaseUrl,
 } from "./common/urls";
@@ -596,10 +597,7 @@ export async function runInbox(ctx: CliCommandContext) {
     }
     if (ctx.command === "team") checkRecipient(ctx);
     const api = resolveApiBaseUrlOption(o) ?? resolvePublicApiBaseUrl();
-    const web =
-      resolveBaseUrlOption(o) ??
-      process.env.OPENPOND_BASE_URL ??
-      api.replace("https://api.", "https://").replace("-api.", ".");
+    const web = resolveBaseUrlOption(o) ?? resolveBaseUrl({});
     const origins = inboxOrigins(api, web);
     if (
       ctx.command === "team" &&
