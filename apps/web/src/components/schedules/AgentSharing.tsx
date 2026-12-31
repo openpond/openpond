@@ -10,7 +10,7 @@ import { agentRequest, type AgentContext, type WorkAgent } from "./work-agent-di
 type Audience = {
   shares: { id: string; version: number; targetType: "member" | "team"; targetUserId: string | null }[];
   members: { id: string; name: string | null }[];
-  canShare: boolean;
+  canShare: boolean; teamName: string;
 };
 export function AgentSharing({ context, agent }: { context: AgentContext; agent: WorkAgent }) {
   const [target, set] = useState("");
@@ -25,17 +25,20 @@ export function AgentSharing({ context, agent }: { context: AgentContext; agent:
   });
   useErrorToast(query.error);
   if (!query.data || query.isError) return null;
-  const { shares, members, canShare } = query.data;
-  const options = [{ value: "team", label: "Entire team" }, ...members.map(member => ({
+  const { shares, members, canShare, teamName } = query.data;
+  const options = [{ value: "team", label: "Everyone in " + teamName }, ...members.map(member => ({
     value: member.id, label: member.name || "Teammate",
   }))];
   const name = (id: string) => options.find(o => o.value === id)?.label ?? "Former member";
   async function change(recipient: string, version: number, grant?: string) {
+    const team = recipient === "team";
+    const audience = team ? "everyone in " + teamName : name(recipient);
     if (busy || !recipient || !await confirmAction({
-      title: grant ? "Revoke access for " + name(recipient) + "?" : "Let " + name(recipient) + " use " + agent.name + "?",
+      title: grant ? "Stop sharing v" + version + " with " + audience + "?" :
+        "Share " + agent.name + " v" + version + " with " + audience + (team ? ", including future members?" : "?"),
       body: grant ? "Remove this grant for v" + version + ". Other grants and independently shared results stay available."
-        : "v" + version + " uses each teammate’s own files and accounts. Review the instructions for private details. Your history and schedules stay private.",
-      confirmLabel: grant ? "Revoke" : "Share agent", tone: grant ? "danger" : undefined,
+        : "Each teammate uses their own files and accounts. Your history and schedules stay private. Review these instructions for private details before sharing.",
+      confirmLabel: grant ? "Stop sharing" : team ? "Share with everyone" : "Share agent", tone: grant ? "danger" : undefined,
     })) return;
     saving(true);
     try {
@@ -51,14 +54,15 @@ export function AgentSharing({ context, agent }: { context: AgentContext; agent:
     {!shares.length && <p>Only you</p>}
     {shares.map(grant => <div className="scheduled-detail-actions" key={grant.id}>
       {name(grant.targetUserId ?? "team")} can use v{grant.version}
-      <button type="button" disabled={busy} onClick={() => void change(grant.targetUserId ?? "team", grant.version, grant.id)}>Revoke</button>
+      <button type="button" disabled={busy} onClick={() => void change(grant.targetUserId ?? "team", grant.version, grant.id)}>Stop sharing</button>
     </div>)}
-    {canShare ? <>
+    {agent.templateId === "chief" ? <p>Chief stays private.</p> : canShare && teamName ? <>
+      <p className="work-agent-prompt">{agent.prompt}</p>
       <DropdownSelect label="Share with" floating topLayer searchable value={target}
         options={[{ value: "", label: "Choose teammates" }, ...options.filter(option =>
           !shares.some(grant => grant.version === agent.version && (grant.targetUserId ?? "team") === option.value))]} onChange={set} />
       <button type="button" className="training-button secondary" disabled={!target || busy}
-        onClick={() => void change(target, agent.version)}>Share version {agent.version}</button>
+        onClick={() => void change(target, agent.version)}>{target === "team" ? "Share with everyone" : "Share version " + agent.version}</button>
     </> : <p>Remove private sources and account bindings to share this version.</p>}
   </DetailSection>;
 }

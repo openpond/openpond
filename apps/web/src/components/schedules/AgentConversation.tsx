@@ -1,3 +1,4 @@
+import { useWorkDraft } from "../../lib/work-draft";
 import { AgentFilePicker, type FilePin } from "./WorkAgentBuilder";
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -30,13 +31,19 @@ type Transcript = {
 };
 
 export function AgentConversation({ agent, context, open, refresh }: {
-  agent: Pick<WorkAgent, "definitionId" | "name" | "agentEnabled">; context: AgentContext; open(id: string): void; refresh(): Promise<void>;
+  agent: Pick<WorkAgent, "id" | "definitionId" | "name" | "agentEnabled">; context: AgentContext; open(id: string): void; refresh(): Promise<void>;
 }) {
   const toast = useAppToast();
-  const [files, setFiles] = useState<FilePin[]>([]);
-  const [prompt, edit] = useState("");
+  const [draft, saveDraft, clearSubmitted] = useWorkDraft<{ prompt: string; files: FilePin[]; requestId: string }>([
+    "agent-chat", context.owner.teamId, context.owner.actorId, agent.id,
+  ]);
+  const { prompt = "", files = [] } = draft ?? {};
+  function compose(text: string, selection: FilePin[]) {
+    saveDraft(text || selection.length ? { prompt: text, files: selection, requestId: crypto.randomUUID() } : null);
+  }
+  const [importing, setImporting] = useState(false);
+  const [failedRequest, setFailedRequest] = useState<string>();
   const [busy, sending] = useState(false);
-  const request = useRef(crypto.randomUUID());
   const lock = useRef(false);
   const log = useRef<HTMLDivElement>(null);
   const scope = [connectionQueryScope(context.connection), context.owner, agent.definitionId];
@@ -65,6 +72,8 @@ export function AgentConversation({ agent, context, open, refresh }: {
   const turn = data?.activeTurn;
   const wait = turn?.wait;
   const paused = (data?.agentEnabled ?? agent.agentEnabled) === false;
+  const active = !!turn && ["queued", "running", "retry_scheduled"].includes(turn.status);
+  const canSend = !!prompt.trim() && !paused && !active && !busy && !wait && !importing;
   const read = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (!data?.cursor || read.current === data.cursor || transcript.error) return;
@@ -84,7 +93,7 @@ export function AgentConversation({ agent, context, open, refresh }: {
     if (log.current) log.current.scrollTop = log.current.scrollHeight;
   }, [data?.messages.length, wait?.id]);
   async function submit(response?: { turnId: string; waitId: string; body: Decision }) {
-    if (lock.current || !data) return;
+    if (lock.current || !data || (!response && !canSend)) return;
     lock.current = true;
     sending(true);
     try {
@@ -92,18 +101,17 @@ export function AgentConversation({ agent, context, open, refresh }: {
         await agentRequest(context, "agent-chat/turns/" + response.turnId + "/waits/" + response.waitId + "/resolve",
           response.body);
         void refresh().catch(() => toast?.("Refresh Activity for the latest status.", "error"));
-      } else if (prompt.trim() && !paused && !wait) {
+      } else if (canSend && draft) {
         await agentRequest(context, path + "/turns", { prompt: prompt.trim(),
           expectedAgentDefinitionId: data.agentDefinitionId,
           agentTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
           agentFiles: files.map(({id, version}) => ({id, version})),
-        }, request.current);
-        setFiles([]);
-        edit("");
-        request.current = crypto.randomUUID();
+        }, draft.requestId);
+        clearSubmitted(draft);
       }
       await transcript.refetch();
     } catch (error) {
+      if (!response && draft) setFailedRequest(draft.requestId);
       toast?.(error instanceof Error ? error.message : "Could not send. Try again.", "error");
     } finally { lock.current = false; sending(false); }
   }
@@ -115,7 +123,7 @@ export function AgentConversation({ agent, context, open, refresh }: {
       {data.messages.map(message => <p key={message.id}><strong>{message.role === "user" ? "You" : agent.name}</strong>
         {"\n"}{message.text}</p>)}
       {turn?.status === "failed" && <p role="alert">{turn.errorText || "The last request failed."}</p>}
-      {turn && ["queued","running","retry_scheduled"].includes(turn.status) && <p role="status">Working…</p>}
+      {active && <p role="status">Working…</p>}
     </div>
     {data.agentRuns?.filter((run, index) => index < 5 || run.wait).map(run => <div key={run.id}>
       <button type="button" className="scheduled-open-chat"
@@ -126,21 +134,18 @@ export function AgentConversation({ agent, context, open, refresh }: {
     {wait && turn && <WaitForm key={wait.id} wait={wait} busy={busy}
       send={body => void submit({turnId: turn.id, waitId: wait.id, body})} />}
     <fieldset disabled={busy || paused || !!wait} className="work-agent-form">
-      <AgentFilePicker context={context} files={files} change={next => {
-        request.current = crypto.randomUUID(); setFiles(next);
-      }} />
+      <AgentFilePicker context={context} files={files} onPending={setImporting} change={next => compose(prompt, next)} />
+      {!!files.length && <small>These files apply to this message only.</small>}
     </fieldset>
     <form className="scheduled-field" onSubmit={e => { e.preventDefault(); void submit(); }}>
-      <textarea rows={3} aria-label={"Message " + agent.name} placeholder={"Message " + agent.name}
-        value={prompt} disabled={busy || paused || !!wait} onChange={e => {
-          request.current = crypto.randomUUID(); edit(e.target.value);
-        }} onKeyDown={e => {
+      <textarea rows={3} maxLength={200000} aria-label={"Ask " + agent.name} placeholder={"Ask " + agent.name}
+        value={prompt} disabled={busy || paused || !!wait || importing} onChange={e => compose(e.target.value, files)} onKeyDown={e => {
           if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault(); e.currentTarget.form?.requestSubmit();
           }
         }} />
-      <button type="submit" className="training-button" disabled={busy || !prompt.trim() || paused || !!wait}>
-        {paused ? "Paused" : "Send"}</button>
+      <button type="submit" className="training-button" disabled={!canSend}>
+        {paused ? "Paused" : draft && draft.requestId === failedRequest ? "Retry" : "Send"}</button>
     </form>
   </section>;
 }

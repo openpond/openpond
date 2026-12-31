@@ -30,6 +30,7 @@ export function requirePublicSessionId(sessionId: string | null | undefined) {
 export const ProjectAgentOriginSchema = z.object({
   version: z.literal(1),
   role: z.enum(["launch", "worker"]),
+  mode: z.literal("chat").optional(),
   ownerKey: z.string().regex(/^[a-f0-9]{64}$/),
   projectKey: LocalAgentProjectKeySchema,
   projectCreatedAt: z.string().min(1),

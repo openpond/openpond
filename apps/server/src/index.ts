@@ -902,6 +902,8 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
   const projectAgents = createProjectAgents({
     store, projects: projectMemberships, installationId: ponderInstallation.installationId,
     captureOwner: () => captureAutomationOwner(null), reserve: createReservedSession, resolveApproval,
+    resumeChat: (input): Promise<import("@openpond/contracts").TaskInput> =>
+      turnRunner.updateTaskInput(input.sessionId, input.id, { action: "resume", expectedRevision: input.revision }),
     admit: (input): Promise<import("@openpond/contracts").TaskInput> => turnRunner.admitUserLocalMessage(input),
   });
   const teamMessaging = createDesktopTeamMessaging({

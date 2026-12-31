@@ -5,7 +5,7 @@ import { isDesktopLocalRequest } from "../local-human-authority.js";
 import type { HttpRouteContext } from "../http-route-types.js";
 import { ProjectMembershipError } from "../../workspace/project-membership-store.js";
 
-const route = /^\/v1\/ponder\/project-agents(?:\/([^/]+)\/(page|events|approval))?$/;
+const route = /^\/v1\/ponder\/project-agents(?:\/([^/]+)\/(page|events|approval|conversation))?$/;
 const pollInterval = 2_000;
 const authorityInterval = 15_000;
 
@@ -22,6 +22,11 @@ export async function handleProjectAgentRoutes({ deps, request, response, reques
   try {
     if (!match[1] && request.method === "POST") {
       sendJson(response, 201, await agents.start(await readJson(request, { maxBytes: 96_000 })));
+      return true;
+    }
+    if (match[2] === "conversation" && (request.method === "GET" || request.method === "POST")) {
+      sendJson(response, 200, await agents.conversation(projectKey, decodeURIComponent(match[1]!),
+        request.method === "POST" ? await readJson(request, { maxBytes: 96_000 }) : undefined));
       return true;
     }
     if (match[2] === "approval" && (request.method === "GET" || request.method === "POST")) {
