@@ -473,7 +473,7 @@ export function useAppPrimaryRuntime() {
     refreshDirectory: teamChat.refreshDirectory,
   });
   useTeamChatIncomingToast({
-    scope: JSON.stringify([connectionQueryScope(connection), bootstrap?.server.id, accountScopeKey, teamChatTeamId]),
+    scope: JSON.stringify([connectionQueryScope(connection), bootstrap?.server.id, accountScopeKey, teamChatTeamId, teamChat.currentUserId]),
     notification: teamChat.incomingNotification,
     dismiss: teamChat.dismissIncomingNotification,
     selectThread: teamChat.selectThread,

@@ -1,3 +1,4 @@
+import { connectionQueryScope } from "../../lib/query-scope";
 import { AvatarContent } from "../navigation/MemberAvatar";
 import { TaskMessage } from "./TeamTasks";
 import { TeamPdfCard } from "./TeamPdf";
@@ -189,7 +190,8 @@ export function TeamChatMessageRow(props: TeamChatMessageRowProps) {
         )}
         <TaskMessage message={props.message}/>
         {!props.message.deletedAt && props.message.attachments.length > 0 ? (
-          <TeamChatMessageImages message={props.message} connection={props.connection} />
+          <TeamChatMessageImages message={props.message} connection={props.connection}
+            onReply={canReply ? () => props.onReply(props.message) : undefined} />
         ) : null}
         {aiRef ? (
           <button
@@ -223,6 +225,7 @@ export function TeamChatMessageRow(props: TeamChatMessageRowProps) {
 }
 
 function TeamChatMessageImages(props: {
+  onReply?: () => void;
   message: TeamChatMessage;
   connection: ClientConnection | null;
 }) {
@@ -241,7 +244,8 @@ function TeamChatMessageImages(props: {
   return (
     <div className="team-chat-message-images">
       {props.message.attachments.map((attachment) => attachment.kind === "pdf" ?
-        <TeamPdfCard key={attachment.id} attachment={attachment} teamId={props.message.teamId} connection={props.connection} /> : (
+        <TeamPdfCard key={JSON.stringify([connectionQueryScope(props.connection), attachment.id, attachment.status])}
+          attachment={attachment} teamId={props.message.teamId} connection={props.connection} onReply={props.onReply} /> : (
         <TeamChatMessageImage
           key={attachment.id}
           attachmentId={attachment.id}

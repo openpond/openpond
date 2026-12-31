@@ -36,6 +36,7 @@ import {
   localTeamProfileAgentId,
   teamChatActionCatalogWithProfileAgents,
 } from "../../lib/team-chat-profile-agents";
+import { teamThreadLogId, type TeamFileTarget } from "../../lib/team-chat-notifications";
 import { mentionedTeamMemberIds } from "../../lib/team-chat-mentions";
 import {
   teamChatReplyAuthorLabel,
@@ -48,6 +49,7 @@ import { MarkdownText } from "../chat/MarkdownText";
 import { ConfirmDialog, useConfirmDialog } from "../common/ConfirmDialog";
 import { Bot, MessageSquare, X } from "../icons";
 import { TeamDirectory } from "./TeamDirectory";
+import { teamPdfButtonId } from "./TeamPdf";
 import { TeamChatMessageRow } from "./TeamChatMessageRow";
 import {
   TeamChatComposerReply,
@@ -107,6 +109,8 @@ export type TeamChatViewProps = {
   onSelectThread: (id: string) => Promise<void>;
   onOpenDm: (userId: string) => Promise<unknown>;
   onViewed: (id: string, sequence: number) => void;
+  fileTarget: TeamFileTarget | null;
+  onFileTargetHandled(target: TeamFileTarget): void;
   drafts: Map<string, string>;
   active?: boolean;
   currentUserId: string | null;
@@ -277,6 +281,22 @@ function TeamChatConversation(props: TeamChatViewProps) {
     if (element) element.scrollTop = element.scrollHeight;
   }, [lastMessageSequence, props.detail?.thread.id]);
 
+  useEffect(() => {
+    const target = props.fileTarget;
+    if (!props.active || !target || !currentThreadId) return;
+    props.onFileTargetHandled(target);
+    const message = messagesById.get(target.messageId);
+    const button = document.getElementById(teamPdfButtonId(target.attachmentId));
+    if (!message || message.deletedAt || message.threadId !== currentThreadId || message.teamId !== props.teamId ||
+        !message.attachments.some(file => file.id === target.attachmentId && file.status === "ready") ||
+        !(button instanceof HTMLButtonElement) || !messagesRef.current?.contains(button)) {
+      props.showToast("This file is no longer available.", "error");
+      return;
+    }
+    button.scrollIntoView({ block: "center" });
+    button.focus({ preventScroll: true });
+  }, [props.fileTarget, props.active, props.onFileTargetHandled, props.teamId, props.showToast, currentThreadId, messagesById]);
+
   const beginReply = useCallback((message: TeamChatMessage) => {
     if (
       message.deletedAt ||
@@ -431,6 +451,7 @@ function TeamChatConversation(props: TeamChatViewProps) {
         </div>
         <div
           className="team-chat-messages conversation-message-scroll"
+          id={props.active && currentThreadId ? teamThreadLogId(currentThreadId) : undefined}
           role="log"
           aria-live="polite"
           aria-relevant="additions text"

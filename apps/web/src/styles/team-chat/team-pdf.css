@@ -22,7 +22,7 @@
   overflow: hidden;
   gap: 0;
 }
-.team-pdf-panel.drawer > header { padding: 12px 16px; }
+.team-pdf-panel.drawer > header, .team-pdf-panel.drawer > footer { padding: 12px 16px; }
 .team-pdf-panel.drawer .workspace-document-preview { flex: 1; min-height: 0; }
 @media (prefers-reduced-motion: no-preference) {
   .team-pdf-panel.drawer[open] { animation: team-pdf-enter 180ms ease-out; }
