@@ -2,7 +2,8 @@ import type { Turn } from "@openpond/contracts";
 import type { BackgroundWorkerQueue } from "../background-worker-queue.js";
 import type { ActiveTurnRegistry } from "./active-turn-registry.js";
 import type { KeyedRegistry } from "./keyed-registry.js";
-import type { ActiveTurn } from "./ports.js";
+import type { ActiveTurn, TurnRunnerDependencies } from "./ports.js";
+import { event } from "../../utils.js";
 
 type LifecycleJob = { done: Promise<unknown> };
 
@@ -94,4 +95,32 @@ export function createTurnRunnerLifecycle(deps: {
   }
 
   return { beginSendTurn, close, interruptAll, registerActiveTurn };
+}
+
+export function createHarnessBoundaryHandler(
+  processHarnessImprovementBoundary: TurnRunnerDependencies["processHarnessImprovementBoundary"],
+  appendRuntimeEvent: TurnRunnerDependencies["appendRuntimeEvent"],
+): NonNullable<TurnRunnerDependencies["processHarnessImprovementBoundary"]> {
+  return async input => {
+    if (!processHarnessImprovementBoundary || !input.turn.harnessSnapshot
+      || input.session.metadata?.standaloneExperiment !== undefined
+      || input.session.metadata?.localProfileExperiment !== undefined
+      || input.session.metadata?.profileEvaluationRun !== undefined) return;
+    try {
+      await processHarnessImprovementBoundary(input);
+    } catch (error) {
+      await appendRuntimeEvent(
+        event({
+          sessionId: input.session.id,
+          turnId: input.turn.id,
+          name: "diagnostic",
+          source: "server",
+          appId: input.session.appId,
+          status: "failed",
+          output: error instanceof Error ? error.message : String(error),
+          data: { phase: "harness_improvement_boundary" },
+        }),
+      ).catch(() => undefined);
+    }
+  };
 }

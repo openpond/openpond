@@ -1,5 +1,5 @@
 import { codexPromptWithHarnessContext } from "./native-agents/codex-prompt-context.js";
-import { projectAgentChat } from "./turns/project-agent-chat.js";
+import { runProjectAgentChat } from "./turns/project-agent-chat.js";
 import { runDirectModelTurn } from "./turns/direct-model-turn.js";
 import { nativeToolLearningContext, nativeToolLearningTools } from "../tool-learning/native.js";
 import { createFilePreviewTool, FILE_PREVIEW_INSTRUCTIONS } from "../openpond/file-preview-tool.js";
@@ -96,6 +96,7 @@ import { createProfileSkillCommandRuntime } from "./turns/profile-skill-command-
 import { createInterruptionRuntime } from "./turns/interruption-runtime.js";
 import {
   createActiveTurnSettlement,
+  createHarnessBoundaryHandler,
   createTurnRunnerLifecycle,
 } from "./turns/lifecycle-runtime.js";
 import { createSafeModelUsagePersistence } from "./turns/model-usage-persistence.js";
@@ -290,32 +291,9 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
       : null,
     appendRuntimeEvent,
   });
-  async function processHarnessImprovementBoundarySafely(input: {
-    session: Session;
-    turn: Turn;
-    boundaryKind: import("@openpond/contracts").ImprovementSafeBoundaryKind;
-  }): Promise<void> {
-    if (!processHarnessImprovementBoundary || !input.turn.harnessSnapshot
-      || input.session.metadata?.standaloneExperiment !== undefined
-      || input.session.metadata?.localProfileExperiment !== undefined
-      || input.session.metadata?.profileEvaluationRun !== undefined) return;
-    try {
-      await processHarnessImprovementBoundary(input);
-    } catch (error) {
-      await appendRuntimeEvent(
-        event({
-          sessionId: input.session.id,
-          turnId: input.turn.id,
-          name: "diagnostic",
-          source: "server",
-          appId: input.session.appId,
-          status: "failed",
-          output: error instanceof Error ? error.message : String(error),
-          data: { phase: "harness_improvement_boundary" },
-        }),
-      ).catch(() => undefined);
-    }
-  }
+  const processHarnessImprovementBoundarySafely = createHarnessBoundaryHandler(
+    processHarnessImprovementBoundary, appendRuntimeEvent,
+  );
 
   const getStoredTurn = (turnId: string) => store.getTurn(turnId);
 
@@ -1171,23 +1149,11 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
     });
     try {
       if (personalProjectChat) {
-        await appendRuntimeEvent(event({ sessionId, turnId, name: "turn.started", source: "chat_action",
-          args: { prompt: input.prompt, taskInputId: input.metadata?.taskInputId }, status: "started" }));
-        await taskInbox.include(sessionId, turn.id, turn.id);
-        try {
-          const reply = await projectAgentChat({
-            session, turn, events: priorEvents, signal: controller.signal,
-            stream: streamLocalByokChatTurn, upsert: safeUpsertModelUsageRecord,
-          });
-          await appendAssistantText(session, turn.id, reply, turn.id);
-          await inboxStore.settleTaskInputRequest(turn.id, "resolved");
-        } catch (error) {
-          await inboxStore.settleTaskInputRequest(turn.id, "failed");
-          throw error;
-        }
-        const completed = await completeTurn(session.id, turn.id, turn.id);
-        await appendRuntimeEvent(event({ sessionId, turnId, name: "turn.completed", source: "provider", status: "completed" }));
-        return completed;
+        return await runProjectAgentChat({
+          session, turn, events: priorEvents, signal: controller.signal, taskInputId: input.metadata?.taskInputId,
+          stream: streamLocalByokChatTurn, upsert: safeUpsertModelUsageRecord,
+          taskInbox, inboxStore, appendRuntimeEvent, appendAssistantText, completeTurn,
+        });
       }
       if (session.experience !== "chat") await taskInbox.announcePresence(sessionId, turn.id).catch(async (error) => {
         await appendRuntimeEvent(event({ sessionId, turnId: turn.id, name: "diagnostic", source: "server", status: "failed", output: `Peer presence notice unavailable: ${String(error)}` }));

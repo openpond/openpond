@@ -7,6 +7,12 @@ import { connectionQueryScope } from "../../lib/query-scope";
 import { agentRequest, type AgentContext, type WorkAgent } from "./work-agent-directory";
 
 type Contact = { conversationId: string; profileAgentId: string; definitionId: string };
+type ChatDraft = {
+  prompt: string;
+  files: FilePin[];
+  requestId: string;
+  submitted?: { conversationId: string; expectedAgentDefinitionId: string; agentTimeZone: string };
+};
 type Pending = { id: string; kind: string; title: string; detail?: string; options?: string[] };
 type Decision = { decision: "accepted" | "declined" } | { value: string };
 function WaitForm({ wait, busy, send }: { wait: Pending; busy: boolean; send(value: Decision): void }) {
@@ -34,7 +40,7 @@ export function AgentConversation({ agent, context, open, refresh }: {
   agent: Pick<WorkAgent, "id" | "definitionId" | "name" | "agentEnabled">; context: AgentContext; open(id: string): void; refresh(): Promise<void>;
 }) {
   const toast = useAppToast();
-  const [draft, saveDraft, clearSubmitted] = useWorkDraft<{ prompt: string; files: FilePin[]; requestId: string }>([
+  const [draft, saveDraft, clearSubmitted] = useWorkDraft<ChatDraft>([
     "agent-chat", context.owner.teamId, context.owner.actorId, agent.id,
   ]);
   const { prompt = "", files = [] } = draft ?? {};
@@ -42,7 +48,6 @@ export function AgentConversation({ agent, context, open, refresh }: {
     saveDraft(text || selection.length ? { prompt: text, files: selection, requestId: crypto.randomUUID() } : null);
   }
   const [importing, setImporting] = useState(false);
-  const [failedRequest, setFailedRequest] = useState<string>();
   const [busy, sending] = useState(false);
   const lock = useRef(false);
   const log = useRef<HTMLDivElement>(null);
@@ -102,16 +107,27 @@ export function AgentConversation({ agent, context, open, refresh }: {
           response.body);
         void refresh().catch(() => toast?.("Refresh Activity for the latest status.", "error"));
       } else if (canSend && draft) {
-        await agentRequest(context, path + "/turns", { prompt: prompt.trim(),
+        // An unanswered POST may have succeeded. Pin its route and payload
+        // before sending. Only an edit starts a new request.
+        const submitted = draft.submitted ?? {
+          conversationId: data.id,
           expectedAgentDefinitionId: data.agentDefinitionId,
           agentTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        };
+        if (submitted.conversationId !== data.id)
+          throw new Error("The conversation changed. Review and edit your message before sending it here.");
+        const attempt = { ...draft, submitted };
+        if (!draft.submitted) saveDraft(attempt);
+        await agentRequest(context, path + "/turns", {
+          prompt: prompt.trim(),
+          expectedAgentDefinitionId: submitted.expectedAgentDefinitionId,
+          agentTimeZone: submitted.agentTimeZone,
           agentFiles: files.map(({id, version}) => ({id, version})),
         }, draft.requestId);
-        clearSubmitted(draft);
+        clearSubmitted(attempt);
       }
       await transcript.refetch();
     } catch (error) {
-      if (!response && draft) setFailedRequest(draft.requestId);
       toast?.(error instanceof Error ? error.message : "Could not send. Try again.", "error");
     } finally { lock.current = false; sending(false); }
   }
@@ -145,7 +161,7 @@ export function AgentConversation({ agent, context, open, refresh }: {
           }
         }} />
       <button type="submit" className="training-button" disabled={!canSend}>
-        {paused ? "Paused" : draft && draft.requestId === failedRequest ? "Retry" : "Send"}</button>
+        {paused ? "Paused" : draft?.submitted && !busy ? "Retry" : "Send"}</button>
     </form>
   </section>;
 }
