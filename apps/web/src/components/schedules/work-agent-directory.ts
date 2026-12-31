@@ -26,7 +26,7 @@ export type WorkAgent = AgentInvitation & {
   inbox?: { profileAgentId: string; conversationId: string; unread: number };
   actionCatalog?: {id: string; label: string; readDigest?: string; description?: string}[];
   modelLimitLabel?: string; maxModelMicroUsd?: number;
-  agentEnabled?: boolean; definitionId: string; prompt: string; sharedDefinitionId?: string;
+  canChat?: boolean; agentEnabled?: boolean; definitionId: string; prompt: string; sharedDefinitionId?: string;
   modelId: string; runTarget: string; supportsTaskRule: boolean;
   access: string; canRunNow: boolean; isAgent: boolean;
   latest?: { runId: string; conversationId: string; createdAt: string; status: string; resultPreview?: string };

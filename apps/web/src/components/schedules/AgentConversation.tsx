@@ -30,6 +30,7 @@ function WaitForm({ wait, busy, send }: { wait: Pending; busy: boolean; send(val
 }
 type Transcript = {
   id: string; agentDefinitionId: string; profileAgentId: string; agentEnabled?: boolean; cursor?: string;
+  agentTextOnly?: boolean;
   messages: { id: string; role: string; text: string }[];
   activeTurn?: { id: string; status: string; errorText?: string;
     wait?: Pending };
@@ -49,6 +50,8 @@ export function AgentConversation({ agent, context, open, refresh }: {
   }
   const [importing, setImporting] = useState(false);
   const [busy, sending] = useState(false);
+  const [sendError, report] = useState<unknown>();
+  useErrorToast(sendError, { fallback: "Could not send. Try again." });
   const lock = useRef(false);
   const log = useRef<HTMLDivElement>(null);
   const scope = [connectionQueryScope(context.connection), context.owner, agent.definitionId];
@@ -75,10 +78,11 @@ export function AgentConversation({ agent, context, open, refresh }: {
   useErrorToast(binding.error ?? transcript.error, { prefix: "Agent chat" });
   const data = transcript.data;
   const turn = data?.activeTurn;
-  const wait = turn?.wait;
+  const textOnly = data?.agentTextOnly === true;
+  const wait = textOnly ? undefined : turn?.wait;
   const paused = (data?.agentEnabled ?? agent.agentEnabled) === false;
   const active = !!turn && ["queued", "running", "retry_scheduled"].includes(turn.status);
-  const canSend = !!prompt.trim() && !paused && !active && !busy && !wait && !importing;
+  const canSend = !!prompt.trim() && !(textOnly && files.length) && !paused && !active && !busy && !wait && !importing;
   const read = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (!data?.cursor || read.current === data.cursor || transcript.error) return;
@@ -101,6 +105,7 @@ export function AgentConversation({ agent, context, open, refresh }: {
     if (lock.current || !data || (!response && !canSend)) return;
     lock.current = true;
     sending(true);
+    report(undefined);
     try {
       if (response) {
         await agentRequest(context, "agent-chat/turns/" + response.turnId + "/waits/" + response.waitId + "/resolve",
@@ -128,7 +133,7 @@ export function AgentConversation({ agent, context, open, refresh }: {
       }
       await transcript.refetch();
     } catch (error) {
-      toast?.(error instanceof Error ? error.message : "Could not send. Try again.", "error");
+      report(error);
     } finally { lock.current = false; sending(false); }
   }
   if (binding.error || transcript.error) return <button type="button" className="training-button secondary"
@@ -141,7 +146,7 @@ export function AgentConversation({ agent, context, open, refresh }: {
       {turn?.status === "failed" && <p role="alert">{turn.errorText || "The last request failed."}</p>}
       {active && <p role="status">Working…</p>}
     </div>
-    {data.agentRuns?.filter((run, index) => index < 5 || run.wait).map(run => <div key={run.id}>
+    {!textOnly && data.agentRuns?.filter((run, index) => index < 5 || run.wait).map(run => <div key={run.id}>
       <button type="button" className="scheduled-open-chat"
         onClick={() => open(run.conversationId)}>{run.name} / {run.taskTitle || run.actionLabel || run.actionId} / {run.needsReview ? "Needs review" : run.status.replaceAll("_"," ")} →</button>
       {run.wait && <WaitForm key={run.wait.id} wait={run.wait} busy={busy}
@@ -149,10 +154,14 @@ export function AgentConversation({ agent, context, open, refresh }: {
     </div>)}
     {wait && turn && <WaitForm key={wait.id} wait={wait} busy={busy}
       send={body => void submit({turnId: turn.id, waitId: wait.id, body})} />}
-    <fieldset disabled={busy || paused || !!wait} className="work-agent-form">
+    {textOnly ? <>
+      <small>Text only. Files and actions are unavailable for this chat.</small>
+      {!!files.length && <button type="button" className="training-button secondary" disabled={busy}
+        onClick={() => compose(prompt, [])}>Remove files from draft</button>}
+    </> : <fieldset disabled={busy || paused || !!wait} className="work-agent-form">
       <AgentFilePicker context={context} files={files} onPending={setImporting} change={next => compose(prompt, next)} />
       {!!files.length && <small>These files apply to this message only.</small>}
-    </fieldset>
+    </fieldset>}
     <form className="scheduled-field" onSubmit={e => { e.preventDefault(); void submit(); }}>
       <textarea rows={3} maxLength={200000} aria-label={"Ask " + agent.name} placeholder={"Ask " + agent.name}
         value={prompt} disabled={busy || paused || !!wait || importing} onChange={e => compose(e.target.value, files)} onKeyDown={e => {

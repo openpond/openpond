@@ -12,7 +12,7 @@ import { DetailSection } from "./ScheduledWorkDetailParts";
 
 type Conversation = {
   id: string; name: string; modelRef: ChatModelRef | null;
-  messages: { id: string; prompt: string; answer: string; status: "pending" | "completed" | "failed" }[];
+  messages: { id: string; requestId: string; prompt: string; answer: string; status: "pending" | "completed" | "failed" }[];
 };
 
 export function ProjectConversationDirectory({ catalog, select }: { catalog: ProjectAgentCatalog; select(key: string): void }) {
@@ -35,7 +35,7 @@ export function ProjectConversation({ connection, catalog, selection, projectKey
 }) {
   const creating = selection === "new";
   const scope = ["project-dialogue", catalog.scopeId, projectKey, catalog.projectCreatedAt, selection];
-  const [draft, save, clearSubmitted] = useWorkDraft<{ requestId: string; text: string }>(scope);
+  const [draft, save, clearSubmitted] = useWorkDraft<{ requestId: string; text: string; submittedModel?: ChatModelRef }>(scope);
   const text = draft?.text ?? "";
   const edit = (text: string) => save(text ? { requestId: crypto.randomUUID(), text } : null);
   const path = projectAgentPath(projectKey, selection, "conversation");
@@ -52,12 +52,19 @@ export function ProjectConversation({ connection, catalog, selection, projectKey
   const data = chat.isError ? undefined : chat.data;
   const pending = data?.messages.some(message => message.status === "pending");
   const latest = data?.messages.at(-1);
+  const submitted = draft?.submittedModel;
+  const modelChanged = submitted && (submitted.providerId !== data?.modelRef?.providerId ||
+    submitted.modelId !== data?.modelRef?.modelId);
+  // A lost POST response can be recovered from the admitted input, even after a restart.
+  useEffect(() => {
+    if (submitted && data?.messages.some(row => row.requestId === draft.requestId)) clearSubmitted(draft);
+  }, [data, draft, submitted, clearSubmitted]);
   const log = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight;
   }, [latest?.id, latest?.status]);
   async function submit() {
-    if (!draft || !text.trim() || lock.current || (!creating && (!data?.modelRef || pending))) return;
+    if (!draft || !text.trim() || lock.current || (!creating && (!data?.modelRef || pending || modelChanged))) return;
     lock.current = true;
     setBusy(true);
     report(undefined);
@@ -69,11 +76,13 @@ export function ProjectConversation({ connection, catalog, selection, projectKey
         });
         clearSubmitted(draft);
         created(result.id);
-      } else {
+      } else if (data?.modelRef) {
+        const attempt = { ...draft, submittedModel: submitted ?? data.modelRef };
+        if (!submitted) save(attempt);
         await apiFetch(connection, path, {
-          method: "POST", body: JSON.stringify({ prompt: text.trim(), modelRef: data?.modelRef, requestId: draft.requestId }),
+          method: "POST", body: JSON.stringify({ prompt: text.trim(), modelRef: attempt.submittedModel, requestId: draft.requestId }),
         });
-        clearSubmitted(draft);
+        clearSubmitted(attempt);
         await chat.refetch();
       }
     } catch (cause) { report(cause); }
@@ -109,9 +118,11 @@ export function ProjectConversation({ connection, catalog, selection, projectKey
             }} />
           {latest?.status === "failed" && !text && <button className="training-button secondary" type="button"
             onClick={() => edit(latest.prompt)}>Edit and retry</button>}
-          <button className="training-button" type="submit" disabled={busy || pending || !text.trim()}>Send</button>
+          {modelChanged && <small>The model changed. Review the new provider and edit your message before sending.</small>}
+          <button className="training-button" type="submit" disabled={busy || pending || modelChanged || !text.trim()}>
+            {submitted && !busy ? "Retry" : "Send"}</button>
         </form>
-      </> : <p>Saved as draft. Set up a text model from your own provider for local Chief to start chatting.</p>}
+      </> : <p>Saved as draft. Open Chief, choose Set up local Chief and select a text model from your provider. Choose Start locally to enable chat.</p>}
     </section>
   </DetailSection>;
 }

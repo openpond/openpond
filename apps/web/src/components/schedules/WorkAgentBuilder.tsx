@@ -59,10 +59,11 @@ function start(role?: Role): Draft {
 }
 
 export type SetupSection = "actions" | "apps" | "files";
-export function WorkAgentBuilder({ context, focus, directory, initial, agent, editing, actionId, done, createAction, origin, initialFiles }: {
+export function WorkAgentBuilder({ context, focus, directory, initial, agent, editing, actionId, done, cancelEdit, createAction, origin, initialFiles }: {
   context: AgentContext; directory: Directory; initial?: Role; agent?: WorkAgent;
   editing?: WorkAgent; actionId?: string; focus?: SetupSection;
   done(id: string, runId?: string): Promise<void>;
+  cancelEdit?(): void;
   createAction?(): void;
   origin?: { id: string; revision: number; title: string };
   initialFiles?: FilePin[];
@@ -181,7 +182,8 @@ export function WorkAgentBuilder({ context, focus, directory, initial, agent, ed
     return <p>Only new private agents can be saved here. Open Agents to create one.</p>;
   }
   if (nameOnly) return <AgentNameForm name={draft.name} busy={busy} change={name => set({ name })}
-    create={() => void save(false)} target="Runs in OpenPond Cloud."
+    create={() => void save(false)} target={directory.authoringOnly || !directory.canRun
+      ? "Saves a draft until hosted runs are enabled in this workspace." : "Runs in OpenPond Cloud."}
     setup={() => showAdvanced(true)} />;
   return <>
     <ConfirmDialog state={confirmDialog} onResolve={resolveConfirmDialog} />
@@ -272,6 +274,8 @@ export function WorkAgentBuilder({ context, focus, directory, initial, agent, ed
       </>}
       <div className="scheduled-detail-actions">
         {importing && <small>Finish importing or clear the brief to continue.</small>}
+        {editing && cancelEdit && <button type="button" className="training-button secondary" disabled={importing}
+          onClick={() => { clearSubmitted(draft); cancelEdit(); }}>Cancel</button>}
         {(!oneTime || origin) && (editing || origin) && <button type="button" className="training-button" disabled={!canSave}
           onClick={() => void save(false)}>{editing ? "Save changes" : "Save agent"}</button>}
         {directory.authoringOnly && <>

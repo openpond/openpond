@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { AgentSetupDialogFrame } from "../chat/AgentSetupDialogs";
 import { ProjectConversation, ProjectConversationDirectory } from "./ProjectConversation";
 import { WorkAgentDirectory, WorkAgentDetail } from "./WorkAgentDirectory";
+import { hostedConversationUrl, openExternalUrl } from "./hosted-conversation";
 import { useAgentDirectory } from "./work-agent-directory";
 import { ChiefScheduleShortcut } from "../team-chat/TeamTasks";
 import { WorkspaceCommandMenu, type ToolbarAction } from "../workspace/ui/WorkspaceFrame";
@@ -85,6 +86,7 @@ import {
   recurrenceForEditor,
   localScheduleInput,
 } from "./scheduledWorkFormatting";
+export { hostedConversationUrl };
 export { formatScheduledRunAt } from "./scheduledWorkFormatting";
 
 const ScheduledWorkCalendar = lazy(() =>
@@ -152,7 +154,7 @@ export function ScheduledWorkPage({
 }) {
   const { projectKey, scope, owner } = useProjectMemberships();
   const queryClient = useQueryClient();
-  const { recovery } = useConnectionStatus(connection);
+  const { recovery, error: disconnected } = useConnectionStatus(connection);
   const priorRecovery = useRef(recovery);
   const inventory = useActivity();
   const { savedWork, chatWorkflows, localSchedules } = inventory;
@@ -205,9 +207,11 @@ export function ScheduledWorkPage({
     ? { connection, owner: { actorId: scope.actorId, teamId: scope.teamId } } : null;
   const directoryVisible = view === "agents" && (filter === "all" || filter === "catalog");
   const agentDirectory = useAgentDirectory(agentContext, active && inventory.enabled && (directoryVisible || !!agentSelection));
-  const localAgentKey = projectKey?.startsWith("local:") && inventory.projectAccess ? projectKey : null;
+  const localProject = projectKey?.startsWith("local:");
+  const needsSignIn = localProject && scope && !scope.actorId;
+  const localAgentKey = localProject && inventory.projectAccess ? projectKey : null;
   const localDirectory = inventory.project;
-  const localPage = !localAgentKey || localDirectory.isError ? undefined : localDirectory.data;
+  const localPage = !localAgentKey || disconnected || localDirectory.isError ? undefined : localDirectory.data;
   const agentPage = agentDirectory.isError ? undefined : agentDirectory.data;
   // A published revision changes the definition ID but retains the same agent.
   const selectedAgent = agentPage?.tasks.find(agent => agent.definitionId === agentSelection);
@@ -349,7 +353,8 @@ export function ScheduledWorkPage({
   const newActions: ToolbarAction[] = [
     { id: "automation", label: "New automation", disabled: cannotCreate, action: () => selectSchedule("new-draft") },
     { id: "action", label: "New action", disabled: cannotCreate, action: () => onAuthor("action") },
-    { id: "agent", label: "Create agent", disabled: cannotCreate || (!!projectKey?.startsWith("local:") && !localAgentKey),
+    { id: "agent", label: "Create agent", disabled: cannotCreate || !!(localProject && (!localAgentKey || disconnected)),
+      description: needsSignIn ? "Sign in from Settings → Account" : undefined,
       action: () => agentContext || localAgentKey ? selectSchedule("work-agent:new") : onAuthor("agent") },
     ...(agentContext || localAgentKey ? [{ id: "profile-agent", label: "Create Profile agent in Chat", disabled: cannotCreate, action: () => onAuthor("agent") }] : []),
   ];
@@ -385,12 +390,13 @@ export function ScheduledWorkPage({
       icon: <RefreshCw size={15} />, disabled: manualRefreshing || !connection || busy, action: () => void refreshSchedules() },
   ];
 
+  const reconnectProject = <button type="button" className="training-button secondary"
+    onClick={() => void localDirectory.refetch()}>Reconnect to this computer</button>;
   const agentBody = agentSelection && localAgentKey && connection ? (localPage ?
     <ProjectConversation key={JSON.stringify([owner, localAgentKey, localPage.scopeId, agentSelection])}
       connection={connection} projectKey={localAgentKey} catalog={localPage} selection={agentSelection}
       created={id => { selectSchedule("work-agent:" + id); void localDirectory.refetch(); }} />
-      : localDirectory.isError ? <button type="button" className="training-button secondary"
-        onClick={() => void localDirectory.refetch()}>Reconnect to this computer</button> : <LoadingMessage label="Loading project" />)
+      : disconnected || localDirectory.isError ? reconnectProject : <LoadingMessage label="Loading project" />)
     : agentSelection && agentContext && (agentPage ?
     <WorkAgentDetail key={JSON.stringify([agentContext.owner, stableSelection])} context={agentContext}
       select={selectSchedule} selection={agentSelection} directory={agentPage} runs={savedWork.runs}
@@ -416,6 +422,10 @@ export function ScheduledWorkPage({
         <div className="scheduled-work-content">
           {directoryVisible && agentContext && agentDirectory.isError && !agentSelection && <button type="button"
             className="training-button secondary" onClick={() => void refreshAgents()}>Retry agents</button>}
+          {directoryVisible && needsSignIn && <p className="activity-note">
+            Sign in from Settings → Account to create and reopen private project agents on this computer.
+          </p>}
+          {directoryVisible && localAgentKey && !agentSelection && (disconnected || localDirectory.isError) && reconnectProject}
           {directoryVisible && localAgentKey && localPage && <ProjectConversationDirectory catalog={localPage} select={selectSchedule} />}
           {directoryVisible && agentContext && agentPage && <WorkAgentDirectory context={agentContext}
             directory={agentPage} refresh={refreshAgents} select={selectSchedule} />}
@@ -965,32 +975,4 @@ function ScheduleDetail({
       </form>
     </ScheduleDetailPanel>
   );
-}
-
-export function hostedConversationUrl(
-  webBaseUrl: string,
-  conversationId: string | null
-): string {
-  const baseUrl = new URL(webBaseUrl);
-  baseUrl.pathname = conversationId
-    ? `/sandboxes/work/${encodeURIComponent(conversationId)}`
-    : "/sandboxes/work";
-  baseUrl.search = "";
-  baseUrl.hash = "";
-  return baseUrl.toString();
-}
-
-async function openExternalUrl(
-  url: string,
-  conversationId: string | null
-): Promise<void> {
-  const browser = window.openpond?.browser;
-  if (browser?.openExternal) {
-    const result = await browser.openExternal({
-      conversationId: conversationId ?? "hosted-scheduled-work",
-      url,
-    });
-    if (result.ok) return;
-  }
-  window.open(url, "_blank", "noopener,noreferrer");
 }
