@@ -322,9 +322,7 @@ export function ScheduledWorkPage({
     });
   }
 
-  function closeDetail() {
-    leaveDetail();
-  }
+  const closeDetail = () => leaveDetail();
 
   function selectViewMode(mode: ScheduledWorkViewMode) {
     setViewMode(mode);
