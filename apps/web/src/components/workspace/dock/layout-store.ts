@@ -1,7 +1,7 @@
 import type { BootstrapPayload } from "@openpond/contracts";
 import { browserLayoutStorage } from "./browser-layout-storage";
 import { importArrangement } from "./rail-arrangements";
-import { initialRecord, layoutName, layoutRecord, snapshot as parseLayout, type LayoutRecord, type WorkspaceLayout } from "./layout-record";
+import { initialRecord, layoutName, layoutRecord, snapshot as parseLayout, type ChatTabRecord, type LayoutRecord, type WorkspaceLayout } from "./layout-record";
 
 export function workspaceLayoutScope({ account, profile, preferences }: BootstrapPayload, project: string | null) {
   if (!(account.state === "signed_out" || account.state === "auth_error" ||
@@ -200,6 +200,11 @@ export function createLayoutStore(scope: string) {
   }
   return {
     reload, subscribe, getSnapshot: () => state,
+    saveChatTabs(chatTabs: ChatTabRecord) {
+      if (JSON.stringify(record.chatTabs) === JSON.stringify(chatTabs)) return;
+      if (!record.chatTabs && !chatTabs.open.length && !chatTabs.showDraft) return;
+      update({ chatTabs });
+    },
     save(layout: WorkspaceLayout) {
       if (live && JSON.stringify(live) === JSON.stringify(layout)) return live;
       return update({ current: layout }, layout) ? live : undefined;

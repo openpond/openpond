@@ -746,6 +746,7 @@ export function useWorkspaceDockController({ scope, conversations, sharedTeam, o
 
   return {
     viewport, dockview: api.current, parking, connect, mountHost, host, headerHost, revision, drag, menu, menuState,
+    chatTabs: layouts.chatTabs, saveChatTabs: layouts.saveChatTabs,
     ready: layouts.ready, starterLayout: !!scope && layouts.ready && !layouts.current && !layouts.error, resume: resume.current, arrangement: () => arrangement.current,
     setResume(id: WorkspaceToolId | "connections", reference: Record<string, string>) {
       const next = Object.fromEntries(Object.entries(resume.current).filter(([key]) => !key.startsWith(id + ".")));

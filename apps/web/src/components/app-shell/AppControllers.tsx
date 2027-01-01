@@ -382,7 +382,7 @@ function DesktopShell({
   };
   const modelRoute = route?.kind === "models" ? route.route : null;
   const chatTabs = useChatTabs({
-    scope: layoutScope,
+    scope: layoutScope, ready: dock.ready, saved: dock.chatTabs, save: dock.saveChatTabs,
     sessions: mainPane.trainingSessions,
     selectedSessionId: mainPane.selectedSessionId,
     runningChats: mainPane.runningChats,
