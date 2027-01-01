@@ -3,7 +3,7 @@ import type {
   PonderHostedAssignment,
 } from "@openpond/contracts";
 import type { AgentPanelItem } from "../ponder/PonderAgentsPanel";
-import { calendarItemForRow, chatWorkflowKey, localScheduleKey, type CombinedScheduleRow } from "./scheduleRowLogic";
+import { reachedScheduleLimit, calendarItemForRow, chatWorkflowKey, localScheduleKey, type CombinedScheduleRow } from "./scheduleRowLogic";
 
 import type { HostedInferenceRun } from "openpond-sdk";
 import type { ProfileRun } from "./useActivityHistory";
@@ -154,6 +154,9 @@ export function scheduleActivity(items: CombinedScheduleRow[], hosted: HostedRun
   }
   const active = new Set(attempts.filter(running).map(row => row.scheduleKey));
   for (const row of scheduled) if (active.has(row.key)) row.status = "running";
-  const timers = scheduled.map(row => ({ ...row, status: row.enabled ? row.when ? "scheduled" : "no next run" : "paused" }));
+  const timers = scheduled.map(row => {
+    const finished = row.source === "timer" && row.item.kind === "hosted" && reachedScheduleLimit(row.item.row.schedule);
+    return { ...row, status: finished ? "finished" : row.enabled ? row.when ? "scheduled" : "no next run" : "paused" };
+  });
   return { scheduled: scheduled.sort(compareActivity), attempts, timers };
 }

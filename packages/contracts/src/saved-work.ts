@@ -76,6 +76,7 @@ export const HostedSavedWorkScheduleSchema = deferredObject(() => ({
   enabled: z.boolean(),
   nextRunAt: z.string().nullable(),
   lastTriggeredAt: z.string().nullable(),
+  occurrenceCount: z.number().int().nonnegative().optional(),
   delivery: z.record(z.string(), z.unknown()).default({}),
 }));
 

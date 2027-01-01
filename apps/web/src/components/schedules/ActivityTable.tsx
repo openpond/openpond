@@ -5,6 +5,7 @@ import relativeTime from "dayjs/plugin/relativeTime";
 import { ChevronDown, ChevronRight, Cloud, HelpCircle, Monitor, type LucideIcon } from "../icons";
 import { MemberAvatar } from "../navigation/MemberAvatar";
 import { connectedAppIconUrl } from "../../lib/public-assets";
+import { reachedScheduleLimit } from "./scheduleRowLogic";
 import { formatScheduledRunAt, runStatusLabel } from "./scheduledWorkFormatting";
 import { newestRunFirst, running, runGroup, statusTone, type ActivityRow } from "./activity-records";
 import "./activity.css";
@@ -95,7 +96,9 @@ export function ActivityTable({ rows, view, label, empty, selected, select }: {
       const dotStatus = lastRun && row.enabled !== false && !running(row) ? lastRun.status : row.status;
       const status = running(row) && row.source !== "inference" ? "Running" : runStatusLabel(dotStatus);
       const full = (value: string | null, zone?: string | null) => value ? formatScheduledRunAt(value, zone ?? null) : undefined;
-      const nextRun = row.source === "timer" ? (row.enabled ? row.when ? relative(row.when) : "No next run" : "Paused") : null;
+      const finished = row.source === "timer" && row.item.kind === "hosted" && reachedScheduleLimit(row.item.row.schedule);
+      const nextRun = row.source !== "timer" ? null : finished ? "Finished"
+        : row.enabled ? row.when ? relative(row.when) : "No next run" : "Paused";
       const details = [activityKind(row), row.source === "inference" ? runStatusLabel(row.run.servingMode ?? "hosted") : null,
         row.source === "profile" && row.run.metadata?.source === "mcp" ? "MCP" : null,
         row.source === "profile" && row.run.metadata?.source === "automation" ? "Automation" : null,

@@ -109,6 +109,18 @@ export function calendarItemForRow(item: CombinedScheduleRow): ScheduledCalendar
   };
 }
 
+export function occurrenceLimit(schedule: HostedSavedWorkSchedule): number | undefined {
+  const rule = schedule.recurrence;
+  if (rule?.kind === "once") return 1;
+  return rule?.end.kind === "after_occurrences" ? rule.end.occurrences : undefined;
+}
+
+export function reachedScheduleLimit(schedule: HostedSavedWorkSchedule): boolean {
+  const limit = occurrenceLimit(schedule);
+  return limit !== undefined && schedule.occurrenceCount !== undefined &&
+    schedule.occurrenceCount >= limit && !schedule.nextRunAt;
+}
+
 export function scheduleCadence(schedule: HostedSavedWorkSchedule): string {
   const recurrence = schedule.recurrence;
   if (!recurrence) return schedule.expression ?? "Manual";
