@@ -138,7 +138,16 @@ export const snapshot = layoutSnapshot.transform(layout => {
 // oxlint-disable-next-line no-control-regex
 export const layoutName = z.string().trim().min(1).max(64).regex(/^[^\u0000-\u001f\u007f]+$/);
 const saved = z.object({ id, name: layoutName, layout: snapshot });
+// The list may contain sessions which are not in the current history page.
+// Only references belong here. Message content and drafts have separate owners.
+const tabIds = z.array(z.string().min(1).max(1024)).max(2048);
+export const chatTabRecord = z.object({
+  open: tabIds, pinned: tabIds, showDraft: z.boolean(),
+});
+export type ChatTabRecord = z.output<typeof chatTabRecord>;
+
 export const layoutRecord = z.object({
+  chatTabs: chatTabRecord.optional(),
   version: z.literal(1),
   revision: z.number().int().nonnegative(),
   shortcuts: z.object({ order: ids, hidden: ids, pins: ids.optional(), railSides: railSides.optional() }).transform(shortcuts => ({
