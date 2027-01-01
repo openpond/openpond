@@ -72,6 +72,8 @@ import {
   calendarItemForRow,
   chatWorkflowKey,
   hostedScheduleKey,
+  occurrenceLimit,
+  reachedScheduleLimit,
   localScheduleCadence,
   localScheduleKey,
   profileWorkflowKey,
@@ -733,6 +735,9 @@ function ScheduleDetail({
   const [base, setBase] = useState(row);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const recurrence = recurrenceForEditor(base.schedule);
+  const limit = occurrenceLimit(row.schedule);
+  const finished = reachedScheduleLimit(row.schedule);
+  const end = row.schedule.recurrence?.end;
   const stale = row.schedule.configurationVersion !== base.schedule.configurationVersion ||
     row.definition.version !== base.definition.version;
   const zones = useMemo(() => Array.from(new Set([
@@ -749,8 +754,8 @@ function ScheduleDetail({
   );
   const [dayOfMonth, setDayOfMonth] = useState(recurrence.dayOfMonth ?? 1);
   const expression = recurrence.kind === "custom" ? recurrence.expression : !row.schedule.recurrence ? row.schedule.expression : null;
-  const canEditSettings = !expression && !row.definition.requiresDraftForSettings;
-  const canEditSchedule = !expression && (canEditSettings || (row.definition.runTarget !== "device" && Boolean(row.schedule.expression)));
+  const canEditSettings = !finished && !expression && !row.definition.requiresDraftForSettings;
+  const canEditSchedule = !finished && !expression && (canEditSettings || (row.definition.runTarget !== "device" && Boolean(row.schedule.expression)));
   const latestConversationId = runs[0]?.conversationId ?? null;
   const chatUrl = webBaseUrl
     ? hostedConversationUrl(webBaseUrl, latestConversationId)
@@ -819,7 +824,7 @@ function ScheduleDetail({
           <div>
             <div className="scheduled-detail-title-row">
               <h2>Schedule details</h2>
-              <span>{row.schedule.enabled ? "Active" : "Paused"}</span>
+              <span>{finished ? "Finished" : row.schedule.enabled ? "Active" : "Paused"}</span>
             </div>
           </div>
           <div className="scheduled-detail-header-controls">
@@ -846,7 +851,7 @@ function ScheduleDetail({
             <DetailField label="Workspace" value={row.definition.workspaceName} />
             {row.schedule.pinnedDefinition && <DetailField label="Scheduled version" value={"v" + row.definition.version} />}
             <DetailField label="Target" value={row.definition.runTarget ? capitalize(row.definition.runTarget) : "Unknown"} />
-            <DetailField label="Model" value={row.definition.modelId} />
+            <DetailField label="Configured model" value={row.definition.modelId} />
           </dl>
           <label className="scheduled-field">
             <span>Name</span>
@@ -920,8 +925,17 @@ function ScheduleDetail({
             <DropdownSelect label="Time zone" value={timeZone} options={zones}
               disabled={!canEditSchedule} onChange={setTimeZone} searchable floating topLayer />
           </fieldset>}
+          <dl className="scheduled-detail-fields">
+            {row.schedule.occurrenceCount !== undefined && (
+              <DetailField label="Triggers" value={limit ? row.schedule.occurrenceCount + " of " + limit : String(row.schedule.occurrenceCount)} />
+            )}
+            {limit && row.schedule.occurrenceCount === undefined && <DetailField label="Trigger limit" value={String(limit)} />}
+            {end?.kind === "on_date" && <DetailField label="Ends" value={end.date} />}
+            {row.schedule.lastTriggeredAt && <DetailField label="Last trigger" value={formatScheduledRunAt(row.schedule.lastTriggeredAt, row.schedule.timeZone)} />}
+          </dl>
           <p className="scheduled-next-run">
-            Next run: {formatScheduledRunAt(row.schedule.nextRunAt, recurrence.timeZone)}
+            {finished ? "Trigger limit reached. No further runs are scheduled." :
+              "Next run: " + formatScheduledRunAt(row.schedule.nextRunAt, recurrence.timeZone)}
           </p>
         </DetailSection>
 
@@ -936,10 +950,10 @@ function ScheduleDetail({
             <RotateCcw size={15} />
             <span>Run now</span>
           </button>
-          <button disabled={pending} onClick={() => void onToggle()} type="button">
+          {!finished && <button disabled={pending} onClick={() => void onToggle()} type="button">
             {row.schedule.enabled ? <Pause size={15} /> : <Play size={15} />}
             <span>{row.schedule.enabled ? "Pause" : "Resume"}</span>
-          </button>
+          </button>}
         </div>
         <button
           className="scheduled-open-chat"

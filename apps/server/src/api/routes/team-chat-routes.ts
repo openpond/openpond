@@ -92,7 +92,12 @@ export async function handleTeamChatRoutes({
     response.setHeader("Cache-Control", "no-store");
     const taskId=requestUrl.searchParams.get("activity");
     sendJson(response, 200, await deps.teamChatPayload(taskId!==null&&!command
-      ? {type:"task_activity",teamId,taskId:requiredString(taskId)}
+      ? {
+          type: "task_activity",
+          teamId,
+          taskId: requiredString(taskId),
+          cursor: requestUrl.searchParams.get("cursor") ?? undefined,
+        }
       : { type: "tasks", teamId, command }));
     return true;
   }

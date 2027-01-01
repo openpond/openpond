@@ -50,7 +50,7 @@ export type TeamChatRequestAction =
   | { type: "task_share"; teamId: string; command: Record<string, unknown> }
   | { type: "task_proposals"; teamId: string; command: Record<string, unknown> }
   | { type: "task_library"; teamId: string; kind: "files" | "chats"; cursor?: string; fileId?: string }
-  | {type:"task_activity";teamId:string;taskId:string}
+  | {type:"task_activity";teamId:string;taskId:string;cursor?:string}
   | { type: "tasks"; teamId: string; command?: Record<string, unknown> }
   | { type: "members"; teamId: string }
   | { type: "agents"; teamId: string }
@@ -297,7 +297,10 @@ function requestForAction(action: TeamChatRequestAction): {
   const teamQuery = `teamId=${encodeURIComponent(action.teamId)}`;
   switch (action.type) {
     case "task_activity":
-      return {path:"/v1/team-chat/tasks?"+teamQuery+"&activity="+encodeURIComponent(action.taskId)};
+      return {
+        path: "/v1/team-chat/tasks?" + teamQuery + "&activity=" + encodeURIComponent(action.taskId)
+          + (action.cursor === undefined ? "" : "&cursor=" + encodeURIComponent(action.cursor)),
+      };
     case "task_share":
       return post("/v1/team-chat/tasks/share-file", { ...action.command, teamId: action.teamId });
     case "task_proposals":
@@ -447,7 +450,7 @@ function requestForAction(action: TeamChatRequestAction): {
 }
 
 const activity=z.object({
- teamId:z.string(),userId:z.string(),taskId:z.string(),revision:z.number(),more:z.boolean(),
+ teamId:z.string(),userId:z.string(),taskId:z.string(),revision:z.number(),more:z.boolean(),next:z.string().regex(/^[\w-]{1,2048}$/).nullish(),
  items:z.array(z.object({id:z.string(),actor:z.string(),at:z.string(),label:z.string(),revision:z.number().nullable()})),
  jobs:z.array(z.object({id:z.string(),at:z.string(),name:z.string(),version:z.number(),model:z.string().nullable(),status:z.string(),
  attempts:z.number().nullable(),retry:z.boolean(),duration:z.number().nullable(),tokens:z.number().nullable()}))

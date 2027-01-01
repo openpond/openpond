@@ -305,7 +305,7 @@ function TaskDetail({ t, a }: { t: TeamTaskItem; a: Loaded }) {
           </button>
         ) : null;
       })}
-      {a.board.sharing && <TaskActivity key={"history:"+t.id+":"+t.revision} ctx={a} task={t}/>}
+      <TaskActivity key={"history:"+t.id+":"+t.revision} ctx={a} task={t}/>
       <TaskPrivacy key={t.id+":"+t.revision} task={t} ctx={a}/>
       <TaskFiles task={t} actions={a} />
       {t.approvedOutput && <small>Approved result / v{t.approvedOutput.version}</small>}

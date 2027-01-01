@@ -54,6 +54,7 @@ export function ScheduleRunRow({
       <span>
         <strong>{runStatusLabel(run.status)}</strong>
         <small>{formatScheduledRunAt(run.createdAt, null)}</small>
+        <small>Run {run.id} · v{run.definitionVersion}</small>
       </span>
       <span className="scheduled-run-trigger">
         {capitalize(run.triggerKind)} <ExternalLink size={11} />
