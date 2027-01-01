@@ -13,19 +13,13 @@ import type {
   WorkflowDefinition,
 } from "../index";
 import { ARTIFACT_SCHEMAS, SDK_SCHEMA_VERSION, traceDir } from "./constants";
-import { actionId, localAgentId, normalizeInput, remoteAgentId, toolName, workflowName } from "./schema";
+import { actionId, resolveAction, resolveChatAction, localAgentId, normalizeInput, remoteAgentId, toolName, workflowName } from "./schema";
 import type { ExecuteActionOptions, RunState } from "./types";
 import { writeText } from "./files";
 import { inspectActions } from "./manifest";
 
 export function createRunState(): RunState {
   return { artifacts: [], assertions: [], commands: [], events: [] };
-}
-
-function resolveAction(project: AgentProjectDefinition, name: string) {
-  const matches = project.actions.filter(action => actionId(action) === name || action.name === name);
-  if (matches.length > 1) throw new Error(`Ambiguous action name or ID: ${name}`);
-  return matches[0];
 }
 
 export async function executeAction(
@@ -98,7 +92,7 @@ export async function runChatAction(
   input?: Record<string, unknown>,
   options: ExecuteActionOptions = {},
 ): Promise<{ result: AgentChatResult; state: RunState; actionCatalog: ActionCatalogEntry[] }> {
-  return runAction(project, project.defaultAction ?? "chat", input, options);
+  return runAction(project, actionId(resolveChatAction(project)), input, options);
 }
 
 export async function runEval(

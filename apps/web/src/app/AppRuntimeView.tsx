@@ -1638,6 +1638,8 @@ export function AppRuntimeView({ primary, secondary }: AppRuntimeViewProps) {
             onSelectThread: teamChat.selectThread,
             onOpenDm: teamChat.openDm,
             onViewed: teamChat.markViewed,
+            fileTarget: teamChat.fileTarget,
+            onFileTargetHandled: teamChat.clearFileTarget,
             drafts: teamChat.drafts,
             currentUserId: teamChat.currentUserId,
             members: teamChat.members,

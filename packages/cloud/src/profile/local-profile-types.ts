@@ -86,6 +86,7 @@ export type OpenPondProfileActionCatalogEntry = {
   agentId?: string | null;
   sourcePath?: string | null;
   sourceActionId?: string | null;
+  supportsDirectChat?: boolean;
   visibility?: string | null;
   inputSchema?: string | Record<string, unknown> | null;
   outputSchema?: string | Record<string, unknown> | null;

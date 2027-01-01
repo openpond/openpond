@@ -42,6 +42,7 @@ import {
   teamChatIncomingNotification,
   writeTeamChatNotificationMode,
   type TeamChatIncomingNotification,
+  type TeamFileTarget,
   type TeamChatNotificationMode,
 } from "../lib/team-chat-notifications";
 
@@ -178,6 +179,10 @@ export function useTeamChat(input: {
   useHydratedClientChoice(() => setNotificationModeState(readTeamChatNotificationMode()));
   const [incomingNotification, setIncomingNotification] =
     useTeamValue<TeamChatIncomingNotification | null>(scope, null);
+  const [fileTarget, setFileTarget] = useTeamValue<TeamFileTarget | null>(scope, null);
+  const clearFileTarget = useCallback((target: TeamFileTarget) => {
+    setFileTarget(current => current === target ? null : current);
+  }, [setFileTarget]);
   // Selection persists while the dock is closed. Only a visible conversation may acknowledge messages.
   const markViewed = useCallback((threadId: string, sequence: number) => {
     if (!input.connection || !input.teamId || sequence < 1) return;
@@ -537,8 +542,9 @@ export function useTeamChat(input: {
   }, [input.connection, input.currentUserId, input.accountScopeKey, realtimeTeamId]);
 
   const selectThread = useCallback(
-    async (threadId: string) => {
+    async (threadId: string, file?: TeamFileTarget) => {
       if (!input.connection || !input.teamId) return;
+      setFileTarget(null);
       const selectionVersion = threadSelectionVersionRef.current + 1;
       threadSelectionVersionRef.current = selectionVersion;
       const threadChanged = selectedThreadIdRef.current !== threadId;
@@ -560,7 +566,15 @@ export function useTeamChat(input: {
         error: null,
       }));
       try {
-        const hostedDetail = await api.teamChatThread(input.connection, input.teamId, threadId);
+        let hostedDetail = await api.teamChatThread(input.connection, input.teamId, threadId);
+        // Keep a contiguous thread if a notification has fallen off the first page.
+        while (file && hostedDetail.hasMoreBefore && threadSelectionVersionRef.current === selectionVersion) {
+          const beforeSequence = hostedDetail.messages[0]?.sequence;
+          if (!beforeSequence || beforeSequence <= file.sequence) break;
+          const older = await api.teamChatThread(input.connection, input.teamId, threadId, { beforeSequence, limit: 50 });
+          if (!older.messages.length || older.messages[0]!.sequence >= beforeSequence) break;
+          hostedDetail = { ...hostedDetail, messages: [...older.messages, ...hostedDetail.messages], hasMoreBefore: older.hasMoreBefore };
+        }
         if (
           threadSelectionVersionRef.current !== selectionVersion ||
           selectedThreadIdRef.current !== threadId
@@ -573,17 +587,18 @@ export function useTeamChat(input: {
           pendingAttachmentsRef.current,
         );
         const detail = mergePendingThreadDetail(hostedDetail, pendingMessagesRef.current);
-        setState((current) => ({
-          ...current,
-          detail,
-          loading: false,
-        }));
+        setState((current) => ({ ...current, detail, loading: false }));
+        if (file) setFileTarget(file);
       } catch (error) {
         if (threadSelectionVersionRef.current !== selectionVersion) return;
-        setState((current) => ({ ...current, loading: false, error: errorMessage(error) }));
+        const denied = error instanceof ApiRequestError && [401, 403, 404, 410].includes(error.status);
+        setState((current) => ({
+          ...current, loading: false, error: errorMessage(error),
+          detail: denied ? null : current.detail,
+        }));
       }
     },
-    [setState, input.connection, input.teamId],
+    [setState, setFileTarget, input.connection, input.teamId],
   );
 
   const openDm = useCallback(
@@ -674,6 +689,7 @@ export function useTeamChat(input: {
       attachments?: ChatAttachment[];
       replyToMessage?: TeamChatMessage | null;
       selectedActionKey?: string | null;
+      selectedAgentId?: string | null;
       approvalId?: string | null;
     }): Promise<boolean> => {
       const threadId = selectedThreadIdRef.current;
@@ -748,7 +764,7 @@ export function useTeamChat(input: {
       }
 
       const clientRequestId = crypto.randomUUID();
-      if (params.selectedActionKey) {
+      if (params.selectedAgentId || params.selectedActionKey) {
         if (attachments.length > 0) {
           setState((current) => ({
             ...current,
@@ -761,11 +777,13 @@ export function useTeamChat(input: {
           await api.createTeamChatAgentRun(
             input.connection,
             threadId,
-            buildTeamChatSelectedActionRunInput({
+            params.selectedAgentId ? {
+              teamId: input.teamId, body: params.body.trim(), clientRequestId, selectedAgentId: params.selectedAgentId,
+            } : buildTeamChatSelectedActionRunInput({
               teamId: input.teamId,
               body: params.body,
               clientRequestId,
-              selectedActionKey: params.selectedActionKey,
+              selectedActionKey: params.selectedActionKey!,
               approvalId: params.approvalId,
             }),
           );
@@ -1182,6 +1200,8 @@ export function useTeamChat(input: {
     currentUserId: input.currentUserId,
     notificationMode,
     incomingNotification,
+    fileTarget,
+    clearFileTarget,
     setNotificationMode,
     dismissIncomingNotification,
     setThreadMuted,

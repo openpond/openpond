@@ -3,14 +3,15 @@ import { apiFetch, type ClientConnection } from "../../api/api-client";
 import { connectionQueryScope } from "../../lib/query-scope";
 
 const path = "/v1/ponder/project-agents";
-type ProjectAgentCatalog = {
+export type ProjectAgentCatalog = {
+  chats: { id: string; name: string }[];
   projectCreatedAt: string;
   projectName: string;
   scopeId: string;
   agents: { id: string; title: string; status: string; createdAt: string; needsApproval: boolean }[];
 };
 
-export function projectAgentPath(projectKey: string, id?: string, action?: "page" | "events" | "approval") {
+export function projectAgentPath(projectKey: string, id?: string, action?: "page" | "events" | "approval" | "conversation") {
   return `${path}${id && action ? `/${encodeURIComponent(id)}/${action}` : ""}?${new URLSearchParams({ projectKey })}`;
 }
 
@@ -30,7 +31,7 @@ export function useProjectAgents(connection: ClientConnection | null, owner: str
 }
 
 export function launchProjectAgent(connection: ClientConnection, input: {
-  projectKey: string; projectCreatedAt: string; scopeId: string; requestId: string; assignment: string;
-}) {
+  projectKey: string; projectCreatedAt: string; scopeId: string; requestId: string;
+} & ({ assignment: string } | { name: string })) {
   return apiFetch<{ id: string }>(connection, path, { method: "POST", body: JSON.stringify(input) });
 }

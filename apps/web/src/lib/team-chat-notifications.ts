@@ -10,7 +10,14 @@ export const TEAM_CHAT_NOTIFICATION_MODE_STORAGE_KEY =
 
 export type TeamChatNotificationMode = "all" | "direct_mentions" | "none";
 
+export function teamThreadLogId(threadId: string) {
+  return "team-thread-log-" + encodeURIComponent(threadId);
+}
+
+export type TeamFileTarget = { messageId: string; sequence: number; attachmentId: string };
+
 export type TeamChatIncomingNotification = {
+  file?: TeamFileTarget;
   eventId: number;
   threadId: string;
   title: string;
@@ -87,6 +94,14 @@ export function teamChatIncomingNotification(input: {
   const threadName = input.thread.title?.trim() ||
     (input.thread.kind === "general" ? "general" : "conversation");
   const title = input.thread.kind === "dm" ? author : `${author} in #${threadName}`;
+  const pdf = input.message.attachments.find(item => item.kind === "pdf" && item.status === "ready");
+  if (pdf) return {
+    eventId: input.eventId,
+    threadId: input.message.threadId,
+    file: { messageId: input.message.id, sequence: input.message.sequence, attachmentId: pdf.id },
+    title,
+    body: "Sent you a file",
+  };
   const text = input.message.body.replace(/\s+/g, " ").trim();
   const body = text ||
     (input.message.attachments.length === 1

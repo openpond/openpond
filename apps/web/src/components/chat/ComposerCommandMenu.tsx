@@ -114,10 +114,7 @@ function isAgentAction(action: SandboxActionCatalogEntry): boolean {
   return (
     implementationType === "openpond-agent" ||
     implementationType === "local-profile-agent" ||
-    (implementationType === "openpond-profile-action" &&
-      (action.sourceActionId === "chat" ||
-        action.id === "chat" ||
-        action.id.endsWith(".chat")))
+    (implementationType === "openpond-profile-action" && action.supportsDirectChat === true)
   );
 }
 

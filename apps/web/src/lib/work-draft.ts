@@ -17,5 +17,10 @@ export function useWorkDraft<T>(parts: unknown[]) {
   function save(value: T | null) {
     store!.setForScope(key, value === null ? "" : JSON.stringify(value));
   }
-  return [draft, save] as const;
+  // A delayed response must not clear a newer draft entered after reopening.
+  function clearSubmitted(submitted: T) {
+    const expected = JSON.stringify(submitted);
+    store!.setForScope(key, current => current === expected ? "" : current);
+  }
+  return [draft, save, clearSubmitted] as const;
 }

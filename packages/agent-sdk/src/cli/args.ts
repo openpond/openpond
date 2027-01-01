@@ -10,6 +10,7 @@ export async function parseArgs(args: string[]): Promise<CliOptions> {
   let cwd = process.cwd();
   let outDir = ARTIFACT_DIR;
   let json = false;
+  let chatChannel = false;
   let actionName: string | undefined = command === "run" ? maybeActionName : undefined;
   let templateName: string | undefined = command === "init" ? maybeActionName : undefined;
   let force = false;
@@ -30,6 +31,10 @@ export async function parseArgs(args: string[]): Promise<CliOptions> {
       if (!value) throw new Error("--out-dir requires a value");
       outDir = value;
       index += 1;
+      continue;
+    }
+    if (command === "run" && arg === "--chat-channel") {
+      chatChannel = true;
       continue;
     }
     if (arg === "--json") {
@@ -69,6 +74,7 @@ export async function parseArgs(args: string[]): Promise<CliOptions> {
     outDir,
     json,
     actionName,
+    chatChannel,
     templateName,
     force,
     input: input ?? (command === "run" ? parseActionInputEnv(process.env) : undefined),

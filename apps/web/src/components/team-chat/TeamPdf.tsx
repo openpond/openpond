@@ -2,8 +2,9 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import { createPortal } from "react-dom";
 import type { TeamChatAttachment, TeamChatMember } from "@openpond/contracts";
 import { api, type ClientConnection } from "../../api";
-import { apiFetch } from "../../api/api-client";
-import { RegisterToastTarget, useAppToast } from "../../app/AppToastContext";
+import { apiFetch, ApiRequestError } from "../../api/api-client";
+import { ConnectionRequestError } from "../../api/connection-status";
+import { RegisterToastTarget, useAppToast, useErrorToast } from "../../app/AppToastContext";
 import type { ShowAppToast } from "../../app/app-state";
 import { DropdownSelect } from "../DropdownSelect";
 import { ArrowRight, FileText, X } from "../icons";
@@ -283,21 +284,38 @@ function Review({
   );
 }
 
+export function teamPdfButtonId(attachmentId: string) {
+  return "team-pdf-" + encodeURIComponent(attachmentId);
+}
+
 export function TeamPdfCard({
   attachment,
   connection,
   teamId,
+  onReply,
 }: {
   attachment: TeamChatAttachment;
   connection: ClientConnection | null;
   teamId: string;
+  onReply?: () => void;
 }) {
   const [content, setContent] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const toast = useAppToast();
+  const [error, setError] = useState<unknown>();
+  const opener = useRef<HTMLButtonElement>(null);
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => () => request.current?.abort(), []);
+  useErrorToast(error && !(error instanceof ConnectionRequestError)
+    ? "Could not open this PDF. Check your access and try again." : null);
+  const unavailable = attachment.status === "failed" ||
+    error instanceof ApiRequestError && [401, 403, 404, 410].includes(error.status);
+
   async function open() {
-    if (!connection || loading) return;
+    if (!connection || request.current || attachment.status !== "ready") return;
+    const controller = new AbortController();
+    request.current = controller;
     setLoading(true);
+    setError(undefined);
     try {
       const { contentsBase64 } = await apiFetch<{ contentsBase64: string }>(
         connection,
@@ -305,38 +323,56 @@ export function TeamPdfCard({
           encodeURIComponent(attachment.id) +
           "?teamId=" +
           encodeURIComponent(teamId),
+        { signal: controller.signal, cache: "no-store" },
       );
-      setContent(contentsBase64);
-    } catch {
-      toast?.("Could not open this PDF. Check your access and try again.", "error");
+      if (!controller.signal.aborted) setContent(contentsBase64);
+    } catch (cause) {
+      if (!controller.signal.aborted) setError(cause);
     } finally {
-      setLoading(false);
+      request.current = null;
+      if (!controller.signal.aborted) setLoading(false);
     }
   }
+
+  function close() {
+    setContent(null);
+    // Incoming messages can move the original card while the drawer is modal.
+    requestAnimationFrame(() => {
+      const card = opener.current;
+      if (!card?.isConnected || !card.checkVisibility()) return;
+      card.scrollIntoView({ block: "nearest" });
+      card.focus({ preventScroll: true });
+    });
+  }
+
+  const label = loading ? "Opening…" : unavailable ? "Unavailable" :
+    attachment.status === "pending" ? "Sending…" : error ? "Retry" : "Open";
   return (
     <>
       <button
+        ref={opener}
+        id={teamPdfButtonId(attachment.id)}
         type="button"
         className="team-pdf-summary"
         disabled={loading || !connection || attachment.status !== "ready"}
         onClick={() => void open()}
-        aria-label={"Open " + attachment.name}
+        aria-label={(unavailable ? "Check access to " : "Open ") + attachment.name}
       >
         <FileText size={25} />
         <span>
           <strong>{attachment.name}</strong>
-          <small>
-            PDF · {fileSize(attachment.sizeBytes)} ·{" "}
-            {attachment.status !== "ready" ? "Sending…" : loading ? "Opening…" : "Open"}
-          </small>
+          <small>PDF / {fileSize(attachment.sizeBytes)} / {label}</small>
         </span>
         <ArrowRight size={16} />
       </button>
       {content && (
-        <TeamSidePanel title="PDF preview" drawer close={() => setContent(null)}>
+        <TeamSidePanel title="PDF preview" drawer close={close}>
           <TeamPdfContext.Provider value={null}>
             <WorkspaceDocumentPreview path={attachment.name} contentBase64={content} />
           </TeamPdfContext.Provider>
+          {onReply && <footer>
+            <button type="button" onClick={() => { setContent(null); onReply(); }}>Reply to message</button>
+          </footer>}
         </TeamSidePanel>
       )}
     </>

@@ -1,6 +1,6 @@
 import { resolveEffectiveConfig } from "@openpond/persistence";
 import { execFile } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -77,6 +77,7 @@ type AgentScheduleDefinition = {
 type AgentManifestPayload = {
   projectName: string;
   manifestHash: string | null;
+  runtimeDigest: string | null;
   agentVersionId: string;
   agentPackageDigest: string | null;
   schedules: AgentScheduleDefinition[];
@@ -164,13 +165,15 @@ export function createLocalAgentScheduleLoop(options: {
           seenIds.push(id);
           const existing = existingById.get(id) ?? null;
           const timestamp = now();
-          const enabled = existing?.enabled ?? false;
           const previousSourceHash = existing?.sourceHash ?? null;
-          const sourceHash = stableHash({
-            schedule: definition.sourceHash,
-            agentVersionId: manifest.agentVersionId,
-          });
+          const sourceHash = scheduleSourceHash(definition, manifest);
           const hasSourceChanged = previousSourceHash !== sourceHash;
+          const needsReview = existing?.enabled && (
+            hasSourceChanged || existing.agentRootPath !== source.agentRootPath ||
+            existing.manifestHash !== manifest.manifestHash ||
+            existing.agentPackageDigest !== manifest.agentPackageDigest
+          );
+          const enabled = !!existing?.enabled && !needsReview;
           const nextRunAt = nextRunForReconciledSchedule({
             definition,
             enabled,
@@ -199,7 +202,9 @@ export function createLocalAgentScheduleLoop(options: {
             lastRunAt: existing?.lastRunAt ?? null,
             lastRunStatus: existing?.lastRunStatus ?? null,
             lastRunId: existing?.lastRunId ?? null,
-            lastError: nextRunAt.error ?? existing?.lastError ?? null,
+            lastError: needsReview
+              ? "The agent or schedule changed. Review the updated schedule before enabling it again."
+              : nextRunAt.error ?? existing?.lastError ?? null,
             createdAt: existing?.createdAt ?? timestamp,
             updatedAt: timestamp,
           };
@@ -374,7 +379,7 @@ export function createLocalAgentScheduleLoop(options: {
       lastRunAt: timestamp,
       lastRunStatus: finalStatus,
       lastRunId: run.id,
-      lastError: nextRunErrorAfterCompletedRun(current, run) ?? finalError,
+      lastError: current.enabled ? nextRunErrorAfterCompletedRun(current, run) ?? finalError : current.lastError,
       updatedAt: timestamp,
     }));
     await appendDiagnostic(
@@ -602,7 +607,24 @@ async function pauseSchedulesForMissingSources(
   }
 }
 
-async function inspectAgentProject(
+// The SDK build writes a shared manifest under the agent root. A due run
+// needs its own fresh inspection, after any concurrent scan has finished.
+const inspections = new Map<string, Promise<AgentManifestPayload>>();
+
+async function inspectAgentProject(agentRootPath: string): Promise<AgentManifestPayload> {
+  const root = await fs.realpath(agentRootPath);
+  const previous = inspections.get(root);
+  const inspect = () => buildAgentManifest(root);
+  const operation = previous ? previous.then(inspect, inspect) : inspect();
+  inspections.set(root, operation);
+  try {
+    return await operation;
+  } finally {
+    if (inspections.get(root) === operation) inspections.delete(root);
+  }
+}
+
+async function buildAgentManifest(
   agentRootPath: string
 ): Promise<AgentManifestPayload> {
   const cli = await resolveOpenPondAgentCli(agentRootPath);
@@ -625,13 +647,28 @@ async function inspectAgentProject(
     stringValue(readPath(manifest, ["project", "name"])) ??
     path.basename(agentRootPath) ??
     "local-agent";
+  // TS handler edits need not change any manifest fields. Bind review to
+  // the runtime the SDK just built. YAML-only agents have no such bundle.
+  const runtimeDigest = manifest?.sourceOfTruth === "openpond-yaml" ? null :
+    createHash("sha256").update(await fs.readFile(
+      path.join(agentRootPath, ".openpond", "runtime-bundle.mjs")
+    )).digest("hex");
   return {
     projectName,
     manifestHash,
+    runtimeDigest,
     agentVersionId: packageOrigin.versionId,
     agentPackageDigest: packageOrigin.digest,
     schedules: readScheduleDefinitions(manifest),
   };
+}
+
+function scheduleSourceHash(definition: AgentScheduleDefinition, manifest: AgentManifestPayload) {
+  return stableHash({
+    schedule: definition.sourceHash,
+    agentVersionId: manifest.agentVersionId,
+    ...(manifest.runtimeDigest && { runtimeDigest: manifest.runtimeDigest }),
+  });
 }
 
 function readScheduleDefinitions(manifest: unknown): AgentScheduleDefinition[] {
@@ -686,6 +723,10 @@ async function runAgentAction(
 }> {
   const current = await inspectAgentProject(schedule.agentRootPath);
   assertLocalAgentScheduleVersion(schedule, current);
+  const definition = current.schedules.find(item => item.name === schedule.scheduleName);
+  if (!definition || scheduleSourceHash(definition, current) !== schedule.sourceHash) {
+    throw new Error("Agent code or schedule changed. Sync and review it before retrying.");
+  }
   const cli = await resolveOpenPondAgentCli(schedule.agentRootPath);
   const runDir = path.join(
     schedule.agentRootPath,
@@ -743,6 +784,7 @@ export function assertLocalAgentScheduleVersion(
   current: {
     agentVersionId: string;
     agentPackageDigest: string | null;
+    manifestHash?: string | null;
   }
 ): void {
   const expectedVersion =
@@ -762,6 +804,10 @@ export function assertLocalAgentScheduleVersion(
     throw new Error(
       "Agent package digest changed before execution. Sync schedules before retrying."
     );
+  }
+  if (schedule.manifestHash && current.manifestHash !== undefined &&
+      current.manifestHash !== schedule.manifestHash) {
+    throw new Error("Agent manifest changed before execution. Sync schedules before retrying.");
   }
 }
 

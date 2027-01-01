@@ -4,6 +4,7 @@ export const OpenPondActionCatalogEntrySchema = z.object({
   id: z.string().trim().min(1).max(191),
   agentId: z.string().trim().min(1).max(191).optional().nullable(),
   sourcePath: z.string().trim().min(1).max(2000).optional().nullable(),
+  supportsDirectChat: z.boolean().optional(),
   sourceActionId: z.string().trim().min(1).max(191).optional().nullable(),
   name: z.string().trim().min(1).max(191).optional().nullable(),
   label: z.string().trim().min(1).max(160).optional().nullable(),

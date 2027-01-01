@@ -12,12 +12,16 @@ import { WorkAgentBuilder, AgentFilePicker, type SetupSection, type FilePin } fr
 import { AgentSuggestions } from "./AgentSuggestions";
 import { AgentSharing } from "./AgentSharing";
 import { type DesktopHostedSavedWorkResponse } from "@openpond/contracts";
-import { agentRequest, type AgentContext, type Directory, type WorkAgent } from "./work-agent-directory";
+import { agentRequest, textOnlyDirectory, type AgentContext, type Directory, type WorkAgent } from "./work-agent-directory";
 import "./work-agents.css";
 
 type Props = {
   context: AgentContext; directory: Directory; select(key: string): void; refresh(): Promise<void>;
 };
+function chatAllowed(directory: Directory, agent?: WorkAgent) {
+  return agent?.canChat ?? (!agent?.textOnly && !directory.authoringOnly && directory.canRun);
+}
+
 function Avatar({ role }: { role?: string }) {
   return <img width={30} height={30} src={"./agents/" + (role ?? "researcher") + ".svg"} alt="" />;
 }
@@ -25,7 +29,9 @@ export function WorkAgentDirectory({ context, directory, select, refresh }: Prop
   const tasks = useTeamTasks();
   const toast = useAppToast();
   const [busy, saving] = useState(false);
-  const starters = directory.templates.filter(r => r.starter);
+  const textOnly = textOnlyDirectory(directory);
+  const limited = directory.authoringOnly || textOnly;
+  const starters = textOnly ? [] : directory.templates.filter(r => r.starter);
   const rank = (a: WorkAgent) => {
     const index = starters.findIndex(role => a.access === "creator" && role.id === a.templateId);
     return index < 0 ? starters.length : index;
@@ -46,7 +52,9 @@ export function WorkAgentDirectory({ context, directory, select, refresh }: Prop
   const names = (id: string) => tasks?.board?.teamId === context.owner.teamId ? tasks.name(id) : "Teammate";
   return <section className="work-agent-directory" aria-label="Work agents">
     <header><strong>My agents</strong>
-      {!directory.authoringOnly && <DropdownSelect label="Default agents" value="" floating topLayer disabled={busy}
+      {directory.canRun && !limited && <button className="training-button secondary" type="button"
+        disabled={busy} onClick={() => void change("agents/chief/inbox", {})}>Ask Chief</button>}
+      {!limited && <DropdownSelect label="Default agents" value="" floating topLayer disabled={busy}
         options={[{ value: "", label: "Defaults" }, { value: "show", label: "Show all defaults" },
           { value: "hide", label: "Hide defaults" }, ...starters.map(item => ({
             label: (hidden.has(item.id) ? "Show " : "Hide ") + item.name, value: item.id,
@@ -65,16 +73,16 @@ export function WorkAgentDirectory({ context, directory, select, refresh }: Prop
           onClick={() => select("work-agent:role:" + role.id)}>
           <Avatar role={role.id} /><span>{role.name}<small>{role.actions[0]}</small></span>
         </button>)}
-      {agents.map(a => <button key={a.id} type="button" onClick={() => select("work-agent:" + a.definitionId)}>
-        <Avatar role={a.templateId} /><span>{a.name}<small>{a.agentEnabled === false ? "Off" : a.inbox?.unread ? a.inbox.unread + " new" : a.access === "agent" ? "Shared by " + names(a.ownerUserId)
-          : a.latest?.status ?? a.templateAction ?? "No runs yet"}</small></span></button>)}
-      {(directory.agentContactSharing ?? !directory.authoringOnly) && directory.sharedAgents.map(a => <button key={a.id} type="button" disabled={busy}
+      {agents.map(a => <button key={a.id} type="button" onClick={() => select("work-agent:task:" + a.id)}>
+        <Avatar role={a.templateId} /><span>{a.name}<small>{a.agentEnabled === false ? "Off" : !directory.canRun && !chatAllowed(directory, a) && a.access === "creator" ? "Saved as draft" : a.inbox?.unread ? a.inbox.unread + " new" : a.access === "agent" ? "Shared by " + names(a.ownerUserId)
+          : a.textOnly ? "Private chat" : a.latest?.status ?? a.templateAction ?? "No runs yet"}</small></span></button>)}
+      {!textOnly && (directory.agentContactSharing ?? !directory.authoringOnly) && directory.sharedAgents.map(a => <button key={a.id} type="button" disabled={busy}
         onClick={() => void change("agents/" + a.id + "/use", {})}>
         <Avatar role={a.templateId} /><span>{a.name}<small>Use v{a.version} from {names(a.ownerUserId)}</small></span>
       </button>)}
     </div>
-    {directory.authoringOnly
-      ? <p>You can save private agents{directory.agentContactSharing ? " and share eligible versions" : ""} here. Runs and schedules are unavailable in this workspace.</p>
+    {textOnly ? <p>Private agents use text only. You can edit their names and instructions in Settings.</p>
+      : directory.authoringOnly ? <p>You can save private agents{directory.agentContactSharing ? " and share eligible versions" : ""} here. Tasks and schedules are unavailable in this workspace.</p>
       : <AgentSuggestions key={JSON.stringify(context.owner)} context={context} directory={directory} refresh={refresh} />}
   </section>;
 }
@@ -135,7 +143,10 @@ export function WorkAgentDetail({ context, directory, select, refresh, selection
   createAction(): void; discardGuard: Ref<() => boolean>;
 }) {
   type Panel = "overview" | "settings" | "chat" | "run" | "schedule" | "edit";
-  const [panel, show] = useState<Panel>("overview");
+  const agent = directory.tasks.find(a => a.definitionId === selection || "task:" + a.id === selection);
+  const canChat = chatAllowed(directory, agent);
+  const hasInbox = agent?.runTarget === "cloud" && !!agent.inbox;
+  const [panel, show] = useState<Panel>(hasInbox || (canChat && agent?.agentEnabled !== false && agent?.runTarget === "cloud") ? "chat" : "overview");
   const [focus, setFocus] = useState<SetupSection>();
   const [actionId, choose] = useState<string>();
   const tasks = useTeamTasks();
@@ -150,13 +161,12 @@ export function WorkAgentDetail({ context, directory, select, refresh, selection
     } catch (error) { toast?.(error instanceof Error ? error.message : "Could not change agent status.", "error"); }
     finally { setUpdating(false); }
   }
-  const agent = directory.tasks.find(a => a.definitionId === selection);
   const prior = runs.filter(r => r.teamId === context.owner.teamId &&
-    (r.definitionId === selection || (agent && r.taskId === agent.id)));
+    agent && (r.definitionId === agent.definitionId || r.taskId === agent.id));
   const runKey = (id: string) => "hosted-run:" + JSON.stringify([context.owner.teamId, id]);
   async function done(id: string, runId?: string) {
     await refresh();
-    show("overview");
+    show("chat");
     if (runId) toast?.("Private task started. Follow its progress in Activity.", "success");
     select(runId ? runKey(runId) : "work-agent:" + id);
   }
@@ -166,17 +176,38 @@ export function WorkAgentDetail({ context, directory, select, refresh, selection
   </DetailSection>;
   if (!agent) return <p>This agent is no longer available.</p>;
   const owner = agent.access === "creator";
+  const enabled = agent.agentEnabled !== false && !updating && agent.runTarget === "cloud";
+  const available = enabled && canChat;
+  // Reading a paused inbox must not create or reactivate a contact.
+  const chat = available || hasInbox
+    ? <AgentConversation key={agent.definitionId} agent={agent} context={context} open={open}
+        readOnly={!available} refresh={refresh} />
+    : null;
+  if (agent.textOnly) return <DetailSection title={agent.name}>
+    <div className="scheduled-detail-actions">
+      <small>OpenPond Cloud / Private / Version {agent.version}</small>
+      {owner && panel !== "edit" && <button type="button" className="agent-inline-action"
+        onClick={() => show("edit")}><Settings size={14} />Agent settings</button>}
+    </div>
+    {owner && panel === "edit"
+      ? <WorkAgentBuilder {...props} editing={agent} cancelEdit={() => show("chat")} />
+      : chat ?? <p>Saved as draft. Chat is paused.</p>}
+  </DetailSection>;
   if (directory.authoringOnly) return <>
     <DetailSection title={agent.name}>
-      <p>{owner ? "Your agent" : "Shared agent"}, version {agent.version}</p>
-      {owner && <p className="work-agent-prompt">{agent.prompt}</p>}
-      <p>Runs and schedules are unavailable in this workspace.</p>
+      <small>{agent.runTarget === "device" ? "Computer" : "OpenPond Cloud"}</small>
+      {chat ?? <p>{agent.agentEnabled === false ? "Off. Chat is paused." :
+          "Saved as draft. Enable hosted agent runs in this workspace to chat or schedule work."}</p>}
+      <details>
+        <summary>Agent settings</summary>
+        <p>{owner ? "Your agent" : "Shared agent"}, version {agent.version}</p>
+        {owner && <p className="work-agent-prompt">{agent.prompt}</p>}
+      </details>
     </DetailSection>
     {owner && directory.agentContactSharing && <AgentSharing key={agent.definitionId} context={context} agent={agent} />}
   </>;
-  const available = agent.agentEnabled !== false && !updating;
   const missing = agent.setup?.files.some(f => f.unavailable);
-  const canRun = available && agent.canRunNow && !missing;
+  const canRun = enabled && directory.canRun && agent.canRunNow && !missing;
   const openPanel = (next: Panel, action?: string, focus?: SetupSection) => {
     if (panel === "settings" && discardGuard && typeof discardGuard !== "function" &&
         discardGuard.current?.() === false) return;
@@ -190,21 +221,24 @@ export function WorkAgentDetail({ context, directory, select, refresh, selection
       {owner && agent.agentEnabled !== undefined && <label className="agent-switch"><input type="checkbox" role="switch"
         aria-label={"Enable " + agent.name} checked={agent.agentEnabled} onChange={() => void toggle(agent)} disabled={updating} />
         {agent.agentEnabled ? "On" : "Off"}</label>}
-      <button type="button" className="scheduled-icon-button" aria-label="Agent settings" aria-pressed={panel === "settings"}
+      <button type="button" className="scheduled-icon-button" aria-label="Agent settings" title="Agent settings" aria-pressed={panel === "settings"}
         onClick={() => openPanel("settings")}><Settings size={16} /></button>
     </div>
+    <small>{agent.runTarget === "device" ? "Computer" : "OpenPond Cloud"}</small>
+    {!canChat && !directory.canRun && agent.agentEnabled !== false && <p>Saved as draft. Enable hosted agent runs and workspace billing to chat.</p>}
     <div className="scheduled-detail-actions agent-controls">
       {panel !== "overview" && <button type="button" className="training-button secondary" onClick={() => openPanel("overview")}>Details</button>}
-      <button type="button" className="training-button secondary" aria-pressed={panel === "chat"} disabled={!available}
-        onClick={() => openPanel("chat")}>Chat</button>
+      <button type="button" className="training-button secondary" aria-pressed={panel === "chat"} disabled={!chat}
+        onClick={() => openPanel("chat")}>{available ? "Chat" : "View conversation"}</button>
       <button type="button" className="training-button secondary" aria-pressed={panel === "run"} disabled={!canRun}
-        onClick={() => openPanel("run")}><Play size={14} />Run</button>
+        onClick={() => openPanel("run")}><Play size={14} />Review task</button>
       <button type="button" className="training-button secondary" aria-pressed={panel === "schedule"} disabled={!canRun}
         onClick={() => openPanel("schedule")}>Schedule</button>
     </div>
     {agent.agentEnabled === false && <p>Off. New tasks and schedules are paused.</p>}
     {missing && <p>Update unavailable files in Access before running.</p>}
     {panel === "settings" && <>
+      {owner && agent.setup && <button type="button" className="agent-inline-action" onClick={() => openPanel("edit")}><Pencil size={14} />Edit agent</button>}
       {owner && agent.templateId === "chief" && tasks && <button type="button" className="training-button secondary"
         onClick={() => tasks.open({kind:"chief"})}>Daily briefing settings</button>}
       {owner && <DetailSection title={"Prompt revisions / v" + agent.version}>
@@ -212,10 +246,11 @@ export function WorkAgentDetail({ context, directory, select, refresh, selection
           row={{ definition: { taskId: agent.id, version: agent.version } }} openChat={open}
           published={id => select("work-agent:" + id)} discardGuard={discardGuard} refresh={refresh} />
       </DetailSection>}
-      {owner ? <AgentSharing context={context} agent={agent} /> : <p>Your tasks and conversation are private. The creator manages this agent.</p>}
+      {owner && directory.agentContactSharing && <AgentSharing key={agent.definitionId} context={context} agent={agent} />}
+      {!owner && <p>Your tasks and conversation are private. The creator manages this agent.</p>}
     </>}
-    {panel === "edit" && owner && agent.setup && <WorkAgentBuilder {...props} editing={agent} focus={focus} />}
-    {panel === "chat" && available && <AgentConversation agent={agent} context={context} open={open} refresh={refresh} />}
+    {panel === "edit" && owner && agent.setup && <WorkAgentBuilder key={agent.definitionId} {...props} editing={agent} focus={focus} cancelEdit={() => show("settings")} />}
+    {panel === "chat" && chat}
     {panel === "run" && canRun && <WorkAgentBuilder key={actionId} {...props} agent={agent} actionId={actionId} />}
     {panel === "schedule" && canRun && <AddSchedule context={context} agent={agent} refresh={refresh} close={() => show("overview")} />}
     {panel === "overview" && <>

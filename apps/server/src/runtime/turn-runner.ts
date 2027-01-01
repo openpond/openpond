@@ -1,11 +1,12 @@
 import { codexPromptWithHarnessContext } from "./native-agents/codex-prompt-context.js";
+import { runProjectAgentChat } from "./turns/project-agent-chat.js";
 import { runDirectModelTurn } from "./turns/direct-model-turn.js";
 import { nativeToolLearningContext, nativeToolLearningTools } from "../tool-learning/native.js";
 import { createFilePreviewTool, FILE_PREVIEW_INSTRUCTIONS } from "../openpond/file-preview-tool.js";
 import { failTurnWithCodexRecovery } from "./codex-ownership.js";
 import { ponderHostedTools } from "../openpond/ponder-hosted-tools.js";
 import { ponderHistoryTools } from "../openpond/ponder-history/tools.js";
-import { requireProjectAgentTurn } from "../openpond/project-agent-origin.js";
+import { ProjectAgentOriginSchema, requireProjectAgentTurn } from "../openpond/project-agent-origin.js";
 import { localPonderTools } from "../openpond/local-ponder-tools.js";
 import { LOCAL_PONDER_INSTRUCTIONS } from "../openpond/local-ponder-contract.js";
 import { nextStepSessionEligible } from "../training/chat-next-step.js";
@@ -95,6 +96,7 @@ import { createProfileSkillCommandRuntime } from "./turns/profile-skill-command-
 import { createInterruptionRuntime } from "./turns/interruption-runtime.js";
 import {
   createActiveTurnSettlement,
+  createHarnessBoundaryHandler,
   createTurnRunnerLifecycle,
 } from "./turns/lifecycle-runtime.js";
 import { createSafeModelUsagePersistence } from "./turns/model-usage-persistence.js";
@@ -289,32 +291,9 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
       : null,
     appendRuntimeEvent,
   });
-  async function processHarnessImprovementBoundarySafely(input: {
-    session: Session;
-    turn: Turn;
-    boundaryKind: import("@openpond/contracts").ImprovementSafeBoundaryKind;
-  }): Promise<void> {
-    if (!processHarnessImprovementBoundary || !input.turn.harnessSnapshot
-      || input.session.metadata?.standaloneExperiment !== undefined
-      || input.session.metadata?.localProfileExperiment !== undefined
-      || input.session.metadata?.profileEvaluationRun !== undefined) return;
-    try {
-      await processHarnessImprovementBoundary(input);
-    } catch (error) {
-      await appendRuntimeEvent(
-        event({
-          sessionId: input.session.id,
-          turnId: input.turn.id,
-          name: "diagnostic",
-          source: "server",
-          appId: input.session.appId,
-          status: "failed",
-          output: error instanceof Error ? error.message : String(error),
-          data: { phase: "harness_improvement_boundary" },
-        }),
-      ).catch(() => undefined);
-    }
-  }
+  const processHarnessImprovementBoundarySafely = createHarnessBoundaryHandler(
+    processHarnessImprovementBoundary, appendRuntimeEvent,
+  );
 
   const getStoredTurn = (turnId: string) => store.getTurn(turnId);
 
@@ -859,6 +838,7 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
     // Keep the queued request intact for the second owner check after configuration resolution.
     const projectAgentRequest = session.metadata?.projectAgentOrigin ? structuredClone(input) : null;
     if (projectAgentRequest) await requireProjectAgentTurn(session, turnId, projectAgentRequest, deps.requireProjectAgentTurn);
+    const personalProjectChat = projectAgentRequest && ProjectAgentOriginSchema.parse(session.metadata?.projectAgentOrigin).mode === "chat";
     const remoteEnclave = await deps.isRemoteAgentModel?.(
       input.modelRef?.providerId ?? session.modelRef?.providerId ?? session.provider,
       input.modelRef?.modelId ?? input.model ?? session.modelRef?.modelId ?? "",
@@ -870,6 +850,10 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
     if(candidateSession&&(!admission||session.experience!=="work"||session.profileWorkflowBinding||session.profileComponentBinding||input.createImproveRun||input.mentionedAppIds?.length||input.mentionedConnectedApps?.length||input.openPondActionCatalog?.length||input.attachments?.length||input.cwd))throw new Error("Candidate Work requires its private owner admission and isolated source context.");
     const explicitModelChoice = Boolean(input.modelRef || input.model);
     const admittedConfiguration = !candidateSession && deps.storageHome ? await admitTurnConfiguration(deps.storageHome, session, input, payload as Record<string, unknown>) : null;
+    if (personalProjectChat && (input.modelRef?.providerId !== projectAgentRequest.modelRef?.providerId ||
+        input.modelRef?.modelId !== projectAgentRequest.modelRef?.modelId)) {
+      throw new Error("The selected project chat model changed.");
+    }
     if (admittedConfiguration) {
       turnPermissions.codexPermissionMode = admittedConfiguration.preferences.codexPermissionMode;
       turnPermissions.codexReasoningEffort = admittedConfiguration.preferences.codexReasoningEffort;
@@ -889,6 +873,7 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
     ): Promise<void> {
       if (
         workTurnFinalizationAttempted ||
+        personalProjectChat ||
         session.experience !== "work" ||
         !finalizeWorkTurn
       ) {
@@ -913,7 +898,7 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
     if (requestedProvider === "codex" && !sessionUsesRepositoryWork(session) && !localResourceChat) {
       throw new Error("The Codex provider requires repository-aware Work or a local resource chat.");
     }
-    const goalObjective = codexGoalObjective(input.prompt);
+    const goalObjective = personalProjectChat ? undefined : codexGoalObjective(input.prompt);
     if (goalObjective && (requestedProvider !== "codex" || !sessionUsesRepositoryWork(session) && !localResourceChat ||
         session.systemKind || session.subagentRunId || candidateSession || executionLimits || input.attachments?.length)) {
       throw new Error("A goal requires an ordinary Codex chat and a text objective.");
@@ -930,7 +915,7 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
     // Resolve the movable current channel exactly once at turn admission. All
     // later Skill reads use this immutable bundle even if another Work advances
     // the channel while this turn is running.
-    const selectedHarness = !remoteEnclave && !candidateSession && loadSelectedHarnessRuntime
+    const selectedHarness = !personalProjectChat && !remoteEnclave && !candidateSession && loadSelectedHarnessRuntime
       ? await loadSelectedHarnessRuntime(session)
       : null;
     let profileWorkflowInputHash: string | null = null;
@@ -990,7 +975,7 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
     const legacyAgentAuthoringRoute = input.createImproveRun
       ? authoringCommandRouteFromLegacyAgentRun(input.createImproveRun)
       : null;
-    const authoringRoute =
+    const authoringRoute = personalProjectChat ? null :
       authoringCommandRoute(input.prompt) ?? legacyAgentAuthoringRoute;
     if (authoringRoute && !experienceAllowsAuthoring(session)) {
       throw new Error(
@@ -1001,6 +986,7 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
       ? null
       : input.createImproveRun;
     const profileSkillCommand =
+      !personalProjectChat &&
       !remoteEnclave &&
       !admission &&
       !authoringRoute &&
@@ -1126,7 +1112,7 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
     const isolatedProfileEvaluation=await deps.isolatedProfileEvaluationForTurn?.(session,turn)??false;
     const candidateAuthoring=await deps.candidateAuthoringForTurn?.(session.id,turn.id)??false;
     if(candidateSession&&!candidateAuthoring){await failTurn(session,turn.id,"The candidate Work owner did not admit this stored turn.");throw new Error("Candidate Work has no trusted authoring authority.");}
-    const initialCwd = candidateAuthoring?session.cwd:
+    const initialCwd = personalProjectChat || candidateAuthoring ? session.cwd :
       (authoringRoute && selectedProfile?.mode === "local"
         ? selectedProfile.repoPath
         : null) ??
@@ -1142,7 +1128,7 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
       modelRef: explicitModelChoice ? turnModelRef : session.modelRef,
       status: "active",
       title:
-        session.title === "New chat"
+        !personalProjectChat && session.title === "New chat"
           ? input.prompt.slice(0, 64)
           : session.title,
       cwd: initialCwd,
@@ -1162,6 +1148,13 @@ export function createTurnRunner(deps: TurnRunnerDependencies): TurnRunner {
       if (activeTurn.codexRuntime && activeTurn.codexTurnId) void activeTurn.codexRuntime.client.interruptTurn({ threadId: activeTurn.codexRuntime.threadId, turnId: activeTurn.codexTurnId }).catch(() => undefined);
     });
     try {
+      if (personalProjectChat) {
+        return await runProjectAgentChat({
+          session, turn, events: priorEvents, signal: controller.signal, taskInputId: input.metadata?.taskInputId,
+          stream: streamLocalByokChatTurn, upsert: safeUpsertModelUsageRecord,
+          taskInbox, inboxStore, appendRuntimeEvent, appendAssistantText, completeTurn,
+        });
+      }
       if (session.experience !== "chat") await taskInbox.announcePresence(sessionId, turn.id).catch(async (error) => {
         await appendRuntimeEvent(event({ sessionId, turnId: turn.id, name: "diagnostic", source: "server", status: "failed", output: `Peer presence notice unavailable: ${String(error)}` }));
       });

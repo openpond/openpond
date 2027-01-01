@@ -5,7 +5,7 @@ import type { ActionDefinition, AgentProjectDefinition, IntentRouterDefinition }
 import { ARTIFACT_DIR, ARTIFACT_SCHEMAS, DEFAULT_AGENT_CONFIG, OPENPOND_MANIFEST, SDK_SCHEMA_VERSION } from "./constants";
 import { pathExists, writeText } from "./files";
 import { createAgentManifest } from "./manifest";
-import { actionId, localAgentId, remoteAgentId, toolName, workflowName } from "./schema";
+import { actionId, resolveChatAction, localAgentId, remoteAgentId, toolName, workflowName } from "./schema";
 import type { ValidationIssue, ValidationResult } from "./types";
 
 type IssueInput = Omit<ValidationIssue, "summary"> & { summary?: string };
@@ -374,6 +374,24 @@ function validateConversationalSurface(
   actionIds: Set<string>,
   issues: ValidationIssue[],
 ) {
+  const channel = project.channels?.find(item => item.id === "openpond_chat" && item.enabledByDefault);
+  if (channel) {
+    const target = project.actions.find(action => actionId(action) === channel.target.action);
+    // Existing intent routers remain usable through explicit actions only.
+    if (target?.target.kind !== "intent-router") {
+      try {
+        resolveChatAction(project);
+      } catch (error) {
+        addIssue(issues, {
+          code: "invalid_chat_channel",
+          severity: "error",
+          path: "channels.openpond_chat.target.action",
+          message: error instanceof Error ? error.message : "Invalid OpenPond chat handler.",
+        });
+      }
+      return;
+    }
+  }
   const conversationalChannels = new Set(["openpond_chat", "slack", "microsoft_teams", "mcp"]);
   const hasConversationalSurface = (project.channels ?? []).some((channel) => conversationalChannels.has(channel.id));
   if (hasConversationalSurface && !actionIds.has("chat")) {

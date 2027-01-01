@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 import { taskFileTransfer } from "./openpond/team-task-transfer.js";
 import { createOnDemandServices, onDemand } from "./training/on-demand-services.js";
-import { loadAuthenticatedOpenPondAccountContext } from "@openpond/runtime";
 import { createPonderHostedService } from "./openpond/ponder-hosted-service.js";
-import { createCapturedOpenPondPublicApiClient } from "./openpond/account-public-api-client.js";
+import { captureHostedPonderAccess } from "./openpond/ponder-hosted-access.js";
 import { createLocalPonderService } from "./openpond/local-ponder-service.js";
 import { createProjectAgents } from "./openpond/project-agents.js";
 import { createSessionGoalPayload } from "./api/session-goal-payload.js";
@@ -892,16 +891,17 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
     },
   });
   onStartupFailure(() => chatWorkflows.stop());
-  const hostedPonder=createPonderHostedService({store,notifyCompletion:job=>turnRunner.notifyHostedPonderCompletion!(job),projects:async()=> (await listLocalProjects(store)).map(project=>({id:project.id,workspacePath:project.workspacePath})),access:async()=>{
-    const context=await loadAuthenticatedOpenPondAccountContext();const id=context.accountState.profile?.id;
-    if(context.accountState.state!=="signed_in"||!id)return null;
-    const teamId=(await loadAppPreferences()).defaultTeamId ?? null;
-    const client=createCapturedOpenPondPublicApiClient(context,teamId ?? undefined);
-    return {client,account:{id,apiBaseUrl:client.audience,teamId}};
-  }});
+  const hostedPonder = createPonderHostedService({
+    store,
+    notifyCompletion: job => turnRunner.notifyHostedPonderCompletion!(job),
+    projects: async () => (await listLocalProjects(store)).map(({ id, workspacePath }) => ({ id, workspacePath })),
+    access: () => captureHostedPonderAccess(loadAppPreferences),
+  });
   const projectAgents = createProjectAgents({
     store, projects: projectMemberships, installationId: ponderInstallation.installationId,
     captureOwner: () => captureAutomationOwner(null), reserve: createReservedSession, resolveApproval,
+    resumeChat: (input): Promise<import("@openpond/contracts").TaskInput> =>
+      turnRunner.updateTaskInput(input.sessionId, input.id, { action: "resume", expectedRevision: input.revision }),
     admit: (input): Promise<import("@openpond/contracts").TaskInput> => turnRunner.admitUserLocalMessage(input),
   });
   const teamMessaging = createDesktopTeamMessaging({

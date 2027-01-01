@@ -216,6 +216,7 @@ function profileConfigEntries(
 
 export type RunProfileCommandInput = {
   command: "inspect" | "build" | "validate" | "eval" | "traces" | "run";
+  chatChannel?: boolean;
   args?: string[];
   cwd?: string;
   inherit?: boolean;
@@ -847,6 +848,10 @@ export async function runProfileSdkCommand(
           (action) => action.id === requestedRunArgs[0]
         )
       : null;
+  if (input.chatChannel && (!selectedAction?.supportsDirectChat || input.cwd ||
+      active.state.actionCatalog.filter(action => action.id === selectedAction.id).length !== 1)) {
+    throw new Error("This action is unavailable for local chat. Refresh the Profile.");
+  }
   const cwd = path.resolve(
     input.cwd ?? selectedAction?.sourcePath ?? active.state.sourcePath!
   );
@@ -859,6 +864,7 @@ export async function runProfileSdkCommand(
         )
       : null;
   if (input.command === "run" && runArgs) {
+    if (input.chatChannel) runArgs.push("--chat-channel");
     const actionId = runArgs[0]!;
     const catalog =
       path.resolve(active.state.sourcePath!) === cwd
