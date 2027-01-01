@@ -569,6 +569,9 @@ function checkRecipient({ rest, options }: CliCommandContext) {
 export async function runInbox(ctx: CliCommandContext) {
   const { options: o } = ctx;
   try {
+    const agent = ctx.command === "team" && ctx.rest[0] === "agent";
+    if (!agent && [o.intent, o.fileId, o.sha256, o.pdfOutput].some(value => value !== undefined))
+      throw new InboxFailure("invalid_input", 2);
     const assignments = ctx.rest[0] === "task" && ctx.rest[1] === "list";
     if (o.notify) {
       if (
@@ -741,10 +744,14 @@ export async function runInbox(ctx: CliCommandContext) {
     }
     const store = await local(api, name, contact);
     try {
-      if (ctx.command === "team" && ctx.rest[0] === "exchange") {
+      if (agent || (ctx.command === "team" && ctx.rest[0] === "exchange")) {
         const state = store.read();
         if (!state || state.state !== "active") throw new InboxFailure("connect_first", 4);
         const connection = { ...origins, credential: state.grant };
+        if (agent) {
+          const { agentMessages } = await import("./team-agent-messages");
+          return await agentMessages(ctx, connection, input);
+        }
         const { taskExchange } = await import("./team-task-exchange");
         return present(await taskExchange(ctx, connection, store, input), !!o.json);
       }
@@ -770,7 +777,9 @@ export async function runInbox(ctx: CliCommandContext) {
     if (error.code === "task_revision_conflict") guidance = refreshTask;
     if (error.code === "invalid_recipient" || error.code === "select_one_recipient")
       guidance = "Use openpond team who to confirm a teammate and enter their exact @handle. For a previous request, use openpond team status REQUEST_ID.";
-    if (error.code === "ambiguous_target")
+    if (ctx.rest[0] === "agent" && ["named_contact_required", "invalid_recipient", "select_one_contact", "select_one_recipient", "ambiguous_target"].includes(error.code))
+      guidance = "Confirm the exact @member/contact with its owner.";
+    else if (error.code === "ambiguous_target")
       guidance = "Supply one teammate @handle. To assign an existing question, use only --from ROOT.";
     if (
       error.code === "access_unavailable" &&

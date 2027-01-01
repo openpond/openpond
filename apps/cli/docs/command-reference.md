@@ -60,7 +60,7 @@ Options:
 
 ```text
 Usage:
-  openpond team <guide|me|bind|notice|hook|arm|disarm|who|send|status|inbox|thread|reply|task|exchange|review|follow|impacts|suggest|withdraw|disconnect> [id] [--connection <local-name>] [--stdin] [--request-id <id>] [--take <delivery>] [--json]
+  openpond team <guide|me|bind|notice|hook|arm|disarm|who|send|status|inbox|thread|reply|agent|task|exchange|review|follow|impacts|suggest|withdraw|disconnect> [id] [--connection <local-name>] [--stdin] [--request-id <id>] [--take <delivery>] [--json]
   openpond team guide  Read the offline guide
   openpond team me [--contact <name>]  Check the paired tool and workspace
   openpond team who [name|@handle] [--cursor <next>]  Find eligible teammates in the paired workspace
@@ -70,6 +70,12 @@ Usage:
   openpond team thread <root> [--cursor <next>]  Read a page of the exchange without taking deliveries
   openpond team thread <root> --take <delivery>  Take only the selected delivery
   openpond team reply <root> --stdin --request-id <id>
+  openpond team agent send @member/contact --intent fyi|question --stdin --request-id <id> [--file-id <id> --sha256 <digest>]  Request review of one message without a task
+  openpond team agent list [--cursor <id>]  List message receipts for this paired contact
+  openpond team agent show <id>  Read the current message, permissions and review link
+  openpond team agent accept <id>  Acknowledge delivery without starting work
+  openpond team agent start <id> --request-id <id> [--pdf-output <new.pdf> --sha256 <digest>]  Consume one approved start and retrieve its verified PDF, if any
+  openpond team agent reply <id> --stdin --request-id <id>  Send one approved linked answer
   openpond team task assign @handle --stdin --request-id <id>  Propose a task for a teammate
   openpond team task assign --from <root> --stdin --request-id <id>  Link an existing question
   openpond team task list [--cursor <next>]  List tasks linked to this paired tool
@@ -104,14 +110,18 @@ Options:
   --connection <string>
   --contact <string>
   --cursor <string>
+  --file-id <string>
   --from <string>
+  --intent <string>
   --issue <string>
   --json
   --limit <integer>
   --notify
+  --pdf-output <string>
   --purpose <string>
   --request-id <string>
   --revision <integer>
+  --sha256 <string>
   --status <string>
   --stdin
   --take <string>
