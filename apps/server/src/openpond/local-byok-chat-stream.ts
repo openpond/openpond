@@ -35,6 +35,9 @@ export function createLocalByokChatStream({ home, managedAdapterChatRuntime, loc
     for await (const delta of streamManagedLocalChatCompletion({
       ...(urlModel ? { resolvedProvider: { providerId: "custom-openai-compatible" as const, baseUrl: urlModel.endpoint, model: urlModel.model, auth: { type: "api_key" as const, apiKey: urlModel.token } }, allowAnonymous: true } : {}),
       providerId: input.providerId,
+      // Direct custom providers can return a final usage chunk. URL models
+      // keep their own wire contract, which may reject optional stream fields.
+      includeStreamUsage: input.providerId === "custom-openai-compatible" && !urlModel,
       settings: state.settings,
       secrets: state.secrets,
       modelId: input.modelId,

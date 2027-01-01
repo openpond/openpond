@@ -239,6 +239,7 @@ export async function validateOpenAiCompatibleProvider(input: {
 export async function* streamOpenAiCompatibleChatCompletion(input: {
   resolvedProvider?: OpenAiCompatibleResolvedProvider;
   allowAnonymous?: boolean;
+  includeStreamUsage?: boolean;
   providerId: ProviderId;
   settings: ProviderSettings;
   secrets: ProviderSecrets;
@@ -285,6 +286,7 @@ export async function* streamOpenAiCompatibleChatCompletion(input: {
       headers: providerHeaders(provider.auth.apiKey, "text/event-stream", input.allowAnonymous),
       body: JSON.stringify(buildChatCompletionBody({
         providerId: provider.providerId,
+        includeStreamUsage: input.includeStreamUsage,
         model: provider.model,
         messages: input.messages,
         tools: input.tools,
@@ -455,6 +457,7 @@ async function usableSubscriptionCredential(input: {
 function buildChatCompletionBody(input: {
   providerId: OpenAiCompatibleProviderId;
   model: string;
+  includeStreamUsage?: boolean;
   messages: HostedChatMessage[];
   tools?: HostedChatTool[];
   toolChoice?: HostedChatToolChoice;
@@ -469,6 +472,7 @@ function buildChatCompletionBody(input: {
     messages: chatCompletionMessages(mergeSystemMessages(input.messages)),
     stream: true,
   };
+  if (input.includeStreamUsage) body.stream_options = { include_usage: true };
   if (input.tools) {
     body.tools = input.tools;
   }
