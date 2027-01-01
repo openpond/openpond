@@ -1,15 +1,15 @@
 import { TaskActivity } from "./TaskActivity";
 import { TaskPrivacy, SessionTask } from "./TaskPrivacy";
 import { ConfirmDialog, useConfirmDialog } from "../common/ConfirmDialog";
-import { zoneLabel } from "../schedules/scheduledWorkFormatting";
+import { runStatusLabel, zoneLabel } from "../schedules/scheduledWorkFormatting";
 import { categories, dueLabel, taskGroups } from "./task-dates";
 import { AssignmentRecovery } from "./TaskRecovery";
 import { useContext, useState, useRef, useEffect } from "react";
-import type { TeamTaskBoard, TeamTaskItem } from "@openpond/contracts";
+import type { TeamTaskBoard, TeamTaskItem, TeamTaskRule } from "@openpond/contracts";
 import { useAppToast } from "../../app/AppToastContext";
 import { DropdownSelect } from "../DropdownSelect";
 import { TaskScope } from "./TeamTasks";
-import { openTask, pageTitle, taskStatus, type TaskActions, type TaskPage } from "./TeamTasks";
+import { activeFollowUpRun, openTask, pageTitle, taskStatus, type TaskActions, type TaskPage } from "./TeamTasks";
 import { TaskProposal } from "./TaskProposal";
 import { HostedFileAction } from "./TaskFiles";
 import { dateFields, TaskEditor } from "./TaskEditor";
@@ -238,6 +238,23 @@ function TaskList({ actions: a, page }: { actions: Loaded; page: Extract<TaskPag
   );
 }
 
+function followUpStatus(rule: TeamTaskRule) {
+  // A started rule can have a receipt before the computer picks up the run.
+  if (!rule.runStatus) {
+    return rule.status === "started" && rule.definitionId ? "Run requested" : runStatusLabel(rule.status);
+  }
+  const label = rule.runStatus === "waiting_device" ? "Waiting for computer"
+    : rule.runStatus === "waiting_input" ? "Waiting for input"
+    : rule.runStatus === "waiting_approval" ? "Waiting for approval"
+    : runStatusLabel(rule.runStatus);
+  return rule.status === "cancelled" ? "Rule cancelled / Run " + label.toLowerCase() : label;
+}
+
+function canCancelRule(rule: TeamTaskRule) {
+  if (rule.runStatus && !activeFollowUpRun(rule.runStatus)) return false;
+  return rule.status === "waiting" || rule.status === "pending" || (rule.status === "started" && !!rule.definitionId);
+}
+
 function TaskDetail({ t, a }: { t: TeamTaskItem; a: Loaded }) {
   const scope = useContext(TaskScope)!;
   const detail = useRef<HTMLDivElement>(null);
@@ -346,7 +363,7 @@ function TaskDetail({ t, a }: { t: TeamTaskItem; a: Loaded }) {
                   : r.trigger === "assigned"
                     ? "Prepare private draft"
                     : "Run agent"}{" "}
-              / {r.status}
+              / {followUpStatus(r)}
               {r.requiredSection && " / Requires section " + r.requiredSection}
               {r.receipt && " / Receipt " + r.receipt}
             </small>
@@ -364,14 +381,14 @@ function TaskDetail({ t, a }: { t: TeamTaskItem; a: Loaded }) {
                 </button>
               </details>
             )}
-            {(["waiting", "pending"].includes(r.status) || (r.status === "started" && r.definitionId)) && (
+            {canCancelRule(r) && (
               <button
                 disabled={a.saving}
                 onClick={async () => {
                   if (await confirmAction({
-                    title: "Cancel follow-up?",
-                    body: "Work already sent for “" + t.title + "” cannot be undone.",
-                    confirmLabel: "Cancel follow-up", cancelLabel: "Keep follow-up", tone: "danger",
+                    title: "Cancel rule?",
+                    body: "Cancelling the rule for “" + t.title + "” cannot undo work already sent or completed.",
+                    confirmLabel: "Cancel rule", cancelLabel: "Keep rule", tone: "danger",
                   })) {
                     void a.save({ action: "cancel_rule", ruleId: r.id });
                   }
