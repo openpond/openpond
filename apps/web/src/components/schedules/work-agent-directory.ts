@@ -26,7 +26,7 @@ export type WorkAgent = AgentInvitation & {
   inbox?: { profileAgentId: string; conversationId: string; unread: number };
   actionCatalog?: {id: string; label: string; readDigest?: string; description?: string}[];
   modelLimitLabel?: string; maxModelMicroUsd?: number;
-  canChat?: boolean; agentEnabled?: boolean; definitionId: string; prompt: string; sharedDefinitionId?: string;
+  textOnly?: boolean; canChat?: boolean; agentEnabled?: boolean; definitionId: string; prompt: string; sharedDefinitionId?: string;
   modelId: string; runTarget: string; supportsTaskRule: boolean;
   access: string; canRunNow: boolean; isAgent: boolean;
   latest?: { runId: string; conversationId: string; createdAt: string; status: string; resultPreview?: string };
@@ -41,6 +41,13 @@ export type Directory = {
   teamId: string; canRun: boolean; tasks: WorkAgent[]; sharedAgents: AgentInvitation[];
   templates: Role[]; hiddenRoles: string[];
 };
+
+// A private directory can permit chat while still disallowing every task,
+// connection and file. Before the first save it has no row to carry textOnly.
+export function textOnlyDirectory(directory: Directory) {
+  return directory.tasks.some(task => task.textOnly) ||
+    (!!directory.authoringOnly && !directory.tasks.length && !directory.templates.length);
+}
 
 export function agentRequest<T>({ connection, owner }: AgentContext, path: string, body?: object,
   requestId: string = crypto.randomUUID(), signal?: AbortSignal) {

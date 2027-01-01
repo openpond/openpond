@@ -870,6 +870,7 @@ export function createProfilePayloads(deps: {
     }
     const result = await runProfileSdkCommand({
       command: "run",
+      chatChannel: metadata.selectedBy === "mention" || metadata.channel === "openpond_chat",
       args,
     });
     const runSummary = profileActionRunSummary({

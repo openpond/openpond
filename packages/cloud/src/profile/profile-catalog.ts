@@ -95,6 +95,35 @@ export async function loadProfileActionCatalogForSources(
   };
 }
 
+// Discovery uses the compiled channel and executable target, never the
+// package default or an action name. The SDK rechecks live source on send.
+function localChatActionId(manifest: unknown): string | null {
+  const source = asRecord(manifest);
+  const channels = records(source?.channels).filter(item => item.id === "openpond_chat");
+  const channel = channels[0];
+  if (channels.length !== 1 || channel?.enabledByDefault !== true) return null;
+  const id = text(asRecord(channel.target)?.action);
+  if (!id || channel.targetAction !== id) return null;
+  const actions = records(source?.actions);
+  const visible = (key: string) => {
+    const matches = actions.filter(item => item.id === key || item.name === key);
+    const item = matches[0];
+    return matches.length === 1 && item?.id === key && item.visibility !== "internal" &&
+      item.visibility !== "debug" ? item : null;
+  };
+  const action = visible(id);
+  const target = asRecord(action?.target);
+  const implementation = asRecord(action?.implementation);
+  const allowed = implementation?.allowedActionIds;
+  if (target?.kind !== "chat" || target.hasRuntime !== true || target.usesDefaultCatalog !== false ||
+      asRecord(action?.approvalPolicy)?.mode !== "never" || implementation?.type !== "chat" ||
+      !Array.isArray(allowed) || !Array.isArray(target.allowedActions) ||
+      target.allowedActions.some(key => typeof key !== "string" || key === id || !allowed.includes(key) || !visible(key))) {
+    return null;
+  }
+  return id;
+}
+
 async function loadProfileActionCatalogSource(
   source: ProfileActionCatalogSource
 ): Promise<LoadedProfileCatalog> {
@@ -118,6 +147,7 @@ async function loadProfileActionCatalogSource(
     const agentPackageOrigin = asRecord(
       await readJsonIfExists(agentPackageOriginPath)
     );
+    const chatActionId = registry ? localChatActionId(manifest) : null;
     const namedInputSchemas = asRecord(asRecord(manifest)?.inputSchemas);
     const sourceSetupRequirements =
       recordArray(asRecord(sourceUploadMetadata)?.setupRequirements) ?? [];
@@ -150,6 +180,7 @@ async function loadProfileActionCatalogSource(
         agentId: source.agentId,
         sourcePath,
         sourceActionId: id,
+        ...(id === chatActionId ? { supportsDirectChat: true } : {}),
         name: text(record.name) ?? existing?.name ?? id,
         label: text(record.label) ?? existing?.label ?? titleFromActionId(id),
         description: text(record.description) ?? existing?.description ?? null,

@@ -85,6 +85,12 @@ Ordinary requests such as “make a skill for release notes” can discover the 
 
 Profile skill creation and editing are local profile operations. Commit skill changes in the profile repository before syncing them so local and hosted users share an explicit source version.
 
+## Local chat and schedules
+
+To accept a direct mention, an agent needs one enabled `openpond_chat` channel pointing to a visible chat handler with a local runtime and an explicit list of allowed actions. An empty list allows conversation alone. An operational action named `chat` still requires explicit selection.
+
+Local schedules pause when a sync detects a changed schedule, package version, manifest or compiled TypeScript runtime. Review the agent code, inputs and timing before enabling the schedule again. Existing TypeScript schedules need this review once on the first sync after upgrading because earlier approvals did not record the compiled runtime.
+
 ## Local and Hosted Use
 
 The same profile repository can remain entirely local or sync through OpenPond Git. Sync it when the agent or skill needs to work from OpenPond Web, another computer, a hosted sandbox, Team Chat, Slack, or Microsoft Teams. Hosted execution consumes the same Git-backed source instead of reconstructing behavior from a private chat transcript.

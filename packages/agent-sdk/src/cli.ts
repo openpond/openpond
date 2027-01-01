@@ -52,13 +52,14 @@ Usage:
   openpond-agent build [--cwd <project>] [--out-dir <dir>]
   openpond-agent validate [--json] [--cwd <project>] [--out-dir <dir>]
   openpond-agent eval [--json] [--cwd <project>] [--out-dir <dir>]
-  openpond-agent run <action> [--json] [--input <json>] [--cwd <project>] [--out-dir <dir>]
+  openpond-agent run <action> [--chat-channel] [--json] [--input <json>] [--cwd <project>] [--out-dir <dir>]
   openpond-agent traces [--json] [--cwd <project>] [--out-dir <dir>]
 
 Machine-readable commands:
   inspect --json  writes .openpond/agent-inspect.json and prints inspect JSON
   validate --json writes .openpond/validator-report.md and prints validation JSON
   eval --json     writes .openpond/eval-results.json, traces, artifact-index.json, and prints eval JSON
+  run <action> --chat-channel  requires the enabled OpenPond chat handler with a local runtime
   run --json      writes traces, artifact-index.json, and prints the action result JSON
   traces --json   prints trace artifact listings
 

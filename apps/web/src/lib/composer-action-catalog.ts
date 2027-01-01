@@ -17,7 +17,7 @@ function profileChatActionAgentLabel(action: SandboxActionCatalogEntry): string 
   const implementation = asRecord(action.implementation);
   if (implementation?.type !== PROFILE_ACTION_TYPE) return null;
   const actionId = text(implementation.actionId) ?? action.id;
-  if (action.sourceActionId !== "chat" && actionId !== "chat" && !actionId.endsWith(".chat")) {
+  if (!action.supportsDirectChat) {
     return null;
   }
   const label = text(action.label);
@@ -53,7 +53,7 @@ export function composerActionCatalogHint(
   if (implementationType === "openpond-agent") return "OpenPond Agent";
   if (
     implementationType === "openpond-profile-action" &&
-    (action.sourceActionId === "chat" || action.id === "chat" || action.id.endsWith(".chat"))
+    action.supportsDirectChat
   ) {
     return "Profile agent";
   }

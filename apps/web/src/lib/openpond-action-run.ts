@@ -25,6 +25,7 @@ export type OpenPondAgentSlashCommandInfo = {
 export type OpenPondProfileActionInfo = {
   actionId: string;
   actionLabel: string;
+  supportsDirectChat: boolean;
 };
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -174,7 +175,7 @@ export function isOpenPondProfileAction(
 export function supportsDirectAgentMention(action: SandboxActionCatalogEntry): boolean {
   // A package's configured default entrypoint can perform operational work.
   // Only an explicit local Profile chat handler is safe for direct mentions.
-  return isOpenPondProfileAction(action) && action.sourceActionId === "chat";
+  return isOpenPondProfileAction(action) && action.supportsDirectChat === true;
 }
 
 export const unsupportedAgentMention = "This agent has no direct chat here. Open Team Chat to ask an agent, or choose a named action from the slash menu.";
@@ -182,11 +183,7 @@ export const unsupportedAgentMention = "This agent has no direct chat here. Open
 export function shouldRetainOpenPondProfileActionAfterSubmit(
   action: SandboxActionCatalogEntry | null,
 ): boolean {
-  return Boolean(
-    action
-    && openPondProfileActionInfo(action)
-    && action.sourceActionId === "chat",
-  );
+  return Boolean(action && supportsDirectAgentMention(action));
 }
 
 export function openPondProfileActionInfo(
@@ -198,6 +195,7 @@ export function openPondProfileActionInfo(
   if (!actionId) return null;
   return {
     actionId,
+    supportsDirectChat: action.supportsDirectChat === true,
     actionLabel: action.label ?? action.name ?? actionId,
   };
 }
@@ -208,8 +206,10 @@ export function buildOpenPondProfileActionRunInput({
   displayPrompt,
   prompt,
   sessionId,
+  selectedBy,
 }: {
   action: OpenPondProfileActionInfo;
+  selectedBy: "mention" | "slash";
   attachments?: ChatAttachment[];
   displayPrompt?: string | null;
   prompt: string;
@@ -227,7 +227,8 @@ export function buildOpenPondProfileActionRunInput({
         source: "openpond_app",
         selectedActionId: action.actionId,
         selectedActionLabel: action.actionLabel,
-        selectedBy: selectedByForPrompt({ displayPrompt, prompt }),
+        selectedBy,
+        ...(action.supportsDirectChat ? { channel: "openpond_chat" } : {}),
         ...(displayPrompt && displayPrompt !== prompt ? { displayPrompt } : {}),
         ...(sessionId ? { sessionId } : {}),
       },

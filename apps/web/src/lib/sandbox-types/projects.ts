@@ -73,6 +73,7 @@ export type SandboxActionCatalogEntry = {
   id: string;
   agentId?: string | null;
   sourceActionId?: string | null;
+  supportsDirectChat?: boolean;
   name?: string | null;
   label?: string | null;
   description?: string | null;

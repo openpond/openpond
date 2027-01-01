@@ -91,7 +91,7 @@ export function labWorkproductProjection(input: {
       input.profile?.actionCatalog.find(
         (action) =>
           action.agentId === agent.id &&
-          action.sourceActionId === "chat" &&
+          action.supportsDirectChat === true &&
           action.visibility !== "internal" &&
           action.visibility !== "debug"
       ) ?? null;

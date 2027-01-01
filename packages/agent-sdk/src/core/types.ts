@@ -6,6 +6,7 @@ export type CliOptions = {
   outDir: string;
   json: boolean;
   actionName?: string;
+  chatChannel?: boolean;
   templateName?: string;
   force?: boolean;
   input?: Record<string, unknown>;

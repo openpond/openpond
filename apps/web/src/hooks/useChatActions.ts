@@ -900,6 +900,7 @@ export function useChatActions({
             connection,
             buildOpenPondProfileActionRunInput({
               action: selectedProfileAction,
+              selectedBy: actionMentionResolution || options.turnMetadata?.actionMention === true ? "mention" : "slash",
               attachments,
               displayPrompt: displayPromptForTurn,
               prompt: actionPromptForRun,

@@ -1421,6 +1421,7 @@ export function Composer({
               ...(options.preservePrompt ? { preservePrompt: true } : {}),
               turnMetadata: {
                 ...composerResourceMetadata(submissionContexts),
+                ...(selectedActionMentionText && selectedAction ? { actionMention: true } : {}),
                 ...(submissionFocus ? { chatResourceFocus: submissionFocus } : {}),
                 ...(setup ? { resourceSetup: setup.draft } : {}),
               },

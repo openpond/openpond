@@ -39,7 +39,7 @@ type Transcript = {
 
 export function AgentConversation({ agent, context, open, readOnly, refresh }: {
   readOnly: boolean;
-  agent: Pick<WorkAgent, "id" | "definitionId" | "name" | "agentEnabled" | "inbox">; context: AgentContext; open(id: string): void; refresh(): Promise<void>;
+  agent: Pick<WorkAgent, "id" | "definitionId" | "name" | "agentEnabled" | "inbox" | "textOnly">; context: AgentContext; open(id: string): void; refresh(): Promise<void>;
 }) {
   const toast = useAppToast();
   const [draft, saveDraft, clearSubmitted] = useWorkDraft<ChatDraft>([
@@ -81,12 +81,16 @@ export function AgentConversation({ agent, context, open, readOnly, refresh }: {
   useErrorToast(binding.error ?? transcript.error, { prefix: "Agent chat" });
   const data = transcript.data;
   const turn = data?.activeTurn;
-  const textOnly = data?.agentTextOnly === true;
+  const textOnly = agent.textOnly === true || data?.agentTextOnly === true;
   const paused = readOnly || data?.agentEnabled === false || agent.agentEnabled === false;
   const wait = textOnly || paused ? undefined : turn?.wait;
   const overLimit = textOnly && prompt.trim().length > 512;
   const active = !!turn && ["queued", "running", "retry_scheduled"].includes(turn.status);
-  const canSend = !!prompt.trim() && !overLimit && !(textOnly && files.length) && !paused && !active && !busy && !wait && !importing;
+  const needsReview = draft?.submitted && data && (
+    draft.submitted.conversationId !== data.id ||
+    (textOnly && draft.submitted.expectedAgentDefinitionId !== data.agentDefinitionId)
+  );
+  const canSend = !!prompt.trim() && !needsReview && !overLimit && !(textOnly && files.length) && !paused && !active && !busy && !wait && !importing;
   const read = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (paused || !data?.cursor || read.current === data.cursor || transcript.error) return;
@@ -123,8 +127,6 @@ export function AgentConversation({ agent, context, open, readOnly, refresh }: {
           expectedAgentDefinitionId: data.agentDefinitionId,
           agentTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         };
-        if (submitted.conversationId !== data.id)
-          throw new Error("The conversation changed. Review and edit your message before sending it here.");
         const attempt = { ...draft, submitted };
         if (!draft.submitted) saveDraft(attempt);
         await agentRequest(context, path + "/turns", {
@@ -175,6 +177,8 @@ export function AgentConversation({ agent, context, open, readOnly, refresh }: {
             }
           }} />
         {overLimit && <small role="status">Shorten your question to 512 characters or fewer.</small>}
+        {needsReview && <small role="status">The agent or conversation changed. Check the history for your last message.
+          To send a new request, edit the draft first.</small>}
         <button type="submit" className="training-button" disabled={!canSend}>
           {draft?.submitted && !busy ? "Retry" : "Send"}</button>
       </form>
