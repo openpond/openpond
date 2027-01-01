@@ -871,26 +871,33 @@ export function useChatActions({
         if (selectedProfileAction) {
           let session = selectedSessionForTurn;
           if (!session || session.provider !== "openpond") {
+            // A checked SDK chat handler answers locally. Keep its thread in
+            // the originating project without asking a hosted model to title it.
+            const localChat = selectedProfileAction.supportsDirectChat;
+            const project = !localChat ? null : session
+              ? bootstrap?.localProjects.find(item => item.id === session?.localProjectId)
+              : selectedProjectForTurn;
             session = await api.createSession(connection, {
               provider: "openpond",
-              modelRef: modelRefForTurn(
-                "openpond",
-                modelForTurnValue,
-                providerSettings
-              ),
+              modelRef: localChat && (providerForTurn !== "openpond" || !modelForTurnValue.trim())
+                ? undefined
+                : modelRefForTurn("openpond", modelForTurnValue, providerSettings),
               openPondCommandAccessMode: commandAccessModeForProvider(
                 "openpond",
                 openPondCommandAccessModeForTurn
               ),
               appId: null,
               appName: null,
-              workspaceId: null,
-              workspaceName: "OpenPond profile",
-              localProjectId: null,
+              workspaceKind: project ? "local_project" : undefined,
+              workspaceId: project?.id ?? null,
+              workspaceName: project?.name ?? "OpenPond profile",
+              localProjectId: project?.id ?? null,
               cloudProjectId: null,
               cloudTeamId: null,
-              cwd: null,
-              autoTitlePrompt: sessionAutoTitlePrompt(displayPromptForTurn),
+              cwd: project?.workspacePath ?? null,
+              ...(localChat
+                ? { title: selectedProfileAction.actionLabel.slice(0, 64) }
+                : { autoTitlePrompt: sessionAutoTitlePrompt(displayPromptForTurn) }),
             });
             setSessions((current) => [session!, ...current]);
             options.onSessionCreated?.(session);

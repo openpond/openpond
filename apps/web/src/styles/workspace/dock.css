@@ -442,6 +442,11 @@
   border-radius: 12px;
   background: var(--surface-panel);
 }
+/* Keep focus on a right-aligned agent control from scrolling the whole dock,
+   including its tab bar. The activity list and details scroll independently. */
+.docked-workspace-shell .dv-groupview:has(.scheduled-work-view) {
+  overflow: clip !important; /* Override Dockview’s inline overflow setting. */
+}
 .docked-workspace-shell .dv-groupview .dv-tabs-and-actions-container {
   --dock-tab-curve: 16px;
   container: dock-header / inline-size;
