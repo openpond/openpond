@@ -2,7 +2,8 @@ import { AgentConversation } from "./AgentConversation";
 import { useState, useRef, type Ref } from "react";
 import { useAppToast } from "../../app/AppToastContext";
 import { useTeamTasks } from "../team-chat/TeamTasks";
-import { Settings, CirclePlus, Play, Pencil } from "../icons";
+import { Settings, CirclePlus, Play, Pencil, ExternalLink } from "../icons";
+import { openExternalUrl } from "./hosted-conversation";
 import { DropdownSelect } from "../DropdownSelect";
 import { DetailSection, ScheduleRunRow } from "./ScheduledWorkDetailParts";
 import { HostedPromptRevision } from "./HostedPromptRevision";
@@ -196,7 +197,15 @@ export function WorkAgentDetail({ context, directory, select, refresh, selection
     </div>
     {canEditPrivate && panel === "edit"
       ? <WorkAgentBuilder {...props} editing={agent} cancelEdit={() => show("chat")} />
-      : chat ?? <p>Saved as draft. Chat is paused.</p>}
+      : chat ?? (owner && enabled ? <>
+        <p className="work-agent-prompt">Saved as draft. Chat is paused.
+          {canEditPrivate && " You can edit instructions in Agent settings."}</p>
+        <button type="button" className="agent-inline-action"
+          onClick={() => void openExternalUrl("https://openpond.ai/support", null)
+            .catch(() => toast?.("Could not open OpenPond Support.", "error"))}>
+          <ExternalLink size={14} />Ask OpenPond Support about hosted chat access
+        </button>
+      </> : <p>Saved as draft. Chat is paused.</p>)}
   </DetailSection>;
   if (directory.authoringOnly) return <>
     <DetailSection title={agent.name}>
