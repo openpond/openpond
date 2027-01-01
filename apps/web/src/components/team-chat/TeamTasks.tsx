@@ -32,6 +32,10 @@ import "./team-tasks.css";
 const TaskPanel = lazy(() => import("./TaskPanel"));
 const route = "/v1/team-chat/tasks";
 
+export function activeFollowUpRun(status: string) {
+  return ["waiting_device", "queued", "running", "waiting_approval", "waiting_input", "retry_scheduled"].includes(status);
+}
+
 export type TaskPage =
   | { kind: "tasks"; id?: string; delegated?: boolean }
   | {
@@ -133,10 +137,16 @@ export function TeamTaskProvider({
     }
     return board;
   }
-  const query = useQuery({
+  const query = useQuery<TeamTaskBoard>({
     queryKey: key,
     enabled,
     staleTime: 30_000,
+    // Dispatch progress can change without a task edit or a task update event.
+    refetchInterval: ({ state }) =>
+      page?.kind === "tasks" && page.id && state.status === "success" &&
+      state.data?.rules.some(rule => rule.taskId === page.id && rule.definitionId &&
+        (rule.status === "pending" || (rule.runStatus && activeFollowUpRun(rule.runStatus))))
+        ? 10_000 : false,
     refetchOnWindowFocus: "always",
     refetchOnReconnect: "always",
     gcTime: 0,

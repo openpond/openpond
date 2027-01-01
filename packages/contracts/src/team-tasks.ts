@@ -65,6 +65,7 @@ const Rule = deferredObject(() => ({
   message: z.string().optional(),
   expiresAt: z.string(),
   status: z.enum(["waiting", "pending", "started", "failed", "cancelled"]),
+  runStatus: z.string().optional(),
 }));
 export type TeamTaskRule = z.infer<typeof Rule>;
 
@@ -206,7 +207,7 @@ export type TeamTaskOperation =
   | { action: "approve"; taskId: string; revision: number; outputId: string; version: string }
   | ({ action: "rule"; revision: number; readDigest?: string } & Omit<
       TeamTaskRule,
-      "id" | "status" | "draft" | "receipt"
+      "id" | "status" | "runStatus" | "draft" | "receipt"
     >)
   | Omit<Extract<z.infer<typeof Workflow>, { action: "prepare" }>, "id">
   | Omit<Extract<z.infer<typeof Workflow>, { action: "schedule_task" }>, "id">
