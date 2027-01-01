@@ -1,3 +1,4 @@
+import { isApiAccessDenied } from "../api/api-client";
 import type { BootstrapPayload } from "@openpond/contracts";
 import type { OpenPondOrganization } from "./organization-types";
 
@@ -89,7 +90,11 @@ export function preloadOpenPondOrganizations(input: {
     })
     .catch((error) => {
       const current = organizationsByAccountKey.get(normalizedAccountKey);
-      if (current?.promise === promise) {
+      if (current?.promise === promise && isApiAccessDenied(error)) {
+        // Discard the denied account's roster. A future login must fetch it again.
+        organizationsByAccountKey.delete(normalizedAccountKey);
+        for (const listener of listenersByAccountKey.get(normalizedAccountKey) ?? []) listener();
+      } else if (current?.promise === promise) {
         organizationsByAccountKey.set(normalizedAccountKey, {
           organizations: current.organizations,
           promise: null,
