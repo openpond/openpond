@@ -1,3 +1,4 @@
+import { AccountRequestError } from "./account-public-api-client.js";
 import { apiFetch } from "@openpond/cloud/api";
 import { loadOpenPondAccountContext } from "@openpond/runtime";
 import type { RuntimeAccountContext } from "@openpond/runtime";
@@ -119,6 +120,9 @@ async function openPondApiRequest(
         : typeof payload.error === "string"
         ? payload.error
         : response.statusText;
+    if (path === "/v1/organizations" && !init.method && (response.status === 401 || response.status === 403)) {
+      throw new AccountRequestError(response.status, null, message, false);
+    }
     throw new Error(message);
   }
   return payload;

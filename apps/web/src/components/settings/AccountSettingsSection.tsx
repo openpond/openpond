@@ -23,8 +23,8 @@ import {
 import {
   openPondOrganizationCacheKey,
   preloadOpenPondOrganizations,
-  readOpenPondOrganizationsFromMemory,
 } from "../../lib/openpond-organization-memory";
+import { useOpenPondOrganizations } from "../../hooks/useOpenPondOrganizations";
 import { preloadSandboxAgents } from "../../lib/sandbox-agent-memory";
 import { openGettingStarted } from "../onboarding/onboarding-lifecycle";
 
@@ -75,10 +75,6 @@ export function AccountSettingsSection({
   const authError = accountState === "auth_error";
   const accountEmail = account?.email?.trim() || null;
   const accounts = account?.accounts ?? [];
-  const [organizations, setOrganizations] = useState<OpenPondOrganization[]>(
-    []
-  );
-  const [, setOrganizationsLoading] = useState(false);
   const [organizationsError, setOrganizationsError] = useState<string | null>(
     null
   );
@@ -106,7 +102,8 @@ export function AccountSettingsSection({
     accounts.find((candidate) => candidate.isActive) ?? accounts[0] ?? null;
   const defaultTeamId = payload?.preferences.defaultTeamId?.trim() || null;
   const visibleDefaultTeamId = pendingDefaultTeamId === undefined ? defaultTeamId : pendingDefaultTeamId;
-  const organizationCacheKey = openPondOrganizationCacheKey(account);
+  const organizationCacheKey = connection ? openPondOrganizationCacheKey(account) : null;
+  const organizations = useOpenPondOrganizations(organizationCacheKey);
   const accountRefreshKey = payload?.accountMeta.asOf ?? "";
   const activeEnvironment = firstPresentText(
     account?.environment,
@@ -209,21 +206,10 @@ export function AccountSettingsSection({
 
   useEffect(() => {
     if (!connection || !organizationCacheKey) {
-      setOrganizations([]);
       setOrganizationsError(null);
-      setOrganizationsLoading(false);
       return;
     }
     let cancelled = false;
-    const cachedOrganizations =
-      readOpenPondOrganizationsFromMemory(organizationCacheKey);
-    if (cachedOrganizations) {
-      setOrganizations(cachedOrganizations);
-      setOrganizationsLoading(false);
-    } else {
-      setOrganizations([]);
-      setOrganizationsLoading(true);
-    }
     setOrganizationsError(null);
     preloadOpenPondOrganizations({
       accountKey: organizationCacheKey,
@@ -238,19 +224,11 @@ export function AccountSettingsSection({
           .filter((organization) => organization.status === "active");
       },
     })
-      .then((nextOrganizations) => {
-        if (cancelled) return;
-        setOrganizations(nextOrganizations);
-      })
       .catch((caught) => {
         if (cancelled) return;
-        if (!cachedOrganizations) setOrganizations([]);
         setOrganizationsError(
           caught instanceof Error ? caught.message : String(caught)
         );
-      })
-      .finally(() => {
-        if (!cancelled) setOrganizationsLoading(false);
       });
     return () => {
       cancelled = true;

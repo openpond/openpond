@@ -205,7 +205,7 @@ export function WorkAgentBuilder({ context, focus, directory, initial, agent, ed
     <fieldset className="work-agent-form" disabled={busy}>
       {!agent && <>
         <div className="scheduled-detail-actions">
-          {!editing && <img alt="" width={30} height={30} src={"./agents/" + (role?.id ?? "researcher") + ".svg"} />}
+          {!editing && <img alt="" width={30} height={30} src={"/agents/" + (role?.id ?? "researcher") + ".svg"} />}
           <label className="scheduled-field"><span>Name</span><input maxLength={180} value={draft.name}
           onChange={event => set({ name: event.target.value })} /></label>
         </div>
