@@ -313,12 +313,17 @@ export function ScheduledWorkPage({
     });
   }
 
-  function closeDetail() {
+  function leaveDetail(next?: () => void) {
     void requestDesktopViewChange(() => {
       if (discardGuard.current?.() === false) return;
       setSelectedScheduleKey(null);
       onDetailOpenChange(false);
+      next?.();
     });
+  }
+
+  function closeDetail() {
+    leaveDetail();
   }
 
   function selectViewMode(mode: ScheduledWorkViewMode) {
@@ -406,7 +411,7 @@ export function ScheduledWorkPage({
     <WorkAgentDetail key={JSON.stringify([agentContext.owner, stableSelection])} context={agentContext}
       select={selectSchedule} selection={agentSelection} directory={agentPage} runs={savedWork.runs}
       refresh={refreshAgents} discardGuard={discardGuard}
-      createAction={() => { closeDetail(); onAuthor("action"); }}
+      leaveDetail={leaveDetail} createAction={() => leaveDetail(() => onAuthor("action"))}
       open={id => { if (savedWork.webBaseUrl) void openExternalUrl(hostedConversationUrl(savedWork.webBaseUrl, id), id); }} />
     : agentDirectory.isError ? <button type="button" className="training-button secondary" onClick={() => void refreshAgents()}>Retry agents</button>
     : <LoadingMessage label="Loading agents" />);

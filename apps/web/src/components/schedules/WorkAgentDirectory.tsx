@@ -24,7 +24,7 @@ function chatAllowed(directory: Directory, agent?: WorkAgent) {
 }
 
 function Avatar({ role }: { role?: string }) {
-  return <img width={30} height={30} src={"./agents/" + (role ?? "researcher") + ".svg"} alt="" />;
+  return <img width={30} height={30} src={"/agents/" + (role ?? "researcher") + ".svg"} alt="" />;
 }
 export function WorkAgentDirectory({ context, directory, select, refresh }: Props) {
   const tasks = useTeamTasks();
@@ -141,9 +141,9 @@ function AddSchedule({ agent, context, refresh, close }: { agent: WorkAgent; con
   </DetailSection>;
 }
 
-export function WorkAgentDetail({ context, directory, select, refresh, selection, runs, open, createAction, discardGuard }: Props & {
+export function WorkAgentDetail({ context, directory, select, refresh, selection, runs, open, createAction, leaveDetail, discardGuard }: Props & {
   selection: string; runs: DesktopHostedSavedWorkResponse["runs"]; open(id: string): void;
-  createAction(): void; discardGuard: Ref<() => boolean>;
+  createAction(): void; leaveDetail(next: () => void): void; discardGuard: Ref<() => boolean>;
 }) {
   type Panel = "overview" | "settings" | "chat" | "run" | "schedule" | "edit";
   const agent = directory.tasks.find(a => a.definitionId === selection || "task:" + a.id === selection);
@@ -254,7 +254,7 @@ export function WorkAgentDetail({ context, directory, select, refresh, selection
     {panel === "settings" && <>
       {owner && agent.setup && <button type="button" className="agent-inline-action" onClick={() => openPanel("edit")}><Pencil size={14} />Edit agent</button>}
       {owner && agent.templateId === "chief" && tasks && <button type="button" className="training-button secondary"
-        onClick={() => tasks.open({kind:"chief"})}>Daily briefing settings</button>}
+        onClick={() => leaveDetail(() => tasks.open({ kind: "chief" }))}>Daily briefing settings</button>}
       {owner && <DetailSection title={"Prompt revisions / v" + agent.version}>
         <HostedPromptRevision connection={context.connection} owner={context.owner}
           row={{ definition: { taskId: agent.id, version: agent.version } }} openChat={open}
