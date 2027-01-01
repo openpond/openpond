@@ -11,7 +11,10 @@ type ChatDraft = {
   prompt: string;
   files: FilePin[];
   requestId: string;
-  submitted?: { conversationId: string; expectedAgentDefinitionId: string; agentTimeZone: string };
+  submitted?: {
+    conversationId: string; expectedAgentDefinitionId: string; agentTimeZone: string;
+    profileAgentId?: string; textOnly?: boolean;
+  };
 };
 type Pending = { id: string; kind: string; title: string; detail?: string; options?: string[] };
 type Decision = { decision: "accepted" | "declined" } | { value: string };
@@ -88,9 +91,16 @@ export function AgentConversation({ agent, context, open, readOnly, refresh }: {
   const active = !!turn && ["queued", "running", "retry_scheduled"].includes(turn.status);
   const needsReview = draft?.submitted && data && (
     draft.submitted.conversationId !== data.id ||
-    (textOnly && draft.submitted.expectedAgentDefinitionId !== data.agentDefinitionId)
+    (draft.submitted.profileAgentId !== undefined && draft.submitted.profileAgentId !== data.profileAgentId) ||
+    (draft.submitted.textOnly !== undefined && draft.submitted.textOnly !== textOnly) ||
+    (textOnly && !draft.submitted.textOnly && draft.submitted.expectedAgentDefinitionId !== data.agentDefinitionId)
   );
-  const canSend = !!prompt.trim() && !needsReview && !overLimit && !(textOnly && files.length) && !paused && !active && !busy && !wait && !importing;
+  // The final allowed request may have succeeded before the connection dropped.
+  // Replay only its pinned text payload. The server checks the original ID and
+  // content before enforcing the current definition and remaining allowance.
+  const canRecover = textOnly && draft?.submitted?.textOnly === true && !needsReview;
+  const canSend = !!prompt.trim() && !needsReview && !overLimit && !(textOnly && files.length) &&
+    ((!paused && !active) || canRecover) && !busy && !wait && !importing;
   const read = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (paused || !data?.cursor || read.current === data.cursor || transcript.error) return;
@@ -110,7 +120,7 @@ export function AgentConversation({ agent, context, open, readOnly, refresh }: {
     if (log.current) log.current.scrollTop = log.current.scrollHeight;
   }, [data?.messages.length, wait?.id]);
   async function submit(response?: { turnId: string; waitId: string; body: Decision }) {
-    if (lock.current || paused || !data || (!response && !canSend)) return;
+    if (lock.current || !data || (response ? paused : !canSend)) return;
     lock.current = true;
     sending(true);
     report(undefined);
@@ -124,6 +134,7 @@ export function AgentConversation({ agent, context, open, readOnly, refresh }: {
         // before sending. Only an edit starts a new request.
         const submitted = draft.submitted ?? {
           conversationId: data.id,
+          profileAgentId: data.profileAgentId, textOnly,
           expectedAgentDefinitionId: data.agentDefinitionId,
           agentTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         };
@@ -160,7 +171,11 @@ export function AgentConversation({ agent, context, open, readOnly, refresh }: {
     </div>)}
     {wait && turn && <WaitForm key={wait.id} wait={wait} busy={busy}
       send={body => void submit({turnId: turn.id, waitId: wait.id, body})} />}
-    {paused ? <p role="status">Chat is paused. You can still read this conversation.</p> : <>
+    {paused ? <>
+      <p role="status">Chat is paused. You can still read this conversation.</p>
+      {canRecover && <button type="button" className="agent-inline-action" disabled={!canSend}
+        title={prompt} onClick={() => void submit()}>Retry last message</button>}
+    </> : <>
       {textOnly ? <>
         <small>Text only, up to 512 characters. Files and actions are unavailable for this chat.</small>
         {!!files.length && <button type="button" className="training-button secondary" disabled={busy}

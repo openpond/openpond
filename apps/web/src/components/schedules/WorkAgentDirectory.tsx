@@ -31,7 +31,8 @@ export function WorkAgentDirectory({ context, directory, select, refresh }: Prop
   const [busy, saving] = useState(false);
   const textOnly = textOnlyDirectory(directory);
   const limited = directory.authoringOnly || textOnly;
-  const starters = textOnly ? [] : directory.templates.filter(r => r.starter);
+  const canCreate = directory.canCreateAgent !== false;
+  const starters = textOnly || !canCreate ? [] : directory.templates.filter(r => r.starter);
   const rank = (a: WorkAgent) => {
     const index = starters.findIndex(role => a.access === "creator" && role.id === a.templateId);
     return index < 0 ? starters.length : index;
@@ -54,7 +55,7 @@ export function WorkAgentDirectory({ context, directory, select, refresh }: Prop
     <header><strong>My agents</strong>
       {directory.canRun && !limited && <button className="training-button secondary" type="button"
         disabled={busy} onClick={() => void change("agents/chief/inbox", {})}>Ask Chief</button>}
-      {!limited && <DropdownSelect label="Default agents" value="" floating topLayer disabled={busy}
+      {canCreate && !limited && <DropdownSelect label="Default agents" value="" floating topLayer disabled={busy}
         options={[{ value: "", label: "Defaults" }, { value: "show", label: "Show all defaults" },
           { value: "hide", label: "Hide defaults" }, ...starters.map(item => ({
             label: (hidden.has(item.id) ? "Show " : "Hide ") + item.name, value: item.id,
@@ -64,8 +65,8 @@ export function WorkAgentDirectory({ context, directory, select, refresh }: Prop
           void change("agents/visibility", { hiddenRoles: value === "show" ? [] :
             value === "hide" ? starters.map(item => item.id) : [...hidden] });
         }} />}
-      <button type="button" aria-label="New Work agent" className="scheduled-icon-button"
-        onClick={() => select("work-agent:new")}><CirclePlus size={16} /></button>
+      {canCreate && <button type="button" aria-label="New Work agent" className="scheduled-icon-button"
+        onClick={() => select("work-agent:new")}><CirclePlus size={16} /></button>}
     </header>
     <div className="work-agent-list">
       {starters.filter(role => !hidden.has(role.id) && !agents.some(a => a.access === "creator" && a.templateId === role.id))
@@ -74,14 +75,15 @@ export function WorkAgentDirectory({ context, directory, select, refresh }: Prop
           <Avatar role={role.id} /><span>{role.name}<small>{role.actions[0]}</small></span>
         </button>)}
       {agents.map(a => <button key={a.id} type="button" onClick={() => select("work-agent:task:" + a.id)}>
-        <Avatar role={a.templateId} /><span>{a.name}<small>{a.agentEnabled === false ? "Off" : !directory.canRun && !chatAllowed(directory, a) && a.access === "creator" ? "Saved as draft" : a.inbox?.unread ? a.inbox.unread + " new" : a.access === "agent" ? "Shared by " + names(a.ownerUserId)
+        <Avatar role={a.templateId} /><span>{a.name}<small>{a.agentEnabled === false ? "Off" : !directory.canRun && !chatAllowed(directory, a) && a.access === "creator" ? (a.inbox ? "Chat paused" : "Saved as draft") : a.inbox?.unread ? a.inbox.unread + " new" : a.access === "agent" ? "Shared by " + names(a.ownerUserId)
           : a.textOnly ? "Private chat" : a.latest?.status ?? a.templateAction ?? "No runs yet"}</small></span></button>)}
       {!textOnly && (directory.agentContactSharing ?? !directory.authoringOnly) && directory.sharedAgents.map(a => <button key={a.id} type="button" disabled={busy}
         onClick={() => void change("agents/" + a.id + "/use", {})}>
         <Avatar role={a.templateId} /><span>{a.name}<small>Use v{a.version} from {names(a.ownerUserId)}</small></span>
       </button>)}
     </div>
-    {textOnly ? <p>Private agents use text only. You can edit their names and instructions in Settings.</p>
+    {!canCreate ? <p>Agent creation is unavailable in this workspace.</p>
+      : textOnly ? <p>Private agents use text only. You can edit their names and instructions in Settings.</p>
       : directory.authoringOnly ? <p>You can save private agents{directory.agentContactSharing ? " and share eligible versions" : ""} here. Tasks and schedules are unavailable in this workspace.</p>
       : <AgentSuggestions key={JSON.stringify(context.owner)} context={context} directory={directory} refresh={refresh} />}
   </section>;
@@ -172,7 +174,9 @@ export function WorkAgentDetail({ context, directory, select, refresh, selection
   }
   const props = { context, directory, done, createAction };
   if (selection === "new" || selection.startsWith("role:")) return <DetailSection title="New agent">
-    <WorkAgentBuilder key={selection} {...props} initial={directory.templates.find(role => "role:" + role.id === selection)} />
+    {directory.canCreateAgent === false
+      ? <p>Agent creation is unavailable in this workspace.</p>
+      : <WorkAgentBuilder key={selection} {...props} initial={directory.templates.find(role => "role:" + role.id === selection)} />}
   </DetailSection>;
   if (!agent) return <p>This agent is no longer available.</p>;
   const owner = agent.access === "creator";
@@ -183,13 +187,14 @@ export function WorkAgentDetail({ context, directory, select, refresh, selection
     ? <AgentConversation key={agent.definitionId} agent={agent} context={context} open={open}
         readOnly={!available} refresh={refresh} />
     : null;
+  const canEditPrivate = owner && directory.canCreateAgent !== false;
   if (agent.textOnly) return <DetailSection title={agent.name}>
     <div className="scheduled-detail-actions">
       <small>OpenPond Cloud / Private / Version {agent.version}</small>
-      {owner && panel !== "edit" && <button type="button" className="agent-inline-action"
+      {canEditPrivate && panel !== "edit" && <button type="button" className="agent-inline-action"
         onClick={() => show("edit")}><Settings size={14} />Agent settings</button>}
     </div>
-    {owner && panel === "edit"
+    {canEditPrivate && panel === "edit"
       ? <WorkAgentBuilder {...props} editing={agent} cancelEdit={() => show("chat")} />
       : chat ?? <p>Saved as draft. Chat is paused.</p>}
   </DetailSection>;

@@ -42,7 +42,7 @@ export function WorkspaceActionButton({ label, icon, action, disabled, active, d
 type ToolbarGroup = { id: string; label: string; actions: ToolbarAction[]; searchable?: boolean };
 
 export function WorkspaceCommandMenu({ label, actions = [], groups, icon, showLabel = false, displayLabel, triggerClassName,
-  searchable = false, triggerRef, onTriggerFocus, hoverCloseDelayMs }: {
+  searchable = false, triggerRef, onTriggerFocus, onOpenChange, hoverCloseDelayMs }: {
   label: string;
   actions?: ToolbarAction[];
   groups?: ToolbarGroup[];
@@ -52,6 +52,7 @@ export function WorkspaceCommandMenu({ label, actions = [], groups, icon, showLa
   triggerClassName?: string;
   searchable?: boolean;
   triggerRef?: React.RefObject<HTMLButtonElement | null>;
+  onOpenChange?: (open: boolean) => void;
   onTriggerFocus?: (previous: EventTarget | null) => void;
   hoverCloseDelayMs?: number;
 }) {
@@ -101,6 +102,7 @@ export function WorkspaceCommandMenu({ label, actions = [], groups, icon, showLa
     if (!menu) return;
     const focusMenu = (event: ToggleEvent) => {
       setExpanded(event.newState === "open");
+      onOpenChange?.(event.newState === "open");
       if (event.newState !== "open") {
         hoverOpened.current = false;
         window.clearTimeout(hoverClose.current);
@@ -113,8 +115,9 @@ export function WorkspaceCommandMenu({ label, actions = [], groups, icon, showLa
     return () => {
       window.clearTimeout(hoverClose.current);
       menu.removeEventListener("toggle", focusMenu);
+      onOpenChange?.(false);
     };
-  }, []);
+  }, [onOpenChange]);
 
   return (
     <div className="workspace-command-anchor"

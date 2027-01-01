@@ -35,6 +35,8 @@ export type WorkAgent = AgentInvitation & {
 };
 export type Directory = {
   authoringOnly?: boolean;
+  canCreateAgent?: boolean;
+  textOnly?: boolean;
   agentContactSharing?: boolean;
   readVersion?: number;
   defaultModelLimit?: { modelLimitLabel: string; maxModelMicroUsd: number };
@@ -42,9 +44,9 @@ export type Directory = {
   templates: Role[]; hiddenRoles: string[];
 };
 
-// A private directory can permit chat while still disallowing every task,
-// connection and file. Before the first save it has no row to carry textOnly.
+// Older servers only mark individual agents, leaving the first save without a row.
 export function textOnlyDirectory(directory: Directory) {
+  if (directory.textOnly !== undefined) return directory.textOnly;
   return directory.tasks.some(task => task.textOnly) ||
     (!!directory.authoringOnly && !directory.tasks.length && !directory.templates.length);
 }

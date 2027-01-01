@@ -919,6 +919,16 @@ export function createProfilePayloads(deps: {
           },
         })
       );
+      await appendRuntimeEvent(
+        event({
+          name: runSummary.status === "completed" ? "turn.completed" : "turn.failed",
+          sessionId,
+          turnId,
+          source: "chat_action",
+          status: runSummary.status,
+          ...(runSummary.status === "failed" ? { error: "Profile action failed." } : {}),
+        })
+      );
     }
     await appendRuntimeEvent(
       event({

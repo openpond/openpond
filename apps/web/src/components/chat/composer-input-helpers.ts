@@ -4,7 +4,7 @@ import type {
 } from "@openpond/contracts";
 
 import { isLocalTeamProfileAgentAction, teamChatRecipientId } from "../../lib/team-chat-profile-agents";
-import { supportsDirectAgentMention } from "../../lib/openpond-action-run";
+import { openPondProfileActionInfo, supportsDirectAgentMention } from "../../lib/openpond-action-run";
 import { actionMentionMatchesForQuery } from "../../lib/action-mentions";
 import {
   mentionTokenForChatApp,
@@ -203,13 +203,16 @@ export function promptWithSelectedInvocationText(
     .trim();
 }
 
-function synthesizedActionMentionText(
+function synthesizedInvocationText(
   action: SandboxActionCatalogEntry,
 ): string | null {
   const token = normalizeMentionToken(
     composerActionCatalogLabel(action) || action.name || action.id,
   );
-  return token ? `@${token}` : null;
+  // Explicit mentions keep their authored text. Other SDK selections run
+  // through the slash command path, including workflows without chat.
+  const prefix = openPondProfileActionInfo(action) ? "/" : "@";
+  return token ? `${prefix}${token}` : null;
 }
 
 export function humanizeSelectedActionInput(prompt: string): string {
@@ -278,7 +281,7 @@ export function selectedActionDisplayPrompt({
   const explicitMention = selectedActionMentionText?.trim();
   const mentionText = explicitMention?.startsWith("@")
     ? explicitMention
-    : synthesizedActionMentionText(action);
+    : synthesizedInvocationText(action);
   return mentionText
     ? promptWithSelectedInvocationText(
         humanizeSelectedActionInput(prompt),

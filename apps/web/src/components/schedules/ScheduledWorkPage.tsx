@@ -206,7 +206,8 @@ export function ScheduledWorkPage({
   const agentContext = connection && !projectKey && hostedAvailable && scope?.actorId && scope.teamId
     ? { connection, owner: { actorId: scope.actorId, teamId: scope.teamId } } : null;
   const directoryVisible = view === "agents" && (filter === "all" || filter === "catalog");
-  const agentDirectory = useAgentDirectory(agentContext, active && inventory.enabled && (directoryVisible || !!agentSelection));
+  const [newMenuOpen, setNewMenuOpen] = useState(false);
+  const agentDirectory = useAgentDirectory(agentContext, active && inventory.enabled && (directoryVisible || !!agentSelection || newMenuOpen));
   const localProject = projectKey?.startsWith("local:");
   const needsSignIn = localProject && scope && !scope.actorId;
   const localAgentKey = localProject && inventory.projectAccess ? projectKey : null;
@@ -350,11 +351,13 @@ export function ScheduledWorkPage({
   }[view];
 
   const cannotCreate = !connection || !inventory.enabled;
+  const hostedCreationBlocked = !!agentContext && (!agentPage || agentPage.canCreateAgent === false);
   const newActions: ToolbarAction[] = [
     { id: "automation", label: "New automation", disabled: cannotCreate, action: () => selectSchedule("new-draft") },
     { id: "action", label: "New action", disabled: cannotCreate, action: () => onAuthor("action") },
-    { id: "agent", label: "Create agent", disabled: cannotCreate || !!(localProject && (!localAgentKey || disconnected)),
-      description: needsSignIn ? "Sign in from Settings → Account" : undefined,
+    { id: "agent", label: "Create agent", disabled: cannotCreate || hostedCreationBlocked || !!(localProject && (!localAgentKey || disconnected)),
+      description: needsSignIn ? "Sign in from Settings → Account"
+        : agentContext && agentPage?.canCreateAgent === false ? "Unavailable in this workspace" : undefined,
       action: () => agentContext || localAgentKey ? selectSchedule("work-agent:new") : onAuthor("agent") },
     ...(agentContext || localAgentKey ? [{ id: "profile-agent", label: "Create Profile agent in Chat", disabled: cannotCreate, action: () => onAuthor("agent") }] : []),
   ];
@@ -412,7 +415,7 @@ export function ScheduledWorkPage({
     >
       <div className="scheduled-work-scroll">
         <PanelHeaderSlot>
-          <WorkspaceCommandMenu label="New" icon={<CirclePlus size={16} aria-hidden />} actions={newActions} />
+          <WorkspaceCommandMenu label="New" onOpenChange={setNewMenuOpen} icon={<CirclePlus size={16} aria-hidden />} actions={newActions} />
         </PanelHeaderSlot>
         <PanelHeaderMenu label="Filter" icon={<ListFilter size={15} />} actions={viewActions} />
         {view === "agents" && inventory.projectAccess && connection && projectKey && <PanelHeaderSlot>
