@@ -101,6 +101,15 @@ export async function handleTeamChatRoutes({
       : { type: "tasks", teamId, command, usage: !command && requestUrl.searchParams.get("usage") === "1" }));
     return true;
   }
+  if (request.method === "POST" && requestUrl.pathname === "/v1/team-chat/session-replies" && deps.sessionReplies) {
+    response.setHeader("Cache-Control", "no-store");
+    if (!isDesktopLocalRequest(request)) {
+      sendJson(response, 403, { error: "Open this conversation on the sending computer." });
+      return true;
+    }
+    sendJson(response, 200, await deps.sessionReplies(await readJson(request)));
+    return true;
+  }
   if (request.method === "POST" && requestUrl.pathname === "/v1/team-chat/share-pdf" && deps.shareTeamPdf) {
     sendJson(response, 201, await deps.shareTeamPdf(await readJson(request)));
     return true;

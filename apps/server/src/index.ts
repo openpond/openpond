@@ -169,6 +169,7 @@ import { createHostedSavedWorkRoutePayloads } from "./openpond/saved-work-route-
 import { createDesktopManagedAgentRoutes } from "./runtime/task-inbox/desktop-agent-services.js";
 import { loadPonderInstallation } from "./openpond/ponder-installation.js";
 import { createPonderDesktopManager } from "./openpond/ponder-desktop-manager.js";
+import { deviceOwnsLocalSession } from "./remote-relay/local-scope.js";
 import { createDeviceUserSessionOwner } from "./remote-relay/session-owner.js";
 import { createRemoteAccessManager } from "./remote-access/tailscale.js";
 import { createVoiceTranscriptionService } from "./voice-transcription.js";
@@ -905,6 +906,15 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
     admit: (input): Promise<import("@openpond/contracts").TaskInput> => turnRunner.admitUserLocalMessage(input),
   });
   const teamMessaging = createDesktopTeamMessaging({
+    replyHistory: async id => {
+      const session = await store.getSession(id);
+      if (!session) return null;
+      if (session.metadata?.ponderLocalOwner !== undefined) {
+        const owner = await captureAutomationOwner(null);
+        if (!owner || !deviceOwnsLocalSession(session, owner)) return null;
+      }
+      return { session, events: () => store.runtimeEventsForSession(id, { names: ["diagnostic"] }) };
+    },
     tracksSession: (id):boolean => remoteRelayManager.tracksSession(id),
     tracking: (teamId,userId):Promise<unknown> => remoteRelayManager.settings("tracking",{teamId,userId}),
     defaultTeam: async () => (await loadAppPreferences()).defaultTeamId ?? null,
@@ -1820,6 +1830,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
       teamChatPayload: teamChatRequestPayload,
       transferTaskFile: taskFileTransfer(getSession, workOutputService.readWorkOutput),
       shareTeamPdf: teamMessaging.sharePdf,
+      sessionReplies: teamMessaging.sessionReplies,
       communityPayload: communityRequestPayload,
       executeTeamChatAiTurn: teamChatAiExecutions.execute,
       cancelTeamChatAiTurnExecution: teamChatAiExecutions.cancel,
