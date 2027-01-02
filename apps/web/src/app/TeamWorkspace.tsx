@@ -1,4 +1,6 @@
 import { useCallback, useRef, type ReactNode } from "react";
+import { SessionReplies } from "../components/chat/SessionReplies";
+import type { TeamMessageTarget } from "../lib/team-chat-notifications";
 import { api } from "../api";
 import { ViewerPhoto } from "../components/navigation/MemberAvatar";
 import { TeamTaskProvider } from "../components/team-chat/TeamTasks";
@@ -17,6 +19,9 @@ export function TeamWorkspace({
     AppPrimaryRuntime,
     | "account"
     | "accountScopeKey"
+    | "view"
+    | "selectedSession"
+    | "chatMessages"
     | "teamChat"
     | "teamChatTeamId"
     | "personalTaskWorkspaceId"
@@ -63,11 +68,12 @@ export function TeamWorkspace({
   taskScope.current = taskOwner;
 
   const openTeamThread = useCallback(
-    async (id: string) => {
+    async (id: string, target?: TeamMessageTarget) => {
+      if (taskScope.current !== taskOwner) return;
       await openTeamChatFromHeader();
-      await teamChat.selectThread(id);
+      if (taskScope.current === taskOwner) await teamChat.selectThread(id, target);
     },
-    [openTeamChatFromHeader, teamChat.selectThread],
+    [openTeamChatFromHeader, taskOwner, teamChat.selectThread],
   );
   useTeamMessageReceipt(teamChatTeamId, teamChat.currentUserId, openTeamThread, showToast);
 
@@ -160,7 +166,9 @@ export function TeamWorkspace({
           }
         }}
       >
-        <ViewerPhoto.Provider value={viewer ?? null}>{children}</ViewerPhoto.Provider>
+        <SessionReplies primary={primary} openThread={openTeamThread}>
+          <ViewerPhoto.Provider value={viewer ?? null}>{children}</ViewerPhoto.Provider>
+        </SessionReplies>
       </TeamTaskProvider>
     </TeamPdfContext.Provider>
   );

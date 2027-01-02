@@ -2,12 +2,13 @@ import type { ServerResponse } from "node:http";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream } from "node:stream/web";
-import { loadAuthenticatedOpenPondAccountContext } from "@openpond/runtime";
+import { loadAuthenticatedOpenPondAccountContext, onAccountAccessDenied } from "@openpond/runtime";
 import { hostedApiAuthHeaders, resolveHostedApiAccess } from "./hosted-api-access.js";
 
 // Only invalidation events cross this boundary. Hosted credentials stay in the local server.
 export async function streamTeamChatUpdates(response: ServerResponse, teamId: string, actorId: string) {
   const controller = new AbortController();
+  let unsubscribe: (() => void) | undefined;
   const disconnect = () => controller.abort();
   response.once("close", disconnect);
   response.setHeader("Cache-Control", "no-store");
@@ -18,6 +19,11 @@ export async function streamTeamChatUpdates(response: ServerResponse, teamId: st
       response.writeHead(403).end();
       return;
     }
+    unsubscribe = onAccountAccessDenied(account, () => {
+      if (!response.headersSent) response.writeHead(403);
+      response.end();
+      controller.abort();
+    });
     const access = await resolveHostedApiAccess({ loadAccountContext: async () => account });
     const headers = hostedApiAuthHeaders(access.token);
     headers.set("Accept", "text/event-stream");
@@ -35,11 +41,14 @@ export async function streamTeamChatUpdates(response: ServerResponse, teamId: st
     await pipeline(Readable.fromWeb(source.body as ReadableStream<Uint8Array>), response, {
       signal: controller.signal,
     });
-  } catch {
+  } catch (error) {
     if (controller.signal.aborted || response.destroyed) return;
     if (response.headersSent) response.end();
-    else response.writeHead(502).end();
+    else if (error instanceof Error && "status" in error && (error.status === 401 || error.status === 403)) {
+      response.writeHead(error.status).end();
+    } else response.writeHead(502).end();
   } finally {
+    unsubscribe?.();
     response.off("close", disconnect);
     controller.abort();
   }

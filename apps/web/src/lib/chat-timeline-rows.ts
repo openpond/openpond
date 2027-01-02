@@ -92,7 +92,7 @@ export function buildChatTimelineRows(
       visuals.push(messageRow(message));
       continue;
     }
-    if (message.role === "resources") {
+    if (message.role === "resources" || message.role === "team_reply") {
       resources.push(messageRow(message));
       continue;
     }

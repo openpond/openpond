@@ -16,7 +16,10 @@ import {
   type TeamChatThread,
 } from "@openpond/contracts";
 import { z } from "zod";
+import { OpenPondApiError } from "@openpond/cloud/api/core";
+import { AccountRequestError } from "./account-public-api-client.js";
 import { event, now } from "../utils.js";
+import { privateSendMarker, readSessionReplies, type ReplyHistory } from "./team-replies.js";
 import { taskAgentTool } from "./task-agent-tool.js";
 import { previewTaskAction, teamChatRequestPayload } from "./team-chat-client.js";
 import type { ModelToolDefinition, ModelToolExecutionContext } from "./model-tool-registry.js";
@@ -121,6 +124,7 @@ async function readBoundFile(target: string, name: string, requestId: string) {
 }
 
 type Dependencies = {
+  replyHistory?: ReplyHistory;
   tracksSession?(id:string):boolean;
   tracking?(teamId:string,userId:string):Promise<unknown>;
   authenticatedAccount?: typeof loadAuthenticatedOpenPondAccountContext;
@@ -143,7 +147,7 @@ export function createDesktopTeamMessaging(deps: Dependencies) {
     const actor = account.accountState.profile;
     const token = account.token;
     if (!actor?.id || account.accountState.state !== "signed_in" || !token)
-      throw new Error("Sign in to OpenPond to use Team Chat.");
+      throw new AccountRequestError(401, "team_login_required", "Sign in to OpenPond to use Team Chat.");
     const teams = (
       await createOpenPondSandboxClient({
         apiKey: token,
@@ -162,9 +166,10 @@ export function createDesktopTeamMessaging(deps: Dependencies) {
       : personal.length === 1 ? personal[0] : undefined;
     if (!team) {
       const destination = forTasks ? "a workspace for Tasks" : "a shared workspace for Team Chat";
-      throw new Error(`Select ${destination} in Settings → Account → Workspace. Check that the current key has access.`);
+      throw new AccountRequestError(403, "workspace_required", `Select ${destination} in Settings → Account → Workspace. Check that the current key has access.`);
     }
     const teamId = team.teamId;
+    const scope = { teamId, actorId: actor.id, audience: account.apiBaseUrl };
     const client = { loadAccountContext: async () => account };
     const members = async () => {
       const result = (await teamChatRequestPayload({ type: "members", teamId }, client)) as {
@@ -208,7 +213,7 @@ export function createDesktopTeamMessaging(deps: Dependencies) {
         current.apiBaseUrl !== account.apiBaseUrl ||
         current.token !== token
       ) {
-        throw new Error("The account or workspace changed. Review the action again.");
+        throw new AccountRequestError(403, "workspace_changed", "The account or workspace changed. Review the action again.");
       }
       signal?.throwIfAborted();
     }
@@ -220,19 +225,18 @@ export function createDesktopTeamMessaging(deps: Dependencies) {
       expected: string,
       file?: ChatAttachment,
       signal?: AbortSignal,
+      origin?: Pick<ModelToolExecutionContext, "session" | "turnId">,
     ) {
       if (file && kind !== "member") throw new Error("Send a PDF to one teammate.");
       if ((await destination(kind, id)) !== expected)
         throw new Error("The recipient changed. Review the send again.");
       await check(signal);
-      const threadId =
-        kind === "channel"
-          ? id
-          : (
-              (await teamChatRequestPayload({ type: "dm", teamId, otherUserId: id }, client)) as {
-                thread: TeamChatThread;
-              }
-            ).thread.id;
+      const dm = kind === "member"
+        ? (await teamChatRequestPayload({ type: "dm", teamId, otherUserId: id }, client) as {
+            thread: TeamChatThread;
+          }).thread
+        : null;
+      const threadId = dm?.id ?? id;
       const attachmentIds: string[] = [];
       if (file) {
         await check(signal);
@@ -241,6 +245,13 @@ export function createDesktopTeamMessaging(deps: Dependencies) {
           client,
         )) as { id: string };
         attachmentIds.push(uploaded.id);
+      }
+      if (dm && origin) {
+        await check(signal);
+        await deps.appendRuntimeEvent(await privateSendMarker(
+          scope, origin.session, origin.turnId,
+          { threadId, peerId: id, requestId, after: dm.lastMessageSequence },
+        ));
       }
       const post = async () => {
         await check(signal);
@@ -264,9 +275,8 @@ export function createDesktopTeamMessaging(deps: Dependencies) {
       return { sent: true, teamId, threadId, messageId: message.id, destination: expected };
     }
     return {
-      actorId: actor.id,
+      ...scope,
       client, check,
-      teamId,
       members,
       channels,
       destination,
@@ -401,7 +411,7 @@ export function createDesktopTeamMessaging(deps: Dependencies) {
       (await readPdf(ctx.session.cwd, pdfPath, requestId, attached)).id !== file.id
     )
       throw new Error("The PDF changed. Review it again.");
-    const receipt = await active.deliver(kind, id, message, requestId, target, file, ctx.signal);
+    const receipt = await active.deliver(kind, id, message, requestId, target, file, ctx.signal, ctx);
     await deps
       .appendRuntimeEvent(
         event({
@@ -573,6 +583,18 @@ export function createDesktopTeamMessaging(deps: Dependencies) {
       else inputs.delete(turnId);
     },
     resolveApproval,
+    async sessionReplies(input: unknown) {
+      if (!deps.replyHistory) return [];
+      try {
+        return await readSessionReplies(input, deps.replyHistory, capture);
+      } catch (error) {
+        // A revoked login or workspace has no visible reply cards.
+        if (error instanceof Error && "status" in error && (error.status === 401 || error.status === 403)) return [];
+        if ((error instanceof AccountRequestError || error instanceof OpenPondApiError) &&
+            (error.status === 404 || error.status === 410)) return [];
+        throw error;
+      }
+    },
     async sharePdf(input: unknown) {
       const data = share.parse(input);
       const active = await capture();

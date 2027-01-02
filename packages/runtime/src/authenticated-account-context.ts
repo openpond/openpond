@@ -17,6 +17,21 @@ function authorityKey(context: RuntimeAccountContext): string {
     .digest("hex");
 }
 
+// End existing streams when a later authentication check rejects the same
+// credentials. A rejection from a previous login cannot close a new login.
+const accountStreams = new Map<string, Set<() => void>>();
+
+export function onAccountAccessDenied(context: RuntimeAccountContext, close: () => void) {
+  const key = authorityKey(context);
+  const streams = accountStreams.get(key) ?? new Set<() => void>();
+  streams.add(close);
+  accountStreams.set(key, streams);
+  return () => {
+    streams.delete(close);
+    if (!streams.size && accountStreams.get(key) === streams) accountStreams.delete(key);
+  };
+}
+
 // Cache only the authenticated principal briefly; hosted operations still authorize
 // every request. Re-read credentials before returning, including on cache hits.
 let principal: {
@@ -44,6 +59,12 @@ async function authenticate(context: RuntimeAccountContext) {
     if (lookup === pending && response.account?.id)
       principal = { key, response, expiresAt: Date.now() + 5_000 };
     return response;
+  } catch (error) {
+    const status = error instanceof Error && "status" in error ? error.status : undefined;
+    if (status === 401 || status === 403) {
+      for (const close of accountStreams.get(key) ?? []) close();
+    }
+    throw error;
   } finally {
     if (lookup === pending) lookup = null;
   }

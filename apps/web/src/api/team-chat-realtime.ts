@@ -49,12 +49,17 @@ export function openTeamChatRealtime(input: {
         if (buffer.length > 8192) throw new Error("Invalid Team Chat update");
         let tasksChanged = false;
         let chatChanged = false;
+        let accessChanged = false;
         for (const frame of frames) {
           const data = frame.split(/\r?\n/).find(line => line.startsWith("data:"));
           if (!data) continue; // Heartbeat comment
           const { type } = JSON.parse(data.slice(5));
           if (type === "ready" || type === "chat.updated") chatChanged = true;
           if (type === "tasks.updated") tasksChanged = true;
+          if (type === "connections.updated" || type === "policy.updated") accessChanged = true;
+        }
+        if (accessChanged || chatChanged) {
+          window.dispatchEvent(new CustomEvent("openpond:team-replies-updated", { detail: input.teamId }));
         }
         if (tasksChanged || chatChanged) {
           window.dispatchEvent(new CustomEvent("openpond:tasks-updated", { detail: input.teamId }));
@@ -65,6 +70,7 @@ export function openTeamChatRealtime(input: {
     } catch {
       // A new ready frame resumes from the last applied cursor, including after an interrupted read.
     } finally {
+      if (!closed) window.dispatchEvent(new CustomEvent("openpond:team-replies-offline", { detail: input.teamId }));
       window.clearTimeout(idle);
       controller.abort();
     }
