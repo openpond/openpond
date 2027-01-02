@@ -1,11 +1,33 @@
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+declare const __OPENPOND_PACKAGED_AGENT_SDK__: boolean;
+
+// CLI entries live directly in dist or dist/chunks. Never search the
+// working directory or use a separately installed SDK for this runner.
+export function packagedAgentSdkRoot(): string | null {
+  if (typeof __OPENPOND_PACKAGED_AGENT_SDK__ === "undefined" || !__OPENPOND_PACKAGED_AGENT_SDK__) {
+    return null;
+  }
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const dist = path.basename(here) === "chunks" ? path.dirname(here) : here;
+  const root = path.join(dist, "agent-sdk");
+  if (!existsSync(path.join(root, "package.json")) ||
+      !existsSync(path.join(root, "dist", "cli.js")) ||
+      !existsSync(path.join(root, "dist", "primitives", "index.js"))) {
+    throw new Error("The packaged OpenPond Agent SDK is incomplete. Reinstall the CLI.");
+  }
+  return root;
+}
 
 export function resolveLocalAgentSdkCommand(cwd: string): {
   command: string;
   args: string[];
 } {
+  const packaged = packagedAgentSdkRoot();
+  if (packaged) return { command: process.execPath, args: [path.join(packaged, "dist", "cli.js")] };
   const packageDistCli = path.join(
     cwd,
     "node_modules",
