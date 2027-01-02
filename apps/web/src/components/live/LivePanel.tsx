@@ -3,7 +3,7 @@ import type { LiveEvent } from "openpond-sdk";
 import { useAppToast } from "../../app/AppToastContext";
 import { DropdownSelect } from "../DropdownSelect";
 import { ChevronDown, ChevronRight } from "../startup-icons";
-import { LiveContext, type Workspace } from "./LiveWorkspace";
+import { LiveContext, type FeedQuery, type Workspace } from "./LiveWorkspace";
 import { useLiveFeed } from "./useLiveFeed";
 import { LiveActions, type Draft } from "./LiveActions";
 import "./live.css";
@@ -14,31 +14,31 @@ const modes = [
   { value: "agents", label: "Agents" },
   { value: "local", label: "Local" },
   { value: "tasks", label: "Tasks" },
-];
+] satisfies { value: "all" | NonNullable<FeedQuery["mode"]>; label: string }[];
 
-function filter(items: LiveEvent[], mode: string, needs: boolean, actorId: string) {
-  return items.filter(e => (!needs || e.needsMe) && (
-    mode === "all" || (mode === "messages" && ["chat", "inbox"].includes(e.source)) ||
-    (mode === "agents" && (e.agent || e.source === "cloud" || e.source === "local")) ||
-    (mode === "tasks" && e.source === "task") || (mode === "local" && e.source === "local") ||
-    (e.channel && mode === "channel:" + e.channel) || (e.agent && mode === "agent:" + e.agent) ||
-    (e.task && mode === "task:" + e.task) || (e.source === "chat" && !e.channel && !e.agent &&
-      mode === "person:" + (e.actor === actorId ? e.addressed?.[0] : e.actor))
-  ));
-}
-
-function choices(items: LiveEvent[], actorId: string) {
-  const options = new Map<string, string>();
-  for (const e of items) {
-    const p = e.payload;
-    if (!p) continue;
-    if (e.channel) options.set("channel:" + e.channel, p.destination);
-    if (e.task) options.set("task:" + e.task, "Task / " + p.destination);
-    if (e.agent) options.set("agent:" + e.agent, "Agent / " + p.author + " in " + p.destination);
-    const peer = e.actor === actorId ? e.addressed?.[0] : e.actor;
-    if (peer && e.source === "chat" && !e.agent && !e.channel) options.set("person:" + peer, "DM / " + p.destination);
+function choices(items: LiveEvent[], workspace: Workspace, scope: string, ready: boolean) {
+  const options = new Map<string, { label: string; shortLabel?: string }>();
+  options.set("all", { label: "All sources" });
+  if (ready) {
+    for (const m of workspace.members) {
+      if (m.userId !== workspace.actorId && !m.blocked) options.set("person:" + m.userId, { label: "Person / " + m.name });
+    }
+    for (const t of workspace.threads) {
+      if (t.teamId === workspace.teamId && t.kind !== "dm")
+        options.set("channel:" + t.id, { label: t.kind === "general" ? "#general" : "#" + (t.title || "Channel") });
+    }
+    for (const e of items) {
+      const p = e.payload;
+      if (!p) continue;
+      if (e.channel && e.source === "chat") options.set("channel:" + e.channel, { label: p.destination });
+      if (e.task) options.set("task:" + e.task, { label: "Task / " + p.destination, shortLabel: p.destination });
+      if (e.agent && !options.has("agent:" + e.agent))
+        options.set("agent:" + e.agent, { label: "Agent / " + p.author + " in " + p.destination, shortLabel: p.author });
+    }
   }
-  return [...modes, ...Array.from(options, ([value, label]) => ({ value, label }))];
+  // A filter with no matching rows must not look like an unfiltered view.
+  if (!options.has(scope)) options.set(scope, { label: "Selected " + scope.split(":")[0] });
+  return Array.from(options, ([value, option]) => ({ value, ...option }));
 }
 
 // Coalesce only progress for the same publisher. Questions and messages retain
@@ -54,45 +54,65 @@ function visibleRows(items: LiveEvent[]) {
 }
 
 function Feed({ workspace, visible }: { workspace: Workspace; visible: boolean }) {
-  const feed = useLiveFeed(workspace, visible);
   const toast = useAppToast();
-  const [mode, setMode] = useState("all");
+  const [mode, setMode] = useState<FeedQuery["mode"]>();
   const [needs, setNeeds] = useState(false);
+  const activeMode = mode ?? (needs ? "needs" : undefined);
+  const [scope, setScope] = useState("all");
+  const query = useMemo<FeedQuery>(() => {
+    const [field, ...parts] = scope.split(":");
+    return {
+      ...(scope === "all" ? {} : { [field]: parts.join(":") }),
+      mode: activeMode,
+    };
+  }, [scope, activeMode]);
+  const feed = useLiveFeed(workspace, visible, query);
+  const unfiltered = scope === "all" && !activeMode;
   const [expanded, setExpanded] = useState<{ id: string; ids: string[] }>();
   const drafts = useRef(new Map<string, Draft>());
   const [, updateDrafts] = useState(0);
   const top = useRef<HTMLDivElement>(null);
-  const options = useMemo(() => choices(feed.items, workspace.actorId), [feed.items, workspace.actorId]);
+  const options = choices(feed.items, workspace, scope, feed.phase === "ready");
   const id = expanded?.id;
-  const matching = filter(feed.items, mode, needs, workspace.actorId);
+  // The server accepts one activity type. Needs me can further narrow that type.
+  const matching = needs && mode ? feed.items.filter(e => e.needsMe) : feed.items;
   const latest = visibleRows(matching);
   const current = new Map(matching.map(e => [e.id, e]));
   const rows = expanded ? expanded.ids.map(key => current.get(key)).filter((e): e is LiveEvent => !!e) : latest;
   const visibleThreads = new Set(feed.items.map(item => item.thread));
   const eligibleIds = new Set(feed.items.map(item => item.id));
   const stale = feed.phase === "ready" ? [...drafts.current].filter(([key, draft]) =>
-    !eligibleIds.has(key) && visibleThreads.has(draft.thread) && (draft.text || Object.keys(draft.answers).length)) : [];
+    (unfiltered || id === key) && !eligibleIds.has(key) && visibleThreads.has(draft.thread) && (draft.text || Object.keys(draft.answers).length)) : [];
   const added = expanded ? latest.filter(e => !expanded.ids.includes(e.id)).length : 0;
 
   useEffect(() => {
-    if (feed.phase === "ready") {
+    // A filtered response omits unrelated drafts even when their targets are still valid.
+    if (feed.phase === "ready" && unfiltered) {
       const visibleThreads = new Set(feed.items.map(item => item.thread));
       for (const [key, draft] of drafts.current) if (!visibleThreads.has(draft.thread)) drafts.current.delete(key);
     }
     if (feed.phase === "locked") {
       drafts.current.clear();
       setExpanded(undefined);
-      setMode("all");
+      setMode(undefined);
+      setNeeds(false);
+      setScope("all");
     }
-  }, [feed.phase, feed.items]);
+  }, [feed.phase, feed.items, unfiltered]);
   function reset() {
     setExpanded(undefined);
     top.current?.scrollTo(0, 0);
   }
   return <section className="live-panel" aria-label="Live activity">
     <header>
-      <DropdownSelect compact floating searchable label="Filter activity" options={options} value={mode}
-        onChange={next => { reset(); setMode(next); }} disabled={feed.busy} />
+      <DropdownSelect compact floating searchable label="Filter activity" options={options} value={scope}
+        onChange={next => { reset(); setScope(next); }} disabled={feed.busy} />
+      <DropdownSelect compact floating label="Activity type" options={modes} value={mode ?? "all"}
+        disabled={feed.busy} onChange={next => {
+          const type = modes.find(m => m.value === next)?.value;
+          reset();
+          setMode(type === "all" ? undefined : type);
+        }} />
       <button type="button" aria-pressed={needs} disabled={feed.busy}
         onClick={() => { reset(); setNeeds(!needs); }}>Needs me</button>
     </header>
@@ -129,7 +149,7 @@ function Feed({ workspace, visible }: { workspace: Workspace; visible: boolean }
             onClick={() => setExpanded(open ? undefined : { id: event.id, ids: rows.map(e => e.id) })}>
             <Chevron size={14} />
             <span><strong dir="auto">{author}</strong>
-              <span dir="auto">{!event.channel && event.source === "chat" ? "Direct message" + (author === destination ? "" : " to " + destination) : destination}</span>
+              <span dir="auto">{!event.channel && event.source === "chat" ? "Direct message" + (author === destination ? "" : " with " + destination) : destination}</span>
               <span dir="auto" className="live-preview">{p?.summary || event.type}</span>
             </span>
             <small><time dateTime={event.at} title={time.toLocaleString()}>
