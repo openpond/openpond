@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { CodexNotification, CodexServerRequest, CodexServerRequestResult } from "@openpond/codex-provider";
 import type { SqliteStore } from "../store/store.js";
+import { clarificationCall, clarificationResult, clarificationTool } from "./codex-clarification.js";
 import { createNativeAgentApprovals } from "./native-agents/approvals.js";
 
 const requestSchema = z.object({
@@ -57,14 +58,27 @@ export function codexQuestions(deps: Parameters<typeof createNativeAgentApproval
       request: CodexServerRequest,
       connected: () => boolean,
     ): Promise<CodexServerRequestResult> {
-      const parsed = requestSchema.safeParse(request.params);
-      if (!parsed.success || !connected()) return skipped;
+      const dynamic = request.method === "item/tool/call";
+      const call = dynamic ? clarificationCall.safeParse(request.params).data : undefined;
+      if (dynamic && !call) return clarificationResult();
+      const declined = call ? clarificationResult() : skipped;
+      const parsed = requestSchema.safeParse(call ? {
+        threadId: call.threadId,
+        turnId: call.turnId,
+        itemId: call.callId,
+        isBlocking: true,
+        questions: [{
+          id: call.callId, question: call.arguments.question,
+          options: call.arguments.choices.map(label => ({ label })),
+        }],
+      } : request.params);
+      if (!parsed.success || !connected()) return declined;
       const { threadId, turnId, itemId, questions } = parsed.data;
       if (
         new Set(questions.map((q) => q.id)).size !== questions.length ||
         new Set(questions.map((q) => q.question)).size !== questions.length
       )
-        return skipped;
+        return declined;
       const controller = new AbortController();
       const item = { sessionId, thread: threadId, turn: turnId, request: request.id, controller };
       pending.add(item);
@@ -84,13 +98,13 @@ export function codexQuestions(deps: Parameters<typeof createNativeAgentApproval
           !connected() ||
           controller.signal.aborted
         )
-          return skipped;
+          return declined;
         const result = await inputs.request(
           sessionId,
           turn.id,
           {
             sessionId,
-            toolCall: { toolCallId: itemId, title: "Codex question", toolName: "request_user_input" },
+            toolCall: { toolCallId: itemId, title: "Codex question", toolName: call ? clarificationTool.name : "request_user_input" },
             questions: questions.map((q) => ({
               question: q.question,
               header: q.header,
@@ -111,7 +125,12 @@ export function codexQuestions(deps: Parameters<typeof createNativeAgentApproval
           result.outcome.optionId !== "answer" ||
           !result.answers
         )
-          return skipped;
+          return declined;
+        if (call) {
+          const choice = result.answers[call.arguments.question];
+          if (!choice || !call.arguments.choices.includes(choice)) return declined;
+          return clarificationResult(choice);
+        }
         return {
           result: {
             answers: Object.fromEntries(questions.map((q) => [q.id, { answers: [result.answers![q.question]] }])),

@@ -97,7 +97,7 @@ export function LiveActions({ event, drafts, act, busy }: {
     steer: "Steer " + destination, stop: "Stop turn in " + destination,
   };
   return <>
-    {event.source === "local" && event.type === "agent.question" && !has("answer") &&
+    {event.source === "local" && event.type === "agent.question" && !has("answer") && !has("open") &&
       <p>Answer in the original local session.</p>}
     {has("view") && detail?.view && <p dir="auto">{detail.view}</p>}
     {draft ? <fieldset ref={composer} disabled={busy} className="live-compose">

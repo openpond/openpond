@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { Approval, RuntimeEvent, Session } from "@openpond/contracts";
 import type { SqliteStore } from "../store/store.js";
+import { clarificationTool } from "../runtime/codex-clarification.js";
 import { eligibleForRemote } from "../remote-relay/catalog.js";
 import type { DeviceLocalOwner } from "../remote-relay/local-scope.js";
 import type { createLocalManagedMessaging } from "../runtime/task-inbox/local-managed-messaging.js";
@@ -36,7 +37,7 @@ const text = z
     (value) => !!value.trim() && !/[\x00-\x08\x0B-\x1F\x7F-\x9F\u202A-\u202E\u2066-\u2069]/.test(value),
   );
 const questionDetail = z.object({
-  toolCall: z.object({ toolName: z.enum(["request_user_input", "AskUserQuestion"]) }),
+  toolCall: z.object({ toolName: z.enum([clarificationTool.name, "AskUserQuestion"]) }),
   questions: z
     .array(
       z.object({
@@ -65,7 +66,9 @@ function describe(approval: Approval, provider: "codex" | "claude") {
     return;
   try {
     const data = questionDetail.parse(JSON.parse(approval.detail));
-    if (data.toolCall.toolName !== (provider === "codex" ? "request_user_input" : "AskUserQuestion")) return;
+    // Native Codex input RPCs can represent connector approvals. Only our
+    // dedicated clarification tool can receive a Watch answer.
+    if (data.toolCall.toolName !== (provider === "codex" ? clarificationTool.name : "AskUserQuestion")) return;
     const fields = data.questions.map((q) => ({
       id: randomUUID(),
       prompt: q.question,

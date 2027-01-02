@@ -108,7 +108,7 @@ export async function runLiveCommand({ command, rest, options }: CliCommandConte
       };
       if (interactive) {
         const { runTerminal } = await import("./live-terminal");
-        await runTerminal(client, filters, workspace.teamName, workspace.account.baseUrl);
+        await runTerminal(client, filters, workspace.teamName, workspace.account);
       } else await subscribe(client, filters);
       return;
     }

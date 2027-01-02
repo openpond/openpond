@@ -53,6 +53,45 @@ function visibleRows(items: LiveEvent[]) {
   });
 }
 
+function LocalQuestion({ event, workspace, busy }: { event: LiveEvent; workspace: Workspace; busy: boolean }) {
+  const toast = useAppToast();
+  const [available, setAvailable] = useState(false);
+  const [opening, setOpening] = useState(false);
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const request = new AbortController();
+    void workspace.localSession(event, true, request.signal).catch(() => false).then(found => {
+      if (!request.signal.aborted) setAvailable(found);
+    });
+    return () => request.abort();
+  }, [workspace, event]);
+  useEffect(() => () => pending.current?.abort(), []);
+
+  async function open() {
+    if (pending.current) return;
+    const request = new AbortController();
+    pending.current = request;
+    setOpening(true);
+    try {
+      const found = await workspace.localSession(event, false, request.signal);
+      if (!request.signal.aborted && !found) {
+        setAvailable(false);
+        toast?.("The original question is no longer available here.", "error");
+      }
+    } catch {
+      if (!request.signal.aborted) toast?.("Could not open the local thread.", "error");
+    } finally {
+      pending.current = null;
+      setOpening(false);
+    }
+  }
+  if (available) return <button type="button" disabled={busy || opening} onClick={() => void open()}>
+    Open local thread
+  </button>;
+  return <p>On the computer that started this watch, open the thread in OpenPond
+    or return to the original {event.actor === "codex" ? "Codex" : "Claude Code"} session.</p>;
+}
+
 function Feed({ workspace, visible }: { workspace: Workspace; visible: boolean }) {
   const toast = useAppToast();
   const [mode, setMode] = useState<FeedQuery["mode"]>();
@@ -164,7 +203,9 @@ function Feed({ workspace, visible }: { workspace: Workspace; visible: boolean }
             {p?.participants?.length ? <p>With {p.participants.join(", ")}</p> : null}
             {p?.status && <p>Status / {p.status}</p>}
             <LiveActions key={feed.generation} event={event} drafts={drafts.current} act={feed.act} busy={feed.busy} />
-            {(event.source === "chat" || p?.url) && event.actions.some(a => a === "open" || a === "review") &&
+            {event.source === "local" && event.type === "agent.question" && event.actions.includes("open") &&
+              <LocalQuestion key={event.ref} workspace={workspace} event={event} busy={feed.busy} />}
+            {event.source !== "local" && (event.source === "chat" || p?.url) && event.actions.some(a => a === "open" || a === "review") &&
               <button disabled={feed.busy} onClick={() => void workspace.open(event).catch(() =>
                 toast?.("Could not open the linked item.", "error"))}>
                 {event.source === "chat" ? "Open thread" : event.actions.includes("review") ? "Open review" : "Open in browser"}

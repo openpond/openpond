@@ -72,6 +72,7 @@ export async function captureWatchAccount(
   const credential = createHash("sha256").update(context.token).digest("hex");
   return {
     owner,
+    handle: context.accountState.activeProfile.handle,
     key,
     credential,
     async workspace() {

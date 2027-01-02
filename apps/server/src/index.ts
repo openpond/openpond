@@ -853,6 +853,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
   });
 
   const { ensureCodexRuntime, flushCodexRuntimeEvents, stopCodexRuntime, closeCoordination } = createCodexRuntimeManager({
+    canAskCodex: (sessionId) => watchManager.canAskCodex(sessionId),
     appendRuntimeEvent,
     codexSessions,
     getCodexStatus: codexStatusService.get,

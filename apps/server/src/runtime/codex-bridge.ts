@@ -71,6 +71,7 @@ export function createCodexBridge(deps: {
   }
 
   async function handleCodexServerRequest(sessionId: string, request: CodexServerRequest, connected?: () => boolean): Promise<CodexServerRequestResult> {
+    if (request.method === "item/tool/call" && connected) return questions.ask(sessionId, request, connected);
     if (request.method === "item/tool/requestUserInput" && connected) return questions.ask(sessionId, request, connected);
     const kind = (() => {
       if (request.method === "item/commandExecution/requestApproval") return "command";

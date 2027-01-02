@@ -12,6 +12,18 @@ import { captureWatchAccount, grantsSchema, provider, type WatchAccount } from "
 const scope = z.object({ account: z.string().min(1) });
 const command = z.discriminatedUnion("action", [
   z.object({ action: z.literal("list") }).strict(),
+  z.object({
+    action: z.literal("locate"),
+    probe: z.boolean(),
+    ownerId: z.string().min(1),
+    handle: z.string().min(1),
+    audience: z.string().url(),
+    teamId: z.string().min(1),
+    watchId: z.string().uuid(),
+    provider,
+    revision: z.number().int().nonnegative(),
+    ref: z.string().uuid(),
+  }).strict(),
   scope
     .extend({
       action: z.literal("start"),
@@ -173,6 +185,21 @@ export function createWatchManager(deps: Dependencies) {
       (item) =>
         matches(item, account) && Date.parse(item.expiresAt) > Date.now() && item.status !== "stopped",
     );
+    if (input.action === "locate") {
+      // A Live event can identify a watch, never a local session or a URL.
+      const item = owned.find(w => w.watchId === input.watchId && w.teamId === input.teamId &&
+        w.provider === input.provider && !w.independent && w.status === "watching");
+      const worker = item && workers.get(item.watchId);
+      if (!item || !worker || account.owner.ownerUserId !== input.ownerId || account.handle !== input.handle ||
+          account.owner.audience !== input.audience || !await worker.canOpen(input.revision, input.ref, input.probe))
+        return { managed: false };
+      if (input.probe) return { managed: true };
+      const session = await deps.store.getSession(item.sessionId);
+      if (!session || managedProvider(session, account.owner) !== item.provider ||
+          stamp !== generation || workers.get(item.watchId) !== worker || !worker.online())
+        return { managed: false };
+      return { managed: true, sessionId: session.id, title: session.title };
+    }
     if (input.action === "hook") {
       for (const item of owned)
         if (item.independent && item.sessionId === input.sessionId && item.provider === input.provider)
@@ -341,6 +368,13 @@ export function createWatchManager(deps: Dependencies) {
       clearInterval(timer);
       unsubscribe?.();
       await tail;
+    },
+    canAskCodex(sessionId: string) {
+      return active && !paused && items.some(item =>
+        !item.independent && item.provider === "codex" && item.sessionId === sessionId &&
+        item.status === "watching" && item.grants.questions && item.grants.answer &&
+        Date.parse(item.expiresAt) > Date.now() && workers.get(item.watchId)?.online() === true,
+      );
     },
     settings: (input: unknown) => serial(() => execute(input)),
   };

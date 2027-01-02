@@ -24,6 +24,7 @@ export type Screen = {
   stale: boolean;
   pending: number;
   detail?: LiveDetail;
+  local?: { id: string; title: string };
   draft?: Draft;
   offset: number;
 };
@@ -63,6 +64,11 @@ function truncate(text: string, cols: number, tail = false) {
   return (tail ? output.reverse() : output).join("");
 }
 
+export function canLocate(item: LiveEvent) {
+  return item.source === "local" && item.type === "agent.question" && item.actions.includes("open") &&
+    !!item.agent && !!item.owner && item.thread === "device:" + item.agent && item.id === item.thread + ":" + item.revision;
+}
+
 function expandedLines(screen: Screen, item: LiveEvent) {
   const p = item.payload;
   const lines = [p?.summary || item.type];
@@ -72,11 +78,18 @@ function expandedLines(screen: Screen, item: LiveEvent) {
     lines.push("Your channel reply closes this request for the agent.");
   if (p?.status) lines.push("Status " + p.status);
   if (p?.file) lines.push("File " + p.file.name);
-  if (p?.url && (item.actions.includes("open") || item.actions.includes("review"))) {
+  if (item.source !== "local" && p?.url && (item.actions.includes("open") || item.actions.includes("review"))) {
     lines.push((item.actions.includes("review") ? "Open review " : "Open ") + (screen.web ?? "") + p.url);
   }
-  if (item.type === "agent.question" && item.source === "local" && !item.actions.includes("answer"))
-    lines.push("Answer in the original local session.");
+  if (item.type === "agent.question" && item.source === "local") {
+    if (screen.local && screen.connected && !screen.stale) {
+      lines.push("On this computer, open OpenPond Desktop and select " + (screen.local.title || "Untitled thread"),
+        "Local thread /chat/" + screen.local.id);
+    } else {
+      lines.push("On the computer that started this watch, open the thread in OpenPond or return to the original " +
+        (item.actor === "codex" ? "Codex" : "Claude Code") + " session.");
+    }
+  }
   if (screen.detail?.view) lines.push(screen.detail.view);
   const questions = screen.detail?.questions ?? p?.questions;
   if (questions?.length) {
@@ -143,6 +156,7 @@ export function renderLive(screen: Screen) {
   if (!screen.connected && screen.seenAt) lines.push(truncate("Last confirmed " + screen.seenAt + "   Reconnecting…", columns));
   else if (screen.expanded && item && !draft && !screen.stale) {
     const choices = [
+      canLocate(item) && "O Find local thread",
       item.actions.includes("reply") && (item.type === "agent.question" && item.source === "chat" ? "R Take over in channel" : "R Reply"),
       item.actions.includes("answer") && "A Answer",
       item.actions.includes("steer") && "S Steer",
