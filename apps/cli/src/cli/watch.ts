@@ -30,8 +30,9 @@ async function runtime() {
       throw Error();
     process.kill(lock.pid, 0);
     const request = await createLocalAuthenticatedRequest(url.origin, { timeoutMs: 30_000 });
-    return async (data: unknown) => {
+    return async (data: unknown, signal?: AbortSignal) => {
       const response = await request(new URL("/v1/watch", url), {
+        signal,
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(data),
@@ -43,6 +44,17 @@ async function runtime() {
   } catch {
     throw new Error("Start OpenPond Desktop or the OpenPond service for this home first.");
   }
+}
+
+export async function locateWatch(input: {
+  ownerId: string; teamId: string; audience: string; handle: string;
+  provider: string; watchId: string; revision: number; ref: string;
+}, signal: AbortSignal) {
+  const send = await runtime();
+  const result = await send({ ...input, action: "locate", probe: false }, signal);
+  if (result?.managed === true && typeof result.sessionId === "string" &&
+      /^[a-zA-Z0-9_-]{1,512}$/.test(result.sessionId) && typeof result.title === "string")
+    return { id: result.sessionId, title: result.title };
 }
 
 // Provider hooks are untrusted. Drop everything except the native ID and a known state.

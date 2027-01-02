@@ -167,7 +167,7 @@ export function TeamWorkspace({
           }
         }}
       >
-        <LiveWorkspace primary={primary} openThread={openTeamThread}>
+        <LiveWorkspace primary={primary} openThread={openTeamThread} openSession={openSessionInChat}>
           <SessionReplies primary={primary} openThread={openTeamThread}>
             <ViewerPhoto.Provider value={viewer ?? null}>{children}</ViewerPhoto.Provider>
           </SessionReplies>

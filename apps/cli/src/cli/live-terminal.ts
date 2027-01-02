@@ -4,7 +4,7 @@ import {
   LiveError, liveModes, type LiveCommand, type LiveEvent, type LiveQuery,
   type LiveQuestion, type OpenPondLiveClient,
 } from "@openpond/cloud";
-import { renderLive, type Screen } from "./live-screen";
+import { canLocate, renderLive, type Screen } from "./live-screen";
 
 function canReadQuestions(event: LiveEvent) {
   return event.actions.includes("questions") || event.actions.includes("answer");
@@ -13,6 +13,14 @@ function canReadQuestions(event: LiveEvent) {
 function sameTarget(a: LiveEvent, b: LiveEvent) {
   return a.id === b.id && a.thread === b.thread && a.ref === b.ref &&
     a.revision === b.revision && a.scope === b.scope && a.actor === b.actor;
+}
+
+// Snapshots are oldest first. Only the interactive list folds progress;
+// keep the full snapshot to revalidate an expanded target independently.
+function visibleRows(items: LiveEvent[]) {
+  const latest = new Map<string, LiveEvent>();
+  for (const item of items) if (item.type === "agent.progress") latest.set(item.thread, item);
+  return items.filter(item => item.type !== "agent.progress" || latest.get(item.thread) === item);
 }
 
 function answer(question: LiveQuestion, value: string): string[] | undefined {
@@ -28,8 +36,10 @@ function answer(question: LiveQuestion, value: string): string[] | undefined {
 }
 
 export async function runTerminal(
-  client: OpenPondLiveClient, query: LiveQuery, team: string, baseUrl: string | null,
+  client: OpenPondLiveClient, query: LiveQuery, team: string,
+  account: { baseUrl: string | null; apiOrigin: string; handle: string },
 ) {
+  const { baseUrl } = account;
   const web = baseUrl && URL.parse(baseUrl);
   const screen: Screen = {
     team, mode: query.mode ?? "all", web: web && web.protocol === "https:" ? web.origin : null,
@@ -56,23 +66,27 @@ export async function runTerminal(
   function refresh(items: LiveEvent[], online = true) {
     const old = current();
     latest = items;
+    const rows = visibleRows(items);
     if (screen.expanded && old) {
       const ids = new Set(screen.items.map((item) => item.id));
-      screen.pending = items.filter((item) => !ids.has(item.id)).length;
+      screen.pending = rows.filter((item) => !ids.has(item.id)).length;
       const replacement = items.find((item) => sameTarget(old, item));
       if (!replacement || (screen.draft && !replacement.actions.includes(screen.draft.action))) {
         screen.stale = true;
         screen.detail = undefined;
+        screen.local = undefined;
         screen.items[screen.index] = { ...old, actions: [], payload: undefined };
       } else if (!screen.stale) {
+        if (!canLocate(replacement)) screen.local = undefined;
         if ((screen.detail?.view && !replacement.actions.includes("view")) ||
           (screen.detail?.questions && !canReadQuestions(replacement))) screen.detail = undefined;
         screen.items[screen.index] = replacement;
       }
     } else {
-      screen.items = items.slice();
-      const index = old ? items.findIndex((entry) => sameTarget(entry, old)) : -1;
-      screen.index = index >= 0 ? index : Math.max(0, items.length - 1);
+      screen.items = rows;
+      const index = old ? rows.findIndex(entry => sameTarget(entry, old) ||
+        (old.type === "agent.progress" && entry.type === old.type && entry.thread === old.thread)) : -1;
+      screen.index = index >= 0 ? index : Math.max(0, rows.length - 1);
     }
     if (online) {
       screen.connected = true;
@@ -90,6 +104,7 @@ export async function runTerminal(
           if (!signal.aborted && status === "reconnecting") {
             screen.connected = false;
             screen.detail = undefined;
+            screen.local = undefined;
             draw();
           }
         },
@@ -143,6 +158,25 @@ export async function runTerminal(
         screen.detail = { ...screen.detail, ...detail };
         if (screen.draft) screen.message = "Reconnected. Check the question before continuing.";
       }
+    });
+  }
+
+  function locate(item: LiveEvent) {
+    if (!canLocate(item) || !item.agent || !item.owner) return;
+    const input = {
+      ownerId: item.owner, teamId: client.teamId, audience: account.apiOrigin, handle: account.handle,
+      watchId: item.agent, provider: item.actor, revision: item.revision, ref: item.ref,
+    };
+    void perform(async (signal) => {
+      screen.local = undefined;
+      const { locateWatch } = await import("./watch");
+      const result = await locateWatch(input, signal).catch(() => undefined);
+      const fresh = current();
+      if (signal.aborted || !screen.connected || screen.stale || !fresh ||
+          !sameTarget(item, fresh) || !canLocate(fresh)) return;
+      screen.local = result;
+      screen.offset = 0;
+      screen.message = result ? "" : "No matching local thread here. Return to the original computer.";
     });
   }
 
@@ -225,6 +259,7 @@ export async function runTerminal(
         screen.expanded = false;
         screen.stale = false;
         screen.detail = undefined;
+        screen.local = undefined;
         screen.pending = 0;
         refresh(latest, false);
       }
@@ -255,6 +290,7 @@ export async function runTerminal(
       screen.message = "";
       if (item.source === "local" && canReadQuestions(item)) inspect(item, "questions");
     } else if (item && screen.expanded && !screen.stale && screen.connected) {
+      if (name === "o") locate(item);
       if (name === "v" && item.actions.includes("view")) inspect(item, "view");
       const action = name === "a" ? "answer" : name === "r" ? "reply"
         : name === "s" ? "steer" : name === "x" ? "stop" : undefined;

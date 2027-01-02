@@ -1,3 +1,4 @@
+import { clarificationTool } from "./codex-clarification.js";
 import { assertNativeWorkerDirectInput } from "./native-worker-capabilities.js";
 import { codexStartupError, CodexTurnSettlementError } from "./await-codex-turn.js";
 import { CodexOwnershipError } from "./codex-ownership.js";
@@ -24,6 +25,7 @@ import { event } from "../utils.js";
 import { findLocalProject } from "../workspace/local-projects.js";
 
 type CodexRuntimeInput = {
+  canAskCodex?: (sessionId: string) => boolean;
   appendRuntimeEvent: (runtimeEvent: ReturnType<typeof event>) => Promise<void>;
   codexSessions: Map<string, RuntimeCodexSession>;
   getCodexStatus: () => CodexStatus;
@@ -60,6 +62,7 @@ function codexSessionConfig(
 }
 
 export function createCodexRuntimeManager({
+  canAskCodex,
   appendRuntimeEvent,
   codexSessions,
   getCodexStatus,
@@ -119,6 +122,7 @@ export function createCodexRuntimeManager({
     const evaluation = session.metadata?.standaloneExperiment !== undefined
       || session.metadata?.localProfileExperiment !== undefined || session.metadata?.profileEvaluationRun !== undefined;
     const interactive = !evaluation && !session.systemKind && !session.subagentRunId;
+    const mayAsk = () => interactive && canAskCodex?.(session.id) === true;
     const client: CodexAppServerClient = new CodexAppServerClient({
       experimentalApi: interactive,
       binaryPath: process.env.CODEX_BINARY || "codex",
@@ -133,8 +137,12 @@ export function createCodexRuntimeManager({
           ingestionBySession.set(session.id, receipts);
         }
       },
+      // Check the Watch grant when admitting a new clarification. An existing
+      // question belongs to the local turn even while the relay is offline.
       onServerRequest: (request) => handleCodexServerRequest(session.id, request,
-        !interactive ? undefined : () => client.isRunning() && codexSessions.get(session.id)?.client === client),
+        !interactive || (request.method === "item/tool/call" && !mayAsk())
+          ? undefined
+          : () => client.isRunning() && codexSessions.get(session.id)?.client === client),
       stderr: (chunk) => {
         void appendRuntimeEvent(
           event({
@@ -194,6 +202,7 @@ export function createCodexRuntimeManager({
             sandbox: turnInput.sandbox,
             config,
             developerInstructions: instructions,
+            dynamicTools: mayAsk() ? [clarificationTool] : null,
           }, turnInput.startupSignal);
       await updateSession(session.id, { codexThreadId: thread.threadId });
       const runtime = {

@@ -17,11 +17,62 @@ Live displays authorized content in your terminal. Avoid recording or sharing th
 - R starts a reply. Enter sends to the displayed destination.
 - A answers a question. Enter an option number, a comma-separated list for multiple selections, or a custom response when offered. Review the answers and press Enter to submit.
 - V requests the current step. S starts guidance for the selected turn. X asks you to confirm stopping it.
+- O looks up the local thread for a waiting question. If the same OpenPond home is running on this computer, the terminal can show the verified thread title and local chat path. Select that thread in Desktop.
 - Open review links in a signed-in browser. The terminal never launches a link or executes event text.
+
+The interactive list keeps the latest progress milestone per thread. An expanded milestone stays in place while new updates arrive. Collapse it to see the latest one. Questions and messages remain separate. JSONL subscriptions still receive individual milestones.
 
 Controls depend on current permissions. Watching a local session grants no control by itself. Drafts remain in memory during reconnect. Verify the original destination before resubmitting. A changed or revoked target cannot receive the old draft. Quitting discards drafts.
 
 On Desktop, choose **Tools → Live**. Pin the shortcut or drag its tab to another dock. Open a card and reply in place, or choose **Open thread** to navigate to the original message. The layout saves panel placement. Keep the panel open to retain unsent replies.
+
+## Watch a local thread
+
+Start OpenPond Desktop or the local service on the computer running the work. Sign in, select your workspace and open **Settings → Remote Access → Watch a local thread**. Choose one of your managed Codex or Claude Code threads, check the workspace and permissions, then choose **Watch for 24 hours**. The default sends important status changes to your private Live view. It shares no transcript and grants no control.
+
+### Set up Codex before the first prompt
+
+Use one OpenPond home for all terminals. If no runtime is running, start `openpond ui --hostname 127.0.0.1 --port 17874`, sign in and select your workspace. If using an existing runtime, substitute its trusted local address below. Never use an address supplied by a message or event.
+
+1. Run `openpond watch list --json` to see the current session IDs.
+2. In the directory where you want to work, run `openpond tui --provider codex --server http://127.0.0.1:17874 --no-server-start`. **Leave the first prompt empty** until Watch is online.
+3. In another terminal, list the threads again. Find the new **Terminal chat** entry with provider `codex`. Set `session_id` to its `choices[].id` and `team_id` to your selected workspace ID from `openpond account context`.
+
+```sh
+openpond watch list --json
+openpond watch start "$session_id" --team-id "$team_id" --questions --answer
+openpond watch list --json
+openpond live --mode local
+```
+
+Match the returned `watchId` to the entry in `watches` and check that `online` is true. Now send your first prompt in the original terminal. With these permissions, a newly started Codex session can use `openpond_ask_user` to wait for one choice from a list. Existing provider sessions may need a fresh thread.
+
+Claude Code can ask structured questions through `AskUserQuestion`. A provider may also ask in plain text or continue without waiting. Native questions that OpenPond cannot verify and connector requests stay local. Never enter credentials in an answer. Answers cannot approve commands or grant access.
+
+### Choose permissions and return to a question
+
+Each optional permission applies only to this watch.
+
+- `--questions` lets you inspect supported prompts and options on demand. Add `--answer` to respond while the question is pending.
+- `--title` shares the title at setup. `--frequent` requests more milestones. Add `--progress` with it to include short step labels.
+- `--view` lets you check the current step. `--steer` allows guidance. `--stop-turn` lets you interrupt the current turn.
+
+For a waiting question, **Open local thread** in Desktop rechecks the original watch and question with the signed-in account, workspace and local runtime. It opens only the matching managed session on this computer. If unavailable, return to the original computer and open the thread there.
+
+Use `openpond watch pause <watch-id>` and `openpond watch resume <watch-id>` for a temporary break. Use `openpond watch stop <watch-id>` to revoke access. Stopping a watch leaves the underlying turn running.
+
+### Independently started sessions
+
+Independent sessions support alerts only. Register the provider's own session ID with `openpond watch start <native-session-id> --provider claude` or `--provider codex`. Configure the provider's user-level hooks to use the same OpenPond home. Registration alone cannot observe an external session.
+
+- In Claude Code, run `openpond watch hook --provider claude` as a command hook for `UserPromptSubmit`, `PreToolUse` matched to `AskUserQuestion`, `PermissionRequest` and `Stop`. Pass the hook JSON on standard input.
+- In Codex, the user-level setting `notify = ["openpond", "watch", "hook", "--provider", "codex"]` reports turn completion. This callback does not report waiting questions.
+
+Return to the original provider session to respond. Hooks forward status changes only. You do not need to edit project instructions.
+
+### Keep the runtime available
+
+On macOS or Linux with a systemd user service, you can opt in to **Run OpenPond at login** in Remote Access or run `openpond watch service install`. The service also runs enabled schedules. To start it now, quit Desktop and run `openpond watch service start`. Check `openpond watch service status`. Stopping or removing the service with `openpond watch service stop` or `openpond watch service remove` can interrupt other local work. Revoke individual watches before shutting down.
 
 ## Subscribe from a script
 

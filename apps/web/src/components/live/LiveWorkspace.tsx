@@ -15,15 +15,17 @@ export type Workspace = {
   threads: AppPrimaryRuntime["teamChat"]["threads"];
   request<T>(signal: AbortSignal, input: { command: LiveCommand | LiveInspection } | { query: FeedQuery }): Promise<T>;
   open(event: LiveEvent): Promise<void>;
+  localSession(event: LiveEvent, probe: boolean, signal: AbortSignal): Promise<boolean>;
 };
 
 export const LiveContext = createContext<Workspace | null>(null);
 
-export function LiveWorkspace({ children, primary, openThread }: {
+export function LiveWorkspace({ children, primary, openThread, openSession }: {
   children: ReactNode;
   primary: Pick<AppPrimaryRuntime, "connection" | "accountScopeKey" | "teamChatTeamId" |
     "personalTaskWorkspaceId" | "teamChatOrganization" | "teamChat" | "account">;
   openThread(id: string, target?: TeamMessageTarget): Promise<void>;
+  openSession(id: string, target: undefined, isCurrent: () => boolean): Promise<boolean>;
 }) {
   const { account, connection, accountScopeKey, teamChatTeamId, personalTaskWorkspaceId } = primary;
   const { members, threads } = primary.teamChat;
@@ -42,8 +44,26 @@ export function LiveWorkspace({ children, primary, openThread }: {
       request: (signal, input) => apiFetch(connection, "/v1/team-chat/live", {
         body: JSON.stringify({ ...scope, ...input }), method: "POST", signal, cache: "no-store",
       }),
+      async localSession(event, probe, signal) {
+        if (event.scope !== teamId || event.owner !== actorId || event.source !== "local" ||
+            event.type !== "agent.question" || !event.actions.includes("open") || !event.agent ||
+            event.thread !== "device:" + event.agent || event.id !== event.thread + ":" + event.revision)
+          return false;
+        const result = await apiFetch<{ managed: boolean; sessionId?: string }>(connection, "/v1/watch", {
+          method: "POST", cache: "no-store", signal: AbortSignal.any([signal, AbortSignal.timeout(12_000)]),
+          body: JSON.stringify({
+            action: "locate", probe, ownerId: actorId, teamId, handle, audience: new URL(audience).origin,
+            watchId: event.agent, provider: event.actor, revision: event.revision, ref: event.ref,
+          }),
+        });
+        if (signal.aborted || !result.managed) return false;
+        if (!probe && result.sessionId) {
+          return openSession(result.sessionId, undefined, () => !signal.aborted && !document.hidden);
+        }
+        return probe;
+      },
       async open(event) {
-        if (event.scope !== teamId) return;
+        if (event.scope !== teamId || event.source === "local") return;
         const payload = event.payload;
         if (event.source === "chat") {
           const sequence = payload?.sequence;
@@ -60,6 +80,6 @@ export function LiveWorkspace({ children, primary, openThread }: {
         } else window.open(url.href, "_blank", "noopener,noreferrer");
       },
     };
-  }, [actorId, audience, base, accountScopeKey, connection, teamId, handle, name, openThread, members, threads]);
+  }, [actorId, audience, base, accountScopeKey, connection, teamId, handle, name, openThread, openSession, members, threads]);
   return <LiveContext.Provider value={value}>{children}</LiveContext.Provider>;
 }

@@ -48,7 +48,7 @@ export function subscription(
   let connected = false;
   let fresh = true;
   let external: Update = { state: "idle" };
-  let lastState: { update: Update; activity: string | Update } | undefined;
+  let lastState: { update: Update; activity: string | Update; revision: number; epoch: string } | undefined;
   let previous: string | Update | undefined = item.activity;
   let lastProgress = 0;
   const current = () =>
@@ -120,7 +120,7 @@ export function subscription(
               await hooks.sync(status.status);
               break;
             }
-            lastState = { update: state, activity };
+            lastState = { update: state, activity, revision: status.revision, epoch };
             if (typeof activity === "string") await hooks.remember(activity);
             connected = true;
             if (state.state === "progress") lastProgress = Date.now();
@@ -222,6 +222,21 @@ export function subscription(
       closed.abort();
     },
     online: () => connected && current(),
+    async canOpen(revision: number, ref: string, probe: boolean) {
+      const published = lastState;
+      if (!thread || !connected || !current() || !published || published.update.state !== "question" ||
+          published.revision !== revision || (published.update.questionRef ?? published.update.turnRef) !== ref)
+        return false;
+      // A probe only controls button visibility. On click recheck the signed watch
+      // and the exact local approval, including status-only watches without a questionRef.
+      if (probe) return true;
+      const status = await call({ op: "status", watchId }, closed.signal);
+      if (status.status !== "watching" || status.epoch !== published.epoch || status.revision !== revision ||
+          !(await hooks.verify())) return false;
+      const next = await thread.snapshot();
+      return next?.state === "question" && (next.questionRef ?? next.turnRef) === ref &&
+        thread.activity("question") === published.activity && connected && current() && lastState === published;
+    },
     hook(state: Update["state"]) {
       if (!item.independent || !current()) return;
       if (state === "question" && external.state === "question") return;
