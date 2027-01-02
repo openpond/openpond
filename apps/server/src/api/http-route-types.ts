@@ -297,6 +297,7 @@ export type HttpRouteDeps = {
   organizationPayload: (action: OrganizationRequestAction) => Promise<unknown>;
   sandboxPayload: (action: SandboxRequestAction) => Promise<unknown>;
   transferTaskFile?: (input: unknown) => Promise<unknown>;
+  sessionReplies?: (input: unknown) => Promise<unknown>;
   shareTeamPdf?: (input: unknown) => Promise<unknown>;
   teamChatPayload: (action: TeamChatRequestAction) => Promise<unknown>;
   communityPayload: (action: CommunityRequestAction) => Promise<unknown>;

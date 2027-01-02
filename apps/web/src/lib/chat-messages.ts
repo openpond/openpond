@@ -57,6 +57,13 @@ export function buildChatMessages(items: RuntimeEvent[]): ChatMessage[] {
 
   for (const original of items) {
     const item = projectNativeHistoryTool(original, nativeToolNames);
+    if (item.name === "diagnostic" && item.source === "server" && item.action === "team_message_link" &&
+        item.sessionId && item.turnId) {
+      if (!messages.some(message => message.id === item.id)) messages.push({
+        id: item.id, role: "team_reply", timestamp: item.timestamp, turnId: item.turnId,
+      });
+      continue;
+    }
     if (item.name === "diagnostic" && item.source === "server" && asRecord(item.data)?.kind === "codex_ownership_recovery" && item.sessionId && item.turnId) {
       const failure = findLast(messages, message => message.role === "error" && message.turnId === item.turnId);
       if (failure) failure.codexRecovery = { sessionId: item.sessionId, failedTurnId: item.turnId };

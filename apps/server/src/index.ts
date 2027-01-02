@@ -179,7 +179,7 @@ import {
   scriptedOpenPondModelsEnabled,
 } from "./openpond/scripted-chat-provider.js";
 import { createTeamChatAiExecutionService } from "./openpond/team-chat-executor.js";
-import { createDesktopTeamMessaging } from "./openpond/team-messaging.js";
+import { createLocalTeamMessaging } from "./openpond/local-team-messaging.js";
 import { teamChatRequestPayload } from "./openpond/team-chat-client.js";
 import { communityRequestPayload } from "./openpond/community-client.js";
 import { contentHash } from "@openpond/taskset-sdk";
@@ -904,11 +904,9 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
       turnRunner.updateTaskInput(input.sessionId, input.id, { action: "resume", expectedRevision: input.revision }),
     admit: (input): Promise<import("@openpond/contracts").TaskInput> => turnRunner.admitUserLocalMessage(input),
   });
-  const teamMessaging = createDesktopTeamMessaging({
-    tracksSession: (id):boolean => remoteRelayManager.tracksSession(id),
-    tracking: (teamId,userId):Promise<unknown> => remoteRelayManager.settings("tracking",{teamId,userId}),
-    defaultTeam: async () => (await loadAppPreferences()).defaultTeamId ?? null,
-    upsertApproval, appendRuntimeEvent,
+  const teamMessaging = createLocalTeamMessaging({
+    store, captureAutomationOwner, relay: () => remoteRelayManager,
+    loadAppPreferences, upsertApproval, appendRuntimeEvent,
   });
   const turnRunner = createTurnRunner({
     teamMessaging,
@@ -1820,6 +1818,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
       teamChatPayload: teamChatRequestPayload,
       transferTaskFile: taskFileTransfer(getSession, workOutputService.readWorkOutput),
       shareTeamPdf: teamMessaging.sharePdf,
+      sessionReplies: teamMessaging.sessionReplies,
       communityPayload: communityRequestPayload,
       executeTeamChatAiTurn: teamChatAiExecutions.execute,
       cancelTeamChatAiTurnExecution: teamChatAiExecutions.cancel,

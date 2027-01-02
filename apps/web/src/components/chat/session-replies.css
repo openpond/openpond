@@ -1,0 +1,28 @@
+.session-replies {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  font-size: var(--ui-row);
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+.session-reply {
+  padding: 12px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+}
+.session-reply header, .session-reply footer { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.session-reply span { color: var(--text-secondary); }
+.session-reply p { margin: 8px 0; white-space: pre-wrap; line-height: 1.5; }
+.session-reply-action {
+  width: fit-content;
+  padding: 5px 8px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-control);
+  color: var(--text-primary);
+  background: var(--surface-panel);
+  font-size: var(--ui-row);
+}
+.session-reply-action:hover { background: var(--state-hover); }
