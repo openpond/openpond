@@ -24,18 +24,24 @@ const PROFILE_REPO_GITIGNORE = [
 
 export async function ensureProfileGitRepo(repoPath: string): Promise<void> {
   const existing = existsSync(path.join(repoPath, ".git"));
-  if (!existing) {
-    const init = await runGitCommand(repoPath, ["init", "-b", "main"]);
-    if (init.code !== 0) {
-      throw new Error(gitFailureMessage("git init", init));
-    }
-  }
-
   const gitignorePath = path.join(repoPath, ".gitignore");
   if (!existsSync(gitignorePath)) {
     await writeFile(gitignorePath, PROFILE_REPO_GITIGNORE, "utf8");
   } else {
     await ensureProfileGitignoreRules(gitignorePath);
+  }
+
+  if (!existing) {
+    // Local actions can use the bundled runner without source control.
+    // Leave history absent so revision-dependent operations stay unavailable.
+    const init = await runGitCommand(repoPath, ["init", "-b", "main"]).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT" && error.path === "git" && existsSync(repoPath)) return null;
+      throw error;
+    });
+    if (!init) return;
+    if (init.code !== 0) {
+      throw new Error(gitFailureMessage("git init", init));
+    }
   }
 
   if (existing && await hasGitHead(repoPath)) return;
