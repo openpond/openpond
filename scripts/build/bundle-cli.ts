@@ -2,6 +2,7 @@ import { mkdir, writeFile, readFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { stageCliAgentSdk } from "./stage-cli-agent-sdk.js";
 import { bundleNode, fromRoot, makeExecutable } from "./shared-esbuild.js";
 
 export type CliBundleSurface = "all" | "cli" | "package";
@@ -16,6 +17,9 @@ export async function bundleCli(surface: CliBundleSurface = "all"): Promise<void
   }
   // One production graph shares interpreter payloads between CLI and package entrypoints.
   const result = await bundleNode({
+    // The embedded server must use the same workspace sources as the CLI.
+    // Otherwise a previous cloud build can supply a different profile runner.
+    tsconfig: fromRoot("apps", "cli", "tsconfig.json"),
     metafile: true,
     entryPoints,
     outdir: fromRoot("apps", "cli", "dist"),
@@ -25,13 +29,16 @@ export async function bundleCli(surface: CliBundleSurface = "all"): Promise<void
     chunkNames: "chunks/[name]-[hash]",
     define: {
       __OPENPOND_COMPILED_CLI__: "false",
+      __OPENPOND_PACKAGED_AGENT_SDK__: "true",
       __OPENPOND_TEAM_GUIDE__: JSON.stringify(await readFile(fromRoot("apps","cli","docs","agent-collaboration.md"),"utf8")),
     },
     external: ["esbuild", "node-pty"],
   });
+  const sdkOutputs = await stageCliAgentSdk(fromRoot("packages", "agent-sdk"), fromRoot("apps", "cli"));
   if (surface === "all") {
     const outputs = Object.keys(result.metafile!.outputs)
       .map((file) => path.relative(fromRoot("apps", "cli"), path.resolve(file)).replaceAll("\\", "/"))
+      .concat(sdkOutputs)
       .sort();
     await mkdir(fromRoot("apps", "cli", "build"), { recursive: true });
     await writeFile(fromRoot("apps", "cli", "build", "runtime-outputs.json"), JSON.stringify(outputs, null, 2) + "\n");

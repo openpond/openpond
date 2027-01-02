@@ -1,4 +1,5 @@
 import { createRequire } from "node:module";
+import { packagedAgentSdkRoot } from "./agent-sdk-command.js";
 import { createHash, randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -1123,16 +1124,22 @@ async function ensureProfileSource(
   await mkdir(profileSourcePath, { recursive: true });
   const entries = await readdir(profileSourcePath);
   if (entries.length > 0 && !force) return;
-  const sdkRoot = resolveAgentSdkRoot();
+  const packaged = packagedAgentSdkRoot();
+  const sdkRoot = packaged ?? resolveAgentSdkRoot();
   const templateDir = path.join(sdkRoot, "templates", template);
   if (!existsSync(templateDir)) {
     throw new Error(`Unknown agent template "${template}".`);
   }
+  const sourceAsset = path.join(templateDir, "agent", "agent.ts.template");
   await cp(templateDir, profileSourcePath, {
     recursive: true,
+    filter: (source) => source !== sourceAsset,
     force,
     errorOnExist: false,
   });
+  if (packaged) {
+    await cp(sourceAsset, path.join(profileSourcePath, "agent", "agent.ts"), { force });
+  }
   await rewriteTemplateSdkDependency(profileSourcePath, sdkRoot);
 }
 
@@ -1794,6 +1801,8 @@ function sortAgentPackageJson(value: unknown): unknown {
 }
 
 function resolveAgentSdkRoot(): string {
+  const packaged = packagedAgentSdkRoot();
+  if (packaged) return packaged;
   const packageJsonPath = require.resolve("openpond-agent-sdk/package.json");
   return path.dirname(packageJsonPath);
 }

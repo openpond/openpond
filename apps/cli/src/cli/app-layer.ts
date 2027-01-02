@@ -55,7 +55,11 @@ export async function runOpenPondTerminalCommand(options: CliOptions, rest: stri
   });
 }
 
+declare const __OPENPOND_PACKAGED_AGENT_SDK__: boolean;
+
 function findWorkspaceRoot(): string | null {
+  // Installed hosts must not pick up a project's workspace companion.
+  if (typeof __OPENPOND_PACKAGED_AGENT_SDK__ !== "undefined" && __OPENPOND_PACKAGED_AGENT_SDK__) return null;
   if (process.env.OPENPOND_FORCE_EMBEDDED_COMPANIONS === "1") return null;
   const candidates = [
     path.resolve(__dirname, "../../../.."),
