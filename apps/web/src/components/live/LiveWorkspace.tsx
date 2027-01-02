@@ -1,16 +1,19 @@
 import { createContext, useMemo, type ReactNode } from "react";
-import type { LiveCommand, LiveEvent, LiveInspection } from "openpond-sdk";
+import type { LiveCommand, LiveEvent, LiveInspection, LiveQuery } from "openpond-sdk";
 import type { AppPrimaryRuntime } from "../../app/useAppPrimaryRuntime";
 import { apiFetch } from "../../api/api-client";
 import { connectionQueryScope } from "../../lib/query-scope";
 import type { TeamMessageTarget } from "../../lib/team-chat-notifications";
 
+export type FeedQuery = Pick<LiveQuery, "mode" | "person" | "channel" | "task" | "agent">;
 export type Workspace = {
   key: string;
   name: string;
   teamId: string;
   actorId: string;
-  request<T>(signal: AbortSignal, command?: LiveCommand | LiveInspection): Promise<T>;
+  members: AppPrimaryRuntime["teamChat"]["members"];
+  threads: AppPrimaryRuntime["teamChat"]["threads"];
+  request<T>(signal: AbortSignal, input: { command: LiveCommand | LiveInspection } | { query: FeedQuery }): Promise<T>;
   open(event: LiveEvent): Promise<void>;
 };
 
@@ -19,10 +22,11 @@ export const LiveContext = createContext<Workspace | null>(null);
 export function LiveWorkspace({ children, primary, openThread }: {
   children: ReactNode;
   primary: Pick<AppPrimaryRuntime, "connection" | "accountScopeKey" | "teamChatTeamId" |
-    "personalTaskWorkspaceId" | "teamChatOrganization" | "account">;
+    "personalTaskWorkspaceId" | "teamChatOrganization" | "teamChat" | "account">;
   openThread(id: string, target?: TeamMessageTarget): Promise<void>;
 }) {
   const { account, connection, accountScopeKey, teamChatTeamId, personalTaskWorkspaceId } = primary;
+  const { members, threads } = primary.teamChat;
   const teamId = teamChatTeamId ?? personalTaskWorkspaceId;
   const name = primary.teamChatOrganization?.displayName ?? "Personal";
   const actorId = account?.state === "signed_in" && account.profile?.id;
@@ -33,10 +37,10 @@ export function LiveWorkspace({ children, primary, openThread }: {
     if (!teamId || !actorId || !connection || !audience || !handle) return null;
     const scope = { actorId, teamId, audience, handle };
     return {
-      name, actorId, teamId,
+      name, actorId, teamId, members, threads,
       key: JSON.stringify([connectionQueryScope(connection), accountScopeKey, scope]),
-      request: (signal, command) => apiFetch(connection, "/v1/team-chat/live", {
-        body: JSON.stringify({ ...scope, command }), method: "POST", signal, cache: "no-store",
+      request: (signal, input) => apiFetch(connection, "/v1/team-chat/live", {
+        body: JSON.stringify({ ...scope, ...input }), method: "POST", signal, cache: "no-store",
       }),
       async open(event) {
         if (event.scope !== teamId) return;
@@ -56,6 +60,6 @@ export function LiveWorkspace({ children, primary, openThread }: {
         } else window.open(url.href, "_blank", "noopener,noreferrer");
       },
     };
-  }, [actorId, audience, base, accountScopeKey, connection, teamId, handle, name, openThread]);
+  }, [actorId, audience, base, accountScopeKey, connection, teamId, handle, name, openThread, members, threads]);
   return <LiveContext.Provider value={value}>{children}</LiveContext.Provider>;
 }

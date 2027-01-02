@@ -2,13 +2,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { LiveCommand, LiveDetail, LiveEvent, LiveInspection, LivePage, LiveReceipt } from "openpond-sdk";
 import { ApiRequestError } from "../../api/api-client";
 import { useAppToast } from "../../app/AppToastContext";
-import type { Workspace } from "./LiveWorkspace";
+import type { FeedQuery, Workspace } from "./LiveWorkspace";
 
 type Phase = "loading" | "ready" | "offline" | "locked";
 const denied = (error: unknown) => error instanceof ApiRequestError && [401, 403, 404, 410].includes(error.status);
 
-export function useLiveFeed(workspace: Workspace, visible: boolean) {
-  const [items, setItems] = useState<LiveEvent[]>([]);
+export function useLiveFeed(workspace: Workspace, visible: boolean, query: FeedQuery) {
+  const [snapshot, setSnapshot] = useState<{ query: FeedQuery; items: LiveEvent[] }>();
   const [phase, setPhase] = useState<Phase>("loading");
   const [busy, setBusy] = useState(false);
   const [generation, setGeneration] = useState(0);
@@ -28,7 +28,7 @@ export function useLiveFeed(workspace: Workspace, visible: boolean) {
     running.current?.abort();
     running.current = null;
     setBusy(false);
-    setItems([]);
+    setSnapshot(undefined);
     setPhase(phase);
     setGeneration(n => n + 1);
   }, []);
@@ -55,9 +55,9 @@ export function useLiveFeed(workspace: Workspace, visible: boolean) {
       active.current = request;
       try {
         const page = await latest.current.request<LivePage>(
-          AbortSignal.any([request.signal, AbortSignal.timeout(15_000)]));
+          AbortSignal.any([request.signal, AbortSignal.timeout(15_000)]), { query });
         if (request.signal.aborted) return;
-        setItems(page.records.map(r => r.event).reverse());
+        setSnapshot({ query, items: page.records.map(r => r.event).reverse() });
         setPhase("ready");
         delay = 800;
       } catch (error) {
@@ -115,7 +115,7 @@ export function useLiveFeed(workspace: Workspace, visible: boolean) {
       window.removeEventListener("offline", offline);
       document.removeEventListener("visibilitychange", change);
     };
-  }, [visible, workspace.teamId, clear, attempt]);
+  }, [visible, workspace.teamId, clear, attempt, query]);
 
   const act = useCallback(async (command: LiveInspection | LiveCommand) => {
     if (running.current || phase !== "ready" || document.hidden || !visible) return;
@@ -123,7 +123,7 @@ export function useLiveFeed(workspace: Workspace, visible: boolean) {
     running.current = request;
     setBusy(true);
     try {
-      const response = await latest.current.request<LiveDetail | LiveReceipt>(request.signal, command);
+      const response = await latest.current.request<LiveDetail | LiveReceipt>(request.signal, { command });
       if (request.signal.aborted) return;
       if ("receipt" in response) {
         toast?.(response.status === "sent" ? "Reply sent" : "Action confirmed", "success");
@@ -143,5 +143,11 @@ export function useLiveFeed(workspace: Workspace, visible: boolean) {
     }
   }, [phase, visible, toast, clear]);
 
-  return { items, phase, act, busy, generation, retry: () => setAttempt(n => n + 1) };
+  // Keep the prior selection out of view while its replacement is loading.
+  const current = snapshot?.query === query;
+  return {
+    items: current ? snapshot.items : [],
+    phase: phase === "ready" && !current ? "loading" : phase,
+    act, busy, generation, retry: () => setAttempt(n => n + 1),
+  };
 }
