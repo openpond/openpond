@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld("openpond", {
     read: (scope: string) => composerDraftRequest({ action: "read", scope }),
     save: (scope: string, expected: number | null, value: string) => composerDraftRequest({ action: "save", scope, expected, value }),
   },
+  watchService: (action:string) => ipcRenderer.invoke("openpond:watch:service",action),
   workspaceLayouts: {
     read: (scope: string) => ipcRenderer.invoke("openpond:layout:read", scope),
     save: (request: unknown) => ipcRenderer.invoke("openpond:layout:save", request),

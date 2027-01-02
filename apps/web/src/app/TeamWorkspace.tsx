@@ -1,4 +1,5 @@
 import { useCallback, useRef, type ReactNode } from "react";
+import { LiveWorkspace } from "../components/live/LiveWorkspace";
 import { SessionReplies } from "../components/chat/SessionReplies";
 import type { TeamMessageTarget } from "../lib/team-chat-notifications";
 import { api } from "../api";
@@ -166,9 +167,11 @@ export function TeamWorkspace({
           }
         }}
       >
-        <SessionReplies primary={primary} openThread={openTeamThread}>
-          <ViewerPhoto.Provider value={viewer ?? null}>{children}</ViewerPhoto.Provider>
-        </SessionReplies>
+        <LiveWorkspace primary={primary} openThread={openTeamThread}>
+          <SessionReplies primary={primary} openThread={openTeamThread}>
+            <ViewerPhoto.Provider value={viewer ?? null}>{children}</ViewerPhoto.Provider>
+          </SessionReplies>
+        </LiveWorkspace>
       </TeamTaskProvider>
     </TeamPdfContext.Provider>
   );

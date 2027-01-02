@@ -63,7 +63,7 @@ function NativeQuestionField({ question, disabled, connection, showToast, onChan
             {option.description ? <small>{option.description}</small> : null}
           </button>
         ))}
-        {question.options.length ? (
+        {question.options.length && (!("allowOther" in question) || question.allowOther !== false) ? (
           <button type="button" className="native-question-option custom" aria-pressed={custom} onClick={() => { setCustom(true); onChange(customDraft); }}>Write your own answer</button>
         ) : null}
       </div>

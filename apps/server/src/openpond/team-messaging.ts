@@ -19,6 +19,7 @@ import { z } from "zod";
 import { OpenPondApiError } from "@openpond/cloud/api/core";
 import { AccountRequestError } from "./account-public-api-client.js";
 import { event, now } from "../utils.js";
+import { desktopLive } from "./desktop-live.js";
 import { privateSendMarker, readSessionReplies, type ReplyHistory } from "./team-replies.js";
 import { taskAgentTool } from "./task-agent-tool.js";
 import { previewTaskAction, teamChatRequestPayload } from "./team-chat-client.js";
@@ -583,6 +584,9 @@ export function createDesktopTeamMessaging(deps: Dependencies) {
       else inputs.delete(turnId);
     },
     resolveApproval,
+    desktopLive(input: unknown, signal: AbortSignal) {
+      return desktopLive(input, signal, () => capture(true));
+    },
     async sessionReplies(input: unknown) {
       if (!deps.replyHistory) return [];
       try {

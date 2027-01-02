@@ -1,3 +1,4 @@
+import Radio from "lucide-react/dist/esm/icons/radio.js";
 import {
   Network, Activity, ChartColumnIncreasing, Code2, Database, FlaskConical, Folder, Globe2,
   Inbox, Layers3, ListChecks, Logs, MessageCircle, MessagesSquare, MessageSquare,
@@ -39,6 +40,7 @@ export const workspaceTools = {
   graders: { label: "Graders", Icon: ListChecks, position: "bottom-right", width: 320, section: 1, route: models("graders") },
   results: { label: "Results", Icon: ChartColumnIncreasing, position: "bottom", width: 320, section: 1, route: { kind: "models", route: modelsLocation("experiments", null, { area: "console", collection: "results" }) } },
   inbox: { label: "Reviews", Icon: Inbox, position: "right", width: 320, section: 2, route: models("inbox") },
+  live: { label: "Live", Icon: Radio, position: "right", width: 300, initialWidth: 360, section: 2 },
   agents: { label: "Activity", Icon: Activity, position: "right", width: 320, section: 2 },
   harness: { label: "Harness", Icon: Settings2, position: "right", width: 320, section: 3, shortcut: false, route: { kind: "settings", section: "harness" } },
   team: { label: "Team", Icon: MessageSquare, position: "center", width: 320, section: 2, route: { kind: "view", view: "team" } },

@@ -1,3 +1,5 @@
+import { rendererDiagnosticPayload } from "./desktop-renderer-diagnostics.js";
+import { desktopWatch } from "./desktop-watch.js";
 import { DesktopLaunchWindow } from "./desktop-launch-window.js";
 import { existsSync } from "node:fs";
 import { createPackagedRenderer } from "./desktop-packaged-renderer.js";
@@ -72,13 +74,6 @@ type ServerConnection = {
   arch: string;
 };
 
-type ClientDiagnosticPayload = {
-  message: string;
-  surface: string;
-  stack?: string | null;
-  context?: Record<string, unknown>;
-};
-
 let mainWindow: BrowserWindow | null = null;
 let serverProcess: ChildProcessWithoutNullStreams | null = null;
 
@@ -93,6 +88,11 @@ const browserControlInstanceId = `desktop_${randomUUID()}`;
 const localRequestTracker = new DesktopRequestTracker();
 const serverProcessSampler = new DesktopProcessTreeSampler();
 const backendManager = new DesktopBackendManager();
+const backgroundWatch = desktopWatch({
+  open: openDesktop,
+  connection: () => connection,
+  ownsRuntime: () => backendManager.status().server === "owned",
+});
 const bundledRenderer = app.isPackaged ? createPackagedRenderer() : null;
 let desktopUpdater: DesktopUpdateController | null = null;
 let desktopAnalytics: DesktopAnalytics | null = null;
@@ -114,31 +114,6 @@ async function readToken(): Promise<string | null> {
   });
 }
 
-function rendererDiagnosticPayload(payload: unknown): ClientDiagnosticPayload {
-  const record = asRecord(payload);
-  const nestedError = asRecord(record.error);
-  const reason = record.reason;
-  const reasonRecord = asRecord(reason);
-  const message =
-    stringValue(record.message) ??
-    stringValue(nestedError.message) ??
-    stringValue(reasonRecord.message) ??
-    stringValue(reason) ??
-    "Renderer error";
-  return {
-    message: message.slice(0, 4000),
-    surface: "renderer",
-    stack: (stringValue(nestedError.stack) ?? stringValue(reasonRecord.stack))?.slice(0, 12000) ?? null,
-    context: {
-      type: stringValue(record.type),
-      filename: stringValue(record.filename),
-      lineno: numberValue(record.lineno),
-      colno: numberValue(record.colno),
-      errorName: stringValue(nestedError.name) ?? stringValue(reasonRecord.name),
-    },
-  };
-}
-
 async function recordRendererDiagnostic(payload: unknown): Promise<boolean> {
   const activeConnection = connection;
   if (!activeConnection) return false;
@@ -152,19 +127,6 @@ async function recordRendererDiagnostic(payload: unknown): Promise<boolean> {
   });
   return response.ok;
 }
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
-}
-
-function stringValue(value: unknown): string | null {
-  return typeof value === "string" && value.trim() ? value.trim() : null;
-}
-
-function numberValue(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
-}
-
 
 const supervisedLaunch = !app.isPackaged && process.env.OPENPOND_DESKTOP_DEV_SUPERVISED === "1"
   && process.env.OPENPOND_DEV_WAIT_FOR_SERVER === "1";
@@ -462,6 +424,7 @@ function registerIpcHandlers(): void {
   handleTrackedIpc("openpond:codex:openThread", async (_event, payload: unknown) => {
     await shell.openExternal(codexThreadUrl(payload));
   });
+  handleTrackedIpc("openpond:watch:service", (_event, action:unknown) => backgroundWatch.request(action));
   handleTrackedIpc("openpond:updates:state", () => desktopUpdater!.getState());
   handleTrackedIpc("openpond:updates:check", () => desktopUpdater!.check());
   handleTrackedIpc("openpond:updates:download", () => desktopUpdater!.download());
@@ -899,7 +862,11 @@ else if (!supervisedLaunch && !browserHomeError) {
     void initialServer.catch(() => {});
   }
 }
-app.on("second-instance", () => showMainWindow());
+function openDesktop() {
+  if (mainWindow) showMainWindow();
+  else if (desktopUpdater && !desktopShutdownStarted) void createWindow();
+}
+app.on("second-instance", openDesktop);
 
 app.whenReady().then(async () => {
   if (!ownsSingleInstanceLock) return;
@@ -938,7 +905,18 @@ app.whenReady().then(async () => {
       app.quit();
     },
   });
-  void createWindow();
+  const atLogin = process.argv.includes("--watch-at-login");
+  const ready = initialServer?.then(async result => {
+    if (result.recovery) return false;
+    await backgroundWatch.request("status");
+    return backgroundWatch.enabled();
+  }).catch(() => false);
+  if (atLogin && await ready) {
+    initialServer = undefined;
+    process.once("SIGTERM", () => app.quit());
+    return;
+  }
+  if (!mainWindow) void createWindow();
 });
 
 app.on("activate", () => {
@@ -947,7 +925,7 @@ app.on("activate", () => {
 });
 
 app.on("window-all-closed", () => {
-  if (process.platform !== "darwin") app.quit();
+  if (process.platform !== "darwin" && !backgroundWatch.enabled()) app.quit();
 });
 
 let desktopShutdownStarted = false;
@@ -959,6 +937,7 @@ function shutdownDesktop(): Promise<void> {
   desktopShutdownStarted = true;
   desktopShutdownPromise = (async () => {
     desktopLogger().info("desktop app shutting down");
+    backgroundWatch.destroy();
     stopBrowserControlWorker();
     bundledRenderer?.close();
     serverProcessSampler.stop();

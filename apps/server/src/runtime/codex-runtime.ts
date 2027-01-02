@@ -27,7 +27,7 @@ type CodexRuntimeInput = {
   appendRuntimeEvent: (runtimeEvent: ReturnType<typeof event>) => Promise<void>;
   codexSessions: Map<string, RuntimeCodexSession>;
   getCodexStatus: () => CodexStatus;
-  handleCodexServerRequest: (sessionId: string, request: CodexServerRequest) => Promise<CodexServerRequestResult>;
+  handleCodexServerRequest: (sessionId: string, request: CodexServerRequest, connected?: () => boolean) => Promise<CodexServerRequestResult>;
   mapCodexNotification: (sessionId: string, notification: CodexNotification) => BackgroundWorkReceipt;
   optionsVersion?: string;
   setCodexStatus: (status: CodexStatus) => void;
@@ -118,7 +118,9 @@ export function createCodexRuntimeManager({
     setCodexStatus({ ...getCodexStatus(), appServer: { status: "starting", lastError: null } });
     const evaluation = session.metadata?.standaloneExperiment !== undefined
       || session.metadata?.localProfileExperiment !== undefined || session.metadata?.profileEvaluationRun !== undefined;
+    const interactive = !evaluation && !session.systemKind && !session.subagentRunId;
     const client = new CodexAppServerClient({
+      experimentalApi: interactive,
       binaryPath: process.env.CODEX_BINARY || "codex",
       clientName: "openpond-app",
       clientTitle: "OpenPond App",
@@ -131,7 +133,8 @@ export function createCodexRuntimeManager({
           ingestionBySession.set(session.id, receipts);
         }
       },
-      onServerRequest: (request) => handleCodexServerRequest(session.id, request),
+      onServerRequest: (request) => handleCodexServerRequest(session.id, request,
+        !interactive ? undefined : () => client.isRunning() && codexSessions.get(session.id)?.client === client),
       stderr: (chunk) => {
         void appendRuntimeEvent(
           event({

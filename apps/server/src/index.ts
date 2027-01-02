@@ -13,7 +13,7 @@ import { withUrlModels } from "./enclave/provider.js";
 import { ponderProviderCredential, ponderHostedCredential } from "./openpond/ponder-provider-credential.js";
 import { createLocalByokChatStream } from "./openpond/local-byok-chat-stream.js";
 import { createModelUsagePersistence } from "./runtime/model-usage-persistence.js";
-import { createAccountAuthorityChange, type AccountAuthorityChange } from "./runtime/account-authority-change.js";
+import type { AccountAuthorityChange } from "./runtime/account-authority-change.js";
 import { createAccountRemoteRelayManager } from "./remote-relay/account-services.js";
 import { createServerPonderActivity } from "./openpond/ponder-desktop-activity-service.js";
 import { readPonderLocalProjects } from "./openpond/ponder-project-snapshot.js";
@@ -33,6 +33,7 @@ import { createConfigurationPayloads } from "./api/configuration-payloads.js";
 import { openStartupWorkspace } from "./startup-workspace.js";
 import { createRefinerProfileRoutePayloads } from "./refiner/refiner-profile-service.js";
 import { initializeHome, readConfig, resolveEffectiveConfig, captureConfigRun, assertConfigRunCurrent } from "@openpond/persistence";
+import { startWatchLifecycle } from "./watch/lifecycle.js";
 import { onStartupFailure, ownHomeRuntime, publishRuntimeEndpoint } from "./runtime/home-runtime-owner.js";
 import path from "node:path"; import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
@@ -841,6 +842,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
 
   const {
     resolveApproval: resolveCodexApproval,
+    resolveUserQuestion: resolveCodexUserQuestion,
     handleCodexServerRequest,
     mapCodexNotification,
   } = createCodexBridge({
@@ -1337,18 +1339,12 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
         ponderDesktopManager.receiveOperations(offer.operations, offer.hasObligations);
       } },
     listen: subscribeRuntimeEvents, warn: message => logger.warn(message) });
-  changeAccountAuthority = createAccountAuthorityChange({
-    before: async () => {
-      projectMemberships.beforeAuthorityChange();
-      await Promise.all([remoteRelayManager.beforeAuthorityChange(), ponderDesktopManager.beforeAuthorityChange(), catalogCache.beforeAuthorityChange()]);
-    },
-    after: () => {
-      projectMemberships.afterAuthorityChange();
-      remoteRelayManager.afterAuthorityChange();
-      ponderDesktopManager.afterAuthorityChange();
-      catalogCache.afterAuthorityChange();
-    },
-  });
+  const watchManager = startWatchLifecycle({
+    home: storeDir, store, installation: ponderInstallation, preferences: loadAppPreferences,
+    listen: subscribeRuntimeEvents, messaging: desktopManagedAgentRoutes.localManagedMessaging,
+    turnRunner, resolveCodexUserQuestion,
+  }, projectMemberships, remoteRelayManager, ponderDesktopManager, catalogCache);
+  changeAccountAuthority = watchManager.changeAccountAuthority;
   desktopManagedAgentRoutes.ponderRequestPayload = ponderDesktopManager.request;
   onStartupFailure(() => ponderDesktopManager.close());
   onStartupFailure(() => remoteRelayManager.close());
@@ -1818,12 +1814,14 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
       teamChatPayload: teamChatRequestPayload,
       transferTaskFile: taskFileTransfer(getSession, workOutputService.readWorkOutput),
       shareTeamPdf: teamMessaging.sharePdf,
+      desktopLive: teamMessaging.desktopLive,
       sessionReplies: teamMessaging.sessionReplies,
       communityPayload: communityRequestPayload,
       executeTeamChatAiTurn: teamChatAiExecutions.execute,
       cancelTeamChatAiTurnExecution: teamChatAiExecutions.cancel,
       gitAvailabilityPayload: async () => checkWorkspaceGitAvailability(storeDir),
       startGitInstallPayload,
+      watchPayload: watchManager.settings,
       remoteAccessPayload: remoteAccess.status,
       accountRemoteAccessPayload: (action, payload) => remoteRelayManager.settings(action, payload),
       enableRemoteAccessPayload: remoteAccess.enable,
@@ -1904,6 +1902,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
     backgroundLoops: [
       { stop: ponderActivityBridge.close },
       { stop: ponderDesktopManager.close },
+      { stop: watchManager.close },
       { stop: remoteRelayManager.close },
       { stop: conversationServingOwner.close },
       taskMinerBackgroundLoop,
@@ -1954,6 +1953,7 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
   void ponderDesktopManager.start().catch(error => logger.warn("Pal desktop initialization failed", { error: String(error) }));
   void remoteRelayManager.start().catch(error => logger.warn("Remote relay initialization failed", { error: String(error) }));
   if (options.httpEnabled !== false) {
+    await watchManager.start().catch(() => logger.warn("Watch could not start."));
     schedules.start();
     localAgentScheduleLoop.start();
     await chatWorkflows.start();

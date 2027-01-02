@@ -216,6 +216,19 @@ export async function handleCoreRoutes({
     sendJson(response, 200, await profileRunPayload(await readJson(request)));
     return true;
   }
+  if (requestUrl.pathname === "/v1/watch" && request.method === "POST" && deps.watchPayload) {
+    response.setHeader("Cache-Control", "no-store");
+    if (!isDesktopLocalRequest(request)) {
+      sendJson(response, 403, { error: "Manage Watch on this computer." });
+      return true;
+    }
+    try {
+      sendJson(response, 200, await deps.watchPayload(await readJson(request)));
+    } catch {
+      sendJson(response, 409, { error: "Check the active account, workspace and local thread, then retry Watch." });
+    }
+    return true;
+  }
   if (requestUrl.pathname === "/v1/remote-access") {
     if (request.method === "GET") {
       sendJson(response, 200, await remoteAccessPayload());
