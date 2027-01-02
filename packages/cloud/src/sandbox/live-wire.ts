@@ -46,8 +46,8 @@ const payload = z.object({
   author: label, destination: label, summary: z.string().max(4096),
   body: z.string().max(65536).optional(), sequence: revision.optional(),
   participants: z.array(label).max(256).optional(),
-  status: label.optional(),
-  file: z.object({ id: opaque, name: label }).optional(),
+  status: label.optional(), silent: z.boolean().optional(),
+  file: z.object({ id: opaque, name: label, kind: z.enum(["image","pdf"]).optional() }).optional(),
   questions: fields.optional(), url: appPath.optional(),
 });
 const event = z.object({

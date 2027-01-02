@@ -5,7 +5,7 @@ import { z } from "zod";
 import type { AppPreferences, RuntimeEvent } from "@openpond/contracts";
 import type { DeviceInstallation } from "../remote-relay/installation.js";
 import { AccountRequestError } from "../openpond/account-public-api-client.js";
-import { managedProvider, type ManagedDeps } from "./managed.js";
+import { activityId, managedProvider, type ManagedDeps } from "./managed.js";
 import { binding, subscription, type Binding } from "./subscription.js";
 import { captureWatchAccount, grantsSchema, provider, type WatchAccount } from "./wire.js";
 
@@ -77,6 +77,13 @@ export function createWatchManager(deps: Dependencies) {
       async verify() {
         const now = await capture();
         return !!now && matches(item, now) && workers.get(item.watchId) === worker;
+      },
+      async remember(activity) {
+        await serial(async () => {
+          if (workers.get(item.watchId) !== worker || item.activity === activity) return;
+          item.activity = activity;
+          await save();
+        });
       },
       async sync(status, revoke) {
         await serial(async () => {
@@ -163,7 +170,8 @@ export function createWatchManager(deps: Dependencies) {
     )
       throw new Error("Watch account unavailable.");
     const owned = items.filter(
-      (item) => matches(item, account) && Date.parse(item.expiresAt) > Date.now() && item.status !== "stopped",
+      (item) =>
+        matches(item, account) && Date.parse(item.expiresAt) > Date.now() && item.status !== "stopped",
     );
     if (input.action === "hook") {
       for (const item of owned)
@@ -215,6 +223,13 @@ export function createWatchManager(deps: Dependencies) {
       const session = input.provider ? null : await deps.store.getSession(input.sessionId);
       const source = input.provider ?? (session && managedProvider(session, account.owner));
       if (!source || stamp !== generation) throw new Error("This local thread is unavailable.");
+      // A completion predating consent is useful status, not a new notification.
+      const latest = session && (await deps.store.latestTurnForSession(session.id));
+      if (stamp !== generation) throw new Error("Watch account changed.");
+      const activity =
+        latest && (latest.status === "completed" || latest.status === "failed")
+          ? activityId(latest.status, latest.id)
+          : undefined;
       const watchId = randomUUID();
       const title = input.grants.title
         ? session?.title
@@ -241,6 +256,7 @@ export function createWatchManager(deps: Dependencies) {
         provider: source,
         sessionId: input.sessionId,
         independent: !!input.provider,
+        activity,
         grants: input.grants,
         frequency: input.frequency,
         expiresAt: result.expiresAt,
@@ -260,10 +276,13 @@ export function createWatchManager(deps: Dependencies) {
       "watchId" in input
         ? owned.filter((x) => x.watchId === input.watchId)
         : owned.filter((x) =>
-            input.action === "pause-all" ? x.status === "watching" : x.status === "paused" && x.pausedByService,
+            input.action === "pause-all"
+              ? x.status === "watching"
+              : x.status === "paused" && x.pausedByService,
           );
     if (!targets.length && "watchId" in input) throw new Error("This watch is unavailable.");
-    const op = input.action === "pause-all" ? "pause" : input.action === "resume-all" ? "resume" : input.action;
+    const op =
+      input.action === "pause-all" ? "pause" : input.action === "resume-all" ? "resume" : input.action;
     // Withdraw local authority for the whole selection before doing any network I/O.
     // A failed pause or stop must survive a restart and can only narrow access.
     for (const item of targets) {

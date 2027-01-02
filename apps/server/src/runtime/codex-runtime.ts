@@ -119,7 +119,7 @@ export function createCodexRuntimeManager({
     const evaluation = session.metadata?.standaloneExperiment !== undefined
       || session.metadata?.localProfileExperiment !== undefined || session.metadata?.profileEvaluationRun !== undefined;
     const interactive = !evaluation && !session.systemKind && !session.subagentRunId;
-    const client = new CodexAppServerClient({
+    const client: CodexAppServerClient = new CodexAppServerClient({
       experimentalApi: interactive,
       binaryPath: process.env.CODEX_BINARY || "codex",
       clientName: "openpond-app",

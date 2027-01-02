@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { Approval, RuntimeEvent, Session } from "@openpond/contracts";
 import type { SqliteStore } from "../store/store.js";
@@ -32,7 +32,9 @@ const text = z
   .string()
   .min(1)
   .max(1000)
-  .refine((value) => !!value.trim() && !/[\x00-\x08\x0B-\x1F\x7F-\x9F\u202A-\u202E\u2066-\u2069]/.test(value));
+  .refine(
+    (value) => !!value.trim() && !/[\x00-\x08\x0B-\x1F\x7F-\x9F\u202A-\u202E\u2066-\u2069]/.test(value),
+  );
 const questionDetail = z.object({
   toolCall: z.object({ toolName: z.enum(["request_user_input", "AskUserQuestion"]) }),
   questions: z
@@ -59,7 +61,8 @@ const questionDetail = z.object({
     .max(8),
 });
 function describe(approval: Approval, provider: "codex" | "claude") {
-  if (approval.kind !== "user_input" || !String(approval.providerRequestId).startsWith("native-agent:")) return;
+  if (approval.kind !== "user_input" || !String(approval.providerRequestId).startsWith("native-agent:"))
+    return;
   try {
     const data = questionDetail.parse(JSON.parse(approval.detail));
     if (data.toolCall.toolName !== (provider === "codex" ? "request_user_input" : "AskUserQuestion")) return;
@@ -72,7 +75,9 @@ function describe(approval: Approval, provider: "codex" | "claude") {
     }));
     if (
       new Set(fields.map((q) => q.prompt)).size !== fields.length ||
-      fields.some((q) => new Set(q.options).size !== q.options.length || (!q.options.length && !q.allowOther)) ||
+      fields.some(
+        (q) => new Set(q.options).size !== q.options.length || (!q.options.length && !q.allowOther),
+      ) ||
       fields.reduce((n, f) => n + f.prompt.length + f.options.join("").length, 0) > 12000 ||
       Buffer.byteLength(JSON.stringify(fields)) > 60_000
     )
@@ -85,6 +90,13 @@ function describe(approval: Approval, provider: "codex" | "claude") {
 
 type State = "running" | "progress" | "question" | "completed" | "failed" | "idle";
 export type Update = { state: State; turnRef?: string; questionRef?: string; summary?: string };
+// Local deduplication must survive a fresh set of opaque command references.
+// Neither the digest nor the local identities it covers enter the wire payload.
+export function activityId(state: State, turnId?: string, occurrence?: string) {
+  return createHash("sha256")
+    .update(JSON.stringify([state, turnId, occurrence]))
+    .digest("hex");
+}
 export function managedThread(
   deps: ManagedDeps,
   owner: DeviceLocalOwner,
@@ -94,11 +106,13 @@ export function managedThread(
 ) {
   let turn: { id: string; ref: string } | undefined;
   let question: { id: string; ref: string; fields: ReturnType<typeof describe> } | undefined;
-  let step: { turnId: string; label: string } | undefined;
+  let step: { turnId: string; label: string; id: string } | undefined;
+  let latestId: string | undefined;
   async function snapshot(): Promise<Update | null> {
     const session = await deps.store.getSession(sessionId);
     if (!session || managedProvider(session, owner) !== provider) return null;
     const latest = await deps.store.latestTurnForSession(sessionId);
+    latestId = latest?.id;
     if (!latest || latest.status !== "in_progress") {
       turn = question = step = undefined;
       return {
@@ -111,7 +125,10 @@ export function managedThread(
     }
     const pending = (await deps.store.pendingApprovals()).find(
       (a) =>
-        a.sessionId === sessionId && a.turnId === latest.id && a.status === "pending" && a.kind === "user_input",
+        a.sessionId === sessionId &&
+        a.turnId === latest.id &&
+        a.status === "pending" &&
+        a.kind === "user_input",
     );
     if (pending) {
       if (question?.id !== pending.id)
@@ -129,10 +146,18 @@ export function managedThread(
   }
   return {
     snapshot,
+    activity(state: State) {
+      return activityId(
+        state,
+        latestId,
+        state === "question" ? question?.id : state === "progress" ? step?.id : undefined,
+      );
+    },
     observe(event: RuntimeEvent) {
       if (event.turnId && (event.name === "tool.started" || event.name === "tool.completed")) {
         // No provider-supplied tool name, command, arguments or output can enter a milestone.
         step = {
+          id: randomUUID(),
           turnId: event.turnId,
           label: event.name === "tool.started" ? "Working on a step" : "Finished a step",
         };

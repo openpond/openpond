@@ -20,6 +20,10 @@ export const binding = z
     status: z.enum(["watching", "paused", "stopped"]),
     pending: z.enum(["pause", "stop"]).optional(),
     pausedByService: z.boolean().optional(),
+    activity: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
   })
   .strict();
 export type Binding = z.infer<typeof binding>;
@@ -29,6 +33,7 @@ export function subscription(
   account: WatchAccount,
   hooks: {
     verify(): Promise<boolean>;
+    remember(activity: string): Promise<void>;
     sync(status: Binding["status"], revoke?: boolean): Promise<void>;
   },
 ) {
@@ -43,7 +48,8 @@ export function subscription(
   let connected = false;
   let fresh = true;
   let external: Update = { state: "idle" };
-  let lastState: Update | undefined;
+  let lastState: { update: Update; activity: string | Update } | undefined;
+  let previous: string | Update | undefined = item.activity;
   let lastProgress = 0;
   const current = () =>
     !closed.signal.aborted && Date.parse(item.expiresAt) > Date.now() && item.status === "watching";
@@ -86,24 +92,36 @@ export function subscription(
             break;
           }
           if (!current()) break;
+          const progress = next.state === "progress";
+          const throttled = progress && Date.now() - lastProgress < 5100;
           const state: Update =
-            next.state === "progress" && (item.frequency !== "frequent" || Date.now() - lastProgress < 5100)
-              ? { state: "running", turnRef: next.turnRef }
-              : next;
-          if (
-            ((state === next && next.state === "progress") ||
-              JSON.stringify(state) !== JSON.stringify(lastState)) &&
-            !(state !== next && lastState?.state === "progress" && lastState.turnRef === next.turnRef)
-          ) {
+            progress && item.frequency !== "frequent" ? { state: "running", turnRef: next.turnRef } : next;
+          const activity = thread ? thread.activity(state.state) : next;
+          const coalesced =
+            throttled && lastState?.update.state === "progress" && lastState.update.turnRef === next.turnRef;
+          if (!coalesced && activity !== lastState?.activity) {
+            // Opening a new epoch rotates command authority. Re-publish the
+            // current snapshot without announcing the same occurrence twice.
+            const silent = previous === activity;
+            previous = activity;
             status = await call(
-              { op: "state", watchId, requestId: randomUUID(), epoch, seq: status.seq + 1, ...state },
+              {
+                op: "state",
+                watchId,
+                requestId: randomUUID(),
+                epoch,
+                seq: status.seq + 1,
+                ...state,
+                ...(silent && { silent: true }),
+              },
               closed.signal,
             );
             if (status.status !== "watching" || status.epoch !== epoch) {
               await hooks.sync(status.status);
               break;
             }
-            lastState = state;
+            lastState = { update: state, activity };
+            if (typeof activity === "string") await hooks.remember(activity);
             connected = true;
             if (state.state === "progress") lastProgress = Date.now();
           }
@@ -120,11 +138,9 @@ export function subscription(
         });
         listening = undefined;
         if (!info) continue;
-        // A sleeping provider or missed event must not keep a deleted thread alive.
-        if (thread && !info.command && !(await thread.snapshot())) {
-          await hooks.sync("stopped", true);
-          break;
-        }
+        // Reconcile missed provider events, including deletion and local
+        // answers. The occurrence check above keeps quiet heartbeats read-only.
+        if (thread && !info.command) fresh = true;
         if (!current()) break;
         if (info.status !== "watching") {
           await hooks.sync(info.status);
@@ -145,7 +161,11 @@ export function subscription(
         ) {
           // A phone or web client can revoke this watch while a command is in flight.
           const checked = await call({ op: "status", watchId }, closed.signal);
-          if (checked.status !== "watching" || checked.epoch !== epoch || checked.revision !== command.revision) {
+          if (
+            checked.status !== "watching" ||
+            checked.epoch !== epoch ||
+            checked.revision !== command.revision
+          ) {
             status = checked;
             fresh = true;
             lastState = undefined;
@@ -155,7 +175,14 @@ export function subscription(
           const reply = await thread.command(command, current).catch(() => ({ ok: false }));
           if (!current() || Date.parse(command.expiresAt) <= Date.now()) continue;
           status = await call(
-            { op: "respond", watchId, epoch, requestId: command.requestId, revision: command.revision, ...reply },
+            {
+              op: "respond",
+              watchId,
+              epoch,
+              requestId: command.requestId,
+              revision: command.revision,
+              ...reply,
+            },
             closed.signal,
           );
           if (status.revision !== info.revision) lastState = undefined;
@@ -171,7 +198,11 @@ export function subscription(
         if (closed.signal.aborted) break;
         connected = false;
         listening = undefined;
-        if (error instanceof Error && "status" in error && [401, 403, 404, 410].includes(Number(error.status))) {
+        if (
+          error instanceof Error &&
+          "status" in error &&
+          [401, 403, 404, 410].includes(Number(error.status))
+        ) {
           await hooks.sync("stopped");
           break;
         }
@@ -193,6 +224,7 @@ export function subscription(
     online: () => connected && current(),
     hook(state: Update["state"]) {
       if (!item.independent || !current()) return;
+      if (state === "question" && external.state === "question") return;
       if (state === "running") external = { state, turnRef: randomUUID() };
       else if (state === "question") external = { state, turnRef: external.turnRef ?? randomUUID() };
       else if (state === "progress") {
