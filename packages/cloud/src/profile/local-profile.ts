@@ -1477,6 +1477,8 @@ function profileCheckStaleReason(input: {
   if (!input.lastCheck) return "Profile checks have not run.";
   if (input.lastCheck.status !== "passed")
     return `Last ${input.lastCheck.command} check failed.`;
+  if (!input.git.isRepo)
+    return "Set up Git in the profile folder to track revisions and publish changes.";
   if (!input.lastCheck.sourceHead)
     return "Last check did not record a source head.";
   if (input.git.head && input.lastCheck.sourceHead !== input.git.head) {
