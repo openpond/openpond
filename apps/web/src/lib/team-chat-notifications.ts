@@ -14,10 +14,10 @@ export function teamThreadLogId(threadId: string) {
   return "team-thread-log-" + encodeURIComponent(threadId);
 }
 
-export type TeamFileTarget = { messageId: string; sequence: number; attachmentId: string };
+export type TeamMessageTarget = { messageId: string; sequence: number; attachmentId?: string };
 
 export type TeamChatIncomingNotification = {
-  file?: TeamFileTarget;
+  target: TeamMessageTarget;
   eventId: number;
   threadId: string;
   title: string;
@@ -66,6 +66,10 @@ export function shouldNotifyForTeamChatMessage(input: {
     !input.currentUserId ||
     !input.thread ||
     input.thread.mutedAt ||
+    input.thread.archivedAt ||
+    input.message.metadata.quietDelivery === true ||
+    input.thread.participants.some(member => member.userId === input.currentUserId &&
+      member.lastReadSequence >= input.message.sequence) ||
     input.message.deletedAt ||
     input.message.authorUserId === input.currentUserId
   ) {
@@ -76,7 +80,9 @@ export function shouldNotifyForTeamChatMessage(input: {
   const mentionUserIds = Array.isArray(input.message.metadata.mentionUserIds)
     ? input.message.metadata.mentionUserIds
     : [];
-  return mentionUserIds.includes(input.currentUserId);
+  return mentionUserIds.includes(input.currentUserId) || input.message.refs.some(ref =>
+    ref.refType === "message_reply" && ref.preview.authorUserId === input.currentUserId,
+  );
 }
 
 export function teamChatIncomingNotification(input: {
@@ -95,13 +101,23 @@ export function teamChatIncomingNotification(input: {
     (input.thread.kind === "general" ? "general" : "conversation");
   const title = input.thread.kind === "dm" ? author : `${author} in #${threadName}`;
   const pdf = input.message.attachments.find(item => item.kind === "pdf" && item.status === "ready");
+  const target = { messageId: input.message.id, sequence: input.message.sequence };
   if (pdf) return {
     eventId: input.eventId,
     threadId: input.message.threadId,
-    file: { messageId: input.message.id, sequence: input.message.sequence, attachmentId: pdf.id },
+    target: { ...target, attachmentId: pdf.id },
     title,
     body: "Sent you a file",
   };
+  if (input.message.metadata.inboxOperationId) {
+    return {
+      eventId: input.eventId,
+      threadId: input.message.threadId,
+      target,
+      title: "OpenPond",
+      body: input.message.authorType === "agent" ? "New agent message" : "New direct message",
+    };
+  }
   const text = input.message.body.replace(/\s+/g, " ").trim();
   const body = text ||
     (input.message.attachments.length === 1
@@ -112,6 +128,7 @@ export function teamChatIncomingNotification(input: {
   return {
     eventId: input.eventId,
     threadId: input.message.threadId,
+    target,
     title,
     body: body.length > 160 ? `${body.slice(0, 157)}…` : body,
   };

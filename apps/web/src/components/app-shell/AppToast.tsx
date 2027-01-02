@@ -115,7 +115,7 @@ export function AppToast({ cards, onDismiss, onPause, onCapacity, isCurrent }: A
               {interactive ? <button type="button" className="app-toast-body" disabled={busy} onClick={() => void open(card)}>{copy}</button>
                 : <div className="app-toast-body">{copy}</div>}
               {interactive ? <div className="app-toast-actions"><button type="button" disabled={busy}
-                aria-label={toast.kind ? `Open thread: ${toast.message}` : toast.actionLabel}
+                aria-label={toast.kind ? `${toast.actionLabel ?? "Open thread"}: ${toast.message}` : toast.actionLabel}
                 onClick={() => void open(card)}>{busy ? "Opening…" : toast.actionLabel ?? "Open thread"}</button></div> : null}
             </div>
           </div>
