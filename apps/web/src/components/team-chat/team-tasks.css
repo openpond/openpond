@@ -403,8 +403,40 @@
 .tt-main small {
   margin-top: 2px;
 }
+@container (max-width: 380px) {
+  .tt-panel .tt-card .tt-main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 0 6px;
+  }
+  .tt-main > span:first-child {
+    display: contents;
+  }
+  .tt-main small {
+    grid-column: 1 / -1;
+  }
+  .tt-main .tt-status {
+    grid-area: 1 / 2;
+  }
+  .tt-main > svg {
+    grid-area: 1 / 3;
+  }
+}
 .tt-detail {
   padding: 0 13px 14px;
+}
+.tt-usage dl {
+  margin: 4px 0 0;
+}
+.tt-usage dl > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 8px;
+}
+.tt-usage dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
 }
 .tt-review {
   background: color-mix(in srgb, var(--accent-primary) 7%, var(--surface-panel));

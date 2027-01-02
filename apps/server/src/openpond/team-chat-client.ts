@@ -51,7 +51,7 @@ export type TeamChatRequestAction =
   | { type: "task_proposals"; teamId: string; command: Record<string, unknown> }
   | { type: "task_library"; teamId: string; kind: "files" | "chats"; cursor?: string; fileId?: string }
   | {type:"task_activity";teamId:string;taskId:string;cursor?:string}
-  | { type: "tasks"; teamId: string; command?: Record<string, unknown> }
+  | { type: "tasks"; teamId: string; command?: Record<string, unknown>; usage?: boolean }
   | { type: "members"; teamId: string }
   | { type: "agents"; teamId: string }
   | { type: "threads"; teamId: string; includeArchived?: boolean }
@@ -316,7 +316,7 @@ function requestForAction(action: TeamChatRequestAction): {
     case "tasks":
       return action.command
         ? post("/v1/team-chat/tasks", { ...action.command, teamId: action.teamId })
-        : { path: "/v1/team-chat/tasks?home=1&" + teamQuery };
+        : { path: "/v1/team-chat/tasks?home=1&" + (action.usage ? "usage=1&" : "") + teamQuery };
     case "attachment_upload":
       throw new Error("attachment uploads must use the coordinated upload path");
     case "members":

@@ -98,7 +98,7 @@ export async function handleTeamChatRoutes({
           taskId: requiredString(taskId),
           cursor: requestUrl.searchParams.get("cursor") ?? undefined,
         }
-      : { type: "tasks", teamId, command }));
+      : { type: "tasks", teamId, command, usage: !command && requestUrl.searchParams.get("usage") === "1" }));
     return true;
   }
   if (request.method === "POST" && requestUrl.pathname === "/v1/team-chat/share-pdf" && deps.shareTeamPdf) {

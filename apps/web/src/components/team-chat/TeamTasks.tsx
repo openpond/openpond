@@ -153,7 +153,7 @@ export function TeamTaskProvider({
     retry: (failures, error) => failures < 2 && interruptedBoardRead(error),
     queryFn: async ({ signal }) =>
       validate(
-        await apiFetch<TeamTaskBoard>(connection!, route + "?teamId=" + encodeURIComponent(teamId!), {
+        await apiFetch<TeamTaskBoard>(connection!, route + "?usage=1&teamId=" + encodeURIComponent(teamId!), {
           signal,
         }),
       ),
