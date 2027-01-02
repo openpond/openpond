@@ -524,7 +524,11 @@ function activityLabel(item: RuntimeEvent): string {
   if (item.name === "workspace_action" || item.name === "workspace_action_result") {
     return workspaceActivityLabel(item);
   }
-  if (item.name === "approval.requested") return "Approval requested";
+  if (item.name === "approval.requested") {
+    const data = asRecord(item.data);
+    const kind = data?.kind ?? asRecord(data?.approval)?.kind;
+    return kind === "user_input" ? "Question asked" : "Approval requested";
+  }
   if (item.name === "session.compaction.started") return "Compacting context";
   if (item.name === "session.compaction.completed") return "Compacted conversation context";
   if (item.name === "session.compaction.failed") return "Context compaction failed";
