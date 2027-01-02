@@ -589,8 +589,9 @@ export function createDesktopTeamMessaging(deps: Dependencies) {
         return await readSessionReplies(input, deps.replyHistory, capture);
       } catch (error) {
         // A revoked login or workspace has no visible reply cards.
+        if (error instanceof Error && "status" in error && (error.status === 401 || error.status === 403)) return [];
         if ((error instanceof AccountRequestError || error instanceof OpenPondApiError) &&
-            [401, 403, 404, 410].includes(error.status)) return [];
+            (error.status === 404 || error.status === 410)) return [];
         throw error;
       }
     },

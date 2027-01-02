@@ -16,7 +16,7 @@ export type {
   UpdateOpenPondAccountConfigInput,
 } from "./types.js";
 export { loadOpenPondAccountContext, switchOpenPondAccount } from "./account-context.js";
-export { loadAuthenticatedOpenPondAccountContext } from "./authenticated-account-context.js";
+export { loadAuthenticatedOpenPondAccountContext, onAccountAccessDenied } from "./authenticated-account-context.js";
 export { createOpenPondRepoApp, loadOpenPondAccountState, loadOpenPondApps } from "./apps.js";
 export {
   loadOpenPondHostedModels,

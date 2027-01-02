@@ -60,21 +60,32 @@ export function SessionReplies({ primary, openThread, children }: {
       window.clearTimeout(timer);
       setState(undefined);
     };
+    const load = async (version: number) => {
+      if (version !== generation.current || document.hidden) return;
+      pending = new AbortController();
+      const deadline = window.setTimeout(() => {
+        if (version === generation.current) clear();
+      }, 8_000);
+      try {
+        const entries = await apiFetch<Entry[]>(connection, "/v1/team-chat/session-replies",
+          { method: "POST", body, signal: pending.signal });
+        if (version !== generation.current) return;
+        setState({ scope, entries });
+        // A membership change may close access without generating a DM event.
+        // Only keep checking while this visible chat displays an answer.
+        if (entries.some(entry => !entry.deferred && entry.replies.length)) {
+          timer = window.setTimeout(() => void load(version), 20_000);
+        }
+      } catch {
+        if (version === generation.current) clear();
+      } finally {
+        window.clearTimeout(deadline);
+      }
+    };
     const refresh = () => {
       clear();
       const version = generation.current;
-      if (document.hidden) return;
-      timer = window.setTimeout(async () => {
-        pending = new AbortController();
-        try {
-          const entries = await apiFetch<Entry[]>(connection, "/v1/team-chat/session-replies",
-            { method: "POST", body, signal: pending.signal });
-          if (version === generation.current) setState({ scope, entries });
-        } catch {
-          // A disconnected or unauthorized view must not keep an old excerpt.
-          // Focus, reconnect or a new event retries the read without resending.
-        }
-      }, 160);
+      if (!document.hidden) timer = window.setTimeout(() => void load(version), 160);
     };
     const disconnect = (event: Event) => { if ((event as CustomEvent).detail === teamId) clear(); };
     const changed = (event: Event) => { if ((event as CustomEvent).detail === teamId) refresh(); };

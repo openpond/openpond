@@ -169,7 +169,6 @@ import { createHostedSavedWorkRoutePayloads } from "./openpond/saved-work-route-
 import { createDesktopManagedAgentRoutes } from "./runtime/task-inbox/desktop-agent-services.js";
 import { loadPonderInstallation } from "./openpond/ponder-installation.js";
 import { createPonderDesktopManager } from "./openpond/ponder-desktop-manager.js";
-import { deviceOwnsLocalSession } from "./remote-relay/local-scope.js";
 import { createDeviceUserSessionOwner } from "./remote-relay/session-owner.js";
 import { createRemoteAccessManager } from "./remote-access/tailscale.js";
 import { createVoiceTranscriptionService } from "./voice-transcription.js";
@@ -180,7 +179,7 @@ import {
   scriptedOpenPondModelsEnabled,
 } from "./openpond/scripted-chat-provider.js";
 import { createTeamChatAiExecutionService } from "./openpond/team-chat-executor.js";
-import { createDesktopTeamMessaging } from "./openpond/team-messaging.js";
+import { createLocalTeamMessaging } from "./openpond/local-team-messaging.js";
 import { teamChatRequestPayload } from "./openpond/team-chat-client.js";
 import { communityRequestPayload } from "./openpond/community-client.js";
 import { contentHash } from "@openpond/taskset-sdk";
@@ -905,20 +904,9 @@ async function createOwnedOpenPondServer(options: OpenPondServerOptions): Promis
       turnRunner.updateTaskInput(input.sessionId, input.id, { action: "resume", expectedRevision: input.revision }),
     admit: (input): Promise<import("@openpond/contracts").TaskInput> => turnRunner.admitUserLocalMessage(input),
   });
-  const teamMessaging = createDesktopTeamMessaging({
-    replyHistory: async id => {
-      const session = await store.getSession(id);
-      if (!session) return null;
-      if (session.metadata?.ponderLocalOwner !== undefined) {
-        const owner = await captureAutomationOwner(null);
-        if (!owner || !deviceOwnsLocalSession(session, owner)) return null;
-      }
-      return { session, events: () => store.runtimeEventsForSession(id, { names: ["diagnostic"] }) };
-    },
-    tracksSession: (id):boolean => remoteRelayManager.tracksSession(id),
-    tracking: (teamId,userId):Promise<unknown> => remoteRelayManager.settings("tracking",{teamId,userId}),
-    defaultTeam: async () => (await loadAppPreferences()).defaultTeamId ?? null,
-    upsertApproval, appendRuntimeEvent,
+  const teamMessaging = createLocalTeamMessaging({
+    store, captureAutomationOwner, relay: () => remoteRelayManager,
+    loadAppPreferences, upsertApproval, appendRuntimeEvent,
   });
   const turnRunner = createTurnRunner({
     teamMessaging,
