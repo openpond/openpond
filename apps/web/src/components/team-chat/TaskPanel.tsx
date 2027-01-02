@@ -24,6 +24,8 @@ import { openTaskAutomationDraft } from "../../lib/automation-draft-intent";
 import { useProjectMemberships } from "../../hooks/useProjectMemberships";
 
 type Loaded = TaskActions & { board: TeamTaskBoard };
+type TaskUsage = NonNullable<TeamTaskBoard["usage"]>[number];
+const tokenFormat = new Intl.NumberFormat();
 
 export default function TaskPanel({ page, actions }: { page: TaskPage; actions: TaskActions }) {
   const { board } = actions;
@@ -149,6 +151,8 @@ function TaskList({ actions: a, page }: { actions: Loaded; page: Extract<TaskPag
   );
   if (selected && !all.includes(selected)) all.unshift(selected);
   const groups = taskGroups(all);
+  // Board totals have their own access rules. Visible run receipts can cover a different set.
+  const usageByTask = new Map(a.board.usage?.map(usage => [usage.taskId, usage]));
   return (
     <>
       <ChiefBanner key={JSON.stringify([a.board.teamId, userId])} board={a.board} onSetup={openChief} />
@@ -188,6 +192,7 @@ function TaskList({ actions: a, page }: { actions: Loaded; page: Extract<TaskPag
             <h3>{label}</h3>
             {entries.map((t) => {
               const active = selected === t;
+              const usage = usageByTask.get(t.id);
               const mine = t.assigneeId === userId;
               const waiting = t.dependsOn.some((id) => tasks.find((row) => row.id === id)?.status !== "done");
               const complete = () => a.save({ action: "update", taskId: t.id, revision: t.revision, status: "done" });
@@ -220,14 +225,20 @@ function TaskList({ actions: a, page }: { actions: Loaded; page: Extract<TaskPag
                             ? "Created by you"
                             : "From " + a.name(t.requesterId)
                           : "Assigned to " + a.name(t.assigneeId)}{" "}
-                        {" · "}{dueLabel(t)}
+                        {" / "}{dueLabel(t)}
                       </small>
+                      {usage && (
+                        <small>
+                          {usage.teamScope ? "Team usage" : "Your usage"} / {tokenFormat.format(usage.total)}{" "}
+                          {usage.total === 1 ? "token" : "tokens"}
+                        </small>
+                      )}
                     </span>
                     <span className="tt-status" data-status={t.status}>{taskStatus[t.status]}</span>
                     {active ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
                   </button>
                   </div>
-                  {active && <TaskDetail key={t.revision} t={t} a={a} />}
+                  {active && <TaskDetail key={t.revision} t={t} a={a} usage={usage} />}
                 </article>
               );
             })}
@@ -255,7 +266,7 @@ function canCancelRule(rule: TeamTaskRule) {
   return rule.status === "waiting" || rule.status === "pending" || (rule.status === "started" && !!rule.definitionId);
 }
 
-function TaskDetail({ t, a }: { t: TeamTaskItem; a: Loaded }) {
+function TaskDetail({ t, a, usage }: { t: TeamTaskItem; a: Loaded; usage?: TaskUsage }) {
   const scope = useContext(TaskScope)!;
   const detail = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -322,6 +333,17 @@ function TaskDetail({ t, a }: { t: TeamTaskItem; a: Loaded }) {
           </button>
         ) : null;
       })}
+      {usage && (
+        <div className="tt-usage">
+          <small>{tokenFormat.format(usage.count)} measured hosted {usage.count === 1 ? "run" : "runs"}</small>
+          {usage.input != null && usage.output != null && (
+            <dl>
+              <div><dt>Input tokens</dt><dd>{tokenFormat.format(usage.input)}</dd></div>
+              <div><dt>Output tokens</dt><dd>{tokenFormat.format(usage.output)}</dd></div>
+            </dl>
+          )}
+        </div>
+      )}
       <TaskActivity key={"history:"+t.id+":"+t.revision} ctx={a} task={t}/>
       <TaskPrivacy key={t.id+":"+t.revision} task={t} ctx={a}/>
       <TaskFiles task={t} actions={a} />

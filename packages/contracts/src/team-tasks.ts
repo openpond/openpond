@@ -95,6 +95,14 @@ export const TeamTaskBoardSchema = deferredObject(() => ({
   teamId: z.string(),
   userId: z.string(),
   tasks: z.array(Task),
+  usage: z.array(z.object({
+    taskId: z.string(),
+    teamScope: z.boolean(),
+    count: z.number().int().positive(),
+    total: z.number().int().nonnegative(),
+    input: z.number().int().nonnegative().nullable(),
+    output: z.number().int().nonnegative().nullable(),
+  })).optional(),
   home: z
     .object({
       shared: z.boolean(),
