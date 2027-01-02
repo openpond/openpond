@@ -1,3 +1,6 @@
+export * from "@openpond/cloud/sandbox/live-reviews";
+import { OpenPondLiveClient } from "@openpond/cloud/sandbox/live";
+export * from "@openpond/cloud/sandbox/live";
 import { listModelRuns, type ModelRunFilters, type ModelRunsPage } from "./model-runs.js";
 export * from "./model-runs.js";
 import { DEFAULT_API_BASE_URL } from "./endpoints.js";
@@ -72,6 +75,7 @@ export class OpenPondClient<
   readonly experiments: (teamId: string) => OpenPondExperimentsClient;
   readonly connectedEvidence: (teamId: string) => ConnectedEvidenceClient;
   readonly humanReview: (scope: string) => OpenPondHumanReviewClient;
+  readonly live: (teamId?: string) => OpenPondLiveClient;
 
   constructor(options: OpenPondClientOptions<Models>) {
     const apiKey = options.apiKey?.trim() ?? "";
@@ -98,6 +102,7 @@ export class OpenPondClient<
     this.training = createHostedModelSetupClient({ apiKey, baseUrl: apiBaseUrl, teamId: options.teamId, fetch: options.fetch });
     this.createModel = this.training.createModel;
     const connection = { apiKey, baseUrl: apiBaseUrl, fetch: options.fetch };
+    this.live = (teamId = taskTeamId) => new OpenPondLiveClient({ ...connection, teamId });
     this.listModelRuns = async (filters, signal) =>
       listModelRuns({ ...connection, teamId: await this.training.resolveTeam() }, filters, signal);
     this.createDataset = async (input) => {

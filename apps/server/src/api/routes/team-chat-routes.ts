@@ -101,6 +101,18 @@ export async function handleTeamChatRoutes({
       : { type: "tasks", teamId, command, usage: !command && requestUrl.searchParams.get("usage") === "1" }));
     return true;
   }
+  if (request.method === "POST" && requestUrl.pathname === "/v1/team-chat/live" && deps.desktopLive) {
+    response.setHeader("Cache-Control", "no-store");
+    if (!isDesktopLocalRequest(request)) {
+      sendJson(response, 403, { error: "Open Live on this computer." });
+      return true;
+    }
+    const controller = new AbortController();
+    response.once("close", () => controller.abort());
+    const data = await deps.desktopLive(await readJson(request), controller.signal);
+    if (!response.destroyed) sendJson(response, 200, data);
+    return true;
+  }
   if (request.method === "POST" && requestUrl.pathname === "/v1/team-chat/session-replies" && deps.sessionReplies) {
     response.setHeader("Cache-Control", "no-store");
     if (!isDesktopLocalRequest(request)) {

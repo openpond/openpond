@@ -8,6 +8,8 @@ import type {
 export type Command =
   | "connect"
   | "team"
+  | "live"
+  | "events"
   | "tasks"
   | "import"
   | "config"
@@ -18,6 +20,7 @@ export type Command =
   | "init"
   | "profile"
   | "health"
+  | "watch"
   | "serve"
   | "app-server"
   | "acp"

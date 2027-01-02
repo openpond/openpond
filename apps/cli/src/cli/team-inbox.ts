@@ -29,7 +29,7 @@ import {
   InboxReceiptSchema,
   InboxIntentSchema,
 } from "@openpond/contracts";
-import { createTeamInboxClient, inboxOrigins, InboxFailure } from "@openpond/cloud";
+import { createTeamReviewClient, createTeamInboxClient, inboxOrigins, InboxFailure } from "@openpond/cloud";
 import {
   resolveApiBaseUrlOption,
   resolveBaseUrl,
@@ -744,6 +744,22 @@ export async function runInbox(ctx: CliCommandContext) {
     }
     const store = await local(api, name, contact);
     try {
+      if (ctx.command === "team" && ctx.rest[0] === "reviews") {
+        const state = store.read();
+        if (!state || state.state !== "active") throw new InboxFailure("connect_first", 4);
+        const reviews = createTeamReviewClient({ ...origins, credential: state.grant });
+        const reading = ctx.rest.length === 1;
+        const allowed = new Set(["account", "home", "apiBaseUrl", "baseUrl", "connection", "contact", "json",
+          ...(reading ? [] : ["revision", "requestId", "stdin"])]);
+        if (Object.keys(o).some(key => !allowed.has(key))) throw new InboxFailure("invalid_input", 2);
+        if (reading) return present(await reviews.list(), !!o.json);
+        if (ctx.rest.length !== 3 || ctx.rest[1] !== "reply" || !o.stdin || process.stdin.isTTY)
+          throw new InboxFailure("invalid_input", 2);
+        return present(await reviews.reply({
+          id: z.string().min(1).max(191).parse(ctx.rest[2]), revision: z.coerce.number().int().positive().parse(o.revision),
+          requestId: z.uuid().parse(o.requestId), text: await input(),
+        }), !!o.json);
+      }
       if (agent || (ctx.command === "team" && ctx.rest[0] === "exchange")) {
         const state = store.read();
         if (!state || state.state !== "active") throw new InboxFailure("connect_first", 4);

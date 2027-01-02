@@ -45,6 +45,7 @@ import { PersonalizationSettingsSection } from "./PersonalizationSettingsSection
 import { ProfileSettingsSection } from "./ProfileSettingsSection";
 import { ProviderConnectionsSettings } from "./ProviderConnectionsSettings";
 import { DirectRemoteAccessSettings } from "./RemoteAccessSettingsSection";
+import { WatchSettings } from "./WatchSettings";
 import { AccountRemoteAccessSettings } from "./AccountRemoteAccessSettings";
 import { SettingsNavigation } from "./SettingsNavigation";
 import { SkillsSettingsSection } from "./SkillsSettingsSection";
@@ -379,7 +380,10 @@ export function SettingsView({
           <EditorSettingsSection preferences={preferences} {...editorSettings} />
         ) : section === "remote" ? (
           <><AccountRemoteAccessSettings key={mountedScope} connection={connection} account={payload?.account} workspaceId={payload?.preferences.defaultTeamId?.trim() || null} enabled={visible} onError={onError} />
-            <DirectRemoteAccessSettings key={mountedScope} connection={connection} visible={visible} onError={onError} onToast={onToast} /></>
+            {visible && connection && payload?.account?.state === "signed_in" &&
+              <WatchSettings key={JSON.stringify(["watch", mountedScope, payload.account.profile?.id, payload.preferences.defaultTeamId])}
+                connection={connection} account={payload.account} workspaceId={payload.preferences.defaultTeamId?.trim() || null} onError={onError} />}
+            <DirectRemoteAccessSettings key={"direct" + mountedScope} connection={connection} visible={visible} onError={onError} onToast={onToast} /></>
         ) : section === "usage" ? (
           <Suspense fallback={<div className="usage-load-state">Loading activity…</div>}>
             <UsageSettingsSection

@@ -275,6 +275,7 @@ interface Window {
     };
     onPonderNotification?: (callback: (payload: { id: string }) => void) => () => void;
     getConnection: () => Promise<OpenPondConnection>;
+    watchService?: (action:"status" | "install" | "remove") => Promise<{available:boolean; installed:boolean}>;
     openCodexThread?: (input: { threadId: string }) => Promise<void>;
     getDesktopRuntimeInfo?: () => Promise<OpenPondDesktopRuntimeInfo>;
     reloadDesktopApp?: () => Promise<{ ok: boolean; error?: string }>;

@@ -1,3 +1,4 @@
+import { LIVE_COMMANDS } from "./live-command-definition";
 import { TRAINING_COMMAND_DEFINITION } from "./training-command-definition";
 import { getInstalledCliVersion } from "./common/version";
 import { parseBooleanOption } from "./common/options";
@@ -99,6 +100,7 @@ export const CLI_COMMAND_REGISTRY: readonly CliCommandDefinition[] = [
     optionSchema: {team:"string",as:"string",client:"string",connection:"string",noBrowser:"boolean",resume:"boolean",cancel:"boolean",restart:"boolean",access:"boolean",json:"boolean"},
     handler: async context => (await import("./team-inbox")).runInbox(context),
   },
+  ...LIVE_COMMANDS,
   {
     name: "tasks",
     usage: "openpond tasks [list|show|activity] [task] [--account <handle>] [--team-id <id>] [--json]",
@@ -112,7 +114,7 @@ export const CLI_COMMAND_REGISTRY: readonly CliCommandDefinition[] = [
   },
   {
     name: "team",
-    usage: "openpond team <guide|me|bind|notice|hook|arm|disarm|who|send|status|inbox|thread|reply|agent|task|exchange|review|follow|impacts|suggest|withdraw|disconnect> [id] [--connection <local-name>] [--stdin] [--request-id <id>] [--take <delivery>] [--json]",
+    usage: "openpond team <guide|me|bind|notice|hook|arm|disarm|who|send|status|inbox|thread|reply|agent|task|exchange|review|reviews|follow|impacts|suggest|withdraw|disconnect> [id] [--connection <local-name>] [--stdin] [--request-id <id>] [--take <delivery>] [--json]",
     usages: [
       "openpond team guide  Read the offline guide",
       "openpond team me [--contact <name>]  Check the paired tool and workspace",
@@ -142,6 +144,8 @@ export const CLI_COMMAND_REGISTRY: readonly CliCommandDefinition[] = [
       "openpond team impacts [id]",
       "openpond team suggest --from <task> --to <department> [--purpose <purpose>] --stdin --request-id <id>",
       "openpond team withdraw <suggestion> --request-id <id>",
+      "openpond team reviews  List pending channel questions for this paired contact",
+      "openpond team reviews reply <id> --revision <n> --request-id <uuid> --stdin  Answer one authorized question",
       "openpond team review <review-id>  Open the private review link",
       "openpond team exchange start <task> --revision <n> --to @member/contact --limit <2-12> --until <UTC> --request-id <id>  Ask both owners to allow task replies",
       "openpond team exchange list [--watch]  Find mutually approved task conversations for this contact",
@@ -383,6 +387,20 @@ export const CLI_COMMAND_REGISTRY: readonly CliCommandDefinition[] = [
     },
     handler: async ({ options, rest }) =>
       (await import("./app-layer")).runOpenPondServerCommand("app-server", options, rest),
+  },
+  {
+    name: "watch",
+    usage: "openpond watch list [--json]\n  openpond watch start <session-id> [--team-id <id>] [--frequent] [--title] [--progress] [--questions] [--answer] [--view] [--steer] [--stop-turn]\n  openpond watch start <external-session-id> --provider <codex|claude> [--frequent]\n  openpond watch hook --provider <codex|claude>\n  openpond watch <pause|resume|stop> <watch-id>\n  openpond watch service <status|install|start|pause|resume|stop|remove>",
+    usages: [
+      "Use --home <directory> for the signed-in local runtime. Each watch sends private status to Live for 24 hours.",
+      "openpond watch start <session-id> --frequent --progress  Include short step labels. Add --title only to share the title.",
+      "openpond watch start <session-id> --questions --answer  Let me open and answer structured questions. View, steer and stop-turn require separate permission.",
+      "openpond watch start <external-session-id> --provider claude  Alerts only. Configure openpond watch hook --provider claude in user-level UserPromptSubmit, PreToolUse, PermissionRequest and Stop hooks.",
+      'For Codex completion alerts, use --provider codex and configure notify = ["openpond", "watch", "hook", "--provider", "codex"] in user settings.',
+      "Service install starts OpenPond at login including enabled schedules. Pause and resume affect watches in the current workspace. Stop and remove may interrupt local work.",
+    ],
+    optionSchema: { home: "string", teamId: "string", provider: "string", frequent: "boolean", title: "boolean", progress: "boolean", questions: "boolean", answer: "boolean", view: "boolean", steer: "boolean", stopTurn: "boolean", json: "boolean" },
+    handler: async ({ options, rest }) => (await import("./watch")).runWatch(options, rest),
   },
   {
     name: "serve",

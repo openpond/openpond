@@ -1,3 +1,4 @@
+import { codexQuestions } from "./codex-questions.js";
 import { randomUUID } from "node:crypto";
 import nodePath from "node:path";
 import {
@@ -32,10 +33,13 @@ export function createCodexBridge(deps: {
   providerRuntimeIngestionQueue: BackgroundWorkerQueue;
 }) {
   const { store, upsertApproval, appendRuntimeEvent, providerRuntimeIngestionQueue } = deps;
+  const questions = codexQuestions(deps);
   const pendingApprovals = new Map<string, PendingApproval>();
   const agentMessagePhases = new Map<string, CodexAgentMessagePhase>();
 
   async function resolveApproval(approvalId: string, payload: unknown): Promise<Approval> {
+    const answered = await questions.resolve(approvalId, payload);
+    if (answered) return answered;
     const input = ResolveApprovalRequestSchema.parse(payload);
     const pending = pendingApprovals.get(approvalId);
     if (!pending) throw new Error("Approval not found or already resolved");
@@ -66,7 +70,8 @@ export function createCodexBridge(deps: {
     return approval;
   }
 
-  async function handleCodexServerRequest(sessionId: string, request: CodexServerRequest): Promise<CodexServerRequestResult> {
+  async function handleCodexServerRequest(sessionId: string, request: CodexServerRequest, connected?: () => boolean): Promise<CodexServerRequestResult> {
+    if (request.method === "item/tool/requestUserInput" && connected) return questions.ask(sessionId, request, connected);
     const kind = (() => {
       if (request.method === "item/commandExecution/requestApproval") return "command";
       if (request.method === "item/fileChange/requestApproval") return "file_change";
@@ -120,6 +125,7 @@ export function createCodexBridge(deps: {
     sessionId: string,
     notification: CodexNotification,
   ): BackgroundWorkReceipt {
+    questions.observe(sessionId, notification);
     return providerRuntimeIngestionQueue.enqueue(
       {
         label: "Codex provider notification",
@@ -538,6 +544,7 @@ export function createCodexBridge(deps: {
 
   return {
     resolveApproval,
+    resolveUserQuestion: questions.resolve,
     handleCodexServerRequest,
     mapCodexNotification,
   };

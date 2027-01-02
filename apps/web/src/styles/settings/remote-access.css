@@ -238,3 +238,21 @@
     border-bottom: 0;
   }
 }
+
+.watch-settings-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: 16px 18px;
+}
+
+.watch-settings-form .settings-check-row {
+  padding: 0;
+}
+
+.watch-settings-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}

@@ -94,9 +94,10 @@ export async function selectedTaskWorkspace(options: Record<string, string | boo
   const context = await teamContext(session);
   const teamId =
     typeof options.teamId === "string" ? options.teamId.trim() : context.selectedTeamId;
-  if (!teamId || !context.teams.some((team) => team.teamId === teamId))
+  const team = context.teams.find((entry) => entry.teamId === teamId);
+  if (!teamId || !team)
     throw new Error("Choose an active workspace with --team-id from openpond account context.");
-  return { client: session.client, teamId };
+  return { client: session.client, teamId, teamName: team.name, account: context.account };
 }
 
 export async function runAccountContext(options: Record<string, string | boolean>): Promise<void> {

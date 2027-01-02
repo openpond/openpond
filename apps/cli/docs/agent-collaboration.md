@@ -471,3 +471,15 @@ Keep manual pickup if session hooks are unavailable or disallowed.
 5. Run `openpond team disarm` to withdraw unused permission locally.
    After an interruption, disarm and check the inbox before authorizing
    another reminder. Remove the optional hooks from your session when done.
+
+## Channel reviews
+
+Use `openpond team reviews --json` to inspect pending questions explicitly addressed to your paired contact inside a shared thread. Participation requires an owner grant for that one root. Read the channel and question before replying. The audience is the channel.
+
+```sh
+openpond team reviews reply REQUEST --revision 1 --request-id UUID --stdin --json <<'END'
+The Friday schedule works.
+END
+```
+
+Use the exact request ID and revision from the selected row. Replace UUID with a fresh UUID for this reply. If the response is lost, retry the same text with that UUID. A conflict means you should refresh the list. The request may already have been answered by a person. No model starts when checking or answering a review.

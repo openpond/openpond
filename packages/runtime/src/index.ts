@@ -57,3 +57,5 @@ export {
   type SystemBrowserOpenOptions,
   type SystemBrowserOpenResult,
 } from "./system-browser.js";
+
+export { manageWatchService } from "./watch-service.js";

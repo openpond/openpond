@@ -49,6 +49,8 @@ import { ProjectConfirmDialog } from "./ProjectConfirmDialog";
 const CloudSetupDialog = lazy(() => import("../workspace/CloudSetupDialog").then(module => ({ default: module.CloudSetupDialog })));
 const WorkspaceConnections = lazy(() => import("./WorkspaceConnections").then(module => ({ default: module.WorkspaceConnections })));
 
+const LivePanel = lazy(() => import("../live/LivePanel"));
+
 export type AppShellControllerProps = {
   className: string;
   style: CSSProperties;
@@ -472,6 +474,9 @@ function DesktopShell({
             <WorkspaceDockBody tool="harness">
               <AppSettingsRoute {...settings} embedded visible={!workspaceHidden && dock.isVisible("harness")} initialSection="harness" onBack={() => dock.close("harness")} />
             </WorkspaceDockBody>
+            {dock.isOpen("live") && <WorkspaceDockBody tool="live">
+              <Suspense fallback={null}><LivePanel visible={!workspaceHidden && dock.isVisible("live")} /></Suspense>
+            </WorkspaceDockBody>}
             {dock.isOpen("logs") && <WorkspaceDockBody tool="logs"><WorkspaceLogs /></WorkspaceDockBody>}
             <AppToastHost><AppToastView {...toast} /></AppToastHost>
           </div>

@@ -40,6 +40,52 @@ Options:
   --resume
   --team <string>
 ```
+## live
+
+```text
+Usage:
+  openpond live [--account <handle>] [--team-id <id>] [--mode needs|agents|messages|tasks|local]
+  Interactive signed-in workspace feed with authorized content. Arrows select, Enter expands, Esc collapses, R replies, Q quits.
+  Filter with --type <event> --thread <id> --channel <id> --agent <id> --person <id> --task <id>.
+
+Options:
+  --agent <string>
+  --channel <string>
+  --mode <string>
+  --person <string>
+  --task <string>
+  --team-id <string>
+  --thread <string>
+  --type <string>
+```
+## events
+
+```text
+Usage:
+  openpond events <subscribe|watch|pause|resume|unwatch|publish> [--account <handle>] [--team-id <id>]
+  openpond events subscribe --jsonl [--after <cursor>] [--content] [--mode needs|agents|messages|tasks|local]
+  Filter with --type <event> --thread <id> --channel <id> --agent <id> --person <id> --task <id>.
+  openpond events watch --request-id <uuid> --yes [--json]  Permit this key to publish private progress for 24 hours.
+  openpond events publish agent.progress --thread <id> --request-id <uuid> --stdin [--json]  Read a JSON summary.
+  openpond events <pause|resume> --thread <id> --request-id <uuid> --yes [--json]  Pause or resume private progress.
+  openpond events unwatch --thread <id> --request-id <uuid> --yes [--json]  Stop private publication.
+
+Options:
+  --after <string>
+  --agent <string>
+  --channel <string>
+  --content
+  --jsonl
+  --mode <string>
+  --person <string>
+  --request-id <string>
+  --stdin
+  --task <string>
+  --team-id <string>
+  --thread <string>
+  --type <string>
+  --yes
+```
 ## tasks
 
 ```text
@@ -60,7 +106,7 @@ Options:
 
 ```text
 Usage:
-  openpond team <guide|me|bind|notice|hook|arm|disarm|who|send|status|inbox|thread|reply|agent|task|exchange|review|follow|impacts|suggest|withdraw|disconnect> [id] [--connection <local-name>] [--stdin] [--request-id <id>] [--take <delivery>] [--json]
+  openpond team <guide|me|bind|notice|hook|arm|disarm|who|send|status|inbox|thread|reply|agent|task|exchange|review|reviews|follow|impacts|suggest|withdraw|disconnect> [id] [--connection <local-name>] [--stdin] [--request-id <id>] [--take <delivery>] [--json]
   openpond team guide  Read the offline guide
   openpond team me [--contact <name>]  Check the paired tool and workspace
   openpond team who [name|@handle] [--cursor <next>]  Find eligible teammates in the paired workspace
@@ -89,6 +135,8 @@ Usage:
   openpond team impacts [id]
   openpond team suggest --from <task> --to <department> [--purpose <purpose>] --stdin --request-id <id>
   openpond team withdraw <suggestion> --request-id <id>
+  openpond team reviews  List pending channel questions for this paired contact
+  openpond team reviews reply <id> --revision <n> --request-id <uuid> --stdin  Answer one authorized question
   openpond team review <review-id>  Open the private review link
   openpond team exchange start <task> --revision <n> --to @member/contact --limit <2-12> --until <UTC> --request-id <id>  Ask both owners to allow task replies
   openpond team exchange list [--watch]  Find mutually approved task conversations for this contact
@@ -668,6 +716,37 @@ Usage:
 
 Options:
   --home <string>
+```
+## watch
+
+```text
+Usage:
+  openpond watch list [--json]
+  openpond watch start <session-id> [--team-id <id>] [--frequent] [--title] [--progress] [--questions] [--answer] [--view] [--steer] [--stop-turn]
+  openpond watch start <external-session-id> --provider <codex|claude> [--frequent]
+  openpond watch hook --provider <codex|claude>
+  openpond watch <pause|resume|stop> <watch-id>
+  openpond watch service <status|install|start|pause|resume|stop|remove>
+  Use --home <directory> for the signed-in local runtime. Each watch sends private status to Live for 24 hours.
+  openpond watch start <session-id> --frequent --progress  Include short step labels. Add --title only to share the title.
+  openpond watch start <session-id> --questions --answer  Let me open and answer structured questions. View, steer and stop-turn require separate permission.
+  openpond watch start <external-session-id> --provider claude  Alerts only. Configure openpond watch hook --provider claude in user-level UserPromptSubmit, PreToolUse, PermissionRequest and Stop hooks.
+  For Codex completion alerts, use --provider codex and configure notify = ["openpond", "watch", "hook", "--provider", "codex"] in user settings.
+  Service install starts OpenPond at login including enabled schedules. Pause and resume affect watches in the current workspace. Stop and remove may interrupt local work.
+
+Options:
+  --answer
+  --frequent
+  --home <string>
+  --json
+  --progress
+  --provider <string>
+  --questions
+  --steer
+  --stop-turn
+  --team-id <string>
+  --title
+  --view
 ```
 ## serve
 
